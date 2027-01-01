@@ -36,6 +36,9 @@ import {
 	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
 } from "@/lib/query-options/work";
+import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import { isLocalSession } from "@/lib/local-inference";
+import { reporting } from "./host-agent-updates";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
@@ -321,6 +324,23 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 		...workItemAttemptsQueryOptions(activeCheck?.id ?? ""),
 		enabled: Boolean(activeCheck),
 	});
+	const waitingForComputer =
+		!isLocalSession() &&
+		activeCheck?.disposition === "accepted" &&
+		activeCheck.dispatchState === "ready" &&
+		activeCheck.executorType === "external_agent" &&
+		activeCheck.executorId === "any-local" &&
+		checkAttempts.data?.data.length === 0;
+	const health = useQuery({
+		...dispatcherHealthQueryOptions(),
+		enabled: waitingForComputer,
+	});
+	const needsComputer =
+		waitingForComputer &&
+		health.data &&
+		!reporting(health.data.data, Date.now()).some(
+			(report) => report.running && report.executor !== "supervisor",
+		);
 	if (!otherId) return null;
 	const linkedItem = activeCheck ?? other.data?.workItem;
 	const title = linkedItem?.title ? plainWorkText(linkedItem.title) : null;
@@ -340,29 +360,37 @@ export function WorkItemCheckLine({ item }: { item: WorkItem }) {
 			? "passed"
 			: "failed";
 	return (
-		<Text as="p" tone="secondary">
-			<span>Check: </span>
-			<Link variant="record" href={`/work/items/${otherId}`}>
-				{/* A Check's own title starts with the label shown above. */}
-				{title?.replace(/^Check:\s*/i, "") || "Open the Check"}
-			</Link>
-			{state ? (
-				<>
-					{" · "}
-					<Badge
-						variant={
-							state === "passed"
-								? "success"
-								: state === "failed"
-									? "error"
-									: "secondary"
-						}
-					>
-						{WORK_CHECK_STATE_LABEL[state]}
-					</Badge>
-				</>
+		<div className="grid gap-1">
+			<Text as="p" tone="secondary">
+				<span>Check: </span>
+				<Link variant="record" href={`/work/items/${otherId}`}>
+					{/* A Check's own title starts with the label shown above. */}
+					{title?.replace(/^Check:\s*/i, "") || "Open the Check"}
+				</Link>
+				{state ? (
+					<>
+						{" · "}
+						<Badge
+							variant={
+								state === "passed"
+									? "success"
+									: state === "failed"
+										? "error"
+										: "secondary"
+							}
+						>
+							{WORK_CHECK_STATE_LABEL[state]}
+						</Badge>
+					</>
+				) : null}
+			</Text>
+			{needsComputer ? (
+				<Text as="p">
+					<Link href="/install">Connect a computer</Link> so a separate agent
+					can check the result.
+				</Text>
 			) : null}
-		</Text>
+		</div>
 	);
 }
 

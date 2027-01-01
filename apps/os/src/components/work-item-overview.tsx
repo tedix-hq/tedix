@@ -156,6 +156,13 @@ export function WorkItemOverview({
 	const failure = skillRunFailureAlert(item);
 	const unanswered = unansweredMention(item, detail.comments);
 	const latestAttempt = latestAttempts.data?.data[0];
+	const isCheck = item.metadata?.reviewStep === "check";
+	const handedIn = item.disposition === "accepted" && Boolean(item.handedInAt);
+	const resultAttempt = handedIn
+		? latestAttempts.data?.data.find(
+				(attempt) => attempt.id === item.handedInAttemptId,
+			)
+		: latestAttempt;
 	// On this Mac the app starts the task; there is no other computer to wait for.
 	const unchosen = nobodyChosen(item);
 	const localWorker =
@@ -212,18 +219,18 @@ export function WorkItemOverview({
 					</Text>
 				</PageSection>
 			) : null}
-			{item.disposition === "completed" || handIn ? (
+			{item.disposition === "completed" || handedIn || handIn ? (
 				<WorkRecordedOutcome
 					handIn={handIn}
-					attempt={latestAttempt}
+					attempt={resultAttempt}
 					showRunDetails={item.workKind === "coding"}
 					answer={
-						latestAttempt?.metadata?.showsAnswer === true &&
-						latestAttempt.summary ? (
+						resultAttempt?.metadata?.showsAnswer === true &&
+						resultAttempt.summary ? (
 							<WorkItemDescription
 								item={item}
 								comments={[]}
-								content={latestAttempt.summary}
+								content={resultAttempt.summary}
 								interactive={false}
 							/>
 						) : undefined
@@ -392,7 +399,7 @@ export function WorkItemOverview({
 				<Link
 					href={`/chat?conversation=${encodeURIComponent(detail.tediStart.conversationId)}`}
 				>
-					{item.disposition === "completed" || earlierAnswer
+					{item.disposition === "completed" || handedIn || earlierAnswer
 						? "Open Tedi’s result"
 						: "Open Tedi’s chat"}
 				</Link>
@@ -466,7 +473,7 @@ export function WorkItemOverview({
 						</details>
 					)}
 				</PageSection>
-			) : item.description ? (
+			) : item.description && !isCheck ? (
 				<PageSection aria-label={descriptionTitle}>
 					<SectionHeader>
 						<SectionHeading>
@@ -479,7 +486,7 @@ export function WorkItemOverview({
 			<TaskFilesSection key={`files:${item.id}`} itemId={item.id} />
 			{item.disposition !== "completed" &&
 				item.disposition !== "cancelled" &&
-				!(resultOutputId && item.handedInAt) && (
+				!handedIn && (
 					<WorkExecutorChoice
 						item={item}
 						comments={detail.comments}

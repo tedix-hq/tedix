@@ -1,6 +1,10 @@
 import { workItems } from "../../schema-pg/tables/work";
 import { hasRunnerPlacement } from "./idle-reassignment";
-import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
+import {
+	cloudCheckProblem,
+	isReviewExcludedSession,
+	workReviewWaitDetail,
+} from "./hand-in";
 import { tediReviewProblem } from "./publish-review";
 import { HUMAN_WAIT_DETAIL } from "./human-wait";
 import { workAttemptLimitReason } from "./attempt-limit";
@@ -81,7 +85,11 @@ export async function checkSpecification(
 		sessionId: p.executorSessionId,
 		sessionKey: p.externalSessionKey,
 	});
-	const wrongTedi = tediReviewProblem(item, session);
+	const wrongTedi =
+		(await cloudCheckProblem(db, item, {
+			type: p.executorType,
+			id: p.executorId,
+		})) ?? tediReviewProblem(item, session);
 	if (reviewWait || excludedSession || wrongTedi)
 		return {
 			...empty,

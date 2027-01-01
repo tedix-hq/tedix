@@ -1194,6 +1194,55 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
+	it("keeps a non-code Check independent and gives its runner a plain brief", async () => {
+		const { db, engine } = await fixture();
+		await db
+			.update(workItems)
+			.set({ workKind: "operations" })
+			.where(eq(workItems.id, caller.workItemId));
+		const executor = { type: "tedi" as const, id: "my-tedi" };
+		await unguarded(engine, () =>
+			db
+				.update(workAttempts)
+				.set({
+					executorType: executor.type,
+					executorId: executor.id,
+					executorSessionId: null,
+					externalSessionKey: null,
+				})
+				.where(eq(workAttempts.id, caller.attemptId)),
+		);
+		const { workItem } = await settleWorkItemAttempt(db, {
+			orgId: caller.orgId,
+			workItemId: caller.workItemId,
+			attemptId: caller.attemptId,
+			executor,
+			outcome: "succeeded",
+			settledAt: at,
+		});
+		const check = await readWork(db, workItem.reviewWorkItemId!);
+		expect(check).toMatchObject({
+			executorType: "external_agent",
+			executorId: "any-local",
+			metadata: { reviewVersion: "attempt attempt" },
+		});
+		expect(check.description).toContain("Independently verify");
+		expect(check.description).not.toMatch(
+			/bun run logs|-w connect|desktop-nightly/,
+		);
+		await expect(
+			startWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: check.id,
+				admissionId: "cloud-check",
+				executor,
+				startedAt: at,
+				expiresAt: "2099-01-01T00:00:00Z",
+				priceRunnerSample: async () => null,
+			}),
+		).rejects.toThrow("The tedi that handed in the result cannot check it");
+	});
+
 	it("preserves explicit Desktop routing requirements on an independent Check", async () => {
 		const { db } = await fixture();
 		await db

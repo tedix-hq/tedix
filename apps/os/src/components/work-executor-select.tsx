@@ -39,6 +39,7 @@ export function WorkExecutorSelect({
 	id: providedId,
 	configured,
 	localAppsOptional = false,
+	allowTedi = true,
 }: {
 	value: WorkExecutor | null;
 	/** The one tedi on the task, once someone chose it. */
@@ -49,6 +50,7 @@ export function WorkExecutorSelect({
 	id?: string;
 	configured?: WorkDispatchConfig["choices"];
 	localAppsOptional?: boolean;
+	allowTedi?: boolean;
 }) {
 	const generatedId = useId();
 	const [showLocalApps, setShowLocalApps] = useState(false);
@@ -70,9 +72,13 @@ export function WorkExecutorSelect({
 						workExecutorReference(executor).type !== "external_agent"),
 			);
 	if (value && !choices.includes(value)) choices.push(value);
-	const tedis = useTaskTedis(choices.includes("tedi")).data;
+	const available = allowTedi
+		? choices
+		: choices.filter((choice) => choice !== "tedi");
+	const selection = value && available.includes(value) ? value : null;
+	const tedis = useTaskTedis(available.includes("tedi")).data;
 	const items = Object.fromEntries(
-		choices.map((executor) => [
+		available.map((executor) => [
 			executor,
 			labels.get(executor) ??
 				(executor === "tedi"
@@ -89,7 +95,7 @@ export function WorkExecutorSelect({
 				)}
 			</Label>
 			<Select
-				value={value}
+				value={selection}
 				items={items}
 				// The picker can report no selection when its options change.
 				onValueChange={(next) => {
@@ -114,7 +120,7 @@ export function WorkExecutorSelect({
 					/>
 				</SelectTrigger>
 				<SelectContent>
-					{choices.map((executor) => (
+					{available.map((executor) => (
 						<SelectItem key={executor} value={executor}>
 							{items[executor]}
 						</SelectItem>

@@ -87,6 +87,7 @@ export function WorkExecutorChoice({
 	const context = useQuery(operationalContextQueryOptions());
 	const authority = context.data?.authority;
 	const unassigned = nobodyChosen(item);
+	const isCheck = item.metadata?.reviewStep === "check";
 	const parsed = WorkExecutorSchema.safeParse(
 		unassigned
 			? null
@@ -186,7 +187,9 @@ export function WorkExecutorChoice({
 				expectedWorkItemVersion: item.version,
 				executorReference: workExecutorReference(host),
 				laneDispatch: { state: "ready" },
-				...(brief === (item.description ?? "") ? {} : { description: brief }),
+				...(isCheck || brief === (item.description ?? "")
+					? {}
+					: { description: brief }),
 			}),
 		onSuccess: async () => {
 			setStarting(false);
@@ -261,6 +264,7 @@ export function WorkExecutorChoice({
 		(!choices || choices.some((choice) => choice.executor === "any-local")) &&
 		!required;
 	const offerTedi =
+		!isCheck &&
 		editable &&
 		!locked &&
 		!required &&
@@ -345,6 +349,7 @@ export function WorkExecutorChoice({
 				disabled={!editable || update.isPending || start.isPending}
 				describedBy={assignmentHelp ? assignmentHelpId : undefined}
 				configured={choices}
+				allowTedi={!isCheck}
 				localAppsOptional={!choices}
 			/>
 			{item.disposition === "proposed" &&
@@ -448,17 +453,21 @@ export function WorkExecutorChoice({
 									))}
 								</SelectContent>
 							</Select>
-							<Textarea
-								aria-label="Task instructions"
-								placeholder="What should the app do? How should it check the result?"
-								value={brief}
-								maxLength={10000}
-								onChange={(event) => setBrief(event.target.value)}
-							/>
-							<Text tone="secondary">
-								These instructions replace the task description. Work starts
-								when a connected {computer} is available.
-							</Text>
+							{!isCheck && (
+								<>
+									<Textarea
+										aria-label="Task instructions"
+										placeholder="What should the app do? How should it check the result?"
+										value={brief}
+										maxLength={10000}
+										onChange={(event) => setBrief(event.target.value)}
+									/>
+									<Text tone="secondary">
+										These instructions replace the task description. Work starts
+										when a connected {computer} is available.
+									</Text>
+								</>
+							)}
 							{noComputerNote ??
 								(readiness.data?.ready ? (
 									<Text tone="secondary">Ready to start.</Text>

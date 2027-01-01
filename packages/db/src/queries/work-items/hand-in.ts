@@ -15,6 +15,7 @@ import {
 	CARD_SECRET_MESSAGE,
 } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { getRecordedWorkItemAttempt } from "./attempt-reads";
 import { completeCheckedWork } from "./landed-work-close";
 import { getWorkRunBlockWait, workAccountableHuman } from "./run-block-waits";
 import type { DbQueryClient } from "../../query-client";
@@ -63,6 +64,39 @@ export function isReviewExcludedSession(
 		(!!executor.sessionKey &&
 			m?.reviewExcludedSessionKey === executor.sessionKey)
 	);
+}
+
+/** A cloud tedi keeps its identity across runs and cannot check its own delivery. */
+export async function cloudCheckProblem(
+	db: DbQueryClient,
+	item: Pick<
+		WorkItem,
+		"orgId" | "metadata" | "reviewOfWorkItemId" | "parentWorkItemId"
+	>,
+	executor: { type: string; id: string },
+): Promise<string | undefined> {
+	if (executor.type !== "tedi" || item.metadata?.reviewStep !== "check") return;
+	const parentId = item.reviewOfWorkItemId ?? item.parentWorkItemId;
+	if (!parentId) return;
+	const version = item.metadata?.reviewVersion;
+	const attemptId =
+		typeof version === "string" && version.startsWith("attempt ")
+			? version.slice("attempt ".length)
+			: undefined;
+	const delivery = attemptId
+		? await getRecordedWorkItemAttempt(db, {
+				orgId: item.orgId,
+				workItemId: parentId,
+				attemptId,
+			})
+		: null;
+	const parent = delivery
+		? undefined
+		: await getScopedWorkItem(db, item.orgId, parentId);
+	const maker =
+		delivery ?? (parent ? await latestReviewDelivery(db, parent) : undefined);
+	if (maker?.executorType === "tedi" && maker.executorId === executor.id)
+		return "The tedi that handed in the result cannot check it. Choose an independent agent.";
 }
 
 export function awaitsEscalatedReviewDecision(item: WorkItem) {

@@ -32,6 +32,7 @@ import {
 } from "./planning-approval";
 import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { cloudCheckProblem } from "./hand-in";
 import {
 	assertWorkReviewPolicyChange,
 	normalizeWorkReviewPolicy,
@@ -252,6 +253,10 @@ export async function updateWorkItemSpecification(
 				JSON.stringify(params[field]) === JSON.stringify(prior[field]),
 		);
 	const requestedExecutor = params.executorReference;
+	const cloudCheck =
+		requestedExecutor &&
+		(await cloudCheckProblem(db, prior, requestedExecutor));
+	if (cloudCheck) throw new WorkFactoryError("NOT_READY", cloudCheck);
 	const requestedDispatch =
 		params.laneDispatch ??
 		(requestedExecutor

@@ -50,12 +50,22 @@ export function checkBrief(
 	},
 ) {
 	const round = parent.reviewRound + 1;
+	const engineering =
+		parent.workKind === "coding" ||
+		Boolean(
+			parent.metadata?.shipAndVerify ||
+			params.published ||
+			params.version?.startsWith("commits "),
+		);
 	const lines = [
 		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence, access or time is missing).`,
-		params.waitForDeploy
-			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"}. ${CHECK_DEPLOY_SURFACES} This check then waits, with no runs, until that surface carries the commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
-			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
 	];
+	if (engineering)
+		lines.push(
+			params.waitForDeploy
+				? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"}. ${CHECK_DEPLOY_SURFACES} This check then waits, with no runs, until that surface carries the commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
+				: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
+		);
 	if (params.published)
 		lines.push(`Nobody reviewed this change before it was published. The runner pushed ${params.published.commits.join(", ")}, written by the tedi ${params.published.tedis.join(", ")}, after automatic checks only. You are the first other agent to look at it, so do both:
 - Read the whole diff and compare it with the accepted outcome: what is missing, and what does it change that the Work did not ask for?
@@ -76,7 +86,12 @@ On every round, verify the serving revision contains all delivered commits and e
 		lines.push(
 			`The last verdict (fail) covered version: ${params.priorVersion}. Check only what changed since then: whether the open findings are resolved and whether the change itself broke something. Do not re-check parts that did not change.`,
 		);
-	lines.push(CHECK_FINDING_RULES, CHECK_PLAYBOOK);
+	lines.push(
+		CHECK_FINDING_RULES,
+		engineering
+			? CHECK_PLAYBOOK
+			: "Read the original task, its result, and the evidence and comments attached to it. Use the tools you have access to and record the evidence for your verdict. If you cannot judge, say what is missing.",
+	);
 	// Recorded evidence takes priority over findings already available on the Work.
 	const posted = params.posted ?? [];
 	const sections = [`${lines.join("\n\n")}${params.evidence ?? ""}`];

@@ -475,7 +475,7 @@ describe("decideDelegationDispatch", () => {
 			card: makeCard({ requiresApproval: false }),
 			speaker: { approvalAuthority: false, policyDelegationAuthority: true },
 			gating: { org: { autonomy: { version: 1, maxRisk: "medium" } } },
-			workOrderContent: "Draft the fictional invoice for the sample order",
+			workOrderContent: "Issue the customer invoice for the order",
 		});
 		expect(d).toMatchObject({
 			mode: "needs_approval",
@@ -487,6 +487,11 @@ describe("decideDelegationDispatch", () => {
 
 	it.each([
 		["Verify billing.get_agent_usage for the CTO tedi and report it", "auto"],
+		["Add up the amounts on a fictional invoice", "auto"],
+		["Draft the fictional invoice for the sample order", "auto"],
+		["Summarize the payment terms and list the due dates", "auto"],
+		["Send the customer invoice", "needs_approval"],
+		["Pay the supplier invoice", "needs_approval"],
 		[
 			"Call billing.update_plan to move globex to the team plan",
 			"needs_approval",
@@ -1124,7 +1129,7 @@ describe("organization critical-only delegation autonomy", () => {
 			{
 				...push,
 				speaker: agent,
-				workOrderContent: "Draft the fictional invoice for the sample order",
+				workOrderContent: "Issue the customer invoice for the order",
 			},
 		])
 			expect(decideDelegationDispatch(input)).toMatchObject({

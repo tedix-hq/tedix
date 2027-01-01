@@ -42,7 +42,7 @@ import {
 	WorkFactoryError,
 	type WorkExecutor,
 } from "./factory-state";
-import { isReviewExcludedSession } from "./hand-in";
+import { cloudCheckProblem, isReviewExcludedSession } from "./hand-in";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { placementReleaseStatements } from "./idle-reassignment";
 import { workRunBlockWait } from "./run-block-waits";
@@ -181,6 +181,8 @@ export async function startWorkItemAttempt(
 			"NOT_READY",
 			"The session that handed in the result cannot check it; start a fresh session",
 		);
+	const cloudCheck = await cloudCheckProblem(db, currentWork, params.executor);
+	if (cloudCheck) throw new WorkFactoryError("NOT_READY", cloudCheck);
 	const rootWork = (await workDelegationAncestors(db, currentWork)).at(-1)!;
 	const attemptId = crypto.randomUUID();
 	const releasePlacement =

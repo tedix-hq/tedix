@@ -5,9 +5,17 @@ import type { WorkItem } from "../../schema/work-items";
 type LabelInput = Pick<WorkItem, "title"> &
 	Partial<Pick<WorkItem, "description" | "riskLevel">>;
 
+// Text can ask for a calculation, summary or draft about money without
+// asking the executor to change a financial record or move money.
+const financialChanges = [
+	/\b(?:approve|cancel|change|charge|collect|create|delete|edit|execute|issue|make|post|process|publish|record|reverse|run|schedule|send|submit|update|void)\s+(?:(?:a|an|the|this|that|our|your|their|new|existing|customer|supplier|vendor|outstanding|overdue|recurring|actual|real|live)\s+){0,5}(?:billing|refunds?|payments?|payroll|invoic(?:e|es|ing)|money transfers?|credit cards?)\b/i,
+	/\b(?:pay|refund|reimburse|charge|bill|transfer)\s+(?:(?:a|an|the|this|that|our|your|their|outstanding|overdue|supplier|vendor|customer)\s+){0,4}(?:invoices?|orders?|bills?|fees?|charges?|expenses?|suppliers?|vendors?|customers?|money|funds|\p{Sc}\s*\d[\d,.]*)(?!\w)/iu,
+	/\b(?:billing|refunds?|payments?|payroll|invoices?|invoicing)\.[\w.-]+\b/i,
+];
+
 const highRiskScope = [
 	/\b(?:sign[- ]?in|log[- ]?in|authentication|authorization|permissions?|access[- ]control|access grants?|role grants?)\b/i,
-	/\b(?:billing|refunds?|payments?|payroll|invoic(?:e|es|ing)|money transfers?)\b/i,
+	...financialChanges,
 	/\b(?:destructive (?:data |database )?migrations?|(?:drop|delete|purge|overwrite) (?:the )?(?:existing |production |live )?(?:tables?|data(?:bases?)?|records?|columns?))\b/i,
 	/\b(?:outbound (?:communications?|messages?|e-?mail)|(?:send|publish) (?:an? |the )?(?:customer |external |public |outbound )?(?:e-?mails?|messages? to (?:customers?|external recipients?)|public announcements?))\b/i,
 	/\b(?:production|live) (?:security polic(?:y|ies)|firewall rules?|network access rules?|content security policy|CSP)\b/i,
@@ -54,9 +62,10 @@ export function workAcceptanceLabels(
 			.join(" "),
 	);
 	const high =
-		/\b(?:production|live)\s+(?:data|database|records|credentials|customers?|migration|deployment|system)\b|\b(?:deploy(?:ed|ing|ments?|s)?|roll\s*back|refunds?|payments?|billing|payroll|permissions?|credentials?|access\s+(?:rules|control|grants?))\b/i.test(
+		/\b(?:production|live)\s+(?:data|database|records|credentials|customers?|migration|deployment|system)\b|\b(?:deploy(?:ed|ing|ments?|s)?|roll\s*back|permissions?|credentials?|access\s+(?:rules|control|grants?))\b/i.test(
 			scope,
 		) ||
+		financialChanges.some((signal) => signal.test(scope)) ||
 		item.riskLevel === "high" ||
 		item.riskLevel === "critical";
 	const readOnly =
