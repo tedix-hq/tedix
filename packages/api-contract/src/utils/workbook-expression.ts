@@ -39,6 +39,7 @@ export function parseWorkbookExpression(
 		args: string[],
 		branchFormats: ReadonlyMap<string, FormulaValueFormat | undefined>,
 	) => boolean,
+	sumVisible: (references: string[], ignoreManual: boolean) => unknown,
 ): { value: unknown; valueFormat: FormulaValueFormat | undefined } {
 	let variable = 0;
 	// The format of the expression evaluated last.
@@ -78,15 +79,16 @@ export function parseWorkbookExpression(
 				rewritten += source[i++];
 				continue;
 			}
+			const name = call[1]!.toUpperCase();
 			if (
+				!(name === "SUBTOTAL") &&
 				!WORKBOOK_LAZY_FUNCTIONS.some((name) => name === call[1]!.toUpperCase())
 			) {
 				rewritten += call[0];
 				i += call[0].length;
 				continue;
 			}
-			const name = call[1]!.toUpperCase(),
-				args: string[] = [];
+			const args: string[] = [];
 			let depth = 1,
 				quoted = false,
 				start = i + call[0].length,
@@ -112,7 +114,24 @@ export function parseWorkbookExpression(
 			const arg = (index: number) => evaluate(args[index] ?? "FALSE");
 			const first = arg(0);
 			let value: unknown;
-			if (name === "IFERROR" || name === "IFNA")
+			if (name === "SUBTOTAL") {
+				if (first instanceof Error) value = first;
+				else {
+					const code = Number(first);
+					if (code === 9 || code === 109)
+						value = sumVisible(args.slice(1), code === 109);
+					else {
+						// Keep the parser's existing behavior for the other function codes.
+						const variables = args.map((_, index) => {
+							const key = `TEDIX_ARG_${variable++}`;
+							parser.setVariable(key, index === 0 ? first : arg(index));
+							return key;
+						});
+						const result = parser.parse(`SUBTOTAL(${variables.join(",")})`);
+						value = result.error ? new Error(result.error) : result.result;
+					}
+				}
+			} else if (name === "IFERROR" || name === "IFNA")
 				value =
 					first instanceof Error &&
 					(name === "IFERROR" || first.message === "#N/A")
@@ -167,7 +186,9 @@ export function parseWorkbookExpression(
 			// A call that returns one of its arguments evaluates that one last.
 			branchFormats.set(
 				key,
-				name === "ERRORTYPE" || name.startsWith("IS") ? undefined : valueFormat,
+				name === "ERRORTYPE" || name.startsWith("IS") || name === "SUBTOTAL"
+					? undefined
+					: valueFormat,
 			);
 			rewritten += key;
 			i = end;

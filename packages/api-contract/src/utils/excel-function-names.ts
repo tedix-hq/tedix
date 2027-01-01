@@ -2,7 +2,7 @@
 const QUOTED = String.raw`"(?:[^"]|"")*(?:"|$)|'(?:[^']|'')+'`;
 const PREFIXED = new RegExp(`${QUOTED}|(?:_xlfn\\.|_xlws\\.)+`, "gi");
 const CALL = new RegExp(
-	`${QUOTED}|(?<![\\p{L}\\p{N}_.])[A-Z][A-Z0-9.]*(?=\\()`,
+	`${QUOTED}|(?<![\\p{L}\\p{N}_.])[A-Z][A-Z0-9.]*(?=\\s*\\()`,
 	"giu",
 );
 

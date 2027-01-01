@@ -31,6 +31,7 @@ export interface SyncContext {
 		| "tabBounds"
 		| "formulaDirty"
 		| "copied"
+		| "hiddenRows"
 		| "lit"
 		| "offering"
 		| "tabsShown"

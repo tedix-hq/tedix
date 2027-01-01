@@ -1,4 +1,5 @@
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
+import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
 import { germanCopy } from "@/shared/os-copy-de";
 import { cellLabel } from "../lib/sheet-grid";
 import {
@@ -133,6 +134,16 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			const content = await s.evaluate(structuredClone(state.draft));
 			if (version !== s.generation || state.destroyed) return;
 			adopt(content);
+			if (sheet().filter) {
+				const hiddenRows = invisibleRows(sheet());
+				if (
+					hiddenRows.size !== state.hiddenRows.size ||
+					[...hiddenRows].some((row) => !state.hiddenRows.has(row))
+				) {
+					syncGrid();
+					return;
+				}
+			}
 			paintWindow();
 			syncChrome();
 			renderCharts();

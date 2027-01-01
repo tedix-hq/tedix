@@ -37,6 +37,7 @@ async function editor({
 	personalLocale,
 	workbookLocale,
 	rows,
+	prepareSheet,
 }: {
 	readOnly?: boolean;
 	withChart?: boolean;
@@ -44,6 +45,7 @@ async function editor({
 	personalLocale?: string;
 	workbookLocale?: string;
 	rows?: Sheet["rows"];
+	prepareSheet?: (sheet: OsWorkbookSheet) => void;
 } = {}) {
 	document.body.innerHTML = '<div id="app"></div>';
 	const calculate = (
@@ -79,6 +81,7 @@ async function editor({
 			id: "archive",
 			name: "Archive",
 		});
+		prepareSheet?.(sheet);
 	}
 	let revision = 1,
 		outputId = "output",
@@ -724,6 +727,63 @@ describe("Portable Sheet grid", () => {
 		expect(
 			rows.slice(1, 5).flatMap((row) => row.slice(2).filter(Boolean)),
 		).toEqual([]);
+	});
+
+	it("pastes into visible rows and downloads the same subtotals shown on opening a saved filter", async () => {
+		const app = await editor({
+			rows: [
+				["Supplier", "Amount", "Subtotal"],
+				["Keep", 1],
+				["Hide", 20],
+				["Keep", 3],
+				["Hide", 40],
+				["Keep", 5],
+				["Total", "=SUBTOTAL(9,B2:B6)", "=SUBTOTAL(109,B2:B6)"],
+			],
+			prepareSheet(sheet) {
+				sheet.filter = {
+					row: 0,
+					endRow: 5,
+					columns: [0, 1, 2],
+					criteria: { "0": ["s:Keep"] },
+					rowOrder: [1, 2, 3, 4, 5],
+					sort: null,
+				};
+			},
+		});
+		expect(app.saved().workbook.sheets[0]?.rows[6]?.[1]?.value).toBe(69);
+		expect(display("B7")).toBe("9");
+		expect(display("C7")).toBe("9");
+		click("#download");
+		click('[data-action="csv"]');
+		await vi.waitFor(() =>
+			expect(q<HTMLDialogElement>("#csv-dialog").open).toBe(true),
+		);
+		q<HTMLDialogElement>("#csv-dialog").close("visible");
+		await vi.waitFor(() =>
+			expect(app.call).toHaveBeenCalledWith(
+				"app.download",
+				expect.objectContaining({
+					text: expect.stringContaining(
+						"Keep,1,\r\nKeep,3,\r\nKeep,5,\r\nTotal,9,9",
+					),
+				}),
+			),
+		);
+
+		select("B2");
+		clipboard("paste", "10\n30\n50");
+		await saved();
+		const inputs = app.saved().workbook.sheets[0]!.rows.slice(1, 6);
+		expect(inputs.map((row) => row[1]?.input)).toEqual([
+			"10",
+			"20",
+			"30",
+			"40",
+			"50",
+		]);
+		expect(display("B7")).toBe("90");
+		expect(display("C7")).toBe("90");
 	});
 
 	it.each([

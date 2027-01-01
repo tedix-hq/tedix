@@ -666,6 +666,61 @@ describe("xlsx export", () => {
 		});
 	});
 
+	it("exports the same filtered subtotals as the workbook, even from an old cache", async () => {
+		const workbook = workbookFromProjection({
+			kind: "sheet",
+			columns: ["Supplier", "Amount", "Visible subtotal"],
+			rows: [
+				["Supplier", "Amount"],
+				["Alder", 12],
+				['=IF(B3>20,"Other","Alder")', 25],
+				["Alder", 7],
+				["Totals", "=SUBTOTAL(9,B2:B4)", "=SUBTOTAL(109,B2:B4)"],
+			],
+		});
+		const sheet = workbook.sheets[0]!;
+		sheet.rows[4]![1]!.value = 44;
+		sheet.rows[4]![2]!.value = 44;
+		sheet.hiddenRows = [3];
+		sheet.filter = {
+			row: 0,
+			endRow: 3,
+			columns: [0, 1],
+			criteria: { "0": ["s:Alder"] },
+			rowOrder: [1, 2, 3],
+			sort: null,
+		};
+		const calculated = evaluateWorkbook(workbook);
+		expect(calculated.sheets[0]?.rows[4]?.map((cell) => cell?.value)).toEqual([
+			"Totals",
+			19,
+			12,
+		]);
+		const content = projectWorkbook(workbook);
+		const csv = await buildOsSheetCsv(content);
+		expect(new TextDecoder().decode(csv.bytes)).toContain(
+			"Alder,12,\r\nTotals,19,12",
+		);
+		const parts = unzipSync(
+			await buildOsOutputOfficeExport("xlsx", content, "Suppliers"),
+		);
+		const xml = readPart(parts, "xl/worksheets/sheet1.xml").worksheet;
+		expect(xml.sheetPr).toMatchObject({ "@filterMode": "1" });
+		expect(xml.autoFilter).toMatchObject({
+			"@ref": "A2:B5",
+			filterColumn: { filters: { filter: { "@val": "Alder" } } },
+		});
+		expect(
+			xml.sheetData.row
+				.filter((row: XmlNode) => row["@hidden"] === "1")
+				.map((row: XmlNode) => row["@r"]),
+		).toEqual(["4", "5"]);
+		expect(xml.sheetData.row.at(-1)?.c.slice(1)).toMatchObject([
+			{ f: "SUBTOTAL(9,B3:B5)", v: "19" },
+			{ f: "SUBTOTAL(109,B3:B5)", v: "12" },
+		]);
+	});
+
 	it("keeps Excel fonts and cell edges through copy and download, and reports unsupported styles", async () => {
 		const source = zipSync({
 			"xl/workbook.xml": strToU8(

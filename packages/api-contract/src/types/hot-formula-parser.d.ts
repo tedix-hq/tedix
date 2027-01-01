@@ -29,6 +29,10 @@ declare module "hot-formula-parser" {
 		): void;
 		setVariable(name: string, value: unknown): void;
 		on(
+			event: "callVariable",
+			listener: (name: string, done: (value: unknown) => void) => void,
+		): void;
+		on(
 			event: "callCellValue",
 			listener: (
 				coordinate: FormulaCoordinate,

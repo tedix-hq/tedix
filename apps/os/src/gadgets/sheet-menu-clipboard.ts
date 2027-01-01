@@ -25,15 +25,28 @@ export function bindSheetClipboard(ctx: MenusContext) {
 		ctx.commitCell();
 		const cells = parseClipboardTable(value),
 			{ rowStart, columnStart } = bounds(),
-			origin = { row: rowStart, column: columnStart },
 			internal = state.copied?.data.tsv === value ? state.copied : undefined;
 		const width = Math.max(...cells.map((row) => row.length));
+		const rows: number[] = [];
+		for (
+			let row = rowStart;
+			row < MAX_ROWS && rows.length < cells.length;
+			row++
+		)
+			if (!state.hiddenRows.has(row)) rows.push(row);
 		if (
-			origin.row + cells.length > MAX_ROWS ||
-			origin.column + width > MAX_COLUMNS
+			rowStart + cells.length > MAX_ROWS ||
+			columnStart + width > MAX_COLUMNS
 		) {
 			ctx.note(
 				`Paste exceeds the ${bridge.format.count(MAX_ROWS)} row × ${bridge.format.count(MAX_COLUMNS)} column sheet limit.`,
+				true,
+			);
+			return;
+		}
+		if (rows.length < cells.length) {
+			ctx.note(
+				"There aren’t enough visible rows to paste. Show more rows and try again.",
 				true,
 			);
 			return;
@@ -43,15 +56,15 @@ export function bindSheetClipboard(ctx: MenusContext) {
 			return;
 		}
 		ctx.edit(() => {
-			for (let row = 0; row < cells.length; row++)
-				for (let col = 0; col < cells[row]!.length; col++) {
+			for (const [row, cellsInRow] of cells.entries())
+				for (const [col, input] of cellsInRow.entries()) {
 					const source = internal?.data.cells[row]?.[col];
-					const at = [origin.row + row, origin.column + col] as const;
+					const at = [rows[row]!, columnStart + col] as const;
 					const typed =
 						source || choicesAt(sheet(), ...at)
 							? undefined
 							: typedCell(
-									cells[row]![col]!,
+									input,
 									sheet().rows[at[0]]?.[at[1]]?.format,
 									state.numberContext,
 								);
@@ -62,20 +75,20 @@ export function bindSheetClipboard(ctx: MenusContext) {
 								? source.input
 								: offsetFormula(
 										source.input,
-										origin.row + row - internal!.data.rows[row]!,
-										origin.column - internal!.column,
+										at[0] - internal!.data.rows[row]!,
+										columnStart - internal!.column,
 									)
-							: (typed?.input ?? cells[row]![col]!),
+							: (typed?.input ?? input),
 						source ? source.format : typed?.format,
 					);
 					if (source && !source.format)
-						delete sheet().rows[origin.row + row]![origin.column + col]!.format;
+						delete sheet().rows[at[0]]![at[1]]!.format;
 				}
 			state.selection = {
-				anchor: { ...origin },
+				anchor: { row: rows[0]!, column: columnStart },
 				focus: {
-					row: origin.row + cells.length - 1,
-					column: origin.column + width - 1,
+					row: rows.at(-1)!,
+					column: columnStart + width - 1,
 				},
 			};
 		});

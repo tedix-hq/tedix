@@ -40,15 +40,19 @@ export function hiddenFilterRows(
 	tokenAt: (row: number, column: number) => string,
 ): Set<number> {
 	const hidden = new Set<number>();
-	const rules = Object.entries(filter.criteria)
-		.filter(([, tokens]) => tokens.length)
-		.map(([column, tokens]) => [Number(column), new Set(tokens)] as const);
+	const rules = valueRules(filter);
 	if (!rules.length) return hidden;
 	for (let row = filter.row + 1; row <= filterEnd(rowCount, filter); row++) {
 		if (rules.some(([column, tokens]) => !tokens.has(tokenAt(row, column))))
 			hidden.add(row);
 	}
 	return hidden;
+}
+
+function valueRules(filter: SheetFilter) {
+	return Object.entries(filter.criteria)
+		.filter(([, tokens]) => tokens.length)
+		.map(([column, tokens]) => [Number(column), new Set(tokens)] as const);
 }
 
 type Cell = OsWorkbookSheet["rows"][number][number] | undefined;
@@ -83,47 +87,69 @@ function filterAmount(cell: Cell, blank: number): number {
 
 type FilterSheet = Pick<OsWorkbookSheet, "rows"> & DateValidationSheet;
 
-export function filteredRows(
+export function rowIsFiltered(
 	sheet: FilterSheet,
+	cellAt: (row: number, column: number) => Cell,
 	onUnknown?: (row: number) => void,
-): Set<number> {
+) {
 	const { filter, rows } = sheet;
-	if (!filter) return new Set();
-	const hidden = hiddenFilterRows(filter, rows.length, (row, column) =>
-		filterToken(rows[row]?.[column]),
+	if (!filter) return () => false;
+	const lastRow = filterEnd(rows.length, filter);
+	const values = valueRules(filter);
+	const conditions = Object.entries(filter.conditions ?? {}).map(
+		([column, rule]) => ({
+			column: Number(column),
+			rule,
+			cutoff:
+				rule.kind === "dateBefore"
+					? workbookDateInputSerial(rule.day, { numberFormat: "date" })
+					: undefined,
+		}),
 	);
-	for (const [key, rule] of Object.entries(filter.conditions ?? {})) {
-		const column = Number(key);
-		const cutoff =
-			rule.kind === "dateBefore"
-				? workbookDateInputSerial(rule.day, { numberFormat: "date" })
-				: undefined;
-		for (
-			let row = filter.row + 1;
-			row <= filterEnd(rows.length, filter);
-			row++
-		) {
-			const cell = rows[row]?.[column];
+	return (row: number) => {
+		if (row <= filter.row || row > lastRow) return false;
+		let hidden = values.some(
+			([column, tokens]) => !tokens.has(filterToken(cellAt(row, column))),
+		);
+		for (const { column, rule, cutoff } of conditions) {
+			const cell = cellAt(row, column);
 			if (rule.kind === "openBalance") {
 				const paid =
 					rule.paidColumn === undefined
 						? 0
-						: filterAmount(rows[row]?.[rule.paidColumn], 0);
+						: filterAmount(cellAt(row, rule.paidColumn), 0);
 				const amount = filterAmount(cell, NaN);
 				if (!Number.isFinite(amount) || !Number.isFinite(paid))
 					onUnknown?.(row);
-				if (!(amount > paid)) hidden.add(row);
+				if (!(amount > paid)) hidden = true;
 			} else {
 				const day = filterDateDay(
 					cell,
 					checkColumnDate(sheet, row, column, cell),
 				);
 				if (day !== undefined && cutoff !== undefined && day >= cutoff)
-					hidden.add(row);
+					hidden = true;
 				if (day === undefined) onUnknown?.(row);
 			}
 		}
-	}
+		return hidden;
+	};
+}
+
+export function filteredRows(
+	sheet: FilterSheet,
+	onUnknown?: (row: number) => void,
+): Set<number> {
+	const hidden = new Set<number>();
+	const { filter, rows } = sheet;
+	if (!filter) return hidden;
+	const isFiltered = rowIsFiltered(
+		sheet,
+		(row, column) => rows[row]?.[column],
+		onUnknown,
+	);
+	for (let row = filter.row + 1; row <= filterEnd(rows.length, filter); row++)
+		if (isFiltered(row)) hidden.add(row);
 	return hidden;
 }
 

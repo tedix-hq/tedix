@@ -17,11 +17,7 @@ import {
 	workbookDateInputSerial,
 	workbookDurationInputSerial,
 } from "./workbook-number-format";
-import {
-	type OsWorkbookCellRange,
-	parseWorkbookRange,
-	refreshOsWorkbookPivots,
-} from "./os-workbook-pivot";
+import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
 import {
 	registerWorkbookFunctions,
 	workbookSumNumber,
@@ -29,6 +25,8 @@ import {
 import { isWorkbookLinkFormula, validWorkbookLink } from "./workbook-links";
 import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
+import { calledFunctions } from "./excel-function-names";
+import { rowIsFiltered } from "./workbook-filter";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import {
 	isFormulaCell,
@@ -119,7 +117,21 @@ function rangeValue(
 }
 
 const FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE =
-	/("(?:[^"]|"")*(?:"|$))|(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_ ]*))!\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?/g;
+	/("(?:[^"]|"")*(?:"|$))|(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_ ]*))!(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)/gi;
+
+type Reference = {
+	sheet: OsWorkbookSheet | null;
+	range: ReturnType<typeof formulaRange>;
+	single: boolean;
+};
+
+function hasSubtotal(cell: OsWorkbookCell): boolean {
+	return (
+		isFormulaCell(cell) &&
+		/\bSUBTOTAL\s*\(/i.test(cell.input) &&
+		calledFunctions(cell.input).includes("SUBTOTAL")
+	);
+}
 
 function columnIndex(label: string): number {
 	let result = 0;
@@ -127,6 +139,25 @@ function columnIndex(label: string): number {
 		result = result * 26 + (character.charCodeAt(0) - 64);
 	}
 	return result - 1;
+}
+
+// Excel references can extend past Tedix's grid. The range readers clip them
+// to the used rows and columns before iterating.
+function formulaRange(address: string) {
+	const match = /^\$?([A-Z]+)\$?([1-9]\d*)(?::\$?([A-Z]+)\$?([1-9]\d*))?$/.exec(
+		address.toUpperCase(),
+	);
+	if (!match) return null;
+	const firstColumn = columnIndex(match[1]!);
+	const firstRow = Number(match[2]) - 1;
+	const lastColumn = match[3] ? columnIndex(match[3]) : firstColumn;
+	const lastRow = match[4] ? Number(match[4]) - 1 : firstRow;
+	return {
+		rowStart: Math.min(firstRow, lastRow),
+		rowEnd: Math.max(firstRow, lastRow),
+		columnStart: Math.min(firstColumn, lastColumn),
+		columnEnd: Math.max(firstColumn, lastColumn),
+	};
 }
 
 /**
@@ -142,6 +173,10 @@ function evaluateWorkbookPass(
 	const destinations = new Map<string, string>();
 	const inferredFormats = new Map<string, FormulaValueFormat>();
 	const evaluating = new Set<string>();
+	const filters = new Map<string, (row: number) => boolean>();
+	const manualRows = new Map(
+		workbook.sheets.map((sheet) => [sheet.id, new Set(sheet.hiddenRows)]),
+	);
 	// The parser knows no circular error and turns it into a general one.
 	let circular = 0;
 
@@ -158,6 +193,56 @@ function evaluateWorkbookPass(
 		return format === "date" || format === "datetime" || format === "duration"
 			? format
 			: undefined;
+	};
+
+	const displayedValue = (
+		sheet: OsWorkbookSheet,
+		cell: OsWorkbookCell,
+		row: number,
+		column: number,
+	) =>
+		isFormulaCell(cell)
+			? evaluateCell(sheet, row, column)
+			: choicesAt(sheet, row, column)?.includes(cell.input)
+				? cell.input
+				: literalCellValue(cell);
+	const computedFormat = (
+		sheet: OsWorkbookSheet,
+		cell: OsWorkbookCell,
+		row: number,
+		column: number,
+		value: FormulaValue,
+	) =>
+		typeof value === "number" &&
+		isFormulaCell(cell) &&
+		(cell.format?.numberFormat ?? "automatic") === "automatic"
+			? formatAt(sheet, row, column)
+			: undefined;
+
+	const isFiltered = (sheet: OsWorkbookSheet, row: number): boolean => {
+		let filter = filters.get(sheet.id);
+		if (!filter) {
+			const results = new Map<number, boolean>();
+			const matches = rowIsFiltered(sheet, (r, c) => {
+				const cell = cellAt(sheet, r, c);
+				if (!cell) return cell;
+				const value = displayedValue(sheet, cell, r, c);
+				return {
+					...cell,
+					value: scalarResult(value),
+					valueFormat: computedFormat(sheet, cell, r, c, value),
+				};
+			});
+			filter = (index) => {
+				const found = results.get(index);
+				if (found !== undefined) return found;
+				const hidden = matches(index);
+				results.set(index, hidden);
+				return hidden;
+			};
+			filters.set(sheet.id, filter);
+		}
+		return filter(row);
 	};
 
 	const evaluateCell = (
@@ -226,11 +311,29 @@ function evaluateWorkbookPass(
 			);
 		});
 
-		const crossSheetReferences = new Map<
-			string,
-			{ sheet: OsWorkbookSheet; range: OsWorkbookCellRange }
-		>();
-		let variableIndex = 0;
+		const references = new Map<string, Reference>();
+		parser.on("callVariable", (name, done) => {
+			const reference = references.get(name);
+			if (!reference) return;
+			const { sheet: target, range, single } = reference;
+			if (!target || !range) {
+				done(new Error("#REF!"));
+				return;
+			}
+			const { rowStart, columnStart, rowEnd, columnEnd } = range;
+			done(
+				single
+					? evaluateCell(target, rowStart, columnStart)
+					: rangeValue(
+							target,
+							rowStart,
+							columnStart,
+							rowEnd,
+							columnEnd,
+							evaluateCell,
+						),
+			);
+		});
 		const expression = input
 			.slice(1)
 			.replace(
@@ -240,70 +343,30 @@ function evaluateWorkbookPass(
 					text: string | undefined,
 					quotedName: string | undefined,
 					plainName: string | undefined,
-					startColumn: string,
-					startRow: string,
-					endColumn: string | undefined,
-					endRow: string | undefined,
+					address: string,
 				) => {
 					if (text !== undefined) return match;
-					const target = sheetByName(
-						workbook,
-						quotedName?.replaceAll("''", "'") ?? plainName ?? "",
-					);
-					const firstRow = Number(startRow) - 1;
-					const firstColumn = columnIndex(startColumn);
-					const isRange = endColumn !== undefined && endRow !== undefined;
-					const lastRow = isRange ? Number(endRow) - 1 : firstRow;
-					const lastColumn = isRange ? columnIndex(endColumn) : firstColumn;
-					const variable = `TEDIX_REFERENCE_${variableIndex++}`;
-					if (target)
-						crossSheetReferences.set(variable, {
-							sheet: target,
-							range: {
-								rowStart: firstRow,
-								columnStart: firstColumn,
-								rowEnd: lastRow,
-								columnEnd: lastColumn,
-							},
-						});
-					if (!isRange) {
-						parser.setVariable(
-							variable,
-							target
-								? evaluateCell(target, firstRow, firstColumn)
-								: new Error("#REF!"),
-						);
-						return variable;
-					}
-					parser.setVariable(
-						variable,
-						target
-							? rangeValue(
-									target,
-									firstRow,
-									firstColumn,
-									lastRow,
-									lastColumn,
-									evaluateCell,
-								)
-							: [],
-					);
+					const variable = `TEDIX_REFERENCE_${references.size}`;
+					references.set(variable, {
+						sheet: sheetByName(
+							workbook,
+							quotedName?.replaceAll("''", "'") ?? plainName ?? "",
+						),
+						range: formulaRange(address),
+						single: !address.includes(":"),
+					});
 					return variable;
 				},
 			);
-		const reference = (name: string) => {
-			const crossSheet = crossSheetReferences.get(name);
-			if (crossSheet) return crossSheet;
-			const range = parseWorkbookRange(name);
-			return range ? { sheet, range } : undefined;
-		};
+		const reference = (name: string) =>
+			references.get(name) ?? { sheet, range: formulaRange(name) };
 		const before = circular;
 		const { value: result, valueFormat } = parseWorkbookExpression(
 			parser,
 			expression,
 			(name) => {
 				const source = reference(name);
-				if (source)
+				if (source.sheet && source.range)
 					return formatAt(
 						source.sheet,
 						source.range.rowStart,
@@ -320,7 +383,7 @@ function evaluateWorkbookPass(
 					}
 					const source = reference(name);
 					// Other expressions may produce a plain number. Keep their sum numeric.
-					if (!source) return false;
+					if (!source.sheet || !source.range) return false;
 					const { sheet: target, range } = source;
 					for (
 						let row = range.rowStart;
@@ -340,6 +403,51 @@ function evaluateWorkbookPass(
 					}
 				}
 				return hasDuration;
+			},
+			(args, ignoreManual) => {
+				if (!args.length) return new Error("#VALUE!");
+				let sum = 0;
+				for (const arg of args) {
+					const address = arg.trim();
+					const crossSheet = references.get(address);
+					const target = crossSheet ? crossSheet.sheet : sheet;
+					const range = crossSheet ? crossSheet.range : formulaRange(address);
+					if (!target || !range)
+						return new Error(
+							!target || address === "#REF!" ? "#REF!" : "#VALUE!",
+						);
+					const lastRow = Math.min(range.rowEnd, target.rows.length - 1);
+					for (let row = range.rowStart; row <= lastRow; row++) {
+						if (
+							(ignoreManual && manualRows.get(target.id)?.has(row)) ||
+							isFiltered(target, row)
+						)
+							continue;
+						const lastColumn = Math.min(
+							range.columnEnd,
+							target.columns.length - 1,
+						);
+						for (
+							let column = range.columnStart;
+							column <= lastColumn;
+							column++
+						) {
+							const source = cellAt(target, row, column);
+							if (!source) continue;
+							if (
+								target === sheet &&
+								row === rowIndex &&
+								column === columnIndex_
+							)
+								return new Error("#CYCLE!");
+							if (hasSubtotal(source)) continue;
+							const value = displayedValue(target, source, row, column);
+							if (value instanceof Error) return value;
+							if (typeof value === "number") sum += value;
+						}
+					}
+				}
+				return sum;
 			},
 		);
 		const parsed =
@@ -398,13 +506,13 @@ function evaluateWorkbookPass(
 							linkFormula && !(value instanceof Error)
 								? destinations.get(`${sheet.id}:${rowIndex}:${columnIndex_}`)
 								: undefined;
-						const inferred = formatAt(sheet, rowIndex, columnIndex_);
-						const valueFormat =
-							typeof value === "number" &&
-							isFormulaCell(cell) &&
-							(cell.format?.numberFormat ?? "automatic") === "automatic"
-								? inferred
-								: undefined;
+						const valueFormat = computedFormat(
+							sheet,
+							cell,
+							rowIndex,
+							columnIndex_,
+							value,
+						);
 						return {
 							...cell,
 							value: scalarResult(value),
@@ -442,11 +550,7 @@ function evaluateWorkbookPass(
 							? current
 							: withValue(result);
 					}
-					const value = isFormulaCell(current)
-						? evaluateCell(sheet, rowIndex, columnIndex_)
-						: choicesAt(sheet, rowIndex, columnIndex_)?.includes(current.input)
-							? current.input
-							: literalCellValue(current);
+					const value = displayedValue(sheet, current, rowIndex, columnIndex_);
 					return withValue(value);
 				}),
 			),
@@ -455,10 +559,17 @@ function evaluateWorkbookPass(
 }
 
 /**
- * Refresh caches saved before typed durations, TEXT, and conditional date formats
- * were calculated as they are today.
+ * Refresh caches saved before subtotal, duration, text and date calculations
+ * used their current rules.
  */
 export function refreshWorkbookDisplayCaches(workbook: OsWorkbook): OsWorkbook {
+	// A saved subtotal (or a formula using it) may predate filter-aware sums.
+	if (
+		workbook.sheets.some((sheet) =>
+			sheet.rows.some((row) => row.some((cell) => cell && hasSubtotal(cell))),
+		)
+	)
+		return evaluateWorkbook(workbook);
 	return evaluateWorkbookPass(workbook, true);
 }
 
