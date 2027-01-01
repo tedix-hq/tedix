@@ -909,7 +909,20 @@ func stillInFront(_ r: Request) -> String? {
                   let rect = CGRect(dictionaryRepresentation: box as CFDictionary) else { return false }
             return rect.contains(pt)
         }
-        return hit?[kCGWindowNumber as String] as? UInt32 == window
+        if hit?[kCGWindowNumber as String] as? UInt32 == window { return true }
+        // The app's own menu bar and its open menus are not document windows.
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]] ?? []
+        let menu = all.contains { entry in
+            guard (entry[kCGWindowLayer as String] as? Int ?? 0) > 0,
+                  entry[kCGWindowOwnerPID as String] as? Int32 == r.pid,
+                  let box = entry[kCGWindowBounds as String] as? [String:Any],
+                  let rect = CGRect(dictionaryRepresentation: box as CFDictionary) else { return false }
+            return rect.contains(pt)
+        }
+        if menu { return true }
+        let screen = NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == r.display }
+        let bar = screen.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 0
+        return hit == nil && pt.y - display.minY < bar
     }
     if !usesKeys(r) {
         guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { return "Outside approved window" }
