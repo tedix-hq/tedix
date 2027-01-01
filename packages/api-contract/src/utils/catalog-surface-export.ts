@@ -102,10 +102,13 @@ function inWindow(rows: Row[], dateColumn: string | undefined, filter: any): Row
 	const day = 86_400_000;
 	const now = new Date();
 	const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-	const back: Record<string, number> = { "7d": 6, this_week: 6, "30d": 29, this_month: 29, "90d": 89 };
+	const back: Record<string, number> = { "7d": 6, this_week: 6, "30d": 29, "90d": 89 };
 	let min: number | null = preset in back ? today - back[preset]! * day : null;
 	let max: number | null = null;
-	if (preset === "range") {
+	if (preset === "this_month") {
+		min = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+		max = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - 1;
+	} else if (preset === "range") {
 		min = f.from ? dayOf(f.from) : null;
 		const to = f.to ? dayOf(f.to) : null;
 		max = to === null ? null : to + day - 1;

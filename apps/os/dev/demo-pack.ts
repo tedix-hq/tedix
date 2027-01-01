@@ -1488,7 +1488,7 @@ export function applyDemoPack(
 	});
 
 	// Feed and Deck, installed where the Work apps live.
-	const gadgetTemplate = list(state, "gadgets")[0]!;
+	const gadgetTemplate = { ...list(state, "gadgets")[0]!, description: null };
 	const gadgetRevisionTemplate = list(state, "gadgetRevisions")[0]!;
 	state.gadgets = [];
 	state.gadgetRevisions = [];

@@ -48,7 +48,10 @@ export function filterRowsByDateWindow(
 
 	if (preset === "7d" || preset === "this_week") {
 		minMs = utcMidnight - 6 * dayMs;
-	} else if (preset === "30d" || preset === "this_month") {
+	} else if (preset === "this_month") {
+		minMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+		maxMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) - 1;
+	} else if (preset === "30d") {
 		minMs = utcMidnight - 29 * dayMs;
 	} else if (preset === "90d") {
 		minMs = utcMidnight - 89 * dayMs;
