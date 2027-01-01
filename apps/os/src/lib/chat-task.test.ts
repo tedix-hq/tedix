@@ -6,8 +6,8 @@ const chat = ["Give me the March costs for Northwind Oy: 4 120 € in total."];
 describe("a chat saved as a repeatable task", () => {
 	it("marks the chat's names, numbers and phrases in the shared text", () => {
 		const marked = copiedFromChat(
-			"1. Give me the costs.\n2. Compare Northwind with March.",
-			chat,
+			"1. Give me the costs.\n2. Compare Northwind with March. Keep A.",
+			[...chat, "Put it in column A."],
 		)
 			.filter((part) => part.copied)
 			.map((part) => part.text);

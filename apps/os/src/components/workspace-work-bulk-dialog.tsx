@@ -57,6 +57,14 @@ const ACTIONS: {
 	{ value: "project", label: "Move to project", name: "Project" },
 	{ value: "group", label: "Move to work group", name: "Work group" },
 ];
+const NEEDED: Record<BulkAction, string> = {
+	project: "a destination project",
+	owner: "a new owner",
+	due: "a new due date",
+	priority: "a new priority",
+	size: "a new size label",
+	group: "a destination work group",
+};
 const PRIORITIES = ["urgent", "high", "normal", "low"].map((value) => ({
 	value,
 	label: label(value),
@@ -529,7 +537,9 @@ export function WorkspaceWorkBulkDialog({
 							</Text>
 						) : null}
 						<Text role="label" aria-live="polite">
-							{changing.length} of {tasks(items.length)} will change
+							{destination
+								? `${changing.length} of ${tasks(items.length)} will change`
+								: `Choose ${NEEDED[action]} to see what will change`}
 							{unchanged ? ` · ${unchanged} already set` : ""}
 							{skipped.length ? ` · ${skipped.length} skipped` : ""}
 						</Text>
@@ -566,7 +576,7 @@ export function WorkspaceWorkBulkDialog({
 								Cancel
 							</Button>
 							<Button type="submit" disabled={!ready}>
-								Change {tasks(changing.length)}
+								Change {tasks(destination ? changing.length : items.length)}
 							</Button>
 						</DialogFooter>
 					</form>

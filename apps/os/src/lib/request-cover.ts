@@ -1,9 +1,24 @@
 import type { RequestCover } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { formatDateTime } from "@/lib/time";
 
-/** The last day of a cover, which ends at the following midnight. */
-export const coverThrough = (until: string) =>
-	formatDateTime(Date.parse(until) - 1, { day: "numeric", month: "long" });
+const HALF_DAY_MS = 12 * 3_600_000;
+
+const day = (at: number) =>
+	formatDateTime(at, { day: "numeric", month: "long" });
+
+/**
+ * An instant on the last day a cover really covers. A cover ends at a midnight,
+ * which in another time zone can fall an hour into the next day; that sliver
+ * does not count. A cover ending today still reads as today.
+ */
+export function coverLastInstant(until: string, now = Date.now()) {
+	const end = Date.parse(until);
+	return Math.min(Math.max(end - HALF_DAY_MS, now), end - 1);
+}
+
+export const coverThrough = (until: string) => day(coverLastInstant(until));
+
+export const coverFrom = (from: string) => day(Date.parse(from));
 
 /** Who may answer while someone is away, from the reader's side. */
 export function requestCoverLine(cover: RequestCover): string {

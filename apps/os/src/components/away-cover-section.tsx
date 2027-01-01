@@ -24,9 +24,10 @@ import {
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { osTimeZone } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
-import { coverThrough } from "@/lib/request-cover";
+import { coverFrom, coverLastInstant, coverThrough } from "@/lib/request-cover";
 
 type Away = NonNullable<AwayCoverState["away"]>;
 
@@ -76,7 +77,7 @@ export function AwayCoverSection() {
 				<div className="grid min-w-0 gap-2">
 					<Text as="p" className="m-0 break-words">
 						{away
-							? `${away.cover.name} covers for you ${started ? "now" : `from ${coverThrough(new Date(Date.parse(away.from) + 1).toISOString())}`}, through ${coverThrough(away.until)}.`
+							? `${away.cover.name} covers for you ${started ? "now" : `from ${coverFrom(away.from)}`}, through ${coverThrough(away.until)}.`
 							: "Nobody covers for you."}
 					</Text>
 					{away && !away.cover.canAnswer ? (
@@ -167,7 +168,8 @@ function AwayDialog({
 	onClose: () => void;
 	onSave: (away: { from: string; until: string; coverUserId: string }) => void;
 }) {
-	const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const timeZone =
+		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 	const [today] = useState(() => dayIn(timeZone, new Date()));
 	const [userId, setUserId] = useState(current?.cover.userId ?? null);
 	const [first, setFirst] = useState(
@@ -175,7 +177,7 @@ function AwayDialog({
 	);
 	const [last, setLast] = useState(
 		current
-			? dayIn(timeZone, new Date(Date.parse(current.until) - 1))
+			? dayIn(timeZone, new Date(coverLastInstant(current.until)))
 			: moveDay(today, 7),
 	);
 	const people = Object.fromEntries(

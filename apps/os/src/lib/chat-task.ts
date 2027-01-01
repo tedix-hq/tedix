@@ -119,7 +119,7 @@ const isName = (
 
 /**
  * Splits shared text so the parts copied from the chat can be marked: three or
- * more words in a row, a name, or a number.
+ * more words in a row, a name of two or more letters, or a number.
  */
 export function copiedFromChat(
 	shared: string,
@@ -133,7 +133,10 @@ export function copiedFromChat(
 		for (let i = 0; i + 2 < lower.length; i++)
 			phrases.add(lower.slice(i, i + 3).join(" "));
 		for (const entry of found)
-			if (/\d/.test(entry.word) || isName(message, entry))
+			if (
+				/\d/.test(entry.word) ||
+				(entry.word.length > 1 && isName(message, entry))
+			)
 				names.add(entry.word.toLowerCase());
 	}
 	// List numbers are the task's own.

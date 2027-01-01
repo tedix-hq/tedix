@@ -1,5 +1,6 @@
 import { readWorkspaceOrganization } from "./workspace-organization";
 import { readWorkspaceDiagnostics } from "./workspace-diagnostics";
+import { setAwayPeriod } from "@tedix/db/queries/work-items/away-cover";
 import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
@@ -1270,6 +1271,36 @@ describe("Work interaction canonical actor projections", () => {
 			resolvingResponse: response,
 			responses: { data: [] },
 		});
+	});
+
+	it("shows an away person's requests only to a cover who may answer them", async () => {
+		const { core, other } = await fixture();
+		const plain = "00000000-0000-4000-8000-0000000000a1";
+		const reserved = "00000000-0000-4000-8000-0000000000a2";
+		for (const [id, subject] of [
+			[plain, "Which day suits the launch review?"],
+			[reserved, "Approve the production data deletion"],
+		] as const)
+			await seedSystemQuestion(core, { id, subject, recipient: "target-id" });
+		await setAwayPeriod(core.db, {
+			orgId: ORG_ID,
+			userId: "target-id",
+			period: {
+				from: "2026-01-01T00:00:00.000Z",
+				until: "2099-01-01T00:00:00.000Z",
+				coverUserId: "other-id",
+			},
+		});
+
+		expect(await openIds(other)).toEqual([]);
+
+		await core.engine.query(
+			"UPDATE organization_members SET role='admin' WHERE user_id='other-id'",
+		);
+		const rows = (await other.listInbox({ states: ["open"] })).data;
+		expect(
+			Object.fromEntries(rows.map((row) => [row.request.id, row.canRespond])),
+		).toEqual({ [plain]: true, [reserved]: false });
 	});
 
 	it("delivers a holiday handoff only to its teammate and keeps retries on the same receipt", async () => {
