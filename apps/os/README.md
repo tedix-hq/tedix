@@ -126,23 +126,21 @@ For isolated API and database behavior, run `bun run-local` from the repository 
 Its default mode uses local state and no model credentials.
 
 The chat inside a workspace talks to that workspace's own object over a
-WebSocket at `/workspace/{id}/chat` (`src/lib/workspace-chat-client.ts`). The
-local lane has no workspace objects, so start the stand-in next to `run-local`:
-`bun run --cwd apps/os dev:workspace-mock`. It answers on port 8793 with the
-same event stream (steps, tokens, approvals) and the OS Worker forwards the
-socket to it.
+WebSocket at `/workspace/{id}/chat` (`src/lib/workspace-chat-client.ts`), and
+`run-local` runs those objects. To chat without a real model, start the
+stand-in model server and point `run-local` at it from the repository root:
 
-To try the local survey exercise, save a fictional Sheet in the workspace
-with **Score**, **Team**, and **Comment** in row 1 of its active tab.
-In workspace chat, enter `Analyze the survey` followed by the Sheet's link.
-The stand-in reads the latest saved version and uses keywords to group the
-comments, count them by theme and team, and cite the exact version and cells.
-Save five more answers in the Sheet and send the same prompt again. The new
-reply uses the new version, and the earlier links still open the original
-version. Use the same `TEDIX_LOCAL_OS_PORT` for the stand-in and `run-local`
-if you change the default.
+```sh
+bun run --cwd apps/os dev:model-stand-in
+TEDIX_LOCAL_MODEL_BASE_URL=http://127.0.0.1:8794/v1 \
+  TEDIX_LOCAL_MODEL_IDS=stand-in-careful,stand-in-quick \
+  bun run-local --inference=local
+```
 
-The sample-data server (`bun run --cwd apps/os dev`) needs no stand-in. Search
+Its two models answer differently and slowly enough to stop, so you can walk
+through comparing two models.
+
+The sample-data server (`bun run --cwd apps/os dev`) needs no model. Search
 for `Cypress` to find a sample workspace chat, a task comment, folders and an
 older receipt file by Alex. You can also upload a new file locally; uploads are
 kept in memory until the fixture server restarts. The sample chat refuses new

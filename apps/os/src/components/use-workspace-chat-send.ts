@@ -14,7 +14,13 @@ import {
 	LOCAL_AI_UNAVAILABLE,
 } from "@/lib/local-inference";
 import { ATTACHMENT_ONLY_TEXT } from "@/lib/workspace-chat-caption";
-import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
+import {
+	createWorkspaceChatClient,
+	type WorkspaceChatClient,
+} from "@/lib/workspace-chat-client";
+import { recordChatCompare } from "@/lib/chat-compare";
+import { messageAccepted } from "@/lib/workspace-chat-state";
+import { toast } from "@/components/kumo/toast";
 import {
 	noteAskedTurn,
 	receiveWorkspaceChatAsks,
@@ -44,6 +50,29 @@ function answererFields(
 		: { tediId: answering };
 }
 
+/** Sends one message into a chat this pane does not follow. */
+function sendToChat(
+	createClient: typeof createWorkspaceChatClient,
+	workspaceId: string,
+	conversationId: string,
+	message: Parameters<WorkspaceChatClient["sendTurn"]>[0],
+): string {
+	const client = createClient({ workspaceId, conversationId });
+	const turnId = client.sendTurn(message);
+	// It waits in the client until the connection opens; close after it went.
+	const stop = client.subscribe(() => {
+		const { state } = client.getSnapshot();
+		if (!messageAccepted(state, turnId)) {
+			const error = state.lastError;
+			if (!error || error.code === "not_connected") return;
+			toast.error(`The second answer did not start: ${error.message}`);
+		}
+		stop();
+		client.close();
+	});
+	return turnId;
+}
+
 export function useWorkspaceChatSend({
 	sideChatParentId,
 	workspaceId,
@@ -59,13 +88,15 @@ export function useWorkspaceChatSend({
 	reasoningEffort,
 	extraModelIds = NO_MODELS,
 	onSentToEachModel,
+	createClient = createWorkspaceChatClient,
 	embedded,
 	onSelectConversation,
 	onSendMessageReady,
 }: {
-	/** Further models picked for a new chat; each gets a chat of its own. */
+	/** Further models picked for a message; each answers in a chat of its own. */
 	extraModelIds?: readonly string[];
 	onSentToEachModel?: () => void;
+	createClient?: typeof createWorkspaceChatClient;
 	workspaceId: string;
 	conversationId: string | null;
 	sideChatParentId?: string;
@@ -110,20 +141,77 @@ export function useWorkspaceChatSend({
 			if (!client) return;
 			if (message.backgroundTask || !extraModelIds.length)
 				return client.sendTurn(message);
-			for (const modelId of extraModelIds)
+			// Two answers are compared side by side, so both chats are named now.
+			const compared =
+				extraModelIds.length === 1 && message.modelId
+					? [crypto.randomUUID(), crypto.randomUUID()]
+					: null;
+			const others = extraModelIds.map((modelId) =>
 				client.sendTurn({
 					...message,
 					newConversation: true,
+					...(compared ? { newConversationId: compared[1] } : {}),
 					alongside: true,
 					modelId,
 					reasoningEffort: undefined,
-				});
-			const first = client.sendTurn({ ...message, newConversation: true });
+				}),
+			);
+			const first = client.sendTurn({
+				...message,
+				newConversation: true,
+				...(compared ? { newConversationId: compared[0] } : {}),
+			});
+			if (compared)
+				recordChatCompare(workspaceId, [
+					{
+						conversationId: compared[0]!,
+						turnId: first,
+						modelId: message.modelId!,
+					},
+					{
+						conversationId: compared[1]!,
+						turnId: others[0]!,
+						modelId: extraModelIds[0]!,
+					},
+				]);
 			onSentToEachModel?.();
 			return first;
 		},
-		[client, extraModelIds, onSentToEachModel],
+		[client, extraModelIds, onSentToEachModel, workspaceId],
 	);
+	/** In a started chat the second model answers in a fork of it. */
+	const sendToForkToo = useCallback(
+		(message: Parameters<WorkspaceChatClient["sendTurn"]>[0], from: string) => {
+			if (!client) return;
+			const other = extraModelIds[0];
+			if (!other || !message.modelId || !client.forkConversation)
+				return client.sendTurn(message);
+			// Asked first, so the fork ends before the new question.
+			const forked = client.forkConversation(from);
+			const turnId = client.sendTurn(message);
+			forked.then(
+				(conversationId) =>
+					recordChatCompare(workspaceId, [
+						{ conversationId: from, turnId, modelId: message.modelId! },
+						{
+							conversationId,
+							turnId: sendToChat(createClient, workspaceId, conversationId, {
+								...message,
+								modelId: other,
+								reasoningEffort: undefined,
+							}),
+							modelId: other,
+						},
+					]),
+				(error: Error) =>
+					toast.error(`The second answer did not start: ${error.message}`),
+			);
+			onSentToEachModel?.();
+			return turnId;
+		},
+		[client, createClient, extraModelIds, onSentToEachModel, workspaceId],
+	);
+	const running = turns.some((turn) => turn.status === "running");
 	const send = useCallback(
 		(
 			text: string,
@@ -168,7 +256,14 @@ export function useWorkspaceChatSend({
 				...(files?.length ? { pendingFiles: files } : {}),
 				...(focus ? { focus } : {}),
 			};
-			return asSeveral ? sendToEachModel(message) : client.sendTurn(message);
+			if (asSeveral) return sendToEachModel(message);
+			return conversationId &&
+				!retryOfTurnId &&
+				!backgroundTask &&
+				!delivery &&
+				!running
+				? sendToForkToo(message, conversationId)
+				: client.sendTurn(message);
 		},
 		[
 			sideChatParentId,
@@ -177,6 +272,8 @@ export function useWorkspaceChatSend({
 			sentModelId,
 			reasoningEffort,
 			sendToEachModel,
+			sendToForkToo,
+			running,
 			notePost,
 			pinnedTediId,
 			viewOnly,

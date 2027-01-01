@@ -72,6 +72,7 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 		save: () => {},
 	}),
 }));
+import { recordChatCompare } from "@/lib/chat-compare";
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
 import {
 	LinkedWorkCard,
@@ -3543,4 +3544,58 @@ it("edits from an earlier message only after the warning, and forks from a reply
 	await press('[aria-label="Fork from here"]');
 	expect(fake.calls).toContainEqual(["changeHistory", "fork", "t1"]);
 	expect(opened).toHaveBeenCalledWith("c1");
+});
+
+it("shows two models' answers to one question, stops both and keeps one", async () => {
+	const first = fakeClient("c1");
+	first.feed([started]);
+	const second = fakeClient("c2");
+	second.feed([{ ...started, conversationId: "c2", turnId: "t2" }]);
+	recordChatCompare("ws-compare", [
+		{ conversationId: "c1", turnId: "t1", modelId: "model-a" },
+		{ conversationId: "c2", turnId: "t2", modelId: "model-b" },
+	]);
+	const opened = vi.fn();
+	await act(async () => {
+		mount(first, undefined, undefined, {
+			workspaceId: "ws-compare",
+			createClient: (options) =>
+				(options.conversationId === "c2" ? second : first).createClient(
+					options,
+				),
+			onSelectConversation: opened,
+		});
+	});
+	const button = (name: string) =>
+		[...host.querySelectorAll<HTMLButtonElement>("button")].filter(
+			(item) => item.textContent === name,
+		);
+	expect(
+		host.querySelectorAll('[data-testid="chat-compare-answer"]'),
+	).toHaveLength(2);
+
+	act(() => button("Stop")[0]!.click());
+	expect(first.calls).toContainEqual(["cancelTurn", "t1"]);
+	expect(second.calls).toContainEqual(["cancelTurn", "t2"]);
+
+	act(() => {
+		for (const [fake, conversationId, turnId] of [
+			[first, "c1", "t1"],
+			[second, "c2", "t2"],
+		] as const)
+			fake.feed([
+				{
+					seq: 2,
+					at,
+					conversationId,
+					turnId,
+					type: "turn.finished",
+					status: "cancelled",
+					durationMs: 5,
+				},
+			]);
+	});
+	act(() => button("Keep this answer")[1]!.click());
+	expect(opened).toHaveBeenCalledWith("c2");
+	expect(host.querySelector('[data-testid="chat-compare"]')).toBeNull();
 });

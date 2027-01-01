@@ -251,9 +251,8 @@ replies and your pins don't change.
   price in credits when one is published; very long messages can cost more. A
   model on your own AI shows the provider's own price. If an older chat used a
   Tedix model that is no longer offered, the message box says so and names the
-  one that answers next. Hold **Shift** while you select to ask
-  several models, each in its own chat; on a phone, tap **+** beside a model
-  instead. **Cmd+Shift+M** (**Ctrl+Shift+M**)
+  one that answers next. To get answers from more than one model, see
+  [Compare two models](#compare-two-models). **Cmd+Shift+M** (**Ctrl+Shift+M**)
   opens the list from the keyboard, and **Cmd+Shift+A** (**Ctrl+Shift+A**)
   opens the approval modes. Your organization's plan and limits still
   apply; see [Check credits, plans and usage](./credits-and-billing.md).
@@ -262,6 +261,35 @@ replies and your pins don't change.
   more credits.
 - **Who sees the chat:** The tedi's answers and any approvals appear in the
   same conversation, so you can review them in one place.
+
+## Compare two models
+
+Ask one question to two of the models your organization allows, and continue
+with the answer you prefer.
+
+1. Open **Chat settings** and choose under **Model**.
+2. Hold **Shift** while you select a second model. On a phone, tap **+** beside
+   it.
+3. Check the note above your message. Two answers cost about twice as much as
+   one, and the note gives an estimate in Tedix credits. It is a planning
+   figure, not a price: long answers can cost more. A model on your own AI uses
+   no Tedix credits.
+4. Send your message. The two answers appear side by side, or one above the
+   other on a phone.
+5. Select **Stop** to stop both at once.
+6. Select **Keep this answer** under the one you want, and continue there.
+
+Each answer is a chat of its own, with the same access as any other chat. The
+one you don't keep stays in your chats, and **Read the other answer** above the
+message box opens it. In a chat you have already started, the second model
+answers in a fork that holds the conversation so far.
+
+If a model asks for approval while you compare, the card appears as usual. To
+answer a question from a model, keep its answer first. The side-by-side view is
+remembered in the browser you used; elsewhere you see two separate chats.
+
+In a new chat you can pick up to four models. With three or four, each answers
+in its own chat and there is no side-by-side view.
 
 ## Keep your current priorities
 

@@ -20,6 +20,7 @@ const MAX_EXTRA_MODELS = 3;
 export function useWorkspaceConversationModel({
 	conversationId: paneConversationId,
 	personChat,
+	sideChat = false,
 	state: {
 		conversationId: assignedId,
 		conversationModel: openedWith,
@@ -30,6 +31,8 @@ export function useWorkspaceConversationModel({
 	/** The conversation the pane shows; null for a new chat. */
 	conversationId: string | null;
 	personChat: boolean;
+	/** A side chat asks one model at a time once it has started. */
+	sideChat?: boolean;
 	state: Pick<
 		WorkspaceChatState,
 		"conversationId" | "conversationModel" | "models" | "turns"
@@ -58,24 +61,27 @@ export function useWorkspaceConversationModel({
 					: picked,
 			);
 	}, [paneConversationId, assignedId]);
-	// Shift-click in a new chat picks further models to ask as well.
+	// Shift-click picks further models to ask as well.
 	const [extraModels, setExtraModels] = useState<string[]>([]);
 	useEffect(() => {
-		if (paneConversationId === null) return;
+		// A pick belongs to the chat it was made in.
 		setExtraModels([]);
+		if (paneConversationId === null) return;
 		// Opening a chat instead of starting one drops the pick for a new chat.
 		setPickedModel((picked) =>
 			picked?.conversationId === null ? null : picked,
 		);
 	}, [paneConversationId]);
+	// A started chat compares two answers, so it takes one further model.
+	const mostExtra = paneConversationId === null ? MAX_EXTRA_MODELS : 1;
 	const toggleModel = useCallback(
 		(value: string) =>
 			setExtraModels((ids) =>
 				ids.includes(value)
 					? ids.filter((id) => id !== value)
-					: [...ids, value].slice(-MAX_EXTRA_MODELS),
+					: [...ids, value].slice(-mostExtra),
 			),
-		[],
+		[mostExtra],
 	);
 	const clearExtraModels = useCallback(() => setExtraModels([]), []);
 	const saveModelPreference = modelPreference.save;
@@ -178,13 +184,13 @@ export function useWorkspaceConversationModel({
 		effortPreference.value && efforts?.includes(effortPreference.value)
 			? effortPreference.value
 			: undefined;
-	// The first pick is the one the box names; a new chat only.
-	const extraModelIds =
-		conversationId === null
-			? extraModels.filter(
-					(id) => id !== modelId && models.some((model) => model.id === id),
-				)
-			: [];
+	// The first pick is the one the box names.
+	const canAskSeveral = conversationId === null || !sideChat;
+	const extraModelIds = canAskSeveral
+		? extraModels.filter(
+				(id) => id !== modelId && models.some((model) => model.id === id),
+			)
+		: [];
 	return {
 		shownModelId,
 		/** The person's own AI this chat ran on, now that it can't answer. */
@@ -198,7 +204,7 @@ export function useWorkspaceConversationModel({
 		selectEffort: effortPreference.save,
 		selectModel,
 		extraModelIds,
-		toggleModel: conversationId === null ? toggleModel : undefined,
+		toggleModel: canAskSeveral ? toggleModel : undefined,
 		clearExtraModels,
 	};
 }
