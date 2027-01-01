@@ -15,7 +15,7 @@ import {
 } from "./mac-commands";
 import { requestedDestination } from "./mac-control";
 import { installedMacApps } from "./mac-installed-apps";
-import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
+import { macHeard, macTurn, spokenWords, stopsWatching } from "./mac-turns";
 
 const safari = {
 	apps: ["Safari", "Notes", "Calculator", "Google Chrome", "Terminal"],
@@ -379,6 +379,26 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Und dann speichern")).toBe("after");
 		expect(macTurn("No, the blue one")).toBe("replace");
 		expect(macTurn("Andrea anrufen")).toBe("replace");
+	});
+
+	test("only words settle what happens to the running task", () => {
+		const cases: [string, ReturnType<typeof macHeard>][] = [
+			["", "noise"],
+			["[BLANK_AUDIO]", "noise"],
+			[" (wind blowing) [Music] ♪", "noise"],
+			["Stop.", "stop"],
+			["(stop)", "stop"],
+			["[BLANK_AUDIO] Stop.", "stop"],
+			["Nein.", "cancel"],
+			["Stop watching", "stop_watching"],
+			["Then send it", "follow_up"],
+			["No, the blue one", "redirect"],
+			["I think lunch is ready", "unclear"],
+		];
+		for (const [words, heard] of cases)
+			expect([words, macHeard(words)]).toEqual([words, heard]);
+		// A sound's name alone never confirms a held interruption.
+		expect(spokenWords("[BLANK_AUDIO]")).toBe("");
 	});
 
 	test("a final full stop does not make other words", () => {

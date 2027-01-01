@@ -1,4 +1,4 @@
-import { keyCommand } from "./mac-commands";
+import { keyCommand, macCommand } from "./mac-commands";
 
 /**
  * What new words mean while a task is still running. The rules follow
@@ -18,8 +18,20 @@ const AFTER =
 const NO =
 	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
+/** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
+const SOUND_NOTES = /\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪/gu;
+/** A note that may be the person's own "stop" is read as words. */
+const NOTED_STOP =
+	/^\s*[[(*]\s*(?:stop|stopp|halt|cancel|abbrechen|no|nein|wait|warte)[.!]*\s*[\])*]\s*$/iu;
+
+function withoutSoundNotes(text: string) {
+	if (NOTED_STOP.test(text)) return text.replace(/[[\]()*]/g, " ");
+	const words = text.replace(SOUND_NOTES, " ");
+	return /[\p{L}\p{N}]/u.test(words) ? words : "";
+}
+
 const plain = (text: string) =>
-	text
+	withoutSoundNotes(text)
 		.normalize("NFC")
 		.toLowerCase()
 		.replaceAll("’", "'")
@@ -63,4 +75,39 @@ export function spokenRedirect(text: string) {
 		refersToPriorTurn(text)
 	)
 		return "correct";
+}
+
+/**
+ * What the session controller does with a recognizer's whole sentence while a
+ * task runs. A loud sound alone only holds an interruption; these words settle
+ * it. The Stop button and Escape do not come through here and act at once.
+ */
+export type MacHeard =
+	/** Nobody said anything. The task goes on. */
+	| "noise"
+	/** End the session now. */
+	| "stop"
+	/** Cancel the task and keep listening. */
+	| "cancel"
+	/** End only the watching. */
+	| "stop_watching"
+	/** Keep the task and do this once it is finished. */
+	| "follow_up"
+	/** Change the task, keeping the steps already done. */
+	| "redirect"
+	/**
+	 * A new request, or talk that was not meant for Tedix: the words alone do
+	 * not say which. Hold the task, and resume it if no new task starts.
+	 */
+	| "unclear";
+
+export function macHeard(text: string): MacHeard {
+	const words = plain(text);
+	if (!spokenWords(words)) return "noise";
+	if (macTurn(words) === "stop") return "cancel";
+	if (macCommand(words, { apps: [] })?.type === "stop") return "stop";
+	if (stopsWatching(words)) return "stop_watching";
+	const redirect = spokenRedirect(words);
+	if (redirect) return redirect === "continue" ? "follow_up" : "redirect";
+	return "unclear";
 }

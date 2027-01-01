@@ -38,6 +38,34 @@ export function correctionWindow(
 	};
 }
 
+/** The quietest voice that counts, as the RMS of samples from -1 to 1. */
+const AUDIBLE = 0.015;
+/** Three seconds of callbacks. Their quietest moments are the room. */
+const ROOM_FRAMES = Math.ceil(3000 / FRAME_MS);
+
+/**
+ * Tells a voice from a fan or a hiss, one callback at a time. A quiet room
+ * keeps the fixed threshold; steady noise raises it after three seconds. The
+ * same rule as `Room` in native/mac-speech, which serves recognition on this
+ * Mac. In noise, a voice less than about three times as loud is not heard.
+ */
+export function voiceGate() {
+	const levels: number[] = [];
+	let limit = AUDIBLE;
+	return (rms: number) => {
+		if (Number.isFinite(rms)) levels.push(rms);
+		if (levels.length > ROOM_FRAMES) {
+			levels.shift();
+			const floor = levels.toSorted((a, b) => a - b)[2]!;
+			limit = Math.max(
+				AUDIBLE,
+				Math.min(3 * floor, Math.max(0.125, 1.7 * floor)),
+			);
+		}
+		return rms > limit;
+	};
+}
+
 // Feed a local whisper.cpp server mono 16 kHz PCM. No temporary recordings.
 export function encodeSpeech(pcm: Float32Array) {
 	const data = new Uint8Array(44 + pcm.length * 2),
@@ -71,12 +99,14 @@ export async function listenLocally(
 	paused: () => boolean,
 	turn: (wav: Uint8Array) => Promise<void>,
 	speechStarted: () => void,
-	level: (value: number) => void,
+	/** `voiced` is `voiceGate`'s answer: this callback stands out of the room. */
+	level: (value: number, voiced: boolean) => void,
 	streamFrame: (frame: Uint8Array) => boolean,
 ) {
 	const audio = new AudioContext({ sampleRate: 16000 });
 	const source = audio.createMediaStreamSource(stream),
 		processor = audio.createScriptProcessor(1024, 1, 1);
+	const gate = voiceGate();
 	let chunks: Float32Array[] = [],
 		quiet = 0,
 		voiced = 0;
@@ -93,9 +123,10 @@ export async function listenLocally(
 		let energy = 0;
 		for (const sample of chunk) energy += sample * sample;
 		const rms = Math.sqrt(energy / chunk.length);
-		level(Math.min(1, rms * 10));
+		const speech = gate(rms);
+		level(Math.min(1, rms * 10), speech);
 		if (streamFrame(encodeSpeech(chunk).subarray(44))) return;
-		if (rms > 0.015) {
+		if (speech) {
 			if (!voiced) speechStarted();
 			voiced++;
 			quiet = 0;
