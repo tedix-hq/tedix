@@ -27,6 +27,7 @@ afterEach(async () => {
 	document.body.replaceChildren();
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 });
 
 async function editor({
@@ -493,6 +494,40 @@ describe("Portable Sheet grid", () => {
 		});
 		await app.reopen();
 		expectText();
+	});
+
+	it("totals saved text amounts in a pivot without changing the source cells", async () => {
+		// Happy DOM does not implement the browser's Option constructor.
+		vi.stubGlobal("Option", function (label: string, value: string) {
+			const option = document.createElement("option");
+			option.text = label;
+			option.value = value;
+			return option;
+		});
+		const app = await editor({
+			rows: [
+				["Category", "Amount"],
+				["Travel", "250.00"],
+				["Travel", "0.25"],
+				["Travel", 1],
+				["Travel", "Pending"],
+			],
+		});
+		const source = app.saved().workbook.sheets[0]!;
+		expect(display("B2")).toBe("250.00");
+
+		range("A1:B5");
+		click("#add-pivot");
+		q<HTMLSelectElement>("#pivot-row").value = source.columns[0]!.id;
+		q<HTMLSelectElement>("#pivot-value").value = source.columns[1]!.id;
+		click("#pivot-form button[type=submit]");
+
+		expect(display("A1")).toBe("Travel");
+		expect(display("B1")).toBe("251.25");
+		await saved();
+		expect(app.saved().workbook.sheets[0]!.rows).toEqual(source.rows);
+		await app.reopen();
+		expect(display("B1")).toBe("251.25");
 	});
 
 	it("saves German entries as numbers and displays them after reopening", async () => {

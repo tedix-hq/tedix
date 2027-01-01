@@ -107,7 +107,11 @@ const display = (cell: OsWorkbookCell | null | undefined): string => {
 
 function numericValue(cell: OsWorkbookCell | null | undefined): number | null {
 	const value = cell?.value;
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
+	if (typeof value === "number") return Number.isFinite(value) ? value : null;
+	if (typeof value !== "string" || !value.trim()) return null;
+	// Interpret numeric text for the aggregate without changing the source cell.
+	const parsed = Number(value);
+	return Number.isFinite(parsed) ? parsed : null;
 }
 
 function safeTextCell(value: string): OsWorkbookCell {
