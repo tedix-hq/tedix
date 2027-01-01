@@ -258,6 +258,10 @@ const SHEET_CHROME_DE = {
 	"Previous rows": "Vorherige Zeilen",
 	"Next rows": "Nächste Zeilen",
 	"First row contains headers": "Erste Zeile enthält Überschriften",
+	"The copy stays in this file. Check any saved filters and links before using it for a new period.":
+		"Die Kopie bleibt in dieser Datei. Prüfe gespeicherte Filter und Links, bevor du sie für einen neuen Zeitraum verwendest.",
+	"Formulas that show a date become fixed dates in the copy.":
+		"Formeln, die ein Datum anzeigen, werden in der Kopie zu festen Datumswerten.",
 	"Group rows by": "Zeilen gruppieren nach",
 	"Split into columns by (optional)": "In Spalten aufteilen nach (optional)",
 	"Values to summarize": "Werte zum Zusammenfassen",
@@ -342,11 +346,12 @@ export async function mountSheetClient(
 		<button class="csv-cancel" type="submit" value="cancel" autofocus>Cancel</button>
 	</form>
 </dialog>
-<dialog id="duplicate-dialog" aria-labelledby="duplicate-title">
+<dialog id="duplicate-dialog" aria-labelledby="duplicate-title" aria-describedby="duplicate-scope">
 	<form id="duplicate-form" class="sheet-options">
 		<h2 id="duplicate-title">Duplicate sheet</h2>
+		<p id="duplicate-scope">The copy stays in this file. Check any saved filters and links before using it for a new period.</p>
 		<label><input id="duplicate-dates" type="checkbox"> Move dates forward by 1 week</label>
-		<p id="duplicate-date-detail" hidden>Dates in the copy will be saved as values.</p>
+		<p id="duplicate-date-detail" hidden>Formulas that show a date become fixed dates in the copy.</p>
 		<fieldset id="duplicate-columns"><legend>Clear contents in these columns</legend><div id="duplicate-column-list"></div></fieldset>
 		<label><input id="duplicate-headers" type="checkbox"> Keep the first row</label>
 		<footer><button type="button" id="duplicate-cancel">Cancel</button><button type="submit">Duplicate</button></footer>
