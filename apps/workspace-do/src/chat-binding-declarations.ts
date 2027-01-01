@@ -249,6 +249,9 @@ interface Settings {
  * cron and turns the schedule on; add runsAt (HH:MM, 0 is Sunday) to keep a local time. If the skill has no tedi,
  * look up an active one and include its id and name in tedi. Instructions-only skills can be scheduled. A tedi's address is
  * <slug>@tedix.tech or <slug>+<tag>@tedix.tech. To delete a goal set its status to failed; its page does the same.
+ * To change a goal's owner, read goals, then look up the new owner in members or tedis. Send both owner fields
+ * to updateGoal: use the active person's userId (not the member record id) or the tedi's id. The sender must
+ * be allowed to assign goal owners. Check the saved owner in the response.
  * The person reviews learning suggestions on the tedi's Learning page. Approval requests, secrets, channel sign-ins, tool
  * policy, model, budget, extra permissions and deleting a tedi are not here: send the person to that page.
  */
@@ -285,7 +288,7 @@ interface Team {
     | { action: "runSkill"; skillId: string; skillTitle: string; tediId: string; params?: Record<string, unknown> }
     | { action: "cancelSkillRun"; runId: string; reason: string }
     | { action: "createGoal"; title: string; tediId?: string; description?: string; successCriteria?: string }
-    | { action: "updateGoal"; goalId: string; title?: string; status?: "active" | "paused" | "completed" | "failed"; description?: string; successCriteria?: string }
+    | { action: "updateGoal"; goalId: string; title?: string; status?: "active" | "paused" | "completed" | "failed"; description?: string; successCriteria?: string; accountableOwnerType?: "user" | "tedi"; accountableOwnerId?: string }
     | { action: "recordRemovalCheck"; removalId: string; result: { check: "files" | "schedule" | "links" | "connection" | "departedAccess"; status: "passed" | "failed" | "intentionallyStopped" | "replacementNeeded" | "unchecked"; source: string } }
     | { action: "giveFeedback"; verdict: "accepted" | "edited" | "rejected"; targetType: "tedi" | "skill" | "skill_run" | "work_item"; targetId: string; tediId?: string; note: string }): Promise<any>;
   changeAccess(input: { action: "inviteMember"; email: string; role: "owner" | "admin" | "member" | "viewer" }

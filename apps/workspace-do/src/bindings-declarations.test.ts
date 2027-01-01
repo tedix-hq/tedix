@@ -101,7 +101,8 @@ function privateChat(
 		},
 		personService: () => ({}),
 		settingsService: () => ({}),
-		teamService: () => ({}),
+		teamService: () => api,
+		onlyOpenableBy: async () => !shared,
 		mayHandOff: () => false,
 	};
 	const context = {
@@ -228,6 +229,32 @@ for (const tediId of [null, "named"]) {
 			}).organization.getPurpose(),
 		).rejects.toThrow("private workspace");
 		expect(readWorkspaceOrganization).toHaveBeenCalledTimes(1);
+	});
+
+	test(`goal ownership changes use the direct sender in private chat (${tediId ?? "workspace"})`, async () => {
+		const workspaceTeam = mock(async () => ({
+			status: "ok",
+			result: { accountableOwnerType: "user", accountableOwnerId: "new-owner" },
+		}));
+		const { team } = privateChat(tediId, false, { workspaceTeam });
+		const input = {
+			action: "updateGoal",
+			goalId: "quarterly-goal",
+			accountableOwnerType: "user",
+			accountableOwnerId: "new-owner",
+		} as const;
+		expect(bindingIndex).toMatch(/env.team: .*change/);
+		await expect(team.change(input)).resolves.toEqual({
+			accountableOwnerType: "user",
+			accountableOwnerId: "new-owner",
+		});
+		expect(workspaceTeam).toHaveBeenCalledWith({
+			organizationId: "o",
+			workspaceId: "desk",
+			userId: "sender",
+			turnId: "turn",
+			request: { kind: "change", input },
+		});
 	});
 }
 test("a private chat reads a pasted commit through the permitted tedi tool and stops on denial", async () => {

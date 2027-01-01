@@ -34,6 +34,9 @@ function OrganizationPortfolio({
 		);
 	if (!context.data || !detail.data) return <LoadingArea className="h-24" />;
 	const isOwner = context.data.authority.role === "owner";
+	const canAssignGoalOwner =
+		context.data.authority.authType === "user" &&
+		(isOwner || context.data.authority.role === "admin");
 	const buckets =
 		detail.data.metadata?.portfolioBuckets ?? OS_COPY.portfolio.defaults;
 	if (settings)
@@ -51,6 +54,7 @@ function OrganizationPortfolio({
 			buckets={buckets}
 			isOwner={isOwner}
 			canRestore={isOwner || context.data.authority.role === "admin"}
+			canAssignGoalOwner={canAssignGoalOwner}
 			lead={lead}
 			goalsOrganizationId={
 				context.data.authority.permissions.includes("tedis:update")

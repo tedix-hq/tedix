@@ -147,6 +147,44 @@ it("acts within the sender's own role, organization and private workspace", asyn
 		);
 	const before = await roles();
 	const members: Request = { kind: "read", input: { what: "members" } };
+	const createdGoal = await ask("admin", "ws-admin", {
+		kind: "change",
+		input: { action: "createGoal", title: "Quarterly support goal" },
+	});
+	expect(createdGoal).toMatchObject({
+		status: "ok",
+		result: {
+			accountableOwnerType: "user",
+			accountableOwnerId: "canonical-admin",
+		},
+	});
+	const { id: goalId } = (createdGoal as { result: { id: string } }).result;
+	const reassignGoal: Request = {
+		kind: "change",
+		input: {
+			action: "updateGoal",
+			goalId,
+			accountableOwnerType: "user",
+			accountableOwnerId: "canonical-robin",
+		},
+	};
+	await expect(ask("robin", "ws-robin", reassignGoal)).resolves.toMatchObject({
+		status: "refused",
+	});
+	await expect(ask("admin", "ws-shared", reassignGoal)).resolves.toMatchObject({
+		status: "refused",
+	});
+	const newOwner = {
+		accountableOwnerType: "user",
+		accountableOwnerId: "canonical-robin",
+	};
+	await expect(ask("admin", "ws-admin", reassignGoal)).resolves.toMatchObject({
+		status: "ok",
+		result: newOwner,
+	});
+	await expect(
+		ask("admin", "ws-admin", { kind: "read", input: { what: "goals" } }),
+	).resolves.toMatchObject({ status: "ok", result: { goals: [newOwner] } });
 	const renew: Request = {
 		kind: "change",
 		input: { action: "renewTediSchedule", tediId: tedi, id: "weekly" },

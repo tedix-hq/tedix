@@ -559,6 +559,7 @@ export const ORG_MEMBERSHIP = {
 		organizationId: ORG_ID,
 		descopeUserId: "dev-operator",
 		userId: "dev-operator",
+		kind: "human" as const,
 		email: "owner@solstice.example",
 		name: "Local Operator",
 		avatarUrl: null,

@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
 import type {
 	WorkspaceTeamAccess,
 	WorkspaceTeamChange,
@@ -138,6 +139,7 @@ const routers = {
 
 const memberView = (member: {
 	id: string;
+	userId?: string | null;
 	email: string;
 	name?: string | null;
 	role: string;
@@ -145,6 +147,7 @@ const memberView = (member: {
 	status: string | null;
 }) => ({
 	id: member.id,
+	userId: member.userId ?? null,
 	email: member.email,
 	name: member.name ?? null,
 	role: member.role,
@@ -188,15 +191,10 @@ const skillView = (skill: {
 	folderPath: skill.folderPath ?? null,
 });
 
-const goalView = (goal: {
-	id: string;
-	title: string;
-	description?: string | null;
-	successCriteria?: string | null;
-	status: string;
-	tediId?: string | null;
-}) => ({
+const goalView = (goal: Objective) => ({
 	id: goal.id,
+	accountableOwnerType: goal.accountableOwnerType,
+	accountableOwnerId: goal.accountableOwnerId,
 	title: goal.title,
 	description: goal.description ?? null,
 	successCriteria: goal.successCriteria ?? null,

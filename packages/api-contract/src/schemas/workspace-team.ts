@@ -191,6 +191,8 @@ export const WorkspaceTeamChangeSchema = z.discriminatedUnion("action", [
 	z.strictObject({
 		action: action("updateGoal"),
 		goalId: id,
+		accountableOwnerType: z.enum(["user", "tedi"]).optional(),
+		accountableOwnerId: id.optional(),
 		title: z.string().trim().min(1).max(500).optional(),
 		status: z.enum(["active", "paused", "completed", "failed"]).optional(),
 		...goalText,

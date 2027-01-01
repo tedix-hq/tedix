@@ -59,6 +59,7 @@ export function PortfolioApp({
 	buckets = OS_COPY.portfolio.defaults,
 	isOwner = false,
 	canRestore = false,
+	canAssignGoalOwner = false,
 	lead = "goals",
 	goalsOrganizationId,
 }: {
@@ -66,6 +67,7 @@ export function PortfolioApp({
 	isOwner?: boolean;
 	/** Owners and admins may restore an archived project. */
 	canRestore?: boolean;
+	canAssignGoalOwner?: boolean;
 	/** The organization when this member may create, edit and delete goals. */
 	goalsOrganizationId?: string;
 	/** Which list the page is named after and shows first. */
@@ -138,6 +140,7 @@ export function PortfolioApp({
 	const goalsOverview = (
 		<GoalsOverview
 			organizationId={goalsOrganizationId}
+			canAssignOwner={canAssignGoalOwner}
 			goals={goals.data?.pages.flatMap((page) => page.data) ?? []}
 			projects={portfolio.data?.data ?? []}
 			epics={goalEpics.data?.pages.flatMap((page) => page.data) ?? []}

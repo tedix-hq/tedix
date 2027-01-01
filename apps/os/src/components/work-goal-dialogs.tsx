@@ -33,6 +33,10 @@ const GOAL_STATUS_CHOICES = [
 
 type GoalStatusChoice = (typeof GOAL_STATUS_CHOICES)[number]["value"];
 
+export function goalOwnerValue(goal: Objective) {
+	return `${goal.accountableOwnerType}:${goal.accountableOwnerId}`;
+}
+
 function useRefreshGoals() {
 	const queryClient = useQueryClient();
 	return () =>
@@ -46,13 +50,25 @@ function useRefreshGoals() {
 export function GoalFormDialog({
 	organizationId,
 	goal,
+	ownerPicker,
 	onClose,
 }: {
 	organizationId: string;
 	goal?: Objective;
+	ownerPicker?: {
+		options: { value: string; label: string }[];
+		currentLabel: string;
+		loading: boolean;
+		error: boolean;
+		retry: () => void;
+	};
 	onClose: () => void;
 }) {
 	const refresh = useRefreshGoals();
+	const currentOwner = goal ? goalOwnerValue(goal) : "";
+	const [owner, setOwner] = useState(currentOwner);
+	const ownerOptions = ownerPicker?.options ?? [];
+	const ownerChanged = Boolean(ownerPicker) && owner !== currentOwner;
 	const [title, setTitle] = useState(goal?.title ?? "");
 	const [successCriteria, setSuccessCriteria] = useState(
 		goal?.successCriteria ?? "",
@@ -86,6 +102,12 @@ export function GoalFormDialog({
 				title: cleanTitle,
 				successCriteria: cleanCriteria,
 				status,
+				...(ownerChanged
+					? {
+							accountableOwnerType: owner.startsWith("tedi:") ? "tedi" : "user",
+							accountableOwnerId: owner.slice(owner.indexOf(":") + 1),
+						}
+					: {}),
 			});
 		else
 			create.mutate({
@@ -106,7 +128,7 @@ export function GoalFormDialog({
 					<DialogTitle>{goal ? "Edit goal" : "New goal"}</DialogTitle>
 					<DialogDescription>
 						{goal
-							? "Change the title, what success means, or whether the goal is still being pursued."
+							? "Update what the goal is, what success means, or how it’s going."
 							: "Describe the success that projects and work groups serve. You are the accountable owner."}
 					</DialogDescription>
 				</DialogHeader>
@@ -149,6 +171,46 @@ export function GoalFormDialog({
 							counted in the interview log.
 						</p>
 					</div>
+					{goal && ownerPicker && (
+						<div className="grid min-w-0 gap-2">
+							<KumoSelect
+								id="goal-owner"
+								label="Owner"
+								value={owner}
+								items={
+									ownerOptions.some(({ value }) => value === currentOwner)
+										? ownerOptions
+										: [
+												{
+													value: currentOwner,
+													label: ownerPicker.currentLabel,
+												},
+												...ownerOptions,
+											]
+								}
+								onValueChange={(value) => {
+									if (value) setOwner(value);
+								}}
+								disabled={write.isPending}
+							/>
+							{ownerPicker.error ? (
+								<Button
+									type="button"
+									variant="outline"
+									onClick={ownerPicker.retry}
+								>
+									Retry loading owners
+								</Button>
+							) : ownerPicker.loading ? (
+								<p
+									role="status"
+									className="type-tedix-caption text-kumo-subtle"
+								>
+									Loading owners…
+								</p>
+							) : null}
+						</div>
+					)}
 					{goal && (
 						<KumoSelect
 							id="goal-status"
