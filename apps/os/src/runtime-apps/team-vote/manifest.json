@@ -1,0 +1,112 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Ask a question with 2 to 6 options, pick who votes and when it closes, and keep the result as a decision.",
+	"capabilities": ["members.activePeople"],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"settings": {
+			"locale": "en",
+			"copy": {
+				"title": "Team vote",
+				"intro": "Ask a quick question, pick who votes, and keep the result.",
+				"ask": "Ask a question",
+				"question": "Question",
+				"option": "Option {n}",
+				"addOption": "Add option",
+				"removeOption": "Remove option {n}",
+				"voters": "Who may vote",
+				"voterHelp": "Each person also needs access to this app.",
+				"closes": "Closes",
+				"namesLegend": "Names",
+				"show": "Show who chose what",
+				"hide": "Hide names from everyone, including workspace owners",
+				"hideHelp": "Needs at least 3 voters. Counts appear when the vote closes.",
+				"fixed": "You can't change the question, voters or names after the vote starts.",
+				"start": "Start vote",
+				"cancel": "Cancel",
+				"drafts": "Drafts",
+				"review": "Review and start",
+				"discard": "Discard draft",
+				"open": "Open votes",
+				"none": "No open votes.",
+				"decisions": "Decisions",
+				"noDecisions": "No decisions yet.",
+				"shown": "Names shown",
+				"hidden": "Names hidden",
+				"closesAt": "Closes {date}",
+				"closedAt": "Closed {date}",
+				"askedBy": "Asked by {name}",
+				"turnout": "{voted} of {total} voted",
+				"eligible": "Voters: {names}",
+				"yourVote": "Your vote: {choice}. You can change it until the vote closes.",
+				"pick": "Choose one. You can change it until the vote closes.",
+				"notVoter": "You aren't a voter in this one.",
+				"votes": "{n} votes",
+				"oneVote": "1 vote",
+				"decided": "Decided: {choice}",
+				"tie": "Tie: {choices}",
+				"noVotes": "No votes were cast.",
+				"closeNow": "Close vote now",
+				"loading": "Loading…",
+				"errors": {
+					"denied": "You can't do that here.",
+					"question": "Write a question of up to 300 characters.",
+					"options": "Give 2 to 6 different options.",
+					"names": "Choose whether names are shown.",
+					"closesAt": "Choose a closing time in the next year.",
+					"voters": "Choose 1 to 100 voters.",
+					"hiddenVoters": "A vote with hidden names needs at least 3 voters.",
+					"started": "This vote already started. Reload to see it.",
+					"closed": "This vote has closed.",
+					"notVoter": "You aren't a voter in this one.",
+					"missing": "This vote is no longer available.",
+					"limit": "This app is full. Add a new Team vote app for more questions.",
+					"failed": "That didn’t work. Try again."
+				}
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "list",
+			"description": "List draft, open and closed votes with their numbers. Votes with hidden names never say who chose what.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "prepare",
+			"description": "Save a draft vote for a person to review. Nobody can vote until a person picks the voters and closing time in the app and starts it. Agents cannot vote.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"question": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
+					},
+					"options": {
+						"type": "array",
+						"minItems": 2,
+						"maxItems": 6,
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 120
+						}
+					},
+					"showNames": {
+						"type": "boolean"
+					}
+				},
+				"required": ["question", "options", "showNames"],
+				"additionalProperties": false
+			}
+		}
+	]
+}

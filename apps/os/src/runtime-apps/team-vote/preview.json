@@ -1,0 +1,78 @@
+{
+	"firstStep": "Ask a question, choose at least two options and the people who vote.",
+	"people": [
+		{
+			"value": "sample-alex",
+			"label": "Alex Example"
+		},
+		{
+			"value": "sample-maya",
+			"label": "Maya Example"
+		},
+		{
+			"value": "sample-robin",
+			"label": "Robin Example"
+		}
+	],
+	"reads": {
+		"list": {
+			"person": true,
+			"votes": [
+				{
+					"id": "sample-open",
+					"question": "Which day for the offsite?",
+					"options": ["Thursday", "Friday"],
+					"showNames": false,
+					"voters": [
+						{
+							"id": "sample-alex",
+							"name": "Alex Example"
+						},
+						{
+							"id": "sample-maya",
+							"name": "Maya Example"
+						},
+						{
+							"id": "sample-robin",
+							"name": "Robin Example"
+						}
+					],
+					"askedBy": "Alex Example",
+					"status": "open",
+					"closesAt": "2030-01-10T15:00:00.000Z",
+					"voted": 2,
+					"canVote": true,
+					"yourChoice": 0,
+					"canClose": false
+				},
+				{
+					"id": "sample-closed",
+					"question": "Which printer do we order from?",
+					"options": ["North Print", "River Press"],
+					"showNames": true,
+					"voters": [
+						{
+							"id": "sample-alex",
+							"name": "Alex Example"
+						},
+						{
+							"id": "sample-maya",
+							"name": "Maya Example"
+						},
+						{
+							"id": "sample-robin",
+							"name": "Robin Example"
+						}
+					],
+					"askedBy": "Maya Example",
+					"status": "closed",
+					"closesAt": "2027-01-08T15:00:00.000Z",
+					"closedAt": "2027-01-08T15:00:00.000Z",
+					"voted": 3,
+					"counts": [1, 2],
+					"names": [["Alex Example"], ["Maya Example", "Robin Example"]]
+				}
+			]
+		}
+	}
+}

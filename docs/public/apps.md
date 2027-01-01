@@ -76,6 +76,37 @@ Requests go to sheets. A form does not create tasks in **Work**. Local Tedix
 (`bun run-local`) has no **Share** button, because only your computer can reach
 it.
 
+## Vote on a question
+
+Use a **Team vote** for a quick choice, such as a date or a supplier. Open a
+workspace, choose **New → App**, then **Add team vote**.
+
+1. Choose **Ask a question**. Write the question and 2 to 6 options.
+2. Check who may vote. The list shows people in your organization; each of them
+   also needs access to the workspace app.
+3. Set when the vote closes, and choose whether names are shown. A vote with
+   hidden names needs at least 3 voters.
+4. Choose **Start vote**. The question, voters and names setting are now fixed.
+
+Each voter chooses one option and can change it until the vote closes. The vote
+closes at the time you set. The person who asked, or a workspace owner or
+builder, can also choose **Close vote now**; with hidden names, only after
+everyone has voted. The result moves to **Decisions** with the winning option or
+tie, the count for each option and how many people voted.
+
+You can ask the workspace agent or a tedi with access to the app to prepare a
+vote or read the results. It saves a draft. A person picks the voters and the
+closing time and starts it. Agents cannot vote.
+
+With hidden names, no screen or agent answer says who chose what, including for
+owners. Counts appear only after the vote closes, and the app then deletes the
+record of each person's choice. The app still shows who may vote and how many
+have voted, and a unanimous result shows what everyone chose. The app's run
+history shows who used it and when, not what they chose. While a vote is
+open, the app's storage keeps each choice so it can be changed. Someone who can
+edit the app could change its code to reveal choices, so use a separate vote
+tool if you don't trust the people who can edit this one.
+
 ## Review tools and permissions
 
 On the app’s **Tools** tab, read each tool’s description, required permissions

@@ -141,7 +141,9 @@ export interface AppRuntimeHostDeps {
 		sinceRevision: number;
 	}) => Promise<unknown>;
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
-	readActivePeople?: () => Promise<{ value: string; label: string }[]>;
+	readActivePeople?: () => Promise<
+		{ value: string; label: string; signInId?: string }[]
+	>;
 	documentTasks?: {
 		list: (sourceDocumentId: string) => Promise<{
 			sourceUrl: string;

@@ -23,6 +23,11 @@ import requestFormClient from "@/runtime-apps/request-form/client.js?raw";
 import requestFormManifest from "@/runtime-apps/request-form/manifest.json";
 import requestFormReadme from "@/runtime-apps/request-form/README.md?raw";
 import requestFormServer from "@/runtime-apps/request-form/server.js?raw";
+import teamVoteClient from "@/runtime-apps/team-vote/client.js?raw";
+import teamVoteManifest from "@/runtime-apps/team-vote/manifest.json";
+import teamVotePreview from "@/runtime-apps/team-vote/preview.json?raw";
+import teamVoteReadme from "@/runtime-apps/team-vote/README.md?raw";
+import teamVoteServer from "@/runtime-apps/team-vote/server.js?raw";
 import quarterCloseClient from "@/runtime-apps/quarter-close/client.js?raw";
 import quarterCloseManifest from "@/runtime-apps/quarter-close/manifest.json";
 import quarterCloseReadme from "@/runtime-apps/quarter-close/README.md?raw";
@@ -99,6 +104,23 @@ export const requestFormStarter: AppStarter = {
 			"client.js": requestFormClient,
 			"server.js": requestFormServer,
 			"README.md": requestFormReadme,
+		},
+	},
+	slots: [],
+};
+
+export const teamVoteStarter: AppStarter = {
+	id: "team-vote",
+	name: teamVoteManifest.config.settings.copy.title,
+	description: teamVoteManifest.description,
+	app: {
+		name: teamVoteManifest.config.settings.copy.title,
+		manifest: OsGadgetManifestWriteSchema.parse(teamVoteManifest),
+		files: {
+			"client.js": teamVoteClient,
+			"server.js": teamVoteServer,
+			"preview.json": teamVotePreview,
+			"README.md": teamVoteReadme,
 		},
 	},
 	slots: [],

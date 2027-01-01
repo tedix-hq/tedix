@@ -235,7 +235,17 @@ export function useAppRuntimeBridge({
 										people.push(
 											...data.filter(({ kind }) => !kind || kind === "human"),
 										);
-										if (!pagination.hasMore) return activeMemberOptions(people);
+										if (!pagination.hasMore) {
+											// A server sees the person's sign-in id, which
+											// can differ from their Tedix user id.
+											const signIn = new Map(
+												people.map((p) => [p.userId, p.descopeUserId]),
+											);
+											return activeMemberOptions(people).map((option) => ({
+												...option,
+												signInId: signIn.get(option.value) ?? option.value,
+											}));
+										}
 										offset += pagination.limit;
 									}
 								},

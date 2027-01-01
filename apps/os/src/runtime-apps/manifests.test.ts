@@ -15,6 +15,7 @@ import receiptReconciliation from "./receipt-reconciliation/manifest.json";
 import receiptReview from "./receipt-review/manifest.json";
 import replyCollection from "./reply-collection/manifest.json";
 import teamAbsences from "./team-absences/manifest.json";
+import teamVote from "./team-vote/manifest.json";
 import translationReview from "./translation-review/manifest.json";
 import weeklyHours from "./weekly-hours/manifest.json";
 import weeklyTasks from "./weekly-tasks/manifest.json";
@@ -41,6 +42,7 @@ describe("bundled runtime app manifests", () => {
 		["sign-off", signOff],
 		["reply-collection", replyCollection],
 		["team-absences", teamAbsences],
+		["team-vote", teamVote],
 		["translation-review", translationReview],
 		["weekly-hours", weeklyHours],
 		["weekly-tasks", weeklyTasks],

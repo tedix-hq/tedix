@@ -73,6 +73,7 @@ import {
 	quarterCloseStarter,
 	requestFormStarter,
 	starterDescription,
+	teamVoteStarter,
 	type AppStarter,
 } from "./create-app-starters";
 import {
@@ -413,6 +414,15 @@ export function CreateAppDialog({
 								onClick={() => create.mutate(quarterCloseStarter)}
 							>
 								Add quarter close
+							</Button>
+						</div>
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<Text>{teamVoteStarter.description}</Text>
+							<Button
+								disabled={pending}
+								onClick={() => create.mutate(teamVoteStarter)}
+							>
+								Add team vote
 							</Button>
 						</div>
 						<div className="flex flex-wrap items-end justify-between gap-3">
