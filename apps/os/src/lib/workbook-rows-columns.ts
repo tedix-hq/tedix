@@ -302,15 +302,15 @@ export function deleteColumns(
 export function resizeColumn(
 	workbook: OsWorkbook,
 	sheetId: string,
-	column: number,
+	firstColumn: number,
 	width: number,
+	lastColumn = firstColumn,
 ): OsWorkbook {
+	const pixels = Math.round(Math.max(36, Math.min(640, width)));
 	return changeSheet(workbook, sheetId, (sheet) => ({
 		...sheet,
 		columns: sheet.columns.map((item, i) =>
-			i === column
-				? { ...item, width: Math.round(Math.max(36, Math.min(640, width))) }
-				: item,
+			i >= firstColumn && i <= lastColumn ? { ...item, width: pixels } : item,
 		),
 	}));
 }

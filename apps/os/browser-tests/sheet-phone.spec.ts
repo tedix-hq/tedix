@@ -194,8 +194,26 @@ try {
 			.waitFor({ state: "visible" });
 		await sheet.waitFor({ state: "hidden" });
 	}
+
+	const originalColumns = (await tabs.saved()).content.workbook.sheets[0]
+		.columns;
+	await range.tap();
+	await range.fill("A1:B1");
+	await range.press("Enter");
+	await more.tap();
+	await menu.getByRole("menuitem", { name: "Column width", exact: true }).tap();
+	await frame.getByRole("textbox", { name: /^Column width/ }).fill("76");
+	const resized = tabs.waitForSave(page, () => true);
+	await frame.getByRole("button", { name: "Apply", exact: true }).tap();
+	await resized;
+	assert.deepEqual(
+		(await tabs.saved()).content.workbook.sheets[0].columns
+			.slice(0, 3)
+			.map((column: { width: number }) => column.width),
+		[76, 76, originalColumns[2].width],
+	);
 	console.log(
-		"PASS 375 × 844 phone: 44 px touch handles, range formatting, sheet scrolling, touch edit and CSV download",
+		"PASS 375 × 844 phone: 44 px touch handles, range formatting and resizing, sheet scrolling, touch edit and CSV download",
 	);
 } finally {
 	await tabs.stop();

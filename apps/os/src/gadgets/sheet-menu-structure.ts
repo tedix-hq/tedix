@@ -446,7 +446,8 @@ export function createSheetStructureActions(ctx: MenusContext) {
 						}
 						apply((w) => {
 							ctx.ensure(b.rowEnd, b.columnEnd);
-							if (!isRowHeight) return resizeColumn(w, id, b.columnStart, size);
+							if (!isRowHeight)
+								return resizeColumn(w, id, b.columnStart, size, b.columnEnd);
 							// Rows without a height of their own keep the grid's default.
 							const current = sheet();
 							current.rowHeights = current.rows.map((_, i) =>
