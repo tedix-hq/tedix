@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { history, undo } from "@tiptap/pm/history";
 import { CollabRoom } from "@/collab/room";
 import type { CollabRoomState, CollabSocket } from "@/collab/collab-access";
 import {
@@ -255,6 +256,49 @@ async function openPair(
 }
 
 describe("two people editing one document live", () => {
+	it("keeps the Undo range for typing that happened before joining", async () => {
+		const doc = schema.nodeFromJSON({ type: "doc", content: [p("Delivery")] });
+		let state = EditorState.create({ doc, plugins: [history()] });
+		state = state.apply(state.tr.insertText(" warehouse", 9));
+		const transport: LiveTransport = {
+			join: async () => {
+				throw new Error("room unavailable");
+			},
+			steps: vi.fn(),
+			saved: vi.fn(),
+			stamp: vi.fn(),
+		};
+		const sync = new LiveDocSync(
+			{
+				get state() {
+					return state;
+				},
+				dispatch: (tr) => void (state = state.apply(tr)),
+				addPlugins: (plugins) =>
+					void (state = state.reconfigure({
+						plugins: [...state.plugins, ...plugins],
+					})),
+				composing: () => false,
+			},
+			transport,
+			{ doc },
+		);
+		await expect(
+			sync.join({ revision: 1, revisionId: null, nodes: [p("Delivery")] }),
+		).rejects.toThrow("room unavailable");
+		sync.stop();
+		expect(sync.draft.unsent?.map(({ s }) => s)).toEqual([
+			{
+				stepType: "replace",
+				from: 9,
+				to: 9,
+				slice: { content: [{ type: "text", text: " warehouse" }] },
+			},
+		]);
+		expect(undo(state, (tr) => void (state = state.apply(tr)))).toBe(true);
+		expect(state.doc.eq(doc)).toBe(true);
+	});
+
 	it("ends with one copy for everyone, whatever they change and however slow they are", async () => {
 		const env = setup();
 		const tabs = [0, 5, 40].map((lag, i) => tab(env, `person ${i}`, { lag }));

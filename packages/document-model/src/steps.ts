@@ -126,11 +126,16 @@ export const isReceived = (tr: Transaction): boolean => !!tr.getMeta(received);
  * What a document needs to be edited together: the collaboration module, and
  * where the text this person is writing ends.
  */
-export function sharedEditing(): Plugin[] {
+export function sharedEditing(seed?: {
+	base: DocNode;
+	shown: DocNode;
+	unsent?: readonly { step: Step; key: string }[];
+}): Plugin[] {
 	const prefix = crypto.randomUUID().slice(0, 13);
 	let count = 0;
-	return [
-		collab({ clientID: ME }),
+	const collaboration = collab({ clientID: ME });
+	const plugins = [
+		collaboration,
 		new Plugin<number | null>({
 			key: ownText,
 			state: {
@@ -156,6 +161,25 @@ export function sharedEditing(): Plugin[] {
 			},
 		}),
 	];
+	if (seed && (seed.unsent?.length || !seed.base.eq(seed.shown))) {
+		// Seed unsent steps without rolling back the visible editor. Even a
+		// quiet rollback would map its Undo ranges through a deletion.
+		let state = EditorState.create({ doc: seed.base, plugins });
+		if (seed.unsent?.length)
+			state = state.apply(restoreSteps(state, seed.unsent));
+		const { tr } = state;
+		for (const step of stepsBetween(tr.doc, seed.shown)) tr.step(step);
+		state = state.apply(tr);
+		const initial = collaboration.getState(state);
+		return [
+			new Plugin({
+				...collaboration.spec,
+				state: { ...collaboration.spec.state!, init: () => initial },
+			}),
+			plugins[1]!,
+		];
+	}
+	return plugins;
 }
 
 /** The steps of this tab the room has not confirmed, oldest first. */
@@ -163,7 +187,7 @@ export const unsentSteps = (state: EditorState): readonly Step[] =>
 	sendableSteps(state)?.steps ?? [];
 
 /** Make steps again that were not confirmed when the document was last open. */
-export function restoreSteps(
+function restoreSteps(
 	{ tr }: EditorState,
 	steps: readonly { step: Step; key: string }[],
 ): Transaction {

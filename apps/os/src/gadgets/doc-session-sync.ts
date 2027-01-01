@@ -246,15 +246,19 @@ export function createDocSessionSync({
 	/**
 	 * Bring a newer saved copy into the editor while there is no room. What
 	 * both wrote stays, also at the same place, as in live editing.
-	 * Edits are compared with the copy they were made from (`base`); only when
-	 * it is no longer stored is the draft kept or replaced as a whole.
+	 * Edits are compared with the copy both people started from, or with
+	 * `sent` when the server has already merged the last save.
 	 */
-	function absorb(latest: Saved, base?: DocumentContent) {
+	function absorb(
+		latest: Saved,
+		commonBase?: DocumentContent,
+		sent?: DocumentContent,
+	) {
 		const saved = latest.revision.content;
 		let content = saved;
 		if (session.dirty) {
 			const mine = snapshot();
-			content = reconcileDocContent(base, mine, saved, check);
+			content = reconcileDocContent(sent ?? commonBase, mine, saved, check);
 		}
 		let next = check(content);
 		const me = suggesting()?.me;
@@ -272,7 +276,7 @@ export function createDocSessionSync({
 		basis = latest.revision.revision;
 		sentAlone = undefined;
 		session.draft = content;
-		show(next);
+		show(next, false, commonBase && check(commonBase));
 		showAppearance();
 		scheduleOutline();
 		land(before, session.editor!.state.doc, savedByAgent(latest.revision));
@@ -568,7 +572,10 @@ export function createDocSessionSync({
 		// Without the room this is a save beside it, which it takes in later. To
 		// call it the room's own copy would hide the last words from the others.
 		const beside = !live || (!presence.connected && alone);
-		if (live) basis = session.loaded!.revision.revision;
+		const { revision: loadedRevision, content: loadedContent } =
+			session.loaded!.revision;
+		if (live) basis = loadedRevision;
+		const commonBase = basis === loadedRevision ? loadedContent : undefined;
 		const sentDraft = session.draft;
 		const sent = room && !alone ? room.doc : session.editor!.state.doc;
 		if (suggestOnly && basis !== session.loaded!.revision.revision) {
@@ -637,7 +644,7 @@ export function createDocSessionSync({
 			}
 			// The saved copy also holds someone else's changes: show them. In a
 			// room the server refuses such a save, and they come through it.
-			if (!same && beside) absorb(value, content);
+			if (!same && beside) absorb(value, commonBase, content);
 			else if (session.dirty) {
 				since = Date.now();
 				schedule();

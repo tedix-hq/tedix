@@ -1,16 +1,10 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import type { Node as DocNode } from "@tiptap/pm/model";
-import {
-	type EditorState,
-	type Plugin,
-	Selection,
-	type Transaction,
-} from "@tiptap/pm/state";
+import type { EditorState, Plugin, Transaction } from "@tiptap/pm/state";
 import { Step } from "@tiptap/pm/transform";
 import {
 	added,
 	receiveSteps,
-	restoreSteps,
 	sharedEditing,
 	stepKey,
 	stepsBetween,
@@ -121,28 +115,13 @@ export class LiveDocSync {
 		this.saving = from.saving;
 		this.#under = this.#room;
 		this.#past = { doc: from.doc, steps: [] };
-		const { doc: shown, selection } = editor.state;
-		const quiet = (tr: Transaction) =>
-			editor.dispatch(asReceived(tr.setMeta("addToHistory", false)));
-		if (!shown.eq(from.doc)) {
-			const { tr } = editor.state;
-			for (const step of stepsBetween(shown, from.doc)) tr.step(step);
-			quiet(tr);
-		}
-		editor.addPlugins(sharedEditing());
-		if (from.unsent?.length)
-			quiet(restoreSteps(editor.state, this.#parse(from.unsent)));
-		if (!editor.state.doc.eq(shown)) {
-			const { tr } = editor.state;
-			for (const step of stepsBetween(tr.doc, shown)) tr.step(step);
-			quiet(tr);
-		}
-		if (!editor.state.selection.eq(selection))
-			editor.dispatch(
-				editor.state.tr.setSelection(
-					Selection.fromJSON(editor.state.doc, selection.toJSON()),
-				),
-			);
+		editor.addPlugins(
+			sharedEditing({
+				base: from.doc,
+				shown: editor.state.doc,
+				unsent: from.unsent && this.#parse(from.unsent),
+			}),
+		);
 	}
 
 	get confirmed(): RoomCopy {

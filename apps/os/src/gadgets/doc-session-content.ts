@@ -5,7 +5,7 @@ import type {
 import { migrateDocumentColors } from "@tedix/api-contract/utils/os-document-colors";
 import { savedText } from "@tedix/document-model/saved";
 import { carrySuggestions } from "@tedix/document-model/suggestions";
-import { stepsBetween } from "@tedix/document-model/steps";
+import { addition, stepsBetween } from "@tedix/document-model/steps";
 import type { DocumentContent } from "./doc-client-types";
 import { blocksFromRichText, type Editor } from "./doc-engine";
 
@@ -85,7 +85,7 @@ export function createDocSessionContent(
 	 * where they are. With `edit` it is the person's own change instead: it saves and can be
 	 * undone.
 	 */
-	function show(next: DocNode, edit = false) {
+	function show(next: DocNode, edit = false, commonBase?: DocNode) {
 		const { state, view } = getEditor()!,
 			before = state.doc.content;
 		// Small steps, so what others change meanwhile stays.
@@ -98,13 +98,32 @@ export function createDocSessionContent(
 			view.dispatch(smallSteps());
 			return controls();
 		}
-		const start = before.findDiffStart(next.content);
+		let start = before.findDiffStart(next.content);
 		if (start === null) return;
 		let { a, b } = before.findDiffEnd(next.content)!;
 		const overlap = start - Math.min(a, b);
 		if (overlap > 0) {
 			a += overlap;
 			b += overlap;
+		}
+		if (commonBase && start === a) {
+			const local = addition(commonBase, state.doc);
+			// Two appends may start with the same space. A snapshot diff can then
+			// place the peer's words *inside* the local insertion, where Undo
+			// would delete them. Prefer the local insertion's boundary when it
+			// gives exactly the same merged document.
+			if (local && local.at < start && start < local.at + local.size) {
+				const end = local.at + (b - a);
+				const insert = state.tr.replace(
+					local.at,
+					local.at,
+					next.slice(local.at, end),
+				);
+				if (insert.doc.eq(next)) {
+					start = a = local.at;
+					b = end;
+				}
+			}
 		}
 		const quiet = <T extends { setMeta(key: string, value: unknown): T }>(
 			step: T,
