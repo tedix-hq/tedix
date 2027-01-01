@@ -222,7 +222,16 @@ it("refreshes the task after a rejected stale save without replacing the draft u
 	const view = await mount();
 	await edit(view.title, "My stale title");
 	const taskKey = workItemDetailQueryOptions(item.id).queryKey;
-	view.client.setQueryData(taskKey, { workItem: item });
+	view.client.setQueryData(taskKey, {
+		workItem: item,
+		comments: [],
+		commentsNextCursor: null,
+		commentCount: 0,
+		project: null,
+		epics: [],
+		evidence: [],
+		evidenceNextCursor: null,
+	});
 	await submit(view.host);
 	expect(updateSpecification.mock.calls[0]![0].expectedWorkItemVersion).toBe(
 		37,
