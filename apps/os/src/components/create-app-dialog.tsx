@@ -67,6 +67,7 @@ import { addRequestForm, NEW_REQUEST_SHEET } from "./add-request-form";
 import { suggestedSheets } from "./create-app-slots";
 import {
 	appStarterFrom,
+	bookingsStarter,
 	galleryAppStarter,
 	goalCheckInStarter,
 	hostAgentStarter,
@@ -414,6 +415,15 @@ export function CreateAppDialog({
 								onClick={() => create.mutate(quarterCloseStarter)}
 							>
 								Add quarter close
+							</Button>
+						</div>
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<Text>{bookingsStarter.description}</Text>
+							<Button
+								disabled={pending}
+								onClick={() => create.mutate(bookingsStarter)}
+							>
+								Add bookings
 							</Button>
 						</div>
 						<div className="flex flex-wrap items-center justify-between gap-3">

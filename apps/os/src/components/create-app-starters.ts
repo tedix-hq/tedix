@@ -14,6 +14,10 @@ import {
 	singleAppStarter,
 } from "@tedix/api-contract/utils/os-app-starter";
 import { appStarterSlots } from "@tedix/api-contract/utils/os-app-starter-slots";
+import bookingsClient from "@/runtime-apps/bookings/client.js?raw";
+import bookingsManifest from "@/runtime-apps/bookings/manifest.json";
+import bookingsReadme from "@/runtime-apps/bookings/README.md?raw";
+import bookingsServer from "@/runtime-apps/bookings/server.js?raw";
 import goalCheckInManifest from "@/runtime-apps/goal-check-in/manifest.json";
 import goalCheckInClient from "@/runtime-apps/goal-check-in/client.js?raw";
 import goalCheckInPace from "@/runtime-apps/goal-check-in/pace.js?raw";
@@ -104,6 +108,22 @@ export const requestFormStarter: AppStarter = {
 			"client.js": requestFormClient,
 			"server.js": requestFormServer,
 			"README.md": requestFormReadme,
+		},
+	},
+	slots: [],
+};
+
+export const bookingsStarter: AppStarter = {
+	id: "bookings",
+	name: bookingsManifest.config.settings.copy.title,
+	description: bookingsManifest.description,
+	app: {
+		name: bookingsManifest.config.settings.copy.title,
+		manifest: OsGadgetManifestWriteSchema.parse(bookingsManifest),
+		files: {
+			"client.js": bookingsClient,
+			"server.js": bookingsServer,
+			"README.md": bookingsReadme,
 		},
 	},
 	slots: [],

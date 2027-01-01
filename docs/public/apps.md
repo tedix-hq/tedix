@@ -76,6 +76,36 @@ Requests go to sheets. A form does not create tasks in **Work**. Local Tedix
 (`bun run-local`) has no **Share** button, because only your computer can reach
 it.
 
+## Book a room or equipment
+
+Use **Bookings** when a team shares a meeting room, a van or a camera. Open a
+workspace, choose **New → App**, then **Add bookings**.
+
+1. Choose **Manage things**, type a name such as **Van** and choose **Add a
+   thing**. To limit who may book it, tick those people first, or later and
+   choose **Save**. With nobody ticked, everyone who can open the app can book
+   it. The workspace owner and builders manage the list and can always book.
+2. Pick the thing, then choose the day and the times under **Book**. Tick
+   **Repeat weekly** to book the same time for up to 26 weeks.
+3. To give a time back, choose **Cancel booking** on your own booking. For a
+   weekly booking you can cancel one week, or that week and the later ones. The
+   owner and builders can cancel anyone's booking.
+
+Two bookings of one thing can't overlap, even when two people choose **Book**
+at the same moment: one gets the time and the other is told who has it. A
+weekly booking is all or nothing. If any week is already taken, nothing is
+booked and the message names those weeks.
+
+The app shows a week, as columns when it has room and as rows in a narrower
+pane. On a phone you see one day as a list. A booking stays
+within one day, and times are the local time where the thing is, with no time
+zone conversion. **Remove** deletes a thing together with its bookings, and
+bookings older than a year are cleared.
+
+You can ask the workspace agent or a tedi with access to the app what is free,
+and to book or cancel for you. The booking is yours, under the same list of who
+may book. An agent that isn't acting for a signed-in person can only read.
+
 ## Vote on a question
 
 Use a **Team vote** for a quick choice, such as a date or a supplier. Open a

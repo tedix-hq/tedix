@@ -1,5 +1,6 @@
 import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { describe, expect, it } from "vite-plus/test";
+import bookings from "./bookings/manifest.json";
 import contractReminders from "./contract-reminders/manifest.json";
 import customerUpdates from "./customer-updates/manifest.json";
 import designReview from "./design-review/manifest.json";
@@ -27,6 +28,7 @@ import workshopTools from "./workshop-tools/manifest.json";
 // manifest that fails here cannot be installed in any workspace.
 describe("bundled runtime app manifests", () => {
 	it.each([
+		["bookings", bookings],
 		["contract-reminders", contractReminders],
 		["customer-updates", customerUpdates],
 		["design-review", designReview],
