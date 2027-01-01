@@ -32,6 +32,7 @@ import {
 import { createApprovalRequest } from "../approvals/create";
 import { resolveApprovalRequest } from "../approvals/resolve";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import {
 	createWorkBudgetEnvelope,
@@ -1079,6 +1080,89 @@ describe("Work factory queries on migrated Postgres", () => {
 		expect(afterUpdate.version).toBe(afterCreate.version + 1);
 		expect(afterUpdate.revision).not.toBe(afterCreate.revision);
 	});
+
+	it.each([
+		{ result: "the run applied an access change", applied: true },
+		{ result: "no access change was recorded", applied: false },
+	])(
+		"routes access Work from acceptance through hand-in when $result",
+		async ({ applied }) => {
+			const { db, engine } = await postgresFixture();
+			const now = "2026-08-20T01:00:00.000Z";
+			const workItemId = "access-task";
+			const runId = "access-run";
+			await createWorkItem(db, {
+				id: workItemId,
+				orgId: "org",
+				title: "Revoke the guest's permissions",
+				projectId: "project",
+				accountableOwnerType: "user",
+				accountableOwnerId: userActor.id,
+				workKind: "operations",
+				riskLevel: "low",
+				createdBy: userActor,
+				createdAt: now,
+			});
+			const item = await acceptWorkItem(db, {
+				orgId: "org",
+				workItemId,
+				actor: userActor,
+				acceptanceContract: {
+					version: 1,
+					doneLooksLike: "The guest no longer has access.",
+				},
+				acceptedAt: now,
+			});
+			expect(item).toMatchObject({
+				riskLevel: "low",
+				metadata: { routingRisk: "low" },
+			});
+			const admission = await prepareWorkAdmission(db, {
+				id: "access-admission",
+				...admissionTarget(item),
+				...tediAdmission,
+				now,
+			});
+			const { attempt } = await startWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId,
+				admissionId: admission.id,
+				admission,
+				executor: tediActor,
+				runId,
+				startedAt: now,
+				expiresAt: admission.expiresAt,
+				priceRunnerSample: async () => null,
+			});
+			if (applied)
+				await engine.query(
+					`INSERT INTO tedi_runtime_events(id,tedi_id,run_id,organization_id,kind,runtime_backend,payload,created_at)
+					VALUES('access-receipt','tedi',$1,'org','tool.completed','custom','{"appliedHighRiskWrite":true}',$2)`,
+					[runId, now],
+				);
+			const { workItem } = await settleWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId,
+				attemptId: attempt.id,
+				executor: tediActor,
+				outcome: "succeeded",
+				settledAt: now,
+			});
+			expect(workItem).toMatchObject(
+				applied
+					? {
+							riskLevel: "high",
+							disposition: "accepted",
+							reviewWorkItemId: expect.any(String),
+						}
+					: {
+							riskLevel: "low",
+							disposition: "completed",
+							reviewWorkItemId: null,
+						},
+			);
+		},
+	);
 
 	it("starts delegated Work in auto and refuses a start without current approval in strict mode", async () => {
 		for (const mode of [null, "auto", "ask_every_time"] as const) {

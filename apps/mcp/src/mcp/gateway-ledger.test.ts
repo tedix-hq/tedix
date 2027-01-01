@@ -18,6 +18,7 @@ import {
 	guardGatewayCall,
 	recordGatewayRefusal,
 } from "./gateway-guard";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
 import type { ServerContext } from "./server-context";
 
 afterEach(() => {
@@ -83,6 +84,132 @@ const tool = {
 	inputSchema: { type: "object" },
 } as never;
 const ok = { content: [{ type: "text" as const, text: "ok" }] };
+
+describe.each([
+	{ name: "the platform default", autonomy: undefined },
+	{ name: "auto mode", autonomy: { version: 1, maxRisk: "high" } },
+] as const)("outbound tool approval under $name", ({ autonomy }) => {
+	it.each([
+		{
+			name: "a public LinkedIn post",
+			action: "create_post",
+			args: { visibility: "PUBLIC", text: "Launch update" },
+		},
+		{
+			name: "an outside email",
+			action: "send_email",
+			args: {
+				to: "customer@example.test",
+				subject: "Order update",
+				body: "Your order is ready.",
+			},
+		},
+	])("holds $name for a person before dispatch", async ({ action, args }) => {
+		const outboundTool = {
+			toolId: "run_operation",
+			title: "Run operation",
+			inputSchema: { type: "object", properties: {} },
+			config: {
+				transport: "mcp",
+				mcpServerUrl: "https://provider.example.test/mcp",
+				mcpToolName: action,
+			},
+			writeCapability: "write",
+			meta: {
+				"com.tedix/policy": {
+					declared: true,
+					riskTier: "external_side_effect",
+					blastRadius: "external_system",
+				},
+			},
+		} satisfies Parameters<typeof guardGatewayCall>[0]["tool"];
+		const tedi = {
+			tediId: "tedi-a",
+			scopes: ["connections.execute"],
+			workspaceViewer: "signed-viewer",
+		};
+		const runner = {
+			principalId: "agent-a",
+			sessionId: "session-a",
+			clientRecordId: "client-a",
+		};
+		for (const { callerIdentity, extra, requester } of [
+			{
+				callerIdentity: {
+					authType: "tedi",
+					tediId: tedi.tediId,
+					scopes: tedi.scopes,
+				},
+				extra: { _meta: { "tedix/workspace-viewer": tedi.workspaceViewer } },
+				requester: { requestingTedi: tedi },
+			},
+			{
+				callerIdentity: {
+					authType: "external_agent",
+					externalAgentPrincipalId: runner.principalId,
+					externalAgentSessionId: runner.sessionId,
+					externalAgentClientRecordId: runner.clientRecordId,
+				},
+				extra: undefined,
+				requester: { requestingAgent: runner },
+			},
+		] as const) {
+			const { agent: fixture } = setup();
+			const agent: ServerContext = {
+				...fixture,
+				appSlug: "test-app",
+				env: {} as CloudflareEnv,
+				callerIdentity: { ...callerIdentity, organizationId: "org-a" },
+			};
+			const pending = {
+				approved: false,
+				status: "pending",
+				approvalRequestId: "approval-a",
+				url: "https://os.example.test/work",
+			};
+			const requestOwnerToolApproval = vi.fn(async () => pending);
+			const resolveAgentTransportPolicy = agentTransportPolicyStub({
+				organizationId: "org-a",
+				...(autonomy ? { autonomy } : {}),
+			});
+			Object.assign(agent.apiClient, {
+				mcpGovernance: {
+					resolveAgentTransportPolicy,
+					requestOwnerToolApproval,
+				},
+			});
+			const providerCall = vi.fn(async () => ok);
+			const result = await guardGatewayCall(
+				{
+					agent,
+					tool: outboundTool,
+					annotations: { readOnlyHint: false, destructiveHint: false },
+					args,
+					approval: { args, autoConfirmAgent: true, extra },
+				},
+				providerCall,
+			);
+
+			expect(resolveAgentTransportPolicy).toHaveBeenCalled();
+			expect(result.failure?._meta?.["com.tedix/approval"]).toEqual(pending);
+			expect(requestOwnerToolApproval).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					...requester,
+					args,
+					directUserCall: false,
+					declaredClass: {
+						writeCapability: "write",
+						riskTier: "external_side_effect",
+						blastRadius: "external_system",
+					},
+					target: expect.objectContaining({ mcpToolName: action }),
+				}),
+			);
+			expect(result.result).toBeNull();
+			expect(providerCall).not.toHaveBeenCalled();
+		}
+	});
+});
 
 describe("durable gateway ledger", () => {
 	it("settles an admitted call only once, including concurrent settlement", async () => {

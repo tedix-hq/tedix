@@ -105,6 +105,15 @@ it("uses declared risk and Work kind at acceptance", async () => {
 			"medium",
 			"high",
 		],
+		[
+			"critical",
+			"outbound",
+			"Follow up with members",
+			"",
+			"Receipt recorded",
+			"critical",
+			"critical",
+		],
 	] as const;
 	const { db } = await seeded(
 		cases.map(([id]) => [id, "project", "fictional-owner"]),

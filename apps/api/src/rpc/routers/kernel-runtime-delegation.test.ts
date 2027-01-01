@@ -715,7 +715,7 @@ describe("kernel runtime router: delegation", () => {
 		).toMatchObject({ metadata: { metadata: { delegationFailure: failure } } });
 	});
 
-	it("blocks a machine caller's email brief by default and dispatches it in auto mode", async () => {
+	it("blocks a machine caller's email brief by default and queues outbound briefs in auto mode", async () => {
 		const db = await createKernelRuntimeDb();
 		const context = createContext(db);
 		const client = createKernelRuntimeClient(context);
@@ -737,6 +737,13 @@ describe("kernel runtime router: delegation", () => {
 		});
 		await expect(
 			delegate(client, "home-delegate-reserved-2", brief),
+		).resolves.toMatchObject({ status: "queued" });
+		await expect(
+			delegate(
+				client,
+				"home-launch-post",
+				"Ask CPO to publish the launch post on LinkedIn",
+			),
 		).resolves.toMatchObject({ status: "queued" });
 		await Promise.all(context.waitUntilPromises);
 	});
