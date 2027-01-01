@@ -1,6 +1,6 @@
 # Quarter close
 
-In your team’s workspace, choose **New → App → Add quarter close**. Open an
+In your team’s workspace, choose **New → App**, then **Add** next to **Quarter close**. Open an
 ended calendar quarter, name the scorecard, and choose a carry-forward
 decision for every goal you want to include. Use the existing Weekly goal
 check-in to enter any missing readings and their sources.

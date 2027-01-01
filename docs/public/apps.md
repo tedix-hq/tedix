@@ -51,7 +51,7 @@ a sheet, with who sent it and when.
 
 1. Open a workspace, choose **New → App**, and find **Request form**. Under
    **Answers go to**, pick **A new sheet** or a sheet you already use as a task
-   list, then choose **Add request form**. A sheet you pick keeps its columns
+   list, then choose **Add** next to **Request form**. A sheet you pick keeps its columns
    and rows. Tedix adds the columns it needs as requests arrive.
 2. Change the title, introduction and questions (up to 10). **Ask for a sheet
    column** turns one of the sheet's columns into a question. Choose **Save
@@ -79,7 +79,7 @@ it.
 ## Book a room or equipment
 
 Use **Bookings** when a team shares a meeting room, a van or a camera. Open a
-workspace, choose **New → App**, then **Add bookings**.
+workspace, choose **New → App**, then **Add** next to **Bookings**.
 
 1. Choose **Manage things**, type a name such as **Van** and choose **Add a
    thing**. To limit who may book it, tick those people first, or later and
@@ -142,7 +142,7 @@ page** app and choose **Harbor & Pine Cafe**.
 ## Vote on a question
 
 Use a **Team vote** for a quick choice, such as a date or a supplier. Open a
-workspace, choose **New → App**, then **Add team vote**.
+workspace, choose **New → App**, then **Add** next to **Team vote**.
 
 1. Choose **Ask a question**. Write the question and 2 to 6 options.
 2. Check who may vote. The list shows people in your organization; each of them

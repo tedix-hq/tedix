@@ -1,6 +1,6 @@
 # Weekly goal check-in
 
-In your team's workspace, choose **New → App → Add weekly goal check-in**.
+In your team's workspace, choose **New → App**, then **Add** next to **Weekly goal check-in**.
 The app lists the organization's active Work goals.
 Workspace owners and builders with goal-write access can set a plan or save a
 reading. Other workspace members with goal-read access can review the numbers.
