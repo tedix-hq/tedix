@@ -1,5 +1,5 @@
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
-import { APP_RUNTIME_ENTRY } from "../schemas/os-app-runtime";
+import { RUNTIME_ENTRY } from "../schemas/app-entries";
 
 import activityFiles from "../blueprints/activity/files.json";
 import decisionsFiles from "../blueprints/decisions/files.json";
@@ -14,7 +14,7 @@ export function workViewRole(manifest: OsGadgetManifest) {
 	const role = manifest.navigation?.work;
 	const settings = manifest.config?.settings;
 	return role &&
-		manifest.entry === APP_RUNTIME_ENTRY &&
+		manifest.entry === RUNTIME_ENTRY &&
 		settings &&
 		typeof settings === "object" &&
 		!Array.isArray(settings) &&
@@ -52,7 +52,7 @@ export function buildWorkView(manifest: OsGadgetManifest) {
 	return {
 		manifest: {
 			...manifest,
-			entry: APP_RUNTIME_ENTRY,
+			entry: RUNTIME_ENTRY,
 			config: {
 				version: 1,
 				settings: { workView: role, workConfig: manifest.config ?? {} },

@@ -13,6 +13,12 @@ export type DeckRoutingReceipt = { id: string } & ReturnType<
 	typeof classifyDeckCard
 >;
 
+function readDecision(value: unknown) {
+	return value == null
+		? null
+		: (DecisionEnvelopeSchema.safeParse(value).data ?? null);
+}
+
 /** The Deck kind of a work interaction, from its typed metadata. */
 export function deckInteractionKind(
 	requestKind: string,
@@ -22,7 +28,7 @@ export function deckInteractionKind(
 	const decision =
 		parsedDecision !== undefined
 			? parsedDecision
-			: (DecisionEnvelopeSchema.safeParse(m.decisionDeck).data ?? null);
+			: readDecision(m.decisionDeck);
 	const connector =
 		typeof m.approvalOperation === "string" &&
 		!!m.approvalOperation.trim() &&
@@ -73,12 +79,12 @@ export function interactionDeckRoute(
 	now: Date,
 ) {
 	const m = r.metadata;
-	const decision =
-		DecisionEnvelopeSchema.safeParse(m.decisionDeck).data ?? null;
+	const decision = readDecision(m.decisionDeck);
 	const kind = deckInteractionKind(r.kind, m, decision);
-	const presentation = DecisionCardPresentationSchema.safeParse(
-		m.cardPresentation,
-	).data;
+	const presentation =
+		m.cardPresentation == null
+			? undefined
+			: DecisionCardPresentationSchema.safeParse(m.cardPresentation).data;
 	const classId = decision?.classId ?? String(m.decisionClass ?? r.kind);
 	const learnedUsefulness = model?.config.enabled
 		? model.weights.usefulness.find((w) => w.key === `class:${classId}`)

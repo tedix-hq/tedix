@@ -17,6 +17,7 @@ const normalize = (value: string) =>
 export function currentDeckCuration(
 	metadata: Record<string, unknown> | null | undefined,
 ) {
+	if (metadata?.curation == null) return null;
 	const parsed = DeckCurationStateSchema.safeParse(metadata?.curation);
 	return parsed.success &&
 		parsed.data.revision !== null &&

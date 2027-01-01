@@ -24,7 +24,7 @@ export function useDeckRoutingAudit(rows: readonly Routing[]) {
 	receipts.set(client, recorded);
 	const decisions = JSON.stringify(rows);
 	useEffect(() => {
-		if (!userId) return;
+		if (!userId || decisions === "[]") return;
 		let active = true;
 		const record = async () => {
 			const pending = new Map<string, Routing>();

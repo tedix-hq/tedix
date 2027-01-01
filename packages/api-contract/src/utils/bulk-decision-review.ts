@@ -22,6 +22,7 @@ export function isBulkReviewableDecision(request: {
 	metadata: Record<string, unknown>;
 }) {
 	const m = request.metadata;
+	if (m.decisionDeck == null) return false;
 	const card = DecisionEnvelopeSchema.safeParse(m.decisionDeck).data;
 	const text = `${request.subject}\n${request.prompt}`;
 	return (

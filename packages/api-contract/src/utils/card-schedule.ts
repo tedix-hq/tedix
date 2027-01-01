@@ -40,10 +40,7 @@ export function calendarDay(date: Date, timeZone?: string) {
 		.join("-");
 }
 
-function cardDates(
-	card: object,
-	match: (name: string) => boolean,
-): string[] {
+function cardDates(card: object, match: (name: string) => boolean): string[] {
 	const fields = (value: object) =>
 		Object.entries(value)
 			.filter(([key]) => match(key))
@@ -68,10 +65,12 @@ export function cardScheduleDates(card: object): string[] {
 
 /** Date-only values are local calendar dates; timestamps use the viewer's timezone. */
 export function cardIsDue(card: object, now: Date, timeZone?: string): boolean {
-	const today = calendarDay(now, timeZone);
-	return cardDates(card, (name) =>
+	const dates = cardDates(card, (name) =>
 		VISIBILITY_FIELDS.has(normalizedField(name)),
-	).every((text) => {
+	);
+	if (!dates.length) return true;
+	const today = calendarDay(now, timeZone);
+	return dates.every((text) => {
 		const day = /^\d{4}-\d{2}-\d{2}$/.test(text)
 			? text
 			: calendarDay(new Date(text), timeZone);

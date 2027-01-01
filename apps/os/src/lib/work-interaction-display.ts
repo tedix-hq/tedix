@@ -55,6 +55,13 @@ const decisionCaptureMetadataSchema = z.object({
  * needs the user, when the server could write it.
  */
 export function decisionCaptureSummary(metadata: unknown) {
+	if (
+		!metadata ||
+		typeof metadata !== "object" ||
+		!("schema" in metadata) ||
+		metadata.schema !== DECISION_CAPTURE_SCHEMA
+	)
+		return null;
 	const parsed = decisionCaptureMetadataSchema.safeParse(metadata);
 	if (!parsed.success) return null;
 	const value = parsed.data;

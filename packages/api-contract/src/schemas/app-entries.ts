@@ -1,4 +1,5 @@
-/** The names of the built-in apps, apart from the settings each one accepts. */
+/** App entry names, independent of the schemas for their settings and files. */
+export const RUNTIME_ENTRY = "tedix:runtime/v1";
 export const OFFICE_ENTRY = "tedix:app/office";
 export const AGENTS_ENTRY = "tedix:app/agents";
 export const AGENT_SCORECARD_ENTRY = "tedix:app/agent-scorecard";

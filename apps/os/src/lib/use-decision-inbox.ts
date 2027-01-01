@@ -142,7 +142,20 @@ export function useDecisionInbox(
 			() => JSON.parse(routingKey) as DecisionDeckConfig["routing"] | null,
 			[routingKey],
 		) ?? undefined;
+	const enabled = Boolean(config);
 	const queue = useMemo(() => {
+		// Disabled queries can still return cached rows. When a badge reuses
+		// the shared inbox, only the provider should project and audit them.
+		if (!enabled)
+			return {
+				routes: [],
+				requests: [],
+				work: [],
+				runtime: [],
+				reminders: [],
+				criticalIds: new Set<string>(),
+				scheduledIds: new Set<string>(),
+			};
 		const candidates = [
 			...new Map(
 				[
@@ -189,6 +202,7 @@ export function useDecisionInbox(
 			),
 		};
 	}, [
+		enabled,
 		inbox.data,
 		earlierEnabled,
 		earlier.data,

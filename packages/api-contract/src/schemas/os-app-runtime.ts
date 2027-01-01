@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { RUNTIME_ENTRY } from "./app-entries";
 import { JsonValueSchema } from "./common";
 import { ToolJsonSchemaSchema } from "./tools";
 import { WorkDueDaysSchema } from "./work-item-list-input";
@@ -14,7 +15,7 @@ import { stableStringify } from "../utils/stable-json";
  * which columns, who reviews) is data in the manifest's `config` or in
  * `resourceGrants`; the code is the same for every tenant.
  */
-export const APP_RUNTIME_ENTRY = "tedix:runtime/v1";
+export const APP_RUNTIME_ENTRY = RUNTIME_ENTRY;
 
 /** Self-reported attribution, never a verified member identity. */
 export const AppRuntimeGuestNameSchema = z

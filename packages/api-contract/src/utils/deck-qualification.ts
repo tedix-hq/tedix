@@ -24,9 +24,13 @@ export function classifyDeckAsk(
 	const metadata = ask.metadata ?? {};
 	const decision =
 		ask.decision ??
-		DecisionEnvelopeSchema.safeParse(metadata.decisionDeck).data;
+		(metadata.decisionDeck == null
+			? undefined
+			: DecisionEnvelopeSchema.safeParse(metadata.decisionDeck).data);
 	let ownerTask =
-		DeckOwnerTaskSchema.safeParse(metadata.ownerTask).data ?? null;
+		metadata.ownerTask == null
+			? null
+			: (DeckOwnerTaskSchema.safeParse(metadata.ownerTask).data ?? null);
 	const text = `${ask.subject ?? ""}\n${ask.prompt ?? ""}`;
 	const task =
 		config.enabled &&
