@@ -217,13 +217,16 @@ if (german) {
 		"Name aus Azure AI Foundry";
 	document
 		.getElementById("prompt")!
-		.setAttribute("aria-label", "Aufgabe für den Mac");
+		.setAttribute(
+			"aria-label",
+			"Aufgabe für den Mac. Eingabetaste sendet, Umschalt+Eingabetaste fügt eine neue Zeile ein.",
+		);
 	for (const node of document.querySelectorAll<HTMLElement>("[data-de]")) {
 		node.lang = "de";
 		node.textContent = node.dataset.de!;
 	}
 	document.querySelector<HTMLTextAreaElement>("#prompt")!.placeholder =
-		"Oder tippe eine Aufgabe wie „Öffne den Rechner“";
+		"Oder tippe eine Aufgabe wie „Öffne den Rechner“\nEingabetaste sendet · mit ⇧ neue Zeile";
 	document
 		.getElementById("hide")!
 		.setAttribute("aria-label", "App oder Fenster ausblenden");
@@ -362,6 +365,20 @@ prompt.addEventListener("pointerdown", (event) => {
 	)
 		return;
 	void macVoice.focusPrompt().catch(() => {});
+});
+prompt.addEventListener("keydown", (event) => {
+	// A read-only field holds another program's request: only its button runs it.
+	// Return during composition confirms a Japanese, Chinese or Korean word.
+	if (
+		event.key !== "Enter" ||
+		event.shiftKey ||
+		event.isComposing ||
+		prompt.readOnly
+	)
+		return;
+	event.preventDefault();
+	// Does nothing while Run is off: an empty field or a running task.
+	run.click();
 });
 
 let cloud = false;
@@ -2768,6 +2785,10 @@ void macVoice.options().then((options) => {
 		}
 		prompt.value = options.task;
 		prompt.readOnly = true;
+		prompt.setAttribute(
+			"aria-label",
+			wording("Mac task", "Aufgabe für den Mac"),
+		);
 		document.getElementById("agent-title")!.hidden = false;
 		document.getElementById("info")!.textContent =
 			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.";

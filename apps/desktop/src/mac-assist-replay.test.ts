@@ -878,9 +878,27 @@ async function replay(
 			await ipc("mac-assist:focus-prompt");
 			expect(panel.show).toHaveBeenCalledTimes(1);
 			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
+			const pressReturn = (keys: object = {}) =>
+				prompt.dispatchEvent(
+					new browser.KeyboardEvent("keydown", {
+						key: "Enter",
+						bubbles: true,
+						cancelable: true,
+						...keys,
+					}),
+				);
+			if (mode === "stop") pressReturn(); // The field is still empty.
 			Object.assign(prompt, { value: typedTask });
 			prompt.dispatchEvent(new browser.Event("input"));
-			element("run").click();
+			if (mode === "stop") {
+				// A new line, and a confirmed Japanese, Chinese or Korean word.
+				expect(pressReturn({ shiftKey: true })).toBe(true);
+				expect(pressReturn({ isComposing: true })).toBe(true);
+				expect(calls("share")).toBe(0);
+				expect(pressReturn()).toBe(false);
+				pressReturn(); // The task runs by now.
+				expect(calls("share")).toBe(1);
+			} else element("run").click();
 			if (mode === "note") {
 				if (noteCase === "takeover") {
 					await until(
@@ -1368,7 +1386,7 @@ test("a typed task waits for the screen alert and continues without another Run"
 	replay("screenAlert"));
 test("capture that failed during the alert is retried after dismissal", () =>
 	replay("captureRetry"));
-test("Stop cancels a typed task with an open approval immediately", () =>
+test("Return sends a typed task once and Stop cancels its open approval", () =>
 	replay("stop"));
 
 test("Tedix still in front offers the typed draft without resuming sharing", () =>
