@@ -273,9 +273,7 @@ if (german) {
 		node.textContent = node.dataset.de!;
 	}
 	document.querySelector<HTMLTextAreaElement>("#prompt")!.placeholder =
-		"Oder tippe eine Aufgabe wie „Öffne den Rechner“\nEingabetaste sendet · mit ⇧ neue Zeile";
-	// The German example takes a third line in the narrow panel.
-	document.querySelector<HTMLTextAreaElement>("#prompt")!.rows = 3;
+		"Nachricht senden";
 	document
 		.getElementById("hide")!
 		.setAttribute("aria-label", "App oder Fenster ausblenden");
@@ -3171,7 +3169,7 @@ async function access(request: boolean) {
 	document.getElementById("azure")!.hidden = cloud || !!model.value;
 	document.getElementById("local")!.hidden = !model.value || hears;
 	const updateRun = () => {
-		run.hidden = !agent && !prompt.value.trim();
+		run.hidden = !allowed && !agent && !prompt.value.trim();
 		run.disabled = !allowed || !prompt.value.trim();
 	};
 	updateRun();
@@ -3185,6 +3183,9 @@ async function access(request: boolean) {
 		: deviceControl
 			? wording("Allow Device Control", "Gerätesteuerung erlauben")
 			: wording("Enable Accessibility", "Bedienungshilfen aktivieren");
+	home.classList.toggle("ready", allowed && !agent);
+	start.title = start.textContent;
+	run.title = run.textContent ?? "";
 	const scope =
 		capture.selectedOptions[0]?.text ??
 		wording("Main display", "Hauptbildschirm");

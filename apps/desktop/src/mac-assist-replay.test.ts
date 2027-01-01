@@ -1243,6 +1243,9 @@ async function replay(
 			undefined,
 			undefined,
 			acts ? "log" : "ask",
+			mode === "typedCorrection"
+				? () => ({ x: 990, y: 0, width: 26, height: 24 })
+				: undefined,
 		);
 		shortcutAvailable = mode === "voice" || mode === "typedCorrection";
 		controller.install();
@@ -1255,6 +1258,11 @@ async function replay(
 			await Bun.sleep(0);
 		}
 		controller.open();
+		if (mode === "typedCorrection") {
+			// The tray icon is at the far edge. The send and stop buttons must stay on screen.
+			const bar = panel.getBounds();
+			expect(bar.x + bar.width).toBe(display.workArea.width);
+		}
 		const run =
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
 			(routineWindow ? "-routine-" + routineWindow : "") +

@@ -645,6 +645,145 @@
 				white-space: pre-wrap;
 				user-select: text;
 			}
+			/* Keep the translucent body background inside its rounded corners. */
+			html {
+				background-image: linear-gradient(transparent, transparent);
+			}
+			/* Only the person's ready composer. Permission requests and agent
+			   requests keep their full text buttons and explicit review flow. */
+			body:has(
+					#setup:not([hidden]) #home.ready:not([hidden]) #prompt:not([hidden])
+				):not([data-state]) {
+				--surface: light-dark(#eff6fff5, #1d293bf5);
+				background: linear-gradient(
+					165deg,
+					light-dark(#d7ebffed, #354961ed),
+					var(--surface)
+				);
+				border-radius: 25px;
+				box-shadow:
+					inset 0 0 0 1px light-dark(#ffffffbc, #ffffff36),
+					0 3px 8px #10294a38;
+
+				& header,
+				& #setup {
+					background: transparent;
+					border: none;
+					box-shadow: none;
+					margin: 0;
+				}
+				& header {
+					display: grid;
+					grid-template-columns: 1fr auto 1fr;
+					grid-template-rows: 36px auto;
+					gap: 0;
+					padding: 8px 10px 5px;
+				}
+				& #signal,
+				& #label {
+					grid-column: 2;
+					justify-self: center;
+				}
+				& #label {
+					grid-row: 2;
+					font-size: 13px;
+				}
+				& #customize,
+				& #minimize,
+				& #stop {
+					grid-row: 1;
+					background: transparent;
+					color: inherit;
+				}
+				& #customize {
+					grid-column: 1;
+					justify-self: start;
+				}
+				& #minimize,
+				& #stop {
+					grid-column: 3;
+					justify-self: end;
+				}
+				& #minimize {
+					margin-right: 36px;
+				}
+				& header button:hover:enabled {
+					background: var(--line);
+				}
+				& #build {
+					display: none;
+				}
+				& #setup {
+					padding: 5px 12px 12px;
+				}
+				& #home {
+					display: flex;
+					flex-direction: column;
+				}
+				& #composer {
+					order: -1;
+					display: flex;
+					align-items: center;
+					padding: 5px;
+					gap: 4px;
+					background: light-dark(#ffffffdf, #0e1726c9);
+					border-radius: 23px;
+					box-shadow: inset 0 0 0 1px var(--line);
+				}
+				& #composer:focus-within {
+					outline: 2px solid #3689fa;
+				}
+				& #prompt {
+					order: -1;
+					flex: 1;
+					min-width: 0;
+					field-sizing: content;
+					min-height: 34px;
+					max-height: 6lh;
+					padding: 7px 10px;
+					background: transparent;
+					border: none;
+					outline: none;
+				}
+				& #start,
+				& #run {
+					flex: none;
+					width: 34px;
+					height: 34px;
+					margin: 0;
+					padding: 0;
+					font-size: 0;
+					display: grid;
+					place-items: center;
+				}
+				& #start {
+					background: var(--line);
+					color: inherit;
+				}
+				& #start::before {
+					content: "";
+					background: url("assets/control-mic.svg") center/contain no-repeat;
+					width: 19px;
+					height: 19px;
+					@media (prefers-color-scheme: dark) {
+						filter: invert(1);
+					}
+				}
+				& #run {
+					background: #086be0;
+					color: white;
+				}
+				& #run::before {
+					content: "↑";
+					font: 600 21px/1 system-ui;
+				}
+				& #info,
+				& #status {
+					font-size: 12px;
+					line-height: 1.35;
+					margin: 7px 5px 0;
+				}
+			}
 			@media (prefers-reduced-motion: reduce) {
 				#label,
 				#caption {
@@ -742,17 +881,19 @@
 				</h1>
 				<p id="shortcutNote" hidden></p>
 				<p id="info"></p>
-				<button id="start" data-de="Spracheingabe starten" disabled>
-					Start voice
-				</button>
-				<textarea
-					id="prompt"
-					rows="2"
-					maxlength="2000"
-					aria-label="Mac task. Return sends, Shift+Return adds a new line."
-					placeholder="Or type a task, like “Open Calculator”&#10;Return sends · Shift+Return new line"
-				></textarea>
-				<button id="run" data-de="Ausführen" hidden disabled>Run text</button>
+				<div id="composer">
+					<button id="start" data-de="Spracheingabe starten" disabled>
+						Start voice
+					</button>
+					<textarea
+						id="prompt"
+						rows="2"
+						maxlength="2000"
+						aria-label="Mac task. Return sends, Shift+Return adds a new line."
+						placeholder="Send a message"
+					></textarea>
+					<button id="run" data-de="Ausführen" hidden disabled>Run text</button>
+				</div>
 				<p id="last-result" role="status" hidden></p>
 				<div id="recent" hidden></div>
 			</div>

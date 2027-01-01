@@ -221,6 +221,8 @@ const macAssist = createMacAssist(
 	},
 	reopenTedix,
 	(path) => openOsPage(path),
+	undefined,
+	(): Electron.Rectangle | undefined => desktopMenu.trayBounds(),
 );
 const desktopMenu = createDesktopMenu({
 	root,

@@ -526,6 +526,7 @@ export function createDesktopMenu({
 	}
 
 	return {
+		trayBounds: () => tray?.getBounds(),
 		checkThisMac,
 		clearTrayCount,
 		createTray,

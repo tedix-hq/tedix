@@ -66,6 +66,7 @@
 			"ui.css",
 			"assets/icon.png",
 			"assets/control-helmet.svg",
+			"assets/control-mic.svg",
 			"package.json"
 		],
 		"asarUnpack": [

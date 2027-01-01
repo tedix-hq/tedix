@@ -188,6 +188,7 @@ export function createMacAssist(
 	openOsPage?: (path: string) => unknown,
 	/** Set by the release channel. Only a test passes another value. */
 	approval: "ask" | "log" = controlMacApproval,
+	trayBounds?: () => Electron.Rectangle | undefined,
 ) {
 	// Why a turn sent nothing, from what this process decided. Kept across
 	// panels: Stop reopens the panel before the turn's report arrives.
@@ -311,6 +312,12 @@ export function createMacAssist(
 		/** The one that is shared, or that the shared window is on. */
 		let display = screen.getPrimaryDisplay();
 		let area = display.workArea;
+		// Position the panel under the menu icon without changing the capture display.
+		const icon = job || next ? undefined : trayBounds?.();
+		const room = icon?.width ? screen.getDisplayMatching(icon).workArea : area;
+		const center = icon?.width
+			? icon.x + icon.width / 2
+			: room.x + room.width / 2;
 		const window =
 			next?.window ??
 			new BrowserWindow({
@@ -323,8 +330,11 @@ export function createMacAssist(
 				show: false,
 				fullscreenable: false,
 				acceptFirstMouse: true,
-				x: area.x + Math.round((area.width - 400) / 2),
-				y: area.y + 16,
+				x: Math.max(
+					room.x,
+					Math.min(Math.round(center - 200), room.x + room.width - 400),
+				),
+				y: room.y,
 				width: 400,
 				height: Math.min(448, area.height - 16),
 				resizable: false,
