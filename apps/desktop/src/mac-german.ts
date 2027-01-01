@@ -182,6 +182,8 @@ const MESSAGES: Record<string, string> = {
 		"Ich konnte das Fenster nicht nach vorne holen. Hole es selbst nach vorne und frag noch einmal.",
 	"I keep switching between two windows that cover each other. Put them side by side and ask again.":
 		"Ich wechsle ständig zwischen zwei Fenstern, die sich verdecken. Lege sie nebeneinander und frag noch einmal.",
+	"I keep going round the same steps without getting further, so I stopped. Put the windows side by side and ask again.":
+		"Ich drehe mich bei denselben Schritten im Kreis, deshalb habe ich aufgehört. Lege die Fenster nebeneinander und frag noch einmal.",
 	"Target changed. Check the window and ask again.":
 		"Das Ziel hat sich geändert. Prüfe das Fenster und frag noch einmal.",
 	"Moved. Check the latest screen.":

@@ -109,6 +109,7 @@ import {
 	type Sequence,
 	type SequenceStep,
 } from "./mac-sequence";
+import { macLoops } from "./mac-loop";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { type MacReport, plainStep } from "./mac-steps";
 import { execFile } from "node:child_process";
@@ -1379,6 +1380,8 @@ export function createMacAssist(
 					typingTask?: string;
 					completion?: Promise<boolean>;
 					navigationTask?: string;
+					/** The screen the step was planned on. */
+					from?: Parameters<ReturnType<typeof macLoops>["sent"]>[1];
 					resume?: typeof grant;
 					destination?: Awaited<ReturnType<typeof input.snapshot>>;
 					launch?: ReturnType<typeof requestedDestination>;
@@ -1419,6 +1422,8 @@ export function createMacAssist(
 		/** Windows brought forward in a row without anything sent in between. */
 		const hops = switchAttempts(4);
 		const otherApps = switchAttempts(2);
+		const goingRound =
+			"I keep going round the same steps without getting further, so I stopped. Put the windows side by side and ask again.";
 		const stayedBehind =
 			"I could not bring that window to the front. Bring it forward and ask again.";
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
@@ -1429,6 +1434,7 @@ export function createMacAssist(
 			const image = nativeImage.createFromDataURL(frame);
 			return { pixels: image.toBitmap(), ...image.getSize() };
 		};
+		const loops = macLoops(bitmap);
 		let actionController = new AbortController();
 		let settling:
 			| { taskId: unknown; left: number; handedBack: boolean }
@@ -1504,6 +1510,7 @@ export function createMacAssist(
 			screenWait = undefined;
 			clearContext();
 			taskNotes = undefined;
+			loops.clear();
 			writing = undefined;
 			clearInk();
 			acting = guiding = false;
@@ -1529,6 +1536,7 @@ export function createMacAssist(
 			screenWait = undefined;
 			clearContext();
 			taskNotes = undefined;
+			loops.clear();
 			writing = undefined;
 			acting = guiding = false;
 			grant = undefined;
@@ -1919,6 +1927,9 @@ export function createMacAssist(
 				};
 			}
 			const memory = observations!.memory;
+			// The new context knows nothing of the window left behind.
+			const earlier = !sameScope && loops.history(command.input.taskId);
+			if (earlier) memory.record("plan", earlier);
 			if (
 				grant?.followedCopy &&
 				grant.taskId === id &&
@@ -2811,6 +2822,29 @@ export function createMacAssist(
 				}
 				if (signal.aborted || !grant) return;
 			}
+			const from =
+				!job && !background && typeof seen.frame === "string"
+					? {
+							window: before.window,
+							frame: seen.frame,
+							pointers: pointer ? [pointer] : [],
+							action,
+						}
+					: undefined;
+			// The same window or menu step from the same screen, a third time.
+			const round = from && loops.check(taskId, from);
+			if (round === "warn") {
+				log(`Control Mac step held back: going round (${action.action})`);
+				return ends("repeatHeld", {
+					message: "This would repeat the same steps.",
+					stale: true,
+					hint: "Not done: this step was already sent twice from this same screen, so the task is going round in circles. Do something different. If text from one window is needed in a window that covers it, use what is noted or copy it with select and cmd+c, then stay in the destination and type or paste it.",
+				});
+			}
+			if (round === "stop") {
+				log("Control Mac ended: going round, nothing changed");
+				return ends("goingRound", { message: goingRound });
+			}
 			const capturedAt = queued ? queued.rest.capturedAt : seen.capturedAt;
 			let delivery: DeliveryWindow | undefined;
 			if ("timing" in next && next.timing) {
@@ -2833,6 +2867,7 @@ export function createMacAssist(
 					});
 			}
 			pending = {
+				from,
 				alertPossible,
 				resume,
 				destination,
@@ -3342,6 +3377,7 @@ export function createMacAssist(
 						}
 						if (acts && !selected && !background) parkBar(front.rect);
 						last = undefined;
+						if (request.from) loops.sent(request.taskId, request.from, true);
 						delivery.scope = inPicture(front.rect);
 						switches.worked();
 						// Back and forth between windows that cover each other: what
@@ -3468,6 +3504,8 @@ export function createMacAssist(
 				const previous =
 					last?.taskId === request.taskId ? last.action : undefined;
 				last = { taskId: request.taskId, action: a };
+				if (request.from)
+					loops.sent(request.taskId, { ...request.from, action: a }, false);
 				if (
 					taskApp?.taskId === request.taskId &&
 					(a.action === "type" || shortcutName(a) === "cmd+v")

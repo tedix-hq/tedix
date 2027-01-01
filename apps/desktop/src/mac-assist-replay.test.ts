@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Window } from "happy-dom";
-import { encode } from "jpeg-js";
+import { decode, encode } from "jpeg-js";
 import type { SpeechEvent } from "./mac-listener";
 
 // Replay the real controller over fake transport, as in ThinkFlowLab/openSkydive
@@ -97,6 +97,14 @@ const ipc = mock(async (channel: string, value?: unknown) => {
 });
 let profile: string;
 mock.module("electron", () => ({
+	nativeImage: {
+		createFromDataURL: (url: string) => {
+			const image = decode(Buffer.from(url.split(",")[1]!, "base64"), {
+				useTArray: true,
+			});
+			return { toBitmap: () => image.data, getSize: () => image };
+		},
+	},
 	app: Object.assign(appEvents, {
 		getPath: () => profile,
 		getPreferredSystemLanguages: () => ["en-US"],
@@ -2583,4 +2591,20 @@ test("two windows: a click on a window of an app the request does not name is pl
 	expect(ended.status).toContain(
 		"That window belongs to an app this task has not used.",
 	);
+});
+
+test("two windows: a menu click and switching back and forth with nothing entered ends the task", async () => {
+	// The click sends input each round, so the count of bare switches starts over.
+	const round: Turn[] = [
+		{ app: "Safari", action: "click", x: 100 },
+		{ app: "Safari", action: "open_app", text: "TextEdit" },
+		{ app: "TextEdit", action: "open_app", text: "Safari" },
+	];
+	const run = await twoWindows({
+		task: transfer,
+		plan: [...round, ...round, round[0]!],
+		switches: Array(8).fill("ok"),
+	});
+	expect(run.sent).toHaveLength(6);
+	expect(run.status).toContain("I keep going round the same steps");
 });
