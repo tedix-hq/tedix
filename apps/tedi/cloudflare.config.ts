@@ -117,6 +117,27 @@ export default defineConfig(({ mode }) => {
 									"public-installation-tedi-runtime",
 								),
 							}),
+							// The cloud publisher. Named entrypoints take RPC only, so no
+							// HTTP request or container reaches the rules or write access.
+							CLOUD_PUBLISH_WORKFLOW: bindings.workflow({
+								worker: workerName,
+								exportName: "CloudPublishWorkflow",
+								name: production ? "cloud-publish-production" : "cloud-publish",
+							}),
+							PRIVATE_SCAN: bindings.worker({
+								worker: service(
+									"tedi-runtime",
+									"public-installation-tedi-runtime",
+								),
+								exportName: "PrivateScanEntrypoint",
+							}),
+							PUBLISHER_BROKER: bindings.worker({
+								worker: service(
+									"tedi-workstation-egress-broker",
+									"public-installation-tedi-workstation-egress-broker",
+								),
+								exportName: "PublisherEntrypoint",
+							}),
 						}
 					: {}),
 				ENVIRONMENT: bindings.text(production ? "production" : "development"),

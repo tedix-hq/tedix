@@ -41,7 +41,9 @@ function positiveInteger(value: unknown): number | null {
 		: null;
 }
 
-function configuredRepository(repoUrl: string | undefined): string | null {
+export function configuredRepository(
+	repoUrl: string | undefined,
+): string | null {
 	if (!repoUrl) return null;
 	try {
 		const url = new URL(repoUrl);

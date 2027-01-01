@@ -244,6 +244,7 @@ export async function settleWorkItemAttempt(
 					commit: tediCommit,
 					outcome: params.outcome,
 					attempt: prior,
+					cloudPublished: params.cloudPublished,
 				})
 			: undefined;
 		const publishes =

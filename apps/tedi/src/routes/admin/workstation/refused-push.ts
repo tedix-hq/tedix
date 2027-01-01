@@ -130,7 +130,7 @@ export async function refusedPushReceipts(
 				push.commits === 0
 					? "There was no new commit to publish."
 					: saved
-						? `Commit ${push.sha} is saved on Work Item ${input.workItemId}, where a runner can restore it. ${runnerHandoffStep(input.workItemId!)}`
+						? `Commit ${push.sha} is saved on Work Item ${input.workItemId}, where a runner can restore it. Where cloud publishing is on, Tedix checks and publishes it after this run; otherwise: ${runnerHandoffStep(input.workItemId!)}`
 						: `Commit ${push.sha} is kept in this computer's checkout, but it could not be saved on a Work Item, so a runner cannot read it yet. Report the commit and its changed files to the person.`
 			} Do not retry the push. Tell the person it is not published and offer that handoff.`,
 		});

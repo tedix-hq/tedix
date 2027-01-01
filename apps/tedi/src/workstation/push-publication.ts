@@ -29,7 +29,7 @@ export function scopedArtifactsPublicationRemote(input: {
 		return null;
 	return `https://${repository.host}${repository.path}`;
 }
-const protectedPattern =
+export const protectedPattern =
 	"^(\\.github/|\\.githooks/|scripts/work/|scripts/db-access-exceptions\\.json$|packages/db/src/(schema/)|packages/db/migrations/)|(^|/)(bun\\.lock|package\\.json|Dockerfile|wrangler\\.jsonc|cloudflare\\.config\\.ts|worker-configuration\\.d\\.ts)$";
 const quote = (value: string) => `'${value.replace(/'/g, "'\"'\"'")}'`;
 

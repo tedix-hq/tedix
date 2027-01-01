@@ -9,6 +9,7 @@ import type {
 	WorkstationRuntimeBody,
 	WorkstationRuntimeNamespace,
 } from "./workstation/computer-body";
+import type { PublicationRequest } from "./publisher/authority";
 
 /**
  * Environment bindings for the Tedi Worker
@@ -71,6 +72,30 @@ export interface TediEnv {
 	DEFAULT_TEDI_SLUG?: string;
 
 	TEDI_RUNTIME_SERVICE?: Fetcher;
+
+	// The cloud publisher: both are named entrypoints that no HTTP request reaches.
+	CLOUD_PUBLISH_WORKFLOW?: Workflow<PublicationRequest>;
+	PRIVATE_SCAN?: {
+		scan(input: {
+			orgId: string;
+			message: string;
+			changes: Array<{ path: string; content: string | null }>;
+		}): Promise<{ ok: boolean }>;
+	};
+	PUBLISHER_BROKER?: {
+		publishMain(input: {
+			organizationId: string;
+			tediId: string;
+			workItemId: string;
+			attemptId: string;
+			installationId: number;
+			repositoryId: number;
+			repository: string;
+			expected: string;
+			next: string;
+			pack: string;
+		}): Promise<"published" | "moved" | "refused">;
+	};
 
 	// Postgres core access goes through coreDb(env).
 	CORE_STORE?: string;

@@ -86,9 +86,17 @@ export async function assertTediCommit(
 		commit: TediCommit;
 		outcome: WorkAttemptOutcome;
 		attempt: WorkAttempt;
+		/** The cloud publisher checked and pushed this tedi Attempt's commits. */
+		cloudPublished?: boolean;
 	},
 ): Promise<string> {
 	const { commit, outcome, attempt } = params;
+	if (
+		params.cloudPublished &&
+		commit.state === "published" &&
+		attempt.executorType === "tedi"
+	)
+		return attempt.executorId;
 	const sessions = externalAgentSessions;
 	const [session] =
 		attempt.metadata.lane === true && attempt.executorSessionId

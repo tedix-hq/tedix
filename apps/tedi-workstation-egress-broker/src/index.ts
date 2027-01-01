@@ -26,6 +26,8 @@ export async function handleRequest(
 	return handleProxyRoute(request, env);
 }
 
+export { PublisherEntrypoint } from "./publisher";
+
 export default {
 	fetch(request: Request, env: BrokerEnv): Promise<Response> {
 		return handleRequest(request, env);

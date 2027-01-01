@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	cancelWorkItem: vi.fn(),
 	readChildRunResultAndLiveness: vi.fn(),
 	readSavedCloudPush: vi.fn(),
+	startCloudPublish: vi.fn(),
 	hasRefusedCloudPush: vi.fn(),
 	readOrgDispatchPolicyLayer: vi.fn(),
 	findWorkItemsBlockedBy: vi.fn(),
@@ -24,6 +25,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/work-items/cloud-push-handoff", () => ({
 	readSavedCloudPush: mocks.readSavedCloudPush,
 	hasRefusedCloudPush: mocks.hasRefusedCloudPush,
+}));
+vi.mock("./delegation-cloud-publish", () => ({
+	startCloudPublish: mocks.startCloudPublish,
 }));
 vi.mock("./tedi-delegation-policy", async (real) => ({
 	...(await real<object>()),
@@ -265,6 +269,19 @@ describe("Home delegation evidence lifecycle", () => {
 			}),
 		);
 		expect(mocks.completeWorkItem).not.toHaveBeenCalled();
+	});
+
+	it("keeps the Attempt live while the cloud publisher holds the commit", async () => {
+		mocks.readSavedCloudPush.mockResolvedValue({ commitSha: "a".repeat(40) });
+		mocks.readOrgDispatchPolicyLayer.mockResolvedValue({
+			autonomy: { version: 1, maxRisk: "high" },
+		});
+		mocks.startCloudPublish.mockResolvedValue(true);
+		expect(await dispose({ childRunStatus: "failed" })).toMatchObject({
+			handedToRunner: true,
+			cloudPublishing: true,
+		});
+		expect(mocks.settleWorkItemAttempt).not.toHaveBeenCalled();
 	});
 
 	it("leaves the Work open when no runner took the refused commit", async () => {

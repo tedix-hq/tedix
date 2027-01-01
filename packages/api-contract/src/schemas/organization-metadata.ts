@@ -109,6 +109,12 @@ export const OrganizationMetadataSchema = z.object({
 				.array(z.number().int().positive().safe())
 				.max(500)
 				.default([]),
+			cloudPublish: z
+				.boolean()
+				.default(false)
+				.describe(
+					"Lets the cloud publisher check and publish a tedi's saved commit to main. Off by default; set false to stop it at once.",
+				),
 		})
 		.optional()
 		.describe(

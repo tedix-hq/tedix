@@ -86,8 +86,9 @@ export async function recordHomeDelegationCompletionMessage(
 				...input,
 				childRunId,
 				delegatedTediId,
-				content:
-					"The tedi saved its commit and handed the Work Item over to a Mac runner for publishing.",
+				content: input.disposition.cloudPublishing
+					? "The tedi saved its commit. Tedix is checking it in the cloud before publishing, and hands it to a Mac runner if it does not pass."
+					: "The tedi saved its commit and handed the Work Item over to a Mac runner for publishing.",
 				messageMetadata: { handedToRunner: true },
 			},
 		);

@@ -195,10 +195,13 @@ Every commit must end with `Work-Item: <uuid>`.
 Push with `bun run push`. It queues behind other sessions on this machine,
 rebases onto `origin/main`, runs the pre-push checks, and retries if main moves.
 
-A tedi's cloud computer cannot publish to this repository. It commits and runs
+A tedi's cloud computer cannot push to this repository. It commits and runs
 `git push origin HEAD:main` once; the refused push saves the commit on the Work
-Item. A Mac runner then publishes it. When the organization lets tedis work on
-their own, that starts without a person.
+Item. Where the operator has switched cloud publishing on and the organization
+lets tedis work on their own, Tedix checks that commit on a separate, throwaway
+computer and publishes it without a person. Commits that touch a protected path
+or `scripts/`, fail a check, or no longer match their Work go to a Mac runner,
+as every saved commit does while cloud publishing is off.
 
 A user-visible CLI change needs a changeset (`bun changeset`) in the same
 commit. Do not bump the CLI version, edit its `CHANGELOG.md`, or tag a release.

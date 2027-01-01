@@ -49,6 +49,8 @@ export type SettleWorkItemAttemptParams = {
 	cloudPushHandoff?: CloudPushHandoff;
 	/** What a runner that publishes for a tedi did with its commits. */
 	tediCommit?: TediCommit;
+	/** Internal: the cloud publisher put this tedi Attempt's commits on main. */
+	cloudPublished?: boolean;
 	settledAt?: string;
 };
 

@@ -85,6 +85,7 @@ export type WorkstationRuntimeBody = {
 	): Promise<WorkstationLaunchResult | null>;
 	isRuntimeActive(): Promise<boolean>;
 	getWorkstationIdentity(): Promise<string>;
+	preparePublisher(): Promise<void>;
 	inspectRepository(
 		request: WorkstationRepositoryInspectionRequest,
 	): Promise<RepositoryInspectionResult>;
@@ -92,6 +93,7 @@ export type WorkstationRuntimeBody = {
 export interface WorkstationRuntimeNamespace {
 	getByName(name: string): WorkstationRuntimeBody;
 	get(id: DurableObjectId): WorkstationRuntimeBody;
+	newUniqueId(): DurableObjectId;
 	idFromName(name: string): DurableObjectId;
 }
 export type WorkstationExecResult = NativeProcessOutput;

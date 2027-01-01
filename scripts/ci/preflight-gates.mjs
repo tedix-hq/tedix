@@ -44,7 +44,9 @@
  * Usage: preflight-gates.mjs [--remote-url <url>] [--base <sha> --head <sha>] [--all] [--files <path>...]
  *
  * `--private-rules-applied-by-tedi-runtime` is for tedi-runtime's repo_commit
- * exact-tree check only, together with `--files`. That check runs in a shared
+ * exact-tree check (with `--files`) and the cloud publisher (with a pushed
+ * range, apps/tedi/src/publisher/). Both apply the rules outside the
+ * container. The first check runs in a shared
  * workstation container, so tedi-runtime applies the private customer rules
  * itself and refuses the commit there (apps/tedi-runtime/src/
  * repo-commit-private-scan.ts); the scan below then runs the generic rules.
@@ -250,9 +252,13 @@ const fileArguments =
 const privateRulesAppliedByTediRuntime = process.argv.includes(
 	"--private-rules-applied-by-tedi-runtime",
 );
-if (privateRulesAppliedByTediRuntime && !fileArguments?.length)
+if (
+	privateRulesAppliedByTediRuntime &&
+	!fileArguments?.length &&
+	!pushRanges.length
+)
 	throw new Error(
-		"--private-rules-applied-by-tedi-runtime is only for the tedi exact-tree check with --files",
+		"--private-rules-applied-by-tedi-runtime is only for the tedi exact-tree and cloud publisher checks",
 	);
 
 function changedFiles() {

@@ -40,6 +40,7 @@ import { health } from "./routes/health";
 import { fleetOperatorRoutes } from "./routes/fleet-operator";
 import { workstationReaper } from "./routes/workstation-reaper";
 import { githubCredentialAuthority } from "./routes/github-credential-authority";
+import { cloudPublishRoutes } from "./publisher/route";
 import { masterKeyFingerprint } from "./routes/master-key-fingerprint";
 import { workspaceAppRuntime } from "./routes/workspace-app-runtime";
 import {
@@ -264,6 +265,7 @@ app.route("/", health);
 app.route("/", workstationReaper);
 app.route("/", fleetOperatorRoutes);
 app.route("/", githubCredentialAuthority);
+app.route("/", cloudPublishRoutes);
 app.route("/", masterKeyFingerprint);
 app.route("/", workspaceAppRuntime);
 
@@ -556,6 +558,8 @@ app.use("*", async (c, next) => {
 // Workstation API. All non-workstation per-tedi traffic returns from the
 // middleware above after forwarding to apps/tedi-runtime.
 app.route("/api/admin", admin);
+
+export { CloudPublishWorkflow } from "./publisher/workflow";
 
 /**
  * Service-binding ingress. Internal callers bind with

@@ -29,6 +29,8 @@ export type DelegationRecoveryHint =
 
 export type DelegationAttemptResult = {
 	handedToRunner?: true;
+	/** With `handedToRunner`: the cloud publisher tries first. */
+	cloudPublishing?: true;
 	outcome: "succeeded" | "failed" | "cancelled";
 	workItemDisposition: "accepted" | "completed" | "cancelled";
 	failureReason:

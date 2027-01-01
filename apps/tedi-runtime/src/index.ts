@@ -43,6 +43,8 @@ installCoreChangeSink((changes) =>
 	relayCoreChanges(workerEnv.API_SERVICE, changes, waitUntil),
 );
 
+export { PrivateScanEntrypoint } from "./private-scan-entrypoint";
+
 export default {
 	async email(
 		message: ForwardableEmailMessage,

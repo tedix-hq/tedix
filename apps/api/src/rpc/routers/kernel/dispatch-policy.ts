@@ -2,6 +2,7 @@ import {
 	type DelegationAutonomyPolicy,
 	parseDelegationAutonomyPolicy,
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { dispatchPolicyEffect } from "@tedix/api-contract/utils/dispatch-policy-effect";
 
 export { classifyWorkstationDispatch } from "./workstation-dispatch-classifier";
 
@@ -177,18 +178,7 @@ export function parseDispatchPolicyLayer(
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
 	const record = raw as Record<string, unknown>;
 
-	let effect: DispatchPolicyEffect | undefined;
-	if (record.dispatch === "allow" || record.dispatch === "deny") {
-		effect = record.dispatch;
-	} else if (record.autoDispatch === true) {
-		effect = "allow";
-	} else if (record.autoDispatch === false) {
-		effect = "deny";
-	} else if (record.requiresApproval === true) {
-		effect = "deny";
-	} else if (record.requiresApproval === false) {
-		effect = "allow";
-	}
+	const effect = dispatchPolicyEffect(record);
 
 	const reason =
 		typeof record.reason === "string" && record.reason.trim().length > 0

@@ -31,6 +31,7 @@ import { configureOutboundInterception } from "./workstation-outbound";
 
 const RESUME_SNAPSHOT_KEY = "native-resume-snapshot";
 const CONTAINER_STARTED_KEY = "container-started";
+const PUBLISHER_KEY = "publisher-computer";
 const SNAPSHOT_ALARM_DELAY_MS = 9 * 60 * 1000;
 
 export interface TediRuntimeEnv {
@@ -65,6 +66,8 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	#idleSnapshot?: Promise<void>;
 	#access: Promise<void> | undefined;
 	#checkedMigration = false;
+	/** True on a disposable computer that checks one commit for publishing. */
+	#publisher = false;
 
 	constructor(ctx: TediWorkstationState, env: TediRuntimeEnv) {
 		super(ctx, env);
@@ -97,8 +100,10 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	protected startOptions(): ContainerStartupOptions {
 		return {
 			image: this.container.images.workstation,
-			instance: "standard-2",
-			enableInternet: false,
+			instance: this.#publisher ? "standard-4" : "standard-2",
+			// The publisher's computer holds no credential, binding or rule, so it
+			// fetches the public repository and its packages directly.
+			enableInternet: this.#publisher,
 			labels: {
 				platform: "tedix",
 				env: this.env.ENVIRONMENT ?? "production",
@@ -127,7 +132,19 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 		}
 	}
 
+	/**
+	 * Internal RPC for the cloud publisher, on an object made with
+	 * `newUniqueId()`: no name exists that a tedi, lease or chat could derive.
+	 */
+	async preparePublisher(): Promise<void> {
+		if (this.ctx.id.name || this.container.running)
+			throw new Error("Publisher requires a disposable computer");
+		await this.ctx.storage.put(PUBLISHER_KEY, true);
+		this.#publisher = true;
+	}
+
 	async #ensureReady(): Promise<void> {
+		this.#publisher ||= (await this.ctx.storage.get(PUBLISHER_KEY)) === true;
 		if (!this.#checkedMigration && this.container.running) {
 			const saved =
 				await this.ctx.storage.get<WorkstationResumeSnapshot>(
@@ -416,6 +433,7 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 	protected override async configureContainer(): Promise<void> {
 		this.#appliedPolicy = undefined;
 		this.#commandEnvironment = undefined;
+		if (this.#publisher) return;
 		this.#outboundParams ??= await this.ctx.storage.get("outbound-params");
 		const policy = JSON.stringify(this.#outboundParams);
 		const outbound = this.#exports.WorkstationOutbound({
@@ -431,6 +449,8 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 
 	async setOutboundPolicy(params: unknown): Promise<void> {
 		await this.withContainerAccess(async () => {
+			if (await this.ctx.storage.get(PUBLISHER_KEY))
+				throw new Error("A publisher computer takes no workstation policy");
 			// Every request registers its policy, usually the one in force already.
 			// A container start applies the policy again before anything runs in it.
 			if (

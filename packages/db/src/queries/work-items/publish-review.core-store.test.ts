@@ -1061,4 +1061,44 @@ describe("reviews of commits a runner publishes for a tedi", () => {
 		});
 		expect(await refusal(id, "ada")).toBeUndefined();
 	});
+
+	it("records a commit the cloud publisher put on main, and only from it", async () => {
+		const id = crypto.randomUUID();
+		await seedTediWork(id, { metadata: {} });
+		const attemptId = crypto.randomUUID();
+		await fixture.engine.exec("SET session_replication_role = replica");
+		await db.insert(workAttempts).values({
+			id: attemptId,
+			orgId: "org",
+			workItemId: id,
+			executorType: "tedi",
+			executorId: "ada",
+			attemptNumber: 1,
+			runtimeState: "running",
+			startedAt: now(),
+			heartbeatAt: at(clock),
+			expiresAt: at(clock + 60),
+			metadata: {},
+		});
+		await fixture.engine.exec("SET session_replication_role = origin");
+		const params = {
+			orgId: "org",
+			workItemId: id,
+			attemptId,
+			executor: { type: "tedi" as const, id: "ada" },
+			outcome: "succeeded" as const,
+			tediCommit: { state: "published" as const, commits: [sha("c")] },
+			settledAt: now(),
+		};
+		await expect(settleWorkItemAttempt(db, params)).rejects.toThrow(
+			"Only a runner",
+		);
+		const settled = await settleWorkItemAttempt(db, {
+			...params,
+			cloudPublished: true,
+		});
+		// A commit no person or second agent read still gets its Check.
+		expect(settled.workItem.metadata?.publishedWithoutReview).toBeDefined();
+		expect(settled.attempt.outcome).toBe("succeeded");
+	});
 });

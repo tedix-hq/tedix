@@ -940,6 +940,7 @@
 		"./queries/work-item-sources/reconcile": "./src/queries/work-item-sources/reconcile.ts",
 		"./queries/work-item-sources/types": "./src/queries/work-item-sources/types.ts",
 		"./queries/work-items/cloud-push-handoff": "./src/queries/work-items/cloud-push-handoff.ts",
+		"./queries/work-items/tedi-publication-policy": "./src/queries/work-items/tedi-publication-policy.ts",
 		"./queries/work-items/comments": "./src/queries/work-items/comments.ts",
 		"./queries/work-items/decision-continuation": "./src/queries/work-items/decision-continuation.ts",
 		"./queries/work-items/deadline-decisions": "./src/queries/work-items/deadline-decisions.ts",

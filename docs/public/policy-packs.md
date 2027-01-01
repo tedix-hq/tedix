@@ -131,7 +131,8 @@ what the tedi may do without a person's decision. For example:
 - `governancePolicy.autonomy` sets whether low- and medium-risk work runs
   without an approval card. With `"maxRisk": "high"`, high-risk work also
   starts without one; critical actions still ask a person. A commit the tedi's
-  cloud computer cannot publish is then handed to a Mac runner.
+  cloud computer cannot push is then handed to a Mac runner, or published by
+  Tedix where an operator has switched cloud publishing on.
 - `governancePolicy.writeTier` can let a tedi make low-risk tool writes
   without asking, for the tool patterns the pack lists in `trustedTools`.
 - `workItemConcurrency` sets how many delegated runs the tedi takes at once.

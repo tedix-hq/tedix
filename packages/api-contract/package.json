@@ -119,6 +119,7 @@
 		"./utils/browser-ask": "./src/utils/browser-ask.ts",
 		"./utils/os-screens-prompt": "./src/utils/os-screens-prompt.ts",
 		"./utils/cloud-push": "./src/utils/cloud-push.ts",
+		"./utils/dispatch-policy-effect": "./src/utils/dispatch-policy-effect.ts",
 		"./assets/slides-blueprint": "./src/blueprints/slides/blueprint.ts",
 		"./utils/presentation-patch": "./src/utils/presentation-patch.ts",
 		"./assets/doc-blueprint": "./src/blueprints/docs/blueprint.ts",

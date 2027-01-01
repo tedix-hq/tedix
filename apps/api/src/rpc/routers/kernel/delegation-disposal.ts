@@ -37,6 +37,7 @@ import type { DelegatedStopClassification } from "./delegated-stop";
 import type { DeclaredDelegationOutcome } from "./delegation-outcome";
 import { HOME_DELEGATION_REVIEW_SOURCE } from "./delegation-approver";
 import { wakeRunnerForHandedOverWork } from "./delegation-runner-wake";
+import { startCloudPublish } from "./delegation-cloud-publish";
 import {
 	classifyTerminalDelegation,
 	delegatedAnswer,
@@ -349,6 +350,27 @@ export async function disposeDelegationWorkItem(
 						name === "delegation:cloud-push-handoff",
 				)
 			) {
+				const handedOver: DelegationAttemptResult = {
+					...result,
+					outcome: "cancelled",
+					workItemDisposition: "accepted",
+					failureReason: null,
+					retryable: false,
+					recoveryHints: [],
+					blocker: null,
+					handedToRunner: true,
+				};
+				// The publisher settles this Attempt itself, and hands over to a
+				// runner when it does not publish.
+				if (
+					await startCloudPublish(context, {
+						organizationId: input.organizationId,
+						tediId: input.delegatedTediId,
+						workItemId: item.id,
+						attemptId: attempt.id,
+					})
+				)
+					return { ...handedOver, cloudPublishing: true };
 				try {
 					await settleWorkItemAttempt(context.db, {
 						orgId: input.organizationId,
@@ -373,16 +395,7 @@ export async function disposeDelegationWorkItem(
 					tediId: input.delegatedTediId,
 					workItemId: item.id,
 				});
-				return {
-					...result,
-					outcome: "cancelled",
-					workItemDisposition: "accepted",
-					failureReason: null,
-					retryable: false,
-					recoveryHints: [],
-					blocker: null,
-					handedToRunner: true,
-				};
+				return handedOver;
 			}
 		}
 
@@ -390,6 +403,8 @@ export async function disposeDelegationWorkItem(
 		if (
 			outcome === "succeeded" &&
 			delegationAttempt &&
+			// The cloud publisher already put this Attempt's commit on main.
+			!nonNullRecord(delegationAttempt.metadata?.tediCommit) &&
 			(await hasRefusedCloudPush(context.db, delegationAttempt))
 		) {
 			outcome = result.outcome = "failed";
