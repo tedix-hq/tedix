@@ -28,8 +28,10 @@ import { DEFAULT_HIGHLIGHT, mountDocLayout } from "./doc-layout";
 import { mountDocLook } from "./doc-look";
 import { createDocOutline } from "./doc-outline";
 import { pastedPictures } from "./doc-paste";
+import { chosenPicture } from "./doc-pictures";
 import { createDocPopovers } from "./doc-popovers";
 import { mountDocReportFigures } from "./doc-report-figures";
+import { pastedSheetChart, storeChartSnapshot } from "./doc-sheet-chart";
 import { createDocSession } from "./doc-session";
 import { createDocSlashMenu } from "./doc-slash-menu";
 import { mountDocSuggestions } from "./doc-suggest";
@@ -323,19 +325,20 @@ export async function mountDocClient(
 				say("This link can't be opened here. Copy it instead.", true),
 			);
 	}
+	// The picture is stored with the file; the document names it.
+	const storeImage = async (dataUrl: string) =>
+		(
+			await bridge.call<{ reference: string }>("outputs.uploadImage", {
+				slot,
+				dataUrl,
+			})
+		).reference;
 	async function addImage(file: File) {
 		if (!session.editor?.isEditable) return;
 		try {
 			if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) throw 0;
 			// Large pictures are scaled down so they stay quick to load.
-			let src = await fileToStoredImage(file);
-			// The picture is stored with the file; the document names it.
-			src = (
-				await bridge.call<{ reference: string }>("outputs.uploadImage", {
-					slot,
-					dataUrl: src,
-				})
-			).reference;
+			const src = await storeImage(await fileToStoredImage(file));
 			if (!session.destroyed && session.editor.isEditable)
 				run().setImage({ src, alt: file.name }).run();
 		} catch (error) {
@@ -625,6 +628,49 @@ export async function mountDocClient(
 		if (!linkForm.contains(event.relatedTarget as Node | null))
 			closePop(linkForm);
 	});
+	async function pasteChart(
+		editor: Editor,
+		chart: NonNullable<ReturnType<typeof pastedSheetChart>>,
+	) {
+		const { doc, selection } = editor.state;
+		try {
+			const src = await storeChartSnapshot(chart, storeImage);
+			if (session.destroyed || session.editor !== editor || !editor.isEditable)
+				return;
+			if (editor.state.doc !== doc || !editor.state.selection.eq(selection)) {
+				say("The document or selection changed. Paste the chart again.", true);
+				return;
+			}
+			const title = chart.title || "Sheet chart";
+			const alt = `${title} (Sheet snapshot)`;
+			const picture = chosenPicture(editor);
+			if (picture) {
+				editor.view.dispatch(
+					editor.state.tr
+						.setNodeAttribute(picture.from, "src", src)
+						.setNodeAttribute(picture.from, "alt", alt),
+				);
+			} else if (
+				!editor.commands.insertContent([
+					{ type: "image", attrs: { src, alt } },
+					{
+						type: "paragraph",
+						attrs: { caption: true },
+						content: [{ type: "text", text: `${title} · Sheet snapshot` }],
+					},
+				])
+			) {
+				say("Place the cursor in the report and paste the chart again.", true);
+				return;
+			}
+			say(
+				"Sheet snapshot added. To refresh it, copy the chart again in Sheets, select the picture here, and paste.",
+			);
+		} catch (error) {
+			if (!session.destroyed)
+				say(reason(error, "The chart snapshot could not be inserted."), true);
+		}
+	}
 	imageInput.onchange = () => {
 		const pictures = [...(imageInput.files ?? [])];
 		imageInput.value = "";
@@ -635,9 +681,21 @@ export async function mountDocClient(
 	const dropped = (event: ClipboardEvent | DragEvent) => {
 		const data =
 			"clipboardData" in event ? event.clipboardData : event.dataTransfer;
-		const pictures = pastedPictures(data);
 		const { editor } = session;
-		if (!pictures.length || !editor?.isEditable) return;
+		if (!editor?.isEditable) return;
+		const chart = "clipboardData" in event && data && pastedSheetChart(data);
+		if (chart && editor.view.dom.contains(event.target as Node)) {
+			event.preventDefault();
+			event.stopPropagation();
+			if (visitor || !editable || editor.storage.suggesting.on) {
+				say("You need workspace edit access to add a chart snapshot.", true);
+				return;
+			}
+			void pasteChart(editor, chart);
+			return;
+		}
+		const pictures = pastedPictures(data);
+		if (!pictures.length) return;
 		event.preventDefault();
 		event.stopPropagation();
 		if ("clientX" in event) {

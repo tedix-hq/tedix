@@ -389,10 +389,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 				};
 				const values = slideSheetValues(state.draft.workbook, current, source);
 				if (!values) {
-					ctx.note(
-						"This chart has no values or is too large for Slides.",
-						true,
-					);
+					ctx.note("This chart has no values or is too large to copy.", true);
 					return;
 				}
 				const text = chart.title || "Sheet chart";
@@ -400,7 +397,11 @@ export function createSheetCharts(ctx: ChartsContext) {
 					if (event?.clipboardData)
 						setSheetClipboard(event.clipboardData, text, { source, values });
 					else await writeSheetClipboard(text, { source, values });
-					ctx.note("Chart copied. Open Slides and paste.", false, 3500);
+					ctx.note(
+						"Chart copied. Paste in Docs for a snapshot, or in Slides.",
+						false,
+						5000,
+					);
 				} catch {
 					ctx.note("The chart could not be copied.", true);
 				}

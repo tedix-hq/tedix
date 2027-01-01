@@ -2,7 +2,7 @@ import { Extension, type Editor } from "@tiptap/core";
 import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import { editorIcon } from "./editor-icons";
 
-const chosenPicture = ({ state }: Pick<Editor, "state">) => {
+export const chosenPicture = ({ state }: Pick<Editor, "state">) => {
 	const { selection } = state;
 	return selection instanceof NodeSelection &&
 		selection.node.type.name === "image"
