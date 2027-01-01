@@ -99,6 +99,31 @@ test("stop takes back a job that waits and stops one that runs", async () => {
 	expect(calls.map(({ path }) => path)).toContain("workItems/stopAttempt");
 });
 
+test("stop the job leaves the older job alone", async () => {
+	let created = 0;
+	const stopped: string[] = [];
+	const handoff = macHandoff(
+		() => ({
+			where: "folder site",
+			agent: { label: "Tedi", reference: { type: "tedi", id: "tedi" } },
+			filing: { projectId: "p" },
+			job: "x",
+			show: () => {},
+			call: async <T>(path: string, input: { id?: string }) => {
+				if (path === "workItems/cancel") stopped.push(input.id!);
+				const id = path === "workItems/create" ? `job-${++created}` : "";
+				return { id, version: 1, data: [] } as T;
+			},
+		}),
+		() => {},
+		5,
+	);
+	await handoff.start(ask("Tedi", "x"));
+	await handoff.start(ask("Tedi", "x"));
+	await answerHandoff(handoff, { do: "stop" });
+	expect(stopped).toEqual(["job-2"]);
+});
+
 test("a sentence that names an agent of this Mac is a job for it", () => {
 	const agents = ["Tedi", "Claude Code", "Codex"];
 	const said = (text: string) => handoffRequest(text, agents);
@@ -121,7 +146,18 @@ test("a sentence that names an agent of this Mac is a job for it", () => {
 	});
 	expect(said("What is Codex doing?")).toEqual({ do: "status", who: "Codex" });
 	expect(said("Stoppe Claude")).toEqual({ do: "stop", who: "Claude" });
+	// Corrections still reach the job, in English and German.
+	expect(said("No, ask Codex to fix the footer")).toMatchObject({
+		who: "Codex",
+		job: "fix the footer",
+	});
+	expect(said("Nein. Stoppe Claude")).toEqual({ do: "stop", who: "Claude" });
+	expect(said("Actually, Tedix, please stop Codex")).toEqual({
+		do: "stop",
+		who: "Codex",
+	});
 	for (const other of [
+		"No, open Codex",
 		"Open Codex",
 		"Tedi, open Mail",
 		"Ask Devin to fix the title",

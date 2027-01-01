@@ -41,7 +41,10 @@ export async function answerHandoff(
 		}
 		const open = mine.filter(isOpen);
 		if (!open.length) return { text: `${none} to stop.` };
-		await Promise.all(open.map(({ id }) => handoff.stop(id)));
+		// A name means all of that agent's jobs; "the job" is only the newest.
+		await Promise.all(
+			(asked ? open : open.slice(0, 1)).map(({ id }) => handoff.stop(id)),
+		);
 		return { text: `Stopping ${open[0]!.who}.` };
 	} catch (error) {
 		return {
@@ -174,8 +177,11 @@ export function handoffRequest(
 		.normalize("NFC")
 		.replace(/\s+/g, " ")
 		.trim()
-		.replace(/^(?:(?:hey|ok|okay) )?tedix[,.!]? /i, "")
-		.replace(/^(?:please|bitte),? /i, "");
+		// A correction opens like "No, Tedix, please …" and is still about a job.
+		.replace(
+			/^(?:(?:(?:hey|ok|okay) )?tedix[,.!]? |(?:please|bitte),? |(?:no|nein|nee|actually|sorry|instead|stattdessen)[,.!]? )+/i,
+			"",
+		);
 	// "Claude" is enough for "Claude Code".
 	const names = agents
 		.flatMap((name) => [name, name.split(" ", 1)[0]!])
