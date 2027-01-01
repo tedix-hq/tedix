@@ -1,5 +1,5 @@
 /** Proposed and filed places for mailed attachments, and per-sender filing. */
-import { and, desc, eq, getColumns, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, getColumns, isNotNull, isNull, ne } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	tediEmailAttachmentFilings as filings,
@@ -71,10 +71,11 @@ export async function listAttachmentFilings(
 /** The place this sender's mail was last filed; a correction outranks a plain yes. */
 export async function findSenderFilingPlace(
 	db: DbClient,
-	scope: Mailbox & { sender: string },
+	scope: Mailbox & { sender: string; excludeMessageId?: string },
 ) {
 	const [row] = await db
 		.select({
+			messageId: filings.messageId,
 			workspaceId: filings.workspaceId,
 			folderPath: filings.folderPath,
 			corrected: filings.corrected,
@@ -86,6 +87,9 @@ export async function findSenderFilingPlace(
 				eq(filings.tediId, scope.tediId),
 				eq(filings.sender, scope.sender),
 				isNotNull(filings.filedAt),
+				scope.excludeMessageId
+					? ne(filings.messageId, scope.excludeMessageId)
+					: undefined,
 			),
 		)
 		.orderBy(desc(filings.corrected), desc(filings.filedAt))
