@@ -747,7 +747,13 @@ async function replay(
 				["open_app", "TextEdit"],
 				["press", "cmd+down"],
 				["press", "cmd+v"],
+				["open_app", "Safari"],
 			][inputs.length] ?? ["done", "The value was appended."];
+			// Back in the first app, the task knows it has written already.
+			if (inputs.length === 5)
+				expect(previousSteps.join("\n")).toContain(
+					"already typed or pasted text",
+				);
 			return Response.json({
 				choices: [
 					{
@@ -1063,6 +1069,7 @@ async function replay(
 					{ action: "open_app", text: "TextEdit" },
 					{ action: "press", text: "cmd+down", window: 32 },
 					{ action: "press", text: "cmd+v", window: 32 },
+					{ action: "open_app", text: "Safari" },
 				]);
 				expect(keyboardHandoffs).toEqual([["32", "43", "0,0,800,600"]]);
 				expect(element("review").hidden).toBe(true);

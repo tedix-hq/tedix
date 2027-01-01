@@ -355,28 +355,25 @@ test("goes on soon after a step's change is followed by a still screen, but not 
 	expect(await wait).toBe(false);
 });
 
-test("a spinner that was already turning does not keep a step waiting for a calm screen", async () => {
-	const spin = (on: boolean, shown = false): Glance => {
-		const next = shown ? picture(1000, 600) : picture();
-		next.light.fill(on ? 255 : 100, 0, 8);
+test("a spinner counts as still while a step's own change and the rest of the screen do not", () => {
+	// One lit point that moves on every 300 ms: each single point rests for
+	// over a second, the small area it turns in never does.
+	const spin = (at: number, typed = false): Glance => {
+		const next = picture();
+		const place = Math.floor(at / 300) % 6;
+		next.light.fill(255, place, place + 1);
+		// What an earlier step wrote, once, a second before the next one.
+		if (typed) next.light.fill(255, 2000, 2040);
 		return next;
 	};
-	const own: { x: number; y: number; width: number; height: number }[] = [];
-	const wait = (restless: boolean) => {
-		const frames = screenFrames();
-		for (let at = 0; at < 3000; at += 50)
-			frames.observe(spin(at % 100 === 0), at);
-		const response = frames.after(3000, {
-			before: spin(false),
-			own,
-			restless: restless ? frames.restless() : undefined,
-		});
-		for (let at = 3020; at < 3400; at += 50)
-			frames.observe(spin(at % 100 === 20, true), at);
-		return Promise.race([response, "waiting"]);
-	};
-	expect(await wait(false)).toBe("waiting");
-	expect(await wait(true)).toBe(false);
+	const frames = screenFrames();
+	for (let at = 0; at < 3000; at += 50)
+		frames.observe(spin(at, at >= 2000), at);
+	const mask = frames.restless();
+	expect(mask[0]).toBe(1);
+	expect(mask[5]).toBe(1);
+	expect(mask[2000]).toBe(0);
+	expect(mask[3000]).toBe(0);
 });
 
 test("only decodes the newest queued JPEG and closes late images on stop", async () => {

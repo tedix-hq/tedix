@@ -10,7 +10,12 @@ export type Reaction = {
 	restless?: Uint8Array;
 };
 
-/** A point that changes in each of three spans this long keeps moving by itself. */
+/**
+ * An area where something changes in each of three spans this long keeps
+ * moving by itself. Areas are blocks of this many points a side: a spinner's
+ * single points rest for a moment, the block it turns in does not.
+ */
+const RESTLESS_BLOCK = 8;
 const RESTLESS_SPAN_MS = 500;
 const DIFFERENT = 15;
 
@@ -113,13 +118,12 @@ export function screenFrames() {
 				previous?.width !== picture.width ||
 				previous.height !== picture.height
 			) {
-				spans = [0, 1, 2, 3].map(() => new Uint8Array(size));
+				spans = Array.from({ length: 4 }, () => new Uint8Array(size));
 				spanStart = at;
 			} else {
 				for (let n = 0; n < 4 && at >= spanStart + RESTLESS_SPAN_MS; n++) {
 					spans.unshift(spans.pop()!.fill(0));
-					spanStart =
-						n === 3 ? at : spanStart + RESTLESS_SPAN_MS;
+					spanStart = n === 3 ? at : spanStart + RESTLESS_SPAN_MS;
 				}
 				const now = spans[0]!;
 				for (let i = 0; i < size; i++)
@@ -130,17 +134,39 @@ export function screenFrames() {
 			notify?.(picture, at);
 		},
 		/**
-		 * The points that changed in each of the last three half seconds, like
-		 * a spinner, a video or a blinking cursor. Taken right before a step is
-		 * sent, so that they do not make the step wait for the screen to calm.
-		 * What a step itself changes is over sooner and is not among them.
+		 * The points in areas that changed in each of the last three half
+		 * seconds, like a spinner, a video or a blinking cursor, and the areas
+		 * right around them. Taken right before a step is sent, so that they do
+		 * not make the step wait for the screen to calm. What a step itself
+		 * changes is over sooner and is not among them.
 		 */
 		restless() {
-			const [, a, b, c] = spans;
-			const mask = new Uint8Array(a?.length ?? 0);
-			if (a && b && c)
-				for (let i = 0; i < mask.length; i++)
-					mask[i] = a[i]! & b[i]! & c[i]!;
+			const mask = new Uint8Array(previous?.light.length ?? 0);
+			const [, ...past] = spans;
+			if (!previous || past.length < 3) return mask;
+			const { width, height } = previous;
+			const across = Math.ceil(width / RESTLESS_BLOCK);
+			const down = Math.ceil(height / RESTLESS_BLOCK);
+			// One bit per span in which the block changed.
+			const blocks = new Uint8Array(across * down);
+			past.forEach((span, n) => {
+				for (let i = 0; i < span.length; i++)
+					if (span[i])
+						blocks[
+							Math.floor(i / width / RESTLESS_BLOCK) * across +
+								Math.floor((i % width) / RESTLESS_BLOCK)
+						]! |= 1 << n;
+			});
+			for (let row = 0; row < down; row++)
+				for (let column = 0; column < across; column++) {
+					if (blocks[row * across + column] !== 7) continue;
+					const left = Math.max(0, (column - 1) * RESTLESS_BLOCK);
+					const right = Math.min(width, (column + 2) * RESTLESS_BLOCK);
+					const top = Math.max(0, (row - 1) * RESTLESS_BLOCK);
+					const bottom = Math.min(height, (row + 2) * RESTLESS_BLOCK);
+					for (let y = top; y < bottom; y++)
+						mask.fill(1, y * width + left, y * width + right);
+				}
 			return mask;
 		},
 		stop() {

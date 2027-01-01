@@ -983,7 +983,9 @@ export function createMacAssist(
 		// Without cards: the app the running task works in. The task may act in
 		// any window of it, and moves on only through its own open-app step.
 		/** The app a task without cards works in, and those it has worked in. */
-		let taskApp: { taskId: string; pid: number; used: Set<number> } | undefined;
+		let taskApp:
+			| { taskId: string; pid: number; used: Set<number>; wrote?: boolean }
+			| undefined;
 		/** The repeated step that was held back once for a new look. */
 		let held: string | undefined;
 		const autoRoutine = acts,
@@ -1118,6 +1120,7 @@ export function createMacAssist(
 					display: boolean;
 					navigationTask?: string;
 					followedCopy?: boolean;
+					followedInsert?: boolean;
 			  }
 			| undefined;
 		let pending:
@@ -1646,6 +1649,19 @@ export function createMacAssist(
 				memory.record(
 					"result",
 					"Command-C was sent in the previous app before this app came forward. Continue in the current window. If the request needs the copied value, place the insertion point as requested and paste.",
+				);
+			}
+			if (
+				grant?.followedInsert &&
+				grant.taskId === id &&
+				grant.pid === before.pid &&
+				grant.window === before.window &&
+				grant.expires > Date.now()
+			) {
+				delete grant.followedInsert;
+				memory.record(
+					"result",
+					"This task already typed or pasted text before this app came forward. Do not insert it a second time: if the request's text is in place, go on with what is left or finish.",
 				);
 			}
 			if (
@@ -3035,6 +3051,12 @@ export function createMacAssist(
 								front.pid !== request.pid &&
 								last?.taskId === request.taskId &&
 								shortcutName(last.action) === "cmd+c",
+							// And that the task has written already, but not what.
+							followedInsert:
+								acts &&
+								front.pid !== request.pid &&
+								taskApp?.taskId === request.taskId &&
+								!!taskApp.wrote,
 						};
 						if (taskApp?.taskId === request.taskId) {
 							taskApp.pid = front.pid;
@@ -3157,6 +3179,11 @@ export function createMacAssist(
 					return result;
 				}
 				last = { taskId: request.taskId, action: a };
+				if (
+					taskApp?.taskId === request.taskId &&
+					(a.action === "type" || shortcutName(a) === "cmd+v")
+				)
+					taskApp.wrote = true;
 				settling = undefined;
 				// The approval lasts while the task keeps going in its window.
 				if (grant?.taskId === request.taskId)
