@@ -88,7 +88,7 @@ that ran at least once in the month. You can choose Solo, Startup or Agency
 yourself; for Enterprise or Group, choose **Get help** in Tedix and say what
 you need.
 
-A new organization starts with a 14-day trial that includes 100 credits. Trial
+A new organization starts with a 14-day trial that includes 500 credits. Trial
 credits are given once and do not renew. When a plan you choose starts, any
 unused trial credits end.
 
