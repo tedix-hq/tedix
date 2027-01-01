@@ -180,6 +180,7 @@ async function check(
 			editor: "TextEdit",
 		}),
 		access: () => true,
+		screenRefused: () => false,
 		waitForScreenAlert: () => false,
 		share: () => true,
 		connect: () => ({ ready: true }),
