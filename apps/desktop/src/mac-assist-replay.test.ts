@@ -2856,9 +2856,10 @@ test("two windows: a dropped connection before an action is planned once more an
 	};
 	let calls = 0;
 	// Lost before the first action, and again after that action was sent.
-	cloudPlan = async () => {
-		calls++;
-		if (calls !== 2) throw new OsStreamInterrupted();
+	cloudPlan = async ({ timeline }) => {
+		// The completion check asked beside the last plan is lost with it.
+		if (!timeline?.checking) calls++;
+		if (timeline?.checking || calls !== 2) throw new OsStreamInterrupted();
 		return step("double_click", "Orchid", 51);
 	};
 	try {
