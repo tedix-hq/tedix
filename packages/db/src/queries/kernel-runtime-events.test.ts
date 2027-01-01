@@ -305,7 +305,7 @@ describe("runtime events", () => {
 		expect(await find(plus(9))).toBeUndefined();
 	});
 
-	it("searches nested message JSON, keeps ASCII folding and offset-only pagination", async () => {
+	it("searches nested message JSON, folds umlaut case and keeps offset-only pagination", async () => {
 		const search = (query: string) =>
 			listKernelRuntimeEvents(db, {
 				...scope,
@@ -314,7 +314,8 @@ describe("runtime events", () => {
 			});
 		expect((await search("HELLO")).map((row) => row.id)).toEqual(["child"]);
 		expect((await search("Ä")).map((row) => row.id)).toEqual(["child"]);
-		expect(await search("ä")).toEqual([]);
+		expect((await search("ä")).map((row) => row.id)).toEqual(["child"]);
+		expect(await search("a")).toEqual([]);
 		expect(
 			(
 				await listKernelRuntimeEvents(db, {
