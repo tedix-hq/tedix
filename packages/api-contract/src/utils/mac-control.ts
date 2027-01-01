@@ -260,7 +260,7 @@ export function screenInstructions(
 			? ""
 			: " In keyboard-driven apps, use type for a whole literal input instead of clicking individual keys. Use press for a separate final key only when requested or needed to perform the operation. For a continuation use the displayed value. Check the final visible result, not just the entered digits or expression. Never mark a partial input done.") +
 		(verifiedCompletion && !teach
-			? " Set completes to true only on the last type action if inserting that text into the current field fully satisfies the user's request. No more steps, saving, submission, or visible verification may be needed. Otherwise set completes to false."
+			? " Set completes to true only on the last type action if inserting that text into the current field fully satisfies the user's request, with no saving, submission, visible verification or other step left. When saving is the only step left, set it on the cmd+s follow-up right after that type instead. Otherwise set completes to false."
 			: "") +
 		(steps && !teach
 			? (framed

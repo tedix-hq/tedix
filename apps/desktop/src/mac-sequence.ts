@@ -13,7 +13,12 @@ import {
 	type StepTiming,
 } from "@tedix/api-contract/utils/mac-control";
 import { setTimeout as sleep } from "node:timers/promises";
-import { actionPlaces, heldKeys, type parseAction } from "./mac-control";
+import {
+	actionPlaces,
+	heldKeys,
+	savesAfterTyping,
+	type parseAction,
+} from "./mac-control";
 import { otherContent, type Glance, type Place } from "./mac-picture";
 import type { Area } from "./mac-show";
 
@@ -24,10 +29,6 @@ export type SequenceStep = {
 	completes?: boolean;
 	timing?: StepTiming;
 };
-export const savesAfterTyping = (action: Action, previous: Action) =>
-	action.action === "press" &&
-	/^(?:cmd|command)\+s$/.test(action.text) &&
-	previous.action === "type";
 
 /** The next step has to be asked for this soon after the one before it. */
 const NEXT_WITHIN_MS = 8000;

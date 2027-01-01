@@ -249,6 +249,54 @@ function activateFixture(pid: number) {
 	frontPid = pid;
 	frontMonitor.write(`${pid}\n`);
 }
+
+// Two-window mode: each picture belongs to the app in front, an app switch
+// goes through, is confirmed late or is refused, and the window in front
+// covers part of the other one.
+const windows = {
+	Safari: { pid: 42, window: 30, left: 0, right: 700 },
+	TextEdit: { pid: 43, window: 32, left: 300, right: 1000 },
+};
+type App = keyof typeof windows;
+type Turn = {
+	/** Whose picture this step has to be planned on. */
+	app: App;
+	action: "press" | "open_app" | "type" | "click" | "done";
+	text?: string;
+	x?: number;
+	then?: object[];
+};
+type TwoWindows = {
+	task: string;
+	plan: Turn[];
+	/** What each switch does, in order. */
+	switches: ("ok" | "late" | "refused")[];
+	/** Saving opens a sheet that asks where to. */
+	sheet?: boolean;
+};
+let two: TwoWindows | undefined;
+/** The page scripts are loaded anew for each run. */
+let twoRuns = 0;
+const frontApp = (): App =>
+	frontBundle === "com.apple.TextEdit" ? "TextEdit" : "Safari";
+function showApp(app: App) {
+	frontWindow = windows[app].window;
+	frontBundle = `com.apple.${app}`;
+	activateFixture(windows[app].pid);
+}
+/** False when the app stays behind, as macOS may leave it. */
+function switchTo(app: App) {
+	const outcome = two!.switches.shift() ?? "ok";
+	if (outcome === "ok") showApp(app);
+	// After the helper has answered, within the time the task still looks.
+	if (outcome === "late") void Bun.sleep(300).then(() => showApp(app));
+	return outcome !== "refused";
+}
+const windowAt = (x: number) => {
+	const front = windows[frontApp()];
+	const behind = windows[frontApp() === "Safari" ? "TextEdit" : "Safari"];
+	return x >= front.left && x < front.right ? front.window : behind.window;
+};
 let recognizer: PassThrough;
 let inputMonitor: PassThrough;
 let noteInput: ((action: string, text: string) => string | Error) | undefined;
@@ -310,6 +358,12 @@ mock.module("node:child_process", () => ({
 				text: app,
 				at: performance.now(),
 			});
+			// `open` answers the same whether or not the app comes forward.
+			if (two) {
+				switchTo(app as App);
+				reply(null, "");
+				return { stdin: { on: noop, end: noop } };
+			}
 			// The app the task started in keeps its own process and window.
 			const back = returnsToFirstApp && app === "Safari";
 			frontWindow = back ? 30 : 32;
@@ -368,6 +422,35 @@ mock.module("node:child_process", () => ({
 						}
 						return finish();
 					}
+					if (two && (mode === "window" || mode === "plan-window")) {
+						const app = args[0] === "32" ? "TextEdit" : "Safari";
+						return reply(
+							null,
+							`${windows[app].pid}\n${app}\n${args[0]}\ncom.apple.${app}\n0,0,800,600\n${fixtureFocus}`,
+						);
+					}
+					if (two && mode === "destination") {
+						const [, x, , window] = args;
+						if (window === "0") return reply(null, String(windowAt(Number(x))));
+						inputs.push({
+							action: "raise",
+							x: Number(x),
+							window: Number(window),
+							text: "",
+							at: performance.now(),
+						});
+						// The helper's own words when the window stays behind.
+						return switchTo(window === "32" ? "TextEdit" : "Safari")
+							? reply(null, "")
+							: reply(Error("Window changed"), "Window changed");
+					}
+					if (two && mode === "inspect" && frontApp() === "TextEdit")
+						return reply(
+							null,
+							two.sheet && inputs.some(({ text }) => text === "cmd+s")
+								? "dialog:save\n\nAXTextField\nsave-panel"
+								: "fixture-control\n\nAXTextArea\ndocument",
+						);
 					if (mode === "window" && args[0] === "30")
 						return reply(
 							null,
@@ -465,6 +548,7 @@ async function replay(
 		| "panel"
 		| "stopActivation"
 		| "wordEffect"
+		| "twoWindows"
 		| "note",
 	delayed?: {
 		step: "click" | "type" | "press";
@@ -594,6 +678,22 @@ async function replay(
 	}
 	const jpeg = encode({ width: 64, height: 48, data: pixels(64, 48) });
 	const frame = `data:image/jpeg;base64,${Buffer.from(jpeg.data).toString("base64")}`;
+	const noteJpeg = encode({
+		width: 64,
+		height: 48,
+		data: pixels(64, 48).fill(96),
+	});
+	const noteFrame = `data:image/jpeg;base64,${Buffer.from(noteJpeg.data).toString("base64")}`;
+	const picture = () => (two && frontApp() === "TextEdit" ? noteFrame : frame);
+	/** The apps whose pictures the planner got, and what the note was given. */
+	const pictured: string[] = [];
+	const pasted: string[] = [];
+	if (two) {
+		// No monitor yet: the controller starts it.
+		frontPid = windows.Safari.pid;
+		frontWindow = windows.Safari.window;
+		frontBundle = "com.apple.Safari";
+	}
 	class SyntheticCanvas {
 		constructor(
 			public width: number,
@@ -624,11 +724,11 @@ async function replay(
 				Object.assign(element, {
 					getContext: () => ({
 						drawImage: () => {
-							image.fill(shade, 400, 656);
+							image.fill(picture() === noteFrame ? 96 : shade, 400, 656);
 						},
 						getImageData: () => ({ data: image }),
 					}),
-					toDataURL: () => frame,
+					toDataURL: picture,
 				});
 			}
 			if (tag === "video")
@@ -754,8 +854,9 @@ async function replay(
 		mode === "directLaunch" ||
 		mode === "namedLaunch" ||
 		mode === "suggestedLaunch";
-	const typedTask =
-		mode === "directLaunch"
+	const typedTask = two
+		? two.task
+		: mode === "directLaunch"
 			? "Open Sketch Pad and save the document."
 			: mode === "namedLaunch"
 				? "Show the document in TextEdit and save it."
@@ -781,6 +882,16 @@ async function replay(
 			}
 			return "Selected.";
 		};
+	if (two) {
+		let clipboard = "";
+		const values = ["Ada", "Paris"];
+		noteInput = (_action, text) => {
+			if (text === "cmd+c" && frontApp() === "Safari")
+				clipboard = values.shift()!;
+			if (text === "cmd+v" && frontApp() === "TextEdit") pasted.push(clipboard);
+			return _action === "type" ? "Text inserted." : "";
+		};
+	}
 	if (mode === "wordEffect")
 		noteInput = () => {
 			wordVisible = true;
@@ -836,7 +947,11 @@ async function replay(
 			expect(toolbarCovers(500, 75)).toBe(plans.length === 0);
 		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
 		const content = JSON.parse(String(init?.body)).messages[1].content;
-		expect(content.at(-1).image_url.url).toBe(frame);
+		if (two)
+			pictured.push(
+				content.at(-1).image_url.url === noteFrame ? "TextEdit" : "Safari",
+			);
+		else expect(content.at(-1).image_url.url).toBe(frame);
 		const prompt = JSON.parse(content[0].text);
 		const request: string = prompt.spokenRequest ?? prompt.request;
 		const previousSteps: string[] = content.flatMap(
@@ -848,6 +963,28 @@ async function replay(
 			},
 		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
+		if (two) {
+			// A last step stays the answer, as when a proposed end is checked.
+			const { app, ...step } =
+				two.plan[Math.min(plans.length, two.plan.length) - 1]!;
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								text: "",
+								x: 0,
+								y: step.x ? 600 : 0,
+								x2: 0,
+								y2: 0,
+								routineEdit: true,
+								...step,
+							}),
+						},
+					},
+				],
+			});
+		}
 		if (mode === "crossAppCopy" || launchTest) {
 			const [action, text] = launchTest
 				? inputs.length
@@ -1086,7 +1223,8 @@ async function replay(
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
 			(routineWindow ? "-routine-" + routineWindow : "") +
 			(acts ? `-${acts}` : "") +
-			(noteCase ? `-${noteCase}` : "");
+			(noteCase ? `-${noteCase}` : "") +
+			(two ? `-${++twoRuns}` : "");
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (mode === "voiceDraft")
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
@@ -1245,6 +1383,16 @@ async function replay(
 						: [mode === "directLaunch" ? "Sketch Pad" : "TextEdit"],
 				);
 				return;
+			}
+			if (two) {
+				await until(() => calls("timing") === 1, "two-window task ended", 6000);
+				return {
+					sent: inputs.map(({ action, text }) => text || action),
+					pictured,
+					pasted,
+					status: element("status").textContent,
+					steps: listed(),
+				};
 			}
 			if (mode === "crossAppCopy") {
 				// Switching apps and recovering from a refused key takes longer.
@@ -2112,3 +2260,100 @@ for (const change of ["move", "takeover", "changedTarget"] as const)
 		replay("panel", { step: "click", change }, "runs"));
 test("a long takeover ends the task without input", () =>
 	replay("panel", { step: "click", change: "pauseTimeout" }, "runs"));
+
+async function twoWindows(run: TwoWindows) {
+	two = run;
+	try {
+		return (await replay("twoWindows", undefined, "runs"))!;
+	} finally {
+		two = undefined;
+		noteInput = undefined;
+	}
+}
+const transfer =
+	"Copy the name and city from Safari into the open TextEdit note.";
+const firstValue: Turn[] = [
+	{ app: "Safari", action: "press", text: "cmd+c" },
+	{ app: "Safari", action: "open_app", text: "TextEdit" },
+	{ app: "TextEdit", action: "press", text: "cmd+v" },
+];
+
+test("two windows: both values are copied back and forth, also when a switch is confirmed late", async () => {
+	const plan: Turn[] = [
+		...firstValue,
+		{ app: "TextEdit", action: "open_app", text: "Safari" },
+		{ app: "Safari", action: "press", text: "cmd+c" },
+		{ app: "Safari", action: "open_app", text: "TextEdit" },
+		{ app: "TextEdit", action: "press", text: "cmd+v" },
+		{ app: "TextEdit", action: "done", text: "Both values are in the note." },
+	];
+	const run = await twoWindows({
+		task: transfer,
+		plan,
+		switches: ["ok", "late", "ok"],
+	});
+	expect(run.pasted).toEqual(["Ada", "Paris"]);
+	expect(run.pictured.slice(0, plan.length)).toEqual(
+		plan.map(({ app }) => app),
+	);
+	expect(run.status).toContain("Both values are in the note.");
+});
+
+for (const [how, back] of [
+	["by name", { action: "open_app", text: "Safari" }],
+	// A part of Safari that TextEdit does not cover.
+	["by a click on it", { action: "click", x: 100 }],
+] as const)
+	test(`two windows: a switch back ${how} that is refused stops after two tries`, async () => {
+		const again: Turn = { app: "TextEdit", ...back };
+		const run = await twoWindows({
+			task: transfer,
+			plan: [...firstValue, again, again, again],
+			switches: ["ok", "refused", "refused", "refused"],
+		});
+		expect(run.sent.slice(3)).toHaveLength(2);
+		expect(run.pictured).toHaveLength(5);
+		expect(run.status).toContain(
+			"I could not bring that window to the front. Bring it forward and ask again.",
+		);
+		// A switch that did not happen is not listed as a step that did.
+		expect(run.steps.join("\n")).not.toMatch(/Brought Safari|Opened Safari/);
+	});
+
+for (const sheet of [false, true])
+	test(`two windows: after the save the task ${sheet ? "looks again when a sheet asks where to save" : "ends without looking again"}`, async () => {
+		const run = await twoWindows({
+			task: "Write Ada, Paris from Safari into the open TextEdit note and save it.",
+			plan: [
+				{ app: "Safari", action: "open_app", text: "TextEdit" },
+				{
+					app: "TextEdit",
+					action: "type",
+					text: "Ada, Paris",
+					then: [
+						{
+							action: "press",
+							text: "cmd+s",
+							routineEdit: true,
+							completes: true,
+						},
+					],
+				},
+				{
+					app: "TextEdit",
+					action: "done",
+					text: "A sheet asks where to save.",
+				},
+			],
+			switches: ["ok"],
+			sheet,
+		});
+		expect(run.sent).toEqual(["TextEdit", "Ada, Paris", "cmd+s"]);
+		if (sheet) expect(run.pictured.length).toBeGreaterThan(2);
+		else expect(run.pictured).toHaveLength(2);
+		expect(run.status).toContain(
+			sheet
+				? "A sheet asks where to save."
+				: "Typed the text and pressed Save.",
+		);
+	});

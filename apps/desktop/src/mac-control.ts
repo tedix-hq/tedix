@@ -460,6 +460,13 @@ export async function firstRequestedApp(
 			app,
 		};
 }
+export const savesAfterTyping = (
+	action: { action: string; text: string },
+	previous: { action: string } | undefined,
+) =>
+	action.action === "press" &&
+	/^(?:cmd|command)\+s$/.test(action.text) &&
+	previous?.action === "type";
 export function requestedDestination(
 	target: InstalledApp | undefined,
 	task: string,
@@ -1470,7 +1477,8 @@ export function screenPlanner(
 					...(context.verifiedCompletion &&
 					item.completes === true &&
 					item.routineEdit === true &&
-					follow.action === "type" &&
+					(follow.action === "type" ||
+						savesAfterTyping(follow, then.at(-1)?.action ?? action)) &&
 					index === offered.length - 1 &&
 					!timing.data
 						? { completes: true }

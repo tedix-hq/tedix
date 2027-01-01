@@ -139,6 +139,12 @@ It can also hold things: "shift and click the last photo", "press and hold the
 record button for three seconds" or "hold the right arrow key". It lets go after
 at most ten seconds, and at once when you stop it, move the mouse or close Tedix.
 
+A task can move between two windows, such as a form in Safari and a note in
+TextEdit. If a window does not come to the front, Control Mac tries once more
+and then stops and asks you to bring it forward. Where it does not ask before a
+save, a task whose last step is to type into a document and save it ends right
+after the save. If a sheet asks where to save, it looks again first.
+
 When you stop sharing, or a typed task ends, Control Mac lists what the last
 task did: what you asked, each step that went through, how long it took, and the
 result it read on the screen. If the task stopped early, the list says why and

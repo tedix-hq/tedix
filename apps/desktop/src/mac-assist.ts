@@ -63,6 +63,7 @@ import {
 	macActivationWrongWindow,
 	macInput,
 	requestedDestination,
+	savesAfterTyping,
 	firstRequestedApp,
 	requestedPage,
 	scrollsContent,
@@ -100,7 +101,6 @@ import {
 	pointerArea,
 	buttonScope,
 	sameTargets,
-	savesAfterTyping,
 	sequenceNow,
 	waitForDelivery,
 	type DeliveryWindow,
@@ -150,6 +150,8 @@ const finderTool = {
 
 /** From the screen to its picture, and from starting the helper to its click. */
 const HELPER_MS = 115;
+/** A save sheet slides out within this time. */
+const SAVE_SHEET_MS = 400;
 const REVIEW_HEIGHT = 290;
 const toolbarBlocked =
 	"There’s no room to move the Control Mac toolbar away from the target.";
@@ -1265,6 +1267,8 @@ export function createMacAssist(
 		/** Windows brought forward in a row without anything sent in between. */
 		const hops = switchAttempts(4);
 		const twice = switchAttempts(2);
+		const stayedBehind =
+			"I could not bring that window to the front. Bring it forward and ask again.";
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
 		let screenWait:
 			| { taskId: string; front: Front; deadline: number }
@@ -3081,6 +3085,12 @@ export function createMacAssist(
 					log(
 						`Control Mac window switch not confirmed: ${a.action}${request.destination ? " to a window" : " by opening"}`,
 					);
+					// Opening an app twice does no harm, so one new look may ask
+					// again. A page would be opened twice.
+					if (a.action === "open_app") {
+						if (switches.failed(request.taskId)) return stayedBehind;
+						if (!request.partial) return "Moved. Check the latest screen.";
+					}
 					return request.partial
 						? "Action sent. Check whether the requested window opened before repeating it."
 						: "Could not confirm the requested window. Please bring it forward.";
@@ -3167,6 +3177,8 @@ export function createMacAssist(
 					!grant
 				)
 					grant = request.resume;
+				const previous =
+					last?.taskId === request.taskId ? last.action : undefined;
 				last = { taskId: request.taskId, action: a };
 				if (
 					taskApp?.taskId === request.taskId &&
@@ -3215,6 +3227,20 @@ export function createMacAssist(
 							said,
 						},
 					};
+				// The save that was all that was left. A sheet asking where to
+				// save takes the cursor: then the task looks again.
+				if (savesAfterTyping(a, previous) && (await request.completion)) {
+					await new Promise((resolve) => setTimeout(resolve, SAVE_SHEET_MS));
+					const held = await input
+						.inspect(a, request.pid, display.id, operation)
+						.catch(() => undefined);
+					if (
+						!operation.aborted &&
+						request.revision === revision &&
+						held?.split("\n")[0] === request.fingerprint
+					)
+						return "done: Typed the text and pressed Save.";
+				}
 				if (a.noteBody) return "done: Saved the summary in Notes.";
 				if (request.localCommand && !request.partial)
 					return "done: Requested " + request.localCommand + ".";
@@ -3229,7 +3255,7 @@ export function createMacAssist(
 						`Control Mac action refused: control changed at dispatch (${a.action}${request.destination ? " to another window" : ""})`,
 					);
 					if (request.destination && switches.failed(request.taskId))
-						return "I could not bring that window to the front. Bring it forward and ask again.";
+						return stayedBehind;
 					return "Moved. Check the latest screen.";
 				}
 				if (String(error).includes("Could not verify text"))
@@ -3244,6 +3270,13 @@ export function createMacAssist(
 					)
 				) {
 					log("Control Mac action refused: front changed at dispatch");
+					// The helper says this when the other window stays behind.
+					if (
+						request.destination &&
+						String(error).includes("Window changed") &&
+						switches.failed(request.taskId)
+					)
+						return stayedBehind;
 					return acts &&
 						!/App changed/.test(String(error)) &&
 						resettle((await frontNow())?.pid === reviewed.pid)
