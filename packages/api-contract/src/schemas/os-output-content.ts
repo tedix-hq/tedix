@@ -188,6 +188,17 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 			.describe(
 				"Whether to add the output title as a heading in Word; defaults to true. Word copies keep their original body headings and set this to false.",
 			),
+		figureSource: z
+			.object({
+				outputId: z.uuid(),
+				sheetId: z.string().min(1).max(80),
+				range: z.string().min(1).max(32),
+				revisionId: z.uuid(),
+			})
+			.optional()
+			.describe(
+				"Sheet range and revision last compared by the author. Contains no sheet values.",
+			),
 		appearance: OsDocumentAppearanceSchema.optional().describe(
 			"Shared document typeface and measure; omitted for the default sans, 700px presentation",
 		),

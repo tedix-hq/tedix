@@ -5,14 +5,26 @@ import {
 } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { germanCopy } from "@/shared/os-copy-de";
 import { compareReportFigures } from "../lib/report-figures";
-import type { DocClientBridge } from "./doc-client-types";
+import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
 import { editorChrome } from "./editor-locale";
+
+type FigureSource = NonNullable<DocumentContent["figureSource"]>;
 
 export function mountDocReportFigures(
 	root: HTMLElement,
 	bridge: DocClientBridge,
-	getEditor: () => Editor | undefined,
+	{
+		getEditor,
+		source,
+		remember,
+		canCompare,
+	}: {
+		getEditor: () => Editor | undefined;
+		source: () => FigureSource | undefined;
+		remember: (source: FigureSource) => void;
+		canCompare: boolean;
+	},
 ) {
 	const dialog = document.createElement("dialog");
 	dialog.className = "doc-figures";
@@ -54,11 +66,29 @@ export function mountDocReportFigures(
 	const results = dialog.querySelector("ul")!;
 	const filePrompt = germanCopy("Choose a sheet file", "Tabellendatei wählen");
 	const tabPrompt = germanCopy("Choose a tab", "Tabellenblatt wählen");
+	const unavailable = germanCopy(
+		"You can’t access the saved sheet range. No sheet values are shown.",
+		"Kein Zugriff auf den gespeicherten Tabellenbereich. Es werden keine Tabellenwerte angezeigt.",
+	);
+	const readRange = ({
+		outputId,
+		sheetId,
+		range,
+	}: Omit<FigureSource, "revisionId">) =>
+		bridge.call<{ rows: string[][]; revisionId: string }>("doc.figures.check", {
+			kind: "table",
+			outputId,
+			sheetId,
+			range,
+		});
 	let request = 0;
 	const active = (id: number) => dialog.open && id === request;
 	const clear = (message = "") => {
 		results.replaceChildren();
 		status.textContent = message;
+	};
+	dialog.onclose = () => {
+		if (!dialog.open) clear();
 	};
 	const updateInputs = (busy = false) => {
 		file.disabled = busy || file.options.length < 2;
@@ -68,7 +98,7 @@ export function mountDocReportFigures(
 	};
 	form.querySelector<HTMLButtonElement>("[name=close]")!.onclick = () =>
 		dialog.close();
-	file.onchange = async () => {
+	async function loadTabs(savedTab?: string) {
 		const id = ++request;
 		tab.replaceChildren(new Option(tabPrompt, ""));
 		clear();
@@ -82,19 +112,17 @@ export function mountDocReportFigures(
 			);
 			if (!active(id)) return;
 			tab.append(...tabs.map(({ id, name }) => new Option(name, id)));
-			if (tabs.length === 1) tab.selectedIndex = 1;
-			clear();
+			if (savedTab) tab.value = savedTab;
+			else if (tabs.length === 1) tab.selectedIndex = 1;
+			clear(savedTab && !tab.value ? unavailable : "");
 		} catch {
 			if (!active(id)) return;
-			clear(
-				germanCopy(
-					"Could not read this sheet file.",
-					"Die Tabellendatei konnte nicht gelesen werden.",
-				),
-			);
+			clear(unavailable);
 		}
 		updateInputs();
-	};
+		return !!tab.value;
+	}
+	file.onchange = () => void loadTabs();
 	tab.onchange = () => {
 		clear();
 		updateInputs();
@@ -122,12 +150,12 @@ export function mountDocReportFigures(
 		clear(germanCopy("Checking figures…", "Zahlen werden abgeglichen…"));
 		updateInputs(true);
 		try {
-			const rows = await bridge.call<string[][]>("doc.figures.values", {
-				kind: "table",
+			const selection = {
 				outputId: file.value,
 				sheetId: tab.value,
 				range: workbookRangeText(range),
-			});
+			};
+			const { rows, revisionId } = await readRange(selection);
 			if (!active(id)) return;
 			const editor = getEditor();
 			if (!editor) throw new Error("Document unavailable");
@@ -142,6 +170,7 @@ export function mountDocReportFigures(
 				return false;
 			});
 			const { checked, differences } = compareReportFigures(passages, rows);
+			remember({ ...selection, revisionId });
 			clear(
 				checked
 					? germanCopy(
@@ -183,12 +212,12 @@ export function mountDocReportFigures(
 						return;
 					}
 					dialog.close();
-					const node = doc.nodeAt(difference.position)!;
+					const from = difference.position + 1;
 					editor
 						.chain()
 						.setTextSelection({
-							from: difference.position + 1,
-							to: difference.position + node.nodeSize - 1,
+							from,
+							to: from + difference.phrase.length,
 						})
 						.focus()
 						.scrollIntoView()
@@ -210,45 +239,111 @@ export function mountDocReportFigures(
 		compare.focus();
 	};
 
-	return {
-		async show() {
-			const id = ++request;
-			file.replaceChildren(new Option(filePrompt, ""));
-			tab.replaceChildren(new Option(tabPrompt, ""));
-			clear(
-				germanCopy("Loading sheet files…", "Tabellendateien werden geladen…"),
-			);
-			updateInputs(true);
-			dialog.showModal();
-			try {
-				const files =
-					await bridge.call<{ id: string; title: string }[]>(
-						"doc.figures.sheets",
-					);
-				if (!active(id)) return;
-				file.append(...files.map(({ id, title }) => new Option(title, id)));
-				clear(
-					files.length
-						? ""
-						: germanCopy(
-								"There are no sheet files in this workspace.",
-								"In diesem Workspace gibt es keine Tabellendateien.",
-							),
+	async function show(recheck = false) {
+		const id = ++request;
+		const saved = source();
+		rangeInput.value = saved?.range ?? "";
+		file.replaceChildren(new Option(filePrompt, ""));
+		tab.replaceChildren(new Option(tabPrompt, ""));
+		clear(
+			germanCopy("Loading sheet files…", "Tabellendateien werden geladen…"),
+		);
+		updateInputs(true);
+		dialog.showModal();
+		try {
+			const files =
+				await bridge.call<{ id: string; title: string }[]>(
+					"doc.figures.sheets",
 				);
-				updateInputs();
-				if (files.length) file.focus();
-			} catch {
-				if (!active(id)) return;
-				clear(
-					germanCopy(
-						"Could not list sheet files. Close and try again.",
-						"Tabellendateien konnten nicht geladen werden. Schließe das Fenster und versuche es erneut.",
-					),
-				);
+			if (!active(id)) return;
+			file.append(...files.map(({ id, title }) => new Option(title, id)));
+			if (saved) {
+				file.value = saved.outputId;
+				if (!file.value) {
+					clear(unavailable);
+					updateInputs();
+					return;
+				}
+				const selected = await loadTabs(saved.sheetId);
+				if (selected && recheck) form.requestSubmit();
+				return;
 			}
+			clear(
+				files.length
+					? ""
+					: germanCopy(
+							"There are no sheet files in this workspace.",
+							"In diesem Workspace gibt es keine Tabellendateien.",
+						),
+			);
+			updateInputs();
+			if (files.length) file.focus();
+		} catch {
+			if (!active(id)) return;
+			clear(
+				germanCopy(
+					"Could not list sheet files. Close and try again.",
+					"Tabellendateien konnten nicht geladen werden. Schließe das Fenster und versuche es erneut.",
+				),
+			);
+		}
+	}
+	const reminder = document.createElement("dialog");
+	reminder.className = "doc-figures";
+	reminder.setAttribute("aria-labelledby", "doc-recheck-title");
+	reminder.innerHTML = editorChrome(
+		`<h2 id="doc-recheck-title">Before PDF preview</h2><p></p>
+		<form method="dialog"><div class="doc-figures-actions"><button value="cancel">Cancel</button>
+		<button value="check">Recheck figures</button><button value="preview">Continue to preview</button></div></form>`,
+		{
+			"Before PDF preview": "Vor der PDF-Vorschau",
+			Cancel: "Abbrechen",
+			"Recheck figures": "Zahlen erneut abgleichen",
+			"Continue to preview": "Weiter zur Vorschau",
+		},
+	);
+	root.append(reminder);
+	return {
+		show,
+		async beforePdf() {
+			const saved = source();
+			if (!saved) return true;
+			if (dialog.open || reminder.open) return false;
+			const id = ++request;
+			let readable = false;
+			if (canCompare) {
+				try {
+					const { revisionId } = await readRange(saved);
+					if (id !== request || !getEditor()) return false;
+					if (revisionId === saved.revisionId) return true;
+					readable = true;
+				} catch {
+					// The range could be unavailable or the reader may have lost access.
+				}
+			}
+			if (id !== request || !getEditor()) return false;
+			reminder.querySelector("p")!.textContent = readable
+				? germanCopy(
+						"The sheet changed since the last check. Recheck the figures before exporting?",
+						"Die Tabelle wurde seit dem letzten Abgleich geändert. Zahlen vor dem Export erneut abgleichen?",
+					)
+				: unavailable;
+			reminder.querySelector<HTMLButtonElement>('[value="check"]')!.hidden =
+				!readable;
+			reminder.returnValue = "cancel";
+			reminder.showModal();
+			await new Promise<void>((resolve) =>
+				reminder.addEventListener("close", () => resolve(), { once: true }),
+			);
+			if (id !== request || !getEditor()) return false;
+			if (reminder.returnValue === "check") await show(true);
+			return reminder.returnValue === "preview";
 		},
 		stop() {
-			dialog.close();
+			++request;
+			if (reminder.open) reminder.close();
+			reminder.remove();
+			if (dialog.open) dialog.close();
 			dialog.remove();
 		},
 	};

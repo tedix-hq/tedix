@@ -3,7 +3,11 @@ import type { DocumentContent } from "./doc-client-types";
 import { PHONE_WIDTH } from "./doc-layout";
 import type { DocPopovers } from "./doc-popovers";
 
-export const sameAppearance = (a?: DocumentContent, b?: DocumentContent) =>
+export const sameDocumentSettings = (
+	a?: DocumentContent,
+	b?: DocumentContent,
+) =>
+	canonicalJsonText(a?.figureSource) === canonicalJsonText(b?.figureSource) &&
 	(a?.appearance?.typeface ?? "sans") === (b?.appearance?.typeface ?? "sans") &&
 	(a?.appearance?.wide ?? false) === (b?.appearance?.wide ?? false) &&
 	(a?.appearance?.footer ?? "") === (b?.appearance?.footer ?? "") &&

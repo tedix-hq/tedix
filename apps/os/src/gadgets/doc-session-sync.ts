@@ -2,7 +2,7 @@ import { savedByAgent } from "../lib/landed-changes";
 import { createOutputSync } from "../lib/output-sync";
 import { isAuthorizationError, isNotFoundError } from "../lib/orpc-error";
 import { lastingSaveFailure } from "../lib/save-failure";
-import { sameAppearance } from "./doc-appearance";
+import { sameDocumentSettings } from "./doc-appearance";
 import { blockSelectionPlugin } from "./doc-blocks";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import { retryLinkedImages } from "@tedix/document-model/images";
@@ -265,7 +265,8 @@ export function createDocSessionSync({
 			});
 			content = asSuggested(saved, next);
 		}
-		session.dirty &&= !next.eq(check(saved)) || !sameAppearance(content, saved);
+		session.dirty &&=
+			!next.eq(check(saved)) || !sameDocumentSettings(content, saved);
 		const before = session.editor!.state.doc;
 		session.loaded = latest;
 		basis = latest.revision.revision;
@@ -608,7 +609,7 @@ export function createDocSessionSync({
 			// only the copy that later saves and merges compare against.
 			const same =
 				check(value.revision.content).eq(sent) &&
-				sameAppearance(value.revision.content, content);
+				sameDocumentSettings(value.revision.content, content);
 			const draftChanged = session.draft !== sentDraft;
 			basis = value.revision.revision;
 			if (live) live.saving = undefined;

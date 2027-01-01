@@ -50,7 +50,7 @@ export async function callReportFigures(
 			})),
 		};
 	}
-	if (method === "doc.figures.values") {
+	if (method === "doc.figures.values" || method === "doc.figures.check") {
 		const request = OsSlideSheetSourceSchema.safeParse(args);
 		if (!request.success || request.data.kind !== "table")
 			return { ok: false, error: "bad_arguments" };
@@ -61,7 +61,7 @@ export async function callReportFigures(
 			range.rowEnd - range.rowStart >= OS_SLIDE_TABLE_MAX_ROWS
 		)
 			return { ok: false, error: "bad_arguments" };
-		const { output, sheetValues } = await get({
+		const { output, currentRevision, sheetValues } = await get({
 			workspaceId,
 			outputId: request.data.outputId,
 			sheetSelection: request.data,
@@ -72,7 +72,16 @@ export async function callReportFigures(
 			sheetValues?.kind !== "table"
 		)
 			return { ok: false, error: "not_permitted" };
-		return { ok: true, value: sheetValues.rows };
+		return {
+			ok: true,
+			value:
+				method === "doc.figures.values"
+					? sheetValues.rows
+					: {
+							rows: sheetValues.rows,
+							revisionId: currentRevision.id,
+						},
+		};
 	}
 	return { ok: false, error: "unknown_method" };
 }

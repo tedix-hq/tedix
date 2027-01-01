@@ -274,11 +274,16 @@ export async function mountDocClient(
 			return session.editor;
 		},
 	});
-	const reportFigures = context.canCompareFigures
-		? mountDocReportFigures(root, bridge, () =>
-				session.available ? session.editor : undefined,
-			)
-		: undefined;
+	const reportFigures = mountDocReportFigures(root, bridge, {
+		getEditor: () => (session.available ? session.editor : undefined),
+		source: () => session.draft?.figureSource,
+		canCompare: !!context.canCompareFigures,
+		remember(source) {
+			if (!editable || !session.draft || !session.available) return;
+			session.setDraft({ ...session.draft, figureSource: source });
+			session.changed();
+		},
+	});
 	/** The link's card: its address, and what can be done with it. */
 	function openLink(owner?: HTMLElement, clicked?: string) {
 		const { editor } = session;
@@ -372,6 +377,7 @@ export async function mountDocClient(
 		chooseWorkspaceFile,
 	});
 	const docExport = createDocExport({
+		beforePdf: reportFigures.beforePdf,
 		bridge,
 		slot,
 		visitor,
@@ -449,7 +455,7 @@ export async function mountDocClient(
 			openLink,
 			openTablePicker: (anchor) => openTablePicker(anchor),
 			openFind: find.show,
-			openReportFigures: reportFigures
+			openReportFigures: context.canCompareFigures
 				? () => {
 						closePop(menu, true);
 						void reportFigures.show();
@@ -968,7 +974,7 @@ export async function mountDocClient(
 			suggestions?.stop();
 			const { openPop } = popovers;
 			stopOutline();
-			reportFigures?.stop();
+			reportFigures.stop();
 			cancelAnimationFrame(frame);
 			cancelAnimationFrame(caretFrame);
 			workspaceFiles.stop();

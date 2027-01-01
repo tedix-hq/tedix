@@ -4,7 +4,10 @@ import { compareReportFigures } from "./report-figures";
 test("checks every price with a currency prefix, including the order recap", () => {
 	const { checked, differences } = compareReportFigures(
 		[
-			{ position: 0, text: "Unit price: €19.95. Total: €67.31." },
+			{
+				position: 0,
+				text: "Unit price: €19.95. Unit price: €19.95. Total: €67.31.",
+			},
 			{ position: 42, text: "Unit price: € 19.95." },
 		],
 		[
@@ -12,8 +15,8 @@ test("checks every price with a currency prefix, including the order recap", () 
 			["Total", "67.31"],
 		],
 	);
-	expect(checked).toBe(3);
-	expect(differences.map(({ position }) => position)).toEqual([0, 42]);
+	expect(checked).toBe(4);
+	expect(differences.map(({ position }) => position)).toEqual([0, 20, 42]);
 });
 
 test("matches the most specific label and skips ambiguous or historical figures", () => {
@@ -42,7 +45,7 @@ test("matches the most specific label and skips ambiguous or historical figures"
 		checked: 2,
 		differences: [
 			{
-				position: 0,
+				position: 13,
 				phrase: "TOTAL was 200",
 				reportValue: "200",
 				sheetValue: "250",

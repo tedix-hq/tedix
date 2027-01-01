@@ -23,6 +23,7 @@ export function createDocExport(context: {
 	destroyed: boolean;
 	dirty: boolean;
 	visitor: boolean;
+	beforePdf: () => Promise<boolean>;
 	save: (asked?: boolean) => Promise<void>;
 	say: (text: string, error?: boolean) => void;
 	reason: (error: unknown, fallback: string) => string;
@@ -42,6 +43,8 @@ export function createDocExport(context: {
 				: "";
 		};
 		try {
+			if (format === "pdf" && !(await context.beforePdf())) return;
+			if (context.destroyed || !context.available) return;
 			await save(false);
 			if (context.destroyed) return;
 			if (format === "pdf") {

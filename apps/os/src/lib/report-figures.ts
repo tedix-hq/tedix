@@ -39,13 +39,14 @@ export function compareReportFigures(
 	);
 	for (const { text, position } of passages) {
 		if (/^\s*(?:historical|historisch)\s*:/iu.test(text)) continue;
-		for (const [phrase, label, value] of text.trimEnd().matchAll(claim)) {
+		for (const match of text.trimEnd().matchAll(claim)) {
+			const [phrase, label, value] = match;
 			const source = figures.get(label!.toLowerCase());
 			if (!source || !Number.isFinite(numericValue(value!))) continue;
 			checked++;
 			if (numericValue(source.value) !== numericValue(value!))
 				differences.push({
-					position,
+					position: position + match.index,
 					phrase,
 					reportValue: value!,
 					sheetValue: source.value,
