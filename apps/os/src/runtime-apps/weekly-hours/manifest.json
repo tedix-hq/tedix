@@ -1,0 +1,96 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Hand in weekly hours, see missing days, review corrections and total approved hours by month.",
+	"capabilities": ["members.activePeople"],
+	"operations": [
+		{
+			"name": "readWeek",
+			"description": "Read a week starting on the given Monday. The lead sees missing days and submitted versions for the team; a submitter sees their own week.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"week": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+				},
+				"required": ["week"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "readMonth",
+			"description": "Total currently approved durations in minutes by person and project for a calendar month, splitting overnight entries at midnight.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" }
+				},
+				"required": ["month"],
+				"additionalProperties": false
+			}
+		}
+	],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"settings": {
+			"locale": "en",
+			"copy": {
+				"title": "Weekly hours",
+				"intro": "Record Monday to Friday, even if you did no work that day. Weekend entries are optional.",
+				"allocation": "An end time earlier than the start time is the next day. Both dates get their share of the hours, even across months. Times use the clock as entered, without daylight-saving adjustments. An overnight entry counts as a record for its start day only.",
+				"setup": "Set up your team",
+				"setupHelp": "Choose five submitters other than yourself. You’ll review their hours. Give each person Can use access to this app first.",
+				"setupWait": "Ask the app owner to finish setting up Weekly hours.",
+				"projects": "Projects (one per line)",
+				"startTeam": "Start collecting hours",
+				"teammate": "Choose a teammate",
+				"week": "Choose a date in the week",
+				"weekOf": "Week of",
+				"month": "Month",
+				"reload": "Reload",
+				"loading": "Loading weekly hours…",
+				"draft": "Draft",
+				"missing": "Missing days",
+				"noneMissing": "No missing days.",
+				"remind": "Simulate reminder",
+				"reminded": "Simulated reminder for",
+				"sentNothing": "No message sent.",
+				"add": "Add entry",
+				"edit": "Edit entry",
+				"correct": "Correct entry",
+				"remove": "Remove draft entry",
+				"cancel": "Cancel",
+				"date": "Date",
+				"project": "Project",
+				"off": "No work",
+				"start": "Start time",
+				"end": "End time",
+				"reason": "Reason for correction",
+				"saveEntry": "Save entry",
+				"handIn": "Hand in week",
+				"approve": "Approve revision",
+				"approved": "Approved revision",
+				"staleApproval": "Previous approval — superseded",
+				"pending": "Waiting for approval",
+				"revision": "Revision",
+				"history": "Revision and approval history",
+				"before": "Before",
+				"after": "After",
+				"totals": "Approved monthly totals",
+				"totalsNote": "Only the current, approved version of each week counts.",
+				"noTotals": "No currently approved hours for this month.",
+				"saved": "Saved.",
+				"error": "Could not confirm the change. Reload to check before trying again.",
+				"readError": "Could not load weekly hours. Check your app access or reload.",
+				"denied": "This action needs access as the designated submitter or lead.",
+				"stale": "The saved week changed. Reload and review it before trying again.",
+				"invalid": "Check the selected people, projects, dates and times. Start and end must differ.",
+				"dayConflict": "A day marked No work can’t also have project hours or another No work entry.",
+				"missingDays": "Record every weekday before handing in, and keep every weekday recorded when correcting.",
+				"unchanged": "Change the entry before saving a correction.",
+				"limit": "This week has reached its entry or correction limit."
+			}
+		}
+	}
+}
