@@ -2268,7 +2268,9 @@ async function execute(
 						const checked = timing.stage("freshness");
 						const reviewed = capturePicture();
 						keepParts(reviewed, now, request.own);
-						const place = guard.check(now, reviewed, request.places ?? []);
+						const place = target?.doubtful()
+							? "changed"
+							: guard.check(now, reviewed, request.places ?? []);
 						checked();
 						if (place !== "same") {
 							moving.forget(target);
