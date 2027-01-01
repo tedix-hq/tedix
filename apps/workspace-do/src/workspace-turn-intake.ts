@@ -617,6 +617,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 					? { sideChatParentId: input.sideChatParentId }
 					: {}),
 				...(input.handedFrom ? { handedFrom: input.handedFrom } : {}),
+				...(input.scheduledTask
+					? { scheduledFor: input.scheduledTask.personId }
+					: {}),
 				...(input.runReport ? { runReport: input.runReport } : {}),
 				...(input.commandReport ? { commandReport: input.commandReport } : {}),
 				...(input.checkoutContinuation

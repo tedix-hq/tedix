@@ -72,6 +72,8 @@ const ACTIVITY_ICONS = {
 	changedApp: Code,
 	proposedAppChange: Code,
 	listedSources: Plugs,
+	readAccount: Plugs,
+	changedAccount: Plugs,
 } satisfies Record<
 	WorkspaceActivityEntry["deed"],
 	ComponentType<{ size?: number }>

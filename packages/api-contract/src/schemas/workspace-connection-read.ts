@@ -4,7 +4,8 @@ import { JsonValueSchema } from "./common";
 export const WorkspaceConnectionActorSchema = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("user"), id: z.string().min(1) }),
 	z.strictObject({ kind: z.literal("tedi"), tediId: z.string().min(1) }),
-	z.strictObject({ kind: z.literal("schedule") }),
+	/** The workspace agent on a run nobody is present for, and who set it up. */
+	z.strictObject({ kind: z.literal("schedule"), personId: z.string().min(1) }),
 ]);
 
 export const WorkspaceConnectionReadInputSchema = z.strictObject({
@@ -20,6 +21,9 @@ export const WorkspaceConnectionReadInputSchema = z.strictObject({
 	operation: z.enum(["read", "write"]).optional(),
 	approvalRequestId: z.uuid().optional(),
 	allowStanding: z.literal(true).optional(),
+	/** No signed-in person sent this turn: a schedule or a tedi started it. The
+	 * account may then be used only inside a standing permission. */
+	unattended: z.literal(true).optional(),
 });
 
 export const WorkspaceConnectionReadResultSchema = z.discriminatedUnion(

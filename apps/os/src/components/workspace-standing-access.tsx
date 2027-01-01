@@ -56,7 +56,8 @@ export function WorkspaceStandingAccess({
 						<>
 							<Text role="body">
 								Allow workspace agents with access to this account to repeat
-								these actions until you withdraw permission.
+								these actions until you withdraw permission. Scheduled and
+								agent-started runs can then also read this account.
 							</Text>
 							<ul className="list-disc pl-5">
 								{review.actions.map(({ tool, label, grantId }) => (

@@ -113,6 +113,16 @@ const DEEDS = {
 		base: "look at the connected sources",
 		file: false,
 	},
+	readAccount: {
+		past: "read a connected account",
+		base: "read a connected account",
+		file: false,
+	},
+	changedAccount: {
+		past: "changed a connected account",
+		base: "change a connected account",
+		file: false,
+	},
 } satisfies Record<string, Deed>;
 
 type DeedName = keyof typeof DEEDS;
@@ -151,6 +161,10 @@ function actionDeed(resource: string, operation: string): DeedName | null {
 	if (resource === "app_operation")
 		return operation === "read" ? "readApp" : "changedApp";
 	if (resource === "resource") return "listedSources";
+	if (resource === "connected_account") {
+		if (operation === "write") return "changedAccount";
+		if (operation === "read") return "readAccount";
+	}
 	return null;
 }
 
@@ -204,7 +218,12 @@ function actorName(
 		return item.actorName ?? "Someone";
 	}
 	if (actor.kind === "tedi") return names.tedis?.[actor.id] ?? "An agent";
-	if (actor.kind === "external_agent") return "The agent";
+	if (
+		actor.kind === "external_agent" ||
+		// A scheduled run's own call on an account carries no person.
+		item.action?.resource === "connected_account"
+	)
+		return "The agent";
 	// A background save or a request that carried no person.
 	return "Someone";
 }

@@ -80,7 +80,6 @@ export async function callWorkspaceResourceConnection(
 		writing &&
 		args.allowStanding &&
 		!args.approvalRequestId &&
-		caller.actor.kind !== "schedule" &&
 		resource.connectionScope === "tenant" &&
 		resource.resourceType === "account";
 	if (writing && caller.actor.kind !== "user" && !standingAccount)

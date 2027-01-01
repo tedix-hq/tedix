@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 	defaultAccount: vi.fn(),
 	recordStanding: vi.fn(),
 	findStanding: vi.fn(),
+	standingNames: vi.fn(),
 	ownAccounts: vi.fn(),
 	member: vi.fn(),
 	organization: vi.fn(),
@@ -70,6 +71,7 @@ vi.mock("@tedix/db/queries/os-workspace-access/roles", async (load) => ({
 vi.mock("@tedix/db/queries/tools/discovery", async (load) => ({
 	...(await load<object>()),
 	findWorkspaceConnectionTool: mocks.findTool,
+	listWorkspaceStandingToolNames: mocks.standingNames,
 }));
 vi.mock("@tedix/db/queries/tools/app-tools", async (load) => ({
 	...(await load<object>()),
@@ -640,7 +642,7 @@ describe("app connection own-access checks", () => {
 
 describe("workspace agent linked account reads", () => {
 	const tedi = { kind: "tedi", tediId: "tedi-1" } as const;
-	const schedule = { kind: "schedule" } as const;
+	const schedule = { kind: "schedule", personId: "user-2" } as const;
 	const request = {
 		organizationId: "org-1",
 		workspaceId: "workspace-1",
@@ -761,6 +763,8 @@ describe("workspace agent linked account reads", () => {
 		mocks.findStanding.mockResolvedValue({ id: "grant-1:0" });
 		let providerWrites = 0;
 		mocks.gateway.mockImplementation(async (_transport, _method, wire) => {
+			if (!wire._meta["tedix/workspaceStandingAccess"])
+				return { content: [{ type: "text", text: "entries" }] };
 			const result = await call(
 				resolveWorkspaceStandingAccess,
 				{
@@ -794,6 +798,50 @@ describe("workspace agent linked account reads", () => {
 			status: "refused",
 		});
 		expect(providerWrites).toBe(2);
+
+		// Nobody present: the permission is what lets the run reach the account.
+		const reading = surface({ slot, accountTarget: true });
+		mocks.surface.mockResolvedValue({
+			app: { ...configured.app, id: input.appId },
+			tools: [tool, { ...reading.tools[0]!, toolId: "read_entries" }],
+		});
+		mocks.approvalTool.mockResolvedValue({
+			...reading.tools[0]!,
+			toolId: "read_entries",
+		});
+		const unattendedWrites = [
+			{ ...write, actor: schedule },
+			{ ...write, actor: tedi, unattended: true },
+		];
+		mocks.findStanding.mockResolvedValue(undefined);
+		mocks.standingNames.mockResolvedValue([input.toolId]);
+		mocks.findTool.mockImplementation(async (_db, { toolName }) => ({
+			appId: input.appId,
+			toolId: toolName,
+		}));
+		mocks.gateway.mockClear();
+		for (const run of unattendedWrites)
+			for (const call of [run, { ...run, operation: "read" }])
+				expect(await read(call)).toMatchObject({
+					status: "refused",
+					message: expect.stringContaining("No standing permission"),
+				});
+		expect(mocks.gateway).not.toHaveBeenCalled();
+		mocks.findStanding.mockResolvedValue({ id: "grant-1:0" });
+		for (const run of unattendedWrites) {
+			expect(await read(run)).toMatchObject({ status: "ok" });
+			// A read only tool, not a standing write, under the same permission.
+			expect(
+				await read({ ...run, operation: "read", toolName: "read_entries" }),
+			).toMatchObject({ status: "ok" });
+		}
+		expect(providerWrites).toBe(4);
+		// The person who set up the schedule lost their access.
+		mocks.role.mockResolvedValue("use");
+		expect(await read(unattendedWrites[0])).toMatchObject({
+			status: "refused",
+		});
+		expect(providerWrites).toBe(4);
 	});
 	it.each(["named", "default"])(
 		"uses an explicitly reviewed %s organization account read for both chat actors",
@@ -856,7 +904,7 @@ describe("workspace agent linked account reads", () => {
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.gateway).toHaveBeenCalledTimes(1);
 	});
-	it("discards a scheduled result if the organization grant changed during the read", async () => {
+	it("discards an agent result if the organization grant changed during the read", async () => {
 		tenant();
 		mocks.gateway.mockImplementationOnce(async () => {
 			mocks.account.mockResolvedValue({
@@ -865,24 +913,18 @@ describe("workspace agent linked account reads", () => {
 			});
 			return { content: [{ type: "text", text: providerResult }] };
 		});
-		expect(await read({ actor: schedule })).toMatchObject({
+		expect(await read({ actor: tedi })).toMatchObject({
 			status: "refused",
 		});
 		expect(mocks.settle).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ status: "failed" }),
 		);
-		expect(await read({ actor: schedule })).toMatchObject({ status: "ok" });
+		expect(await read({ actor: tedi })).toMatchObject({ status: "ok" });
 		expect(mocks.gateway).toHaveBeenCalledTimes(2);
 	});
 
 	it.each([
-		{
-			actor: schedule,
-			createdByKind: "service",
-			createdById: "workspace-agent:conversation-1",
-			gatewayTediId: undefined,
-		},
 		{
 			actor: tedi,
 			createdByKind: "tedi",
@@ -1189,7 +1231,7 @@ describe("workspace agent linked account reads", () => {
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
-	it("keeps own-access enforcement for scheduled organization reads", async () => {
+	it("keeps own-access enforcement for agent organization reads", async () => {
 		tenant();
 		mocks.organization.mockResolvedValue({
 			slug: "fictional",
@@ -1199,7 +1241,7 @@ describe("workspace agent linked account reads", () => {
 				],
 			},
 		});
-		expect(await read({ actor: schedule })).toMatchObject({
+		expect(await read({ actor: tedi })).toMatchObject({
 			status: "refused",
 			message: expect.stringContaining("checks each person's"),
 		});

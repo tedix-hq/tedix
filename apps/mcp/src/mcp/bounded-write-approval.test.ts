@@ -38,6 +38,7 @@ describe("authorized bounded writes", () => {
 			actor: { kind: "tedi", tediId: "named-tedi" },
 			identity: { tediId: "named-tedi" },
 		},
+		{ actor: { kind: "schedule", personId: "scheduler" }, identity: {} },
 	])(
 		"rechecks standing grants for the $actor.kind dispatch",
 		async ({ actor, identity }) => {

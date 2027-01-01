@@ -69,6 +69,24 @@ select nothing, no tedi, skill or connected agent can use the account.
 These settings do not expand the permissions the service grants, and some
 actions still need [approval](./approval-settings.md).
 
+## Let scheduled work use an organization account
+
+A scheduled chat task, or a turn a tedi started, runs with nobody there to
+approve anything. It can use a shared organization account only after an
+organization owner or admin gives a standing permission for it:
+
+1. Open the workspace and find the account under its connected sources.
+2. Choose **Review automatic actions**, read the list and choose
+   **Allow these actions**.
+
+The run can then read the account and make those changes. The workspace's
+highest approval mode must be **Auto**. Anything else is refused before it
+reaches the service. Each change appears in the workspace activity.
+**Withdraw permission** stops both reading and changing from the next run.
+Personal accounts are never available to these runs.
+
+Only actions your organization has set up for standing approval are listed.
+
 ## Reconnect an account
 
 1. Set the status filter beside the search to **Needs attention** to find

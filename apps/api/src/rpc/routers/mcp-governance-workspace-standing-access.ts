@@ -4,14 +4,11 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { sha256Hex, timingSafeEqual } from "@tedix/worker-kit/crypto";
 import { canonicalDigest } from "../../lib/blueprint-digest";
-import {
-	resolveActingAccount,
-	resolveWorkspaceDefaultAccount,
-} from "../../services/os-app-connection-account";
 import { requireWorkspaceConnectionReader } from "../../services/workspace-connection-read";
 import { workspaceDocumentRuntime } from "../../services/workspace-document-owner";
 import {
 	readWorkspaceStandingAction,
+	resolveStandingAccount,
 	signWorkspaceStandingDispatch,
 } from "../../services/workspace-standing-access";
 import { assertGatewayOrganization, serviceOs } from "./mcp-governance-context";
@@ -46,15 +43,20 @@ export const resolveWorkspaceStandingAccess =
 			)
 				return denied;
 			const actor = input.actor;
-			if (actor.kind === "user") {
-				await requireWorkspaceConnectionReader(context.db, scope, actor.id);
-			} else if (actor.kind === "tedi") {
+			if (actor.kind === "user" || actor.kind === "schedule") {
+				// A schedule keeps only the access of the person who set it up.
+				await requireWorkspaceConnectionReader(
+					context.db,
+					scope,
+					actor.kind === "user" ? actor.id : actor.personId,
+				);
+			} else {
 				const role = await readWorkspaceRuntimeRole(context.db, scope, {
 					actorKind: "tedi",
 					actorId: actor.tediId,
 				});
 				if (role !== "build") return denied;
-			} else return denied;
+			}
 			const resource = await workspaceDocumentRuntime().outputQuery(scope, {
 				op: "resources",
 				query: {
@@ -80,9 +82,7 @@ export const resolveWorkspaceStandingAccess =
 				evaluateTenantPolicyPredicate(action.arguments, input.args) !== "match"
 			)
 				return denied;
-			const account = resource.connectionInstanceId
-				? await resolveActingAccount(context.db, null, resource)
-				: await resolveWorkspaceDefaultAccount(context, resource);
+			const account = await resolveStandingAccount(context, resource);
 			const config = {
 				...action.config,
 				auth: {

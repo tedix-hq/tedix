@@ -370,7 +370,7 @@ test("linked account calls keep the workspace agent and named tedi identities di
 			turn: { actor: { kind: "user", id: "sender" }, conversationId: "chat" },
 			policy: { personSent: true, shared: true },
 			accountActor: { kind: "user", id: "sender", organizationId: "org" },
-			started: { tedi_id: tediId },
+			started: { actor_kind: "user", tedi_id: tediId },
 		} as unknown as Parameters<typeof workspaceResourceBindingDeps>[1];
 		await workspaceResourceBindingDeps(host, context, undefined).accounts!.read(
 			"source",
@@ -382,6 +382,46 @@ test("linked account calls keep the workspace agent and named tedi identities di
 				actor: tediId
 					? { kind: "tedi", tediId }
 					: { kind: "user", id: "sender" },
+			}),
+		);
+	}
+});
+
+test("a run nobody is present for asks for accounts as unattended", async () => {
+	const readLinkedAccount = mock(async () => ({
+		status: "ok" as const,
+		result: {},
+	}));
+	const host = {
+		accountService: () => ({ readLinkedAccount }),
+		events: {
+			ofTurn: () => [{ type: "turn.started", scheduledFor: "scheduler" }],
+		},
+	} as unknown as Parameters<typeof workspaceResourceBindingDeps>[0];
+	for (const [tediId, actor] of [
+		[null, { kind: "schedule", personId: "scheduler" }],
+		["tedi-1", { kind: "tedi", tediId: "tedi-1" }],
+	] as const) {
+		const context = {
+			scope: { organizationId: "org", workspaceId: "workspace" },
+			turn: {
+				turnId: "turn",
+				actor: { kind: "service", id: "workspace_object" },
+				conversationId: "chat",
+			},
+			policy: { personSent: false, shared: true, mode: "ask_every_time" },
+			started: { actor_kind: "service", tedi_id: tediId },
+		} as unknown as Parameters<typeof workspaceResourceBindingDeps>[1];
+		await workspaceResourceBindingDeps(host, context, undefined).accounts!.write(
+			"source",
+			"add_entry",
+			{},
+		);
+		expect(readLinkedAccount).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				actor,
+				unattended: true,
+				allowStanding: true,
 			}),
 		);
 	}

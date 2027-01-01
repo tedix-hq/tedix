@@ -512,11 +512,11 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				? loadReferencedSkills(scope, input.text)
 				: [],
 			local ? [] : loadPendingApprovals(scope, conversationId, input.actorKind),
-			!local && !input.tediId && input.actorKind === "user"
-				? listLinkedAccounts(data).catch(() => [])
-				: input.actorKind === "user"
-					? undefined
-					: null,
+			input.actorKind === "external_agent"
+				? null
+				: !local && (input.actorKind !== "user" || !input.tediId)
+					? listLinkedAccounts(data, input.actorKind !== "user").catch(() => [])
+					: undefined,
 			local || withoutMemory
 				? []
 				: recallCandidates(host.memory).catch(() => []),

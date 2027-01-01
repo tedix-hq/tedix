@@ -44,9 +44,15 @@ export class AccountReadHeld extends Error {
 
 export async function listLinkedAccounts(
 	data: Pick<TenantDataPort, "listResources">,
+	/** Nobody is present, so there is no "for you": list organization accounts. */
+	unattended?: boolean,
 ) {
 	return (await data.listResources())
-		.filter((source) => source.connectedForYou === true)
+		.filter((source) =>
+			unattended
+				? source.connectionScope === "organization" && source.kind === "account"
+				: source.connectedForYou === true,
+		)
 		.map(({ id, name, service }) => ({ resourceId: id, name, service }));
 }
 
@@ -59,9 +65,10 @@ export function workspaceAccounts(deps: {
 	requestConnection?: (request: ConnectionRequest) => void;
 	approvalRequestId?: string;
 	allowStanding?: boolean;
+	unattended?: boolean;
 }) {
 	return {
-		list: () => listLinkedAccounts(deps.data),
+		list: () => listLinkedAccounts(deps.data, deps.unattended),
 		describe: (resourceId: string) => {
 			if (typeof resourceId !== "string" || !resourceId)
 				throw new Error("Name the source by its resourceId.");
@@ -87,6 +94,7 @@ export function workspaceAccounts(deps: {
 			...(operation === "write" && deps.allowStanding
 				? { allowStanding: true }
 				: {}),
+			...(deps.unattended ? { unattended: true } : {}),
 			resourceId,
 			toolName,
 			args,

@@ -29,6 +29,7 @@ import {
 	WorkspaceConnectionNotConnected,
 } from "./os-app-connection-guards";
 import { workspaceDocumentRuntime } from "./workspace-document-owner";
+import { hasWorkspaceStandingAccess } from "./workspace-standing-access";
 
 export async function requireWorkspaceConnectionReader(
 	db: BaseContext["db"],
@@ -67,10 +68,12 @@ export async function readLinkedWorkspaceAccount(
 			message: "The connection read request is invalid.",
 		};
 	const request = parsed.data;
+	const unattended =
+		request.actor.kind === "schedule" || request.unattended === true;
 	if (
 		request.operation === "write" &&
 		request.actor.kind !== "user" &&
-		!(request.actor.kind === "tedi" && request.allowStanding)
+		!request.allowStanding
 	)
 		return {
 			status: "refused",
@@ -90,11 +93,14 @@ export async function readLinkedWorkspaceAccount(
 		const workspace = await getOsWorkspace(context.db, scope);
 		if (!workspace || workspace.status !== "active")
 			return { status: "refused", message: "This workspace is unavailable." };
-		if (request.actor.kind === "user") {
+		if (request.actor.kind === "user" || request.actor.kind === "schedule") {
+			// A schedule keeps only the access of the person who set it up.
 			await requireWorkspaceConnectionReader(
 				context.db,
 				scope,
-				request.actor.id,
+				request.actor.kind === "user"
+					? request.actor.id
+					: request.actor.personId,
 			);
 		} else if (request.actor.kind === "tedi") {
 			const role = await readWorkspaceRuntimeRole(context.db, scope, {
@@ -139,6 +145,20 @@ export async function readLinkedWorkspaceAccount(
 					"The requested read tool is unavailable or its name is ambiguous.",
 			};
 		try {
+			// Nobody is there to answer a card, so the permission a person
+			// confirmed earlier is what lets this run reach the account at all.
+			if (
+				unattended &&
+				!(
+					workspace.highestApprovalMode === "auto" &&
+					(await hasWorkspaceStandingAccess(context, resource))
+				)
+			)
+				return {
+					status: "refused",
+					message:
+						"No standing permission covers this account for scheduled or agent-started runs. A workspace administrator can allow actions on the linked account.",
+				};
 			const result = await callWorkspaceResourceConnection(
 				context,
 				{

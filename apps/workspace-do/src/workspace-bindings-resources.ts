@@ -106,13 +106,34 @@ export function workspaceResourceBindingDeps(
 		approvalRequestId,
 	} = context;
 	const tediId = turn.actor.kind === "tedi" ? turn.actor.id : started?.tedi_id;
-	const connectedAccountActor = tediId
+	// No signed-in person sent this turn: a schedule or a tedi started it.
+	const unattended = started !== undefined && started.actor_kind !== "user";
+	const [opening] = unattended
+		? host.events.ofTurn(turn.turnId, "turn.started")
+		: [];
+	const scheduledFor =
+		opening?.type === "turn.started" ? opening.scheduledFor : undefined;
+	const accountCaller = tediId
 		? {
-				id: tediId,
-				kind: "tedi" as const,
-				organizationId: scope.organizationId,
+				binding: {
+					id: tediId,
+					kind: "tedi" as const,
+					organizationId: scope.organizationId,
+				},
+				actor: { kind: "tedi" as const, tediId },
 			}
-		: accountActor;
+		: accountActor
+			? {
+					binding: accountActor,
+					actor: { kind: "user" as const, id: accountActor.id },
+				}
+			: scheduledFor
+				? {
+						binding: turn.actor,
+						actor: { kind: "schedule" as const, personId: scheduledFor },
+					}
+				: undefined;
+	const connectedAccountActor = accountCaller?.binding;
 	// One id per source and turn, so a repeated ask shows one card.
 	const requestConnection = (request: ConnectionRequest) =>
 		void host.events.append(turn.conversationId, {
@@ -152,13 +173,12 @@ export function workspaceResourceBindingDeps(
 						})
 				: undefined,
 		accounts:
-			connectedAccountActor &&
+			accountCaller &&
 			workspaceAccounts({
 				scope,
 				conversationId: turn.conversationId,
-				actor: tediId
-					? { kind: "tedi", tediId }
-					: { kind: "user", id: connectedAccountActor.id },
+				actor: accountCaller.actor,
+				unattended,
 				data,
 				api: host.accountService(),
 				requestConnection: ({ resumeRead, ...request }) =>
@@ -169,7 +189,10 @@ export function workspaceResourceBindingDeps(
 							: {}),
 					}),
 				approvalRequestId,
-				allowStanding: policy.mode === "auto",
+				// Unattended, the standing permission is the only way through.
+				allowStanding: unattended
+					? policy.mode !== "read_only"
+					: policy.mode === "auto",
 			}),
 		...(accountActor && policy.personSent && !policy.shared
 			? {

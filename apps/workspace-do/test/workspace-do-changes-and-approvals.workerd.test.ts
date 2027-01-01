@@ -1425,35 +1425,32 @@ test("a connected account write waits with its full arguments and replays once a
 	});
 });
 
-test.each(["tedi", "service"] as const)(
-	"a %s-started turn cannot use connected accounts",
-	async (actorKind) => {
+test.each([
+	["tedi", { kind: "tedi", tediId: "tedi1" }],
+	["service", { kind: "schedule", personId: "u1" }],
+] as const)(
+	"a %s-started turn asks for an account as a run nobody is present for",
+	async (actorKind, actor) => {
 		const own = await newWorkspaceScope();
 		const ws = workspace(own);
 		await scriptTool(
 			ws,
 			own,
-			`export default async ({accounts}) => await Promise.all([
-			accounts.list(), accounts.describe("any"), accounts.read("any", "read", {})
-		].map(call => call.catch(e => e.message)))`,
-			"Connected accounts are unavailable in this turn.",
+			`export default async ({accounts}) => await accounts.read("any", "read", {}).catch(e => e.message)`,
+			"Asked for the account.",
 		);
-		const { turnId, conversationId } = await ws.sendTurn(own, {
+		const { turnId } = await ws.sendTurn(own, {
 			actorKind,
-			actorId: actorKind === "tedi" ? "tedi1" : "schedule",
+			actorId: actorKind === "tedi" ? "tedi1" : "workspace_object",
+			...(actorKind === "service"
+				? { scheduledTask: { personId: "u1" } }
+				: {}),
 			text: "Read a linked account.",
 		});
 		await expectFinished(ws, own, turnId);
-		const events = await ws.readEvents(own, { conversationId });
-		const message =
-			"Connected accounts are not available to tedi-started or scheduled turns yet.";
-		expect(
-			events.filter(
-				(event) => event.type === "step.finished" && event.detail === message,
-			),
-		).toHaveLength(3);
-		expect((await ws.readSystemPrompts(own))[0]).toContain(message);
-		expect(await ws.readAccountCalls(own)).toEqual([]);
+		expect(await ws.readAccountCalls(own)).toMatchObject([
+			{ actor, unattended: true },
+		]);
 	},
 );
 

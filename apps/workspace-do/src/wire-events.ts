@@ -102,6 +102,8 @@ export type WireEventBody =
 			 * null for the workspace agent. `displayText` is the one-line note.
 			 */
 			handedFrom?: { tediId: string | null };
+			/** A schedule or the API runs this turn for this person, who did not write it. */
+			scheduledFor?: string;
 			/** The run this turn reports on; the run started it, not the person. */
 			runReport?: AgentRunRef;
 			commandReport?: true;

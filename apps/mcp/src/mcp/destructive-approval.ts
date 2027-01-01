@@ -277,7 +277,7 @@ async function decideDestructiveToolApproval(
 			return approvalFailure("This write needs its own approval.");
 		const actor = parsed.data.actor;
 		if (
-			actor.kind === "schedule" ||
+			(actor.kind === "schedule" && (identity.userId || identity.tediId)) ||
 			(actor.kind === "user" && actor.id !== identity.userId) ||
 			(actor.kind === "tedi" &&
 				(identity.userId || actor.tediId !== identity.tediId))

@@ -22,6 +22,51 @@ import {
 	resolveWorkspaceDefaultAccount,
 } from "./os-app-connection-account";
 
+/** The account the next call on this resource would run on. */
+export function resolveStandingAccount(
+	context: BaseContext,
+	resource: OsWorkspaceResourceRow,
+) {
+	return resource.connectionInstanceId
+		? resolveActingAccount(context.db, null, resource)
+		: resolveWorkspaceDefaultAccount(context, resource);
+}
+
+/** Whether a person's standing permission is in force on this resource's
+ * current account. A run nobody is present for may use the account only then. */
+export async function hasWorkspaceStandingAccess(
+	context: BaseContext,
+	resource: OsWorkspaceResourceRow,
+) {
+	if (
+		resource.status !== "active" ||
+		resource.connectionScope !== "tenant" ||
+		resource.resourceType !== "account"
+	)
+		return false;
+	const scope = {
+		organizationId: resource.organizationId,
+		workspaceId: resource.workspaceId,
+		resourceId: resource.id,
+		accountRevisionDigest: await canonicalDigest(
+			await resolveStandingAccount(context, resource),
+		),
+	};
+	for (const name of await listWorkspaceStandingToolNames(context.db, {
+		organizationId: resource.organizationId,
+		providerId: resource.providerId,
+		connectionInstanceId: resource.connectionInstanceId,
+	})) {
+		const action = await readWorkspaceStandingAction(context, resource, name);
+		if (
+			action &&
+			(await findWorkspaceConnectionGrant(context.db, scope, action))
+		)
+			return true;
+	}
+	return false;
+}
+
 export async function signWorkspaceStandingDispatch(
 	masterKey: string | undefined,
 	dispatch: Omit<z.infer<typeof WorkspaceStandingDispatchSchema>, "proof">,
@@ -55,9 +100,7 @@ export async function reviewWorkspaceStandingAccess(
 			"Select an active organization account that permits writes.",
 		);
 
-	const account = resource.connectionInstanceId
-		? await resolveActingAccount(context.db, null, resource)
-		: await resolveWorkspaceDefaultAccount(context, resource);
+	const account = await resolveStandingAccount(context, resource);
 	const scope = {
 		organizationId: resource.organizationId,
 		workspaceId: resource.workspaceId,
