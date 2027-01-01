@@ -98,6 +98,12 @@ func axFrame(_ window: AXUIElement) -> CGRect? { controlFrame(Reads(window, [kAX
 @discardableResult
 func elementAt(_ root: AXUIElement, _ point: CGPoint, _ hit: inout AXUIElement?, settle: Bool) -> AXError {
     var status = AXUIElementCopyElementAtPosition(root, Float(point.x), Float(point.y), &hit)
+    // Apple's own apps are not built on Chromium and answer for this point at
+    // once. Safari shows web pages and keeps the wait.
+    var owner: pid_t = 0
+    if settle, let found = hit, AXUIElementGetPid(found, &owner) == .success,
+       let bundle = NSRunningApplication(processIdentifier: owner)?.bundleIdentifier,
+       bundle.hasPrefix("com.apple."), !bundle.hasPrefix("com.apple.Safari") { return status }
     for _ in 0..<(settle ? 5 : 0) {
         usleep(80_000)
         var next: AXUIElement?
