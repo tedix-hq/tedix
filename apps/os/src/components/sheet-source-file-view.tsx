@@ -41,9 +41,11 @@ export function CopyFileVersionLink({
 export function SheetSourceFileView({
 	outputId,
 	source,
+	cellLocation,
 }: {
 	outputId: string;
 	source?: { revision: number; locator?: SheetSourceLocator };
+	cellLocation?: string;
 }) {
 	const query = useQuery({
 		...osQuery.osWorkspaces.outputs.history.queryOptions({
@@ -89,6 +91,7 @@ export function SheetSourceFileView({
 						savedOutput && (
 							<SavedOutputContentView
 								outputId={outputId}
+								cellLocation={cellLocation}
 								content={savedOutput}
 							/>
 						)

@@ -69,6 +69,11 @@ export function OutputDetailPage() {
 			<SheetSourceFileView
 				outputId={outputId}
 				source={sheetSourceSearch(search)}
+				cellLocation={
+					search.cell?.startsWith(`${search.sourceVersion}:`)
+						? search.cell.slice(search.cell.indexOf(":") + 1)
+						: undefined
+				}
 			/>
 		);
 	const { view, passage, cell, heading, page } = search;

@@ -1,7 +1,11 @@
 import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import { isPassageLine } from "@tedix/api-contract/utils/text-passage";
+import { reviewDocFigures, type DocFigureRange } from "./doc-figure-claims";
 
-export function compareSavedFigures(doc: OsRichTextNode, rows: string[][]) {
+export function compareSavedFigures(
+	doc: OsRichTextNode,
+	ranges: DocFigureRange[],
+) {
 	const passages: { text: string; position: number }[] = [];
 	let offset = 0;
 	function visit(node: OsRichTextNode) {
@@ -14,19 +18,7 @@ export function compareSavedFigures(doc: OsRichTextNode, rows: string[][]) {
 		offset += text.length + 1;
 	}
 	visit(doc);
-	const { checked, differences } = compareReportFigures(passages, rows);
-	let paragraph = 1;
-	return {
-		checked,
-		differences: differences.map((difference) => {
-			while (
-				paragraph < passages.length &&
-				passages[paragraph]!.position <= difference.position
-			)
-				paragraph++;
-			return { ...difference, paragraph };
-		}),
-	};
+	return reviewDocFigures(passages, ranges);
 }
 
 const number = String.raw`[+\-−]?\d+(?:\.\d+)?`;

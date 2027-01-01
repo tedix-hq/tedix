@@ -9,6 +9,7 @@ import {
 } from "@/components/kumo/dialog";
 import { readReportFigures } from "@/lib/app-runtime-report-figures";
 import { compareSavedFigures } from "@/lib/report-figures";
+import { docFigureStatus, docFigureSummary } from "@/lib/doc-figure-copy";
 import { germanCopy } from "@/shared/os-copy-de";
 import { DotsThree, DownloadSimple } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
@@ -148,29 +149,41 @@ export function OutputExportButtons({
 		}: ExportRequest) => {
 			const documentPdf = format === "pdf" && content.kind === "document";
 			if (documentPdf && content.figureSource && pdfAction !== "continue") {
-				const {
-					outputId: sourceId,
-					sheetId,
-					range,
-					revisionId,
-				} = content.figureSource;
-				const result =
+				const selections = [
+					content.figureSource,
+					...(content.figureSource.additional ?? []),
+				];
+				const reads =
 					workspaceId &&
-					(await readReportFigures(workspaceId, {
-						kind: "table",
-						outputId: sourceId,
-						sheetId,
-						range,
-					}).catch(() => null));
-				if (!result || !result.ok) {
+					(await Promise.all(
+						selections.map(({ outputId, sheetId, range }) =>
+							readReportFigures(
+								workspaceId,
+								{ kind: "table", outputId, sheetId, range },
+								pdfAction === "recheck",
+							)
+								.then((result) => (result.ok ? result.value : null))
+								.catch(() => null),
+						),
+					));
+				if (!reads || reads.some((read) => !read)) {
 					setReview("unavailable");
 					return null;
 				}
 				if (pdfAction === "recheck") {
-					setReview(compareSavedFigures(content.richText, result.value.rows));
+					setReview(
+						compareSavedFigures(
+							content.richText,
+							reads.flatMap((read) => read?.detail ?? []),
+						),
+					);
 					return null;
 				}
-				if (result.value.revisionId !== revisionId) {
+				if (
+					reads.some(
+						(read, index) => read?.revisionId !== selections[index]!.revisionId,
+					)
+				) {
 					setReview("changed");
 					return null;
 				}
@@ -307,30 +320,54 @@ export function OutputExportButtons({
 									)
 								: review && (
 										<>
-											<p role="status">
-												{review.checked
-													? germanCopy(
-															`Checked: ${review.checked}. Differences to review: ${review.differences.length}.`,
-															`Geprüft: ${review.checked}. Abweichungen: ${review.differences.length}.`,
-														)
-													: germanCopy(
-															"No comparable figures found.",
-															"Keine vergleichbaren Zahlen gefunden.",
-														)}
-											</p>
+											<p role="status">{docFigureSummary(review)}</p>
 											<ol className="list-decimal pl-5 [overflow-wrap:anywhere]">
-												{review.differences.map(
-													({ position, phrase, sheetValue, paragraph }) => (
-														<li key={position}>
-															{germanCopy(
-																`Paragraph ${paragraph}`,
-																`Absatz ${paragraph}`,
-															)}
-															: <strong>{phrase}</strong> ·{" "}
-															{germanCopy("Sheet", "Tabelle")}: {sheetValue}
-														</li>
-													),
-												)}
+												{review.map((claim) => (
+													<li key={claim.position}>
+														<strong>{claim.phrase}</strong> ·{" "}
+														{docFigureStatus(claim)}
+														{claim.status === "checked" && (
+															<>
+																{" · "}
+																{claim.sheetValue} ·{" "}
+																<a
+																	className="underline"
+																	href={claim.cell.href}
+																	target="_blank"
+																	rel="noreferrer"
+																>
+																	{claim.cell.label}
+																</a>
+																{claim.cell.contributors.length > 0 && (
+																	<details>
+																		<summary>
+																			{germanCopy(
+																				"Contributors and original sources",
+																				"Beiträge und Originalquellen",
+																			)}
+																		</summary>
+																		<ul>
+																			{claim.cell.contributors.map(
+																				({ href, label }) => (
+																					<li key={href}>
+																						<a
+																							className="underline"
+																							href={href}
+																							target="_blank"
+																							rel="noreferrer"
+																						>
+																							{label}
+																						</a>
+																					</li>
+																				),
+																			)}
+																		</ul>
+																	</details>
+																)}
+															</>
+														)}
+													</li>
+												))}
 											</ol>
 										</>
 									)}

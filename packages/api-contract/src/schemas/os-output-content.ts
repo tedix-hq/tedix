@@ -179,6 +179,13 @@ export const OsOutputPatchSchema = z.discriminatedUnion("kind", [
 	}),
 ]);
 
+const reportFigureRange = z.object({
+	outputId: z.uuid(),
+	sheetId: z.string().min(1).max(80),
+	range: z.string().min(1).max(32),
+	revisionId: z.uuid(),
+});
+
 /**
  * The semantic content body of one output revision, discriminated by the
  * output's kind — a document is typed blocks, a sheet is a bounded
@@ -195,16 +202,11 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 			.describe(
 				"Whether to add the output title as a heading in Word; defaults to true. Word copies keep their original body headings and set this to false.",
 			),
-		figureSource: z
-			.object({
-				outputId: z.uuid(),
-				sheetId: z.string().min(1).max(80),
-				range: z.string().min(1).max(32),
-				revisionId: z.uuid(),
-			})
+		figureSource: reportFigureRange
+			.extend({ additional: z.array(reportFigureRange).max(11).optional() })
 			.optional()
 			.describe(
-				"Sheet range and revision last compared by the author. Contains no sheet values.",
+				"Sheet ranges and revisions last compared by the author. Contains no sheet values.",
 			),
 		appearance: OsDocumentAppearanceSchema.optional().describe(
 			"Shared document typeface and measure; omitted for the default sans, 700px presentation",

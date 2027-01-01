@@ -1,4 +1,5 @@
 import { expect, test } from "vite-plus/test";
+import { reviewDocFigures } from "./doc-figure-claims";
 import { compareReportFigures, compareSavedFigures } from "./report-figures";
 
 test("locates repeated saved prices across formatting and nested paragraphs, skipping code", () => {
@@ -17,8 +18,18 @@ test("locates repeated saved prices across formatting and nested paragraphs, ski
 			{ type: "blockquote", content: [price] },
 		],
 	};
-	const { differences } = compareSavedFigures(doc, [["Price", "175"]]);
-	expect(differences.map((d) => d.paragraph)).toEqual([1, 3]);
+	const result = compareSavedFigures(doc, [
+		{
+			title: "Prices",
+			tab: "Sheet",
+			rows: [["Price", "175"]],
+			cells: [{ href: "/price", label: "B1", contributors: [] }],
+		},
+	]);
+	expect(result.map(({ paragraph, status }) => [paragraph, status])).toEqual([
+		[1, "checked"],
+		[3, "checked"],
+	]);
 	expect(price.content[1]?.text).toBe("150.");
 });
 
@@ -74,4 +85,30 @@ test("matches the most specific label and skips ambiguous or historical figures"
 			},
 		],
 	});
+});
+
+test("never uses a generic revenue cell for a month or a monthly cell for the year", () => {
+	const passages = [
+		{ position: 0, text: "July revenue of 1600. Annual revenue was 18600." },
+		{ position: 56, text: "July brought in 1600. Costs were 10500." },
+	];
+	const sheet = (title: string, value: string, href: string) => ({
+		title,
+		tab: "Sheet1",
+		rows: [["Revenue", value]],
+		cells: [{ href, label: "Sheet1!B2", contributors: [] }],
+	});
+	const annual = sheet("Annual figures", "18600", "/annual");
+	const july = sheet("July figures", "1600", "/july");
+	expect(
+		reviewDocFigures(passages, [annual]).map(({ status }) => status),
+	).toEqual(["missing", "checked", "unsupported", "missing"]);
+	expect(
+		reviewDocFigures(passages, [july]).map(({ status }) => status),
+	).toEqual(["checked", "missing", "unsupported", "missing"]);
+	expect(
+		reviewDocFigures(passages, [annual, july, july]).flatMap((result) =>
+			result.status === "checked" ? [result.cell.href] : [],
+		),
+	).toEqual(["/july", "/annual"]);
 });

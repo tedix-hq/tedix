@@ -4,15 +4,19 @@ import {
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { germanCopy } from "@/shared/os-copy-de";
+import type { DocFigureRange } from "../lib/doc-figure-claims";
 import { compareReportFigures } from "../lib/report-figures";
 import { editorChrome } from "./editor-locale";
 
-export type FigureSource = {
+export type FigureSelection = {
 	outputId: string;
 	sheetId: string;
 	range: string;
-	revisionId: string;
 };
+type SavedRange = FigureSelection & { revisionId: string };
+export type FigureSource = SavedRange & { additional?: SavedRange[] };
+const sameRange = (a: FigureSelection, b: FigureSelection) =>
+	a.outputId === b.outputId && a.sheetId === b.sheetId && a.range === b.range;
 type Difference = ReturnType<
 	typeof compareReportFigures
 >["differences"][number];
@@ -26,31 +30,34 @@ export const unavailableFigureRange = () =>
 export function mountFigureReview<D extends Difference>(
 	root: HTMLElement,
 	bridge: { call<T>(method: string, args?: unknown): Promise<T> },
-	{
-		namespace,
-		source,
-		remember,
-		instructions,
-		changedMessage,
-		describe,
-		jumpLabel,
-		scan,
-	}: {
-		namespace: "doc.figures" | "slides.figures";
+	options: {
 		source: () => FigureSource | undefined;
 		remember: (source: FigureSource) => void;
 		instructions: string;
 		changedMessage: string;
-		describe: (difference: D, cell: string) => string;
-		jumpLabel: (difference: D) => string;
-		scan: (rows: string[][]) => {
-			checked: number;
-			differences: D[];
-			current: () => boolean;
-			jump: (difference: D) => void;
-		};
-	},
+	} & (
+		| {
+				namespace: "doc.figures";
+				render: (
+					ranges: DocFigureRange[],
+					results: HTMLUListElement,
+					close: () => void,
+				) => string;
+		  }
+		| {
+				namespace: "slides.figures";
+				describe: (difference: D, cell: string) => string;
+				jumpLabel: (difference: D) => string;
+				scan: (rows: string[][]) => {
+					checked: number;
+					differences: D[];
+					current: () => boolean;
+					jump: (difference: D) => void;
+				};
+		  }
+	),
 ) {
+	const { namespace, source, remember, instructions, changedMessage } = options;
 	const dialog = document.createElement("dialog");
 	dialog.className = "office-figures";
 	dialog.setAttribute("aria-labelledby", "office-figures-title");
@@ -62,7 +69,9 @@ export function mountFigureReview<D extends Difference>(
 			<label>Sheet tab <select name="tab"></select></label>
 			<label>Label and number range <input name="range" placeholder="A1:B10" maxlength="32" required></label>
 			<small>Use two columns: label on the left, plain number on the right. Up to 20 rows.</small>
+			${namespace === "doc.figures" ? '<ul aria-label="Additional ranges"></ul>' : ""}
 			<div class="office-figures-actions">
+				${namespace === "doc.figures" ? '<button type="button" name="add">Add this range</button>' : ""}
 				<button type="button" name="close">Close</button>
 				<button type="submit">Compare figures</button>
 			</div>
@@ -76,6 +85,8 @@ export function mountFigureReview<D extends Difference>(
 			"Use two columns: label on the left, plain number on the right. Up to 20 rows.":
 				"Nutze bis zu 20 Zeilen: links die Bezeichnung, rechts die Zahl (Dezimalpunkt).",
 			Close: "Schließen",
+			"Add this range": "Diesen Bereich hinzufügen",
+			"Additional ranges": "Weitere Bereiche",
 			"Compare figures": "Zahlen abgleichen",
 		},
 	);
@@ -87,29 +98,70 @@ export function mountFigureReview<D extends Difference>(
 	const rangeInput = form.querySelector<HTMLInputElement>("[name=range]")!;
 	const compare = form.querySelector<HTMLButtonElement>("[type=submit]")!;
 	const status = dialog.querySelector<HTMLElement>("[role=status]")!;
-	const results = dialog.querySelector("ul")!;
+	const results = dialog.querySelector<HTMLUListElement>(":scope > ul")!;
+	const changed = document.createElement("p");
+	changed.hidden = true;
+	status.before(changed);
+	const additionalList = form.querySelector("ul");
+	const add = form.querySelector<HTMLButtonElement>("[name=add]");
+	let additional: FigureSelection[] = [];
+	let files: { id: string; title: string }[] = [];
+	const tabNames = new Map<string, Map<string, string>>();
+	const listTabs = async (id: string) => {
+		const tabs = await bridge.call<{ id: string; name: string }[]>(
+			`${namespace}.tabs`,
+			id,
+		);
+		tabNames.set(id, new Map(tabs.map(({ id, name }) => [id, name])));
+		return tabs;
+	};
+	function renderAdditional() {
+		additionalList?.replaceChildren(
+			...additional.map((selection, index) => {
+				const item = document.createElement("li");
+				const title = files.find(({ id }) => id === selection.outputId)?.title;
+				const name = tabNames.get(selection.outputId)?.get(selection.sheetId);
+				item.textContent = title
+					? [title, name, selection.range].filter(Boolean).join(" · ")
+					: unavailable;
+				const remove = document.createElement("button");
+				remove.type = "button";
+				remove.textContent = germanCopy("Remove range", "Bereich entfernen");
+				remove.onclick = () => {
+					additional.splice(index, 1);
+					clear();
+					renderAdditional();
+					updateInputs();
+					rangeInput.focus();
+				};
+				item.append(remove);
+				return item;
+			}),
+		);
+	}
 	const filePrompt = germanCopy("Choose a sheet file", "Tabellendatei wählen");
 	const tabPrompt = germanCopy("Choose a tab", "Tabellenblatt wählen");
 	const unavailable = unavailableFigureRange();
-	const readRange = ({
-		outputId,
-		sheetId,
-		range,
-	}: Omit<FigureSource, "revisionId">) =>
-		bridge.call<{ rows: string[][]; revisionId: string }>(
-			`${namespace}.check`,
-			{
-				kind: "table",
-				outputId,
-				sheetId,
-				range,
-			},
-		);
+	const readRange = (
+		{ outputId, sheetId, range }: FigureSelection,
+		detail = false,
+	) =>
+		bridge.call<{
+			rows: string[][];
+			revisionId: string;
+			detail?: DocFigureRange;
+		}>(`${namespace}.${detail ? "review" : "check"}`, {
+			kind: "table",
+			outputId,
+			sheetId,
+			range,
+		});
 	let request = 0;
 	const active = (id: number) => dialog.open && id === request;
 	const clear = (message = "") => {
 		results.replaceChildren();
 		status.textContent = message;
+		changed.hidden = true;
 	};
 	dialog.onclose = () => {
 		if (!dialog.open) clear();
@@ -119,6 +171,9 @@ export function mountFigureReview<D extends Difference>(
 		tab.disabled = busy || tab.options.length < 2;
 		rangeInput.disabled = busy;
 		compare.disabled = busy || !file.value || !tab.value;
+		if (add) add.disabled = compare.disabled || additional.length >= 11;
+		for (const button of additionalList?.querySelectorAll("button") ?? [])
+			button.disabled = busy;
 	};
 	form.querySelector<HTMLButtonElement>("[name=close]")!.onclick = () =>
 		dialog.close();
@@ -130,10 +185,7 @@ export function mountFigureReview<D extends Difference>(
 		if (!file.value) return;
 		clear(germanCopy("Loading tabs…", "Tabellenblätter werden geladen…"));
 		try {
-			const tabs = await bridge.call<{ id: string; name: string }[]>(
-				`${namespace}.tabs`,
-				file.value,
-			);
+			const tabs = await listTabs(file.value);
 			if (!active(id)) return;
 			tab.append(...tabs.map(({ id, name }) => new Option(name, id)));
 			if (savedTab) tab.value = savedTab;
@@ -152,9 +204,7 @@ export function mountFigureReview<D extends Difference>(
 		updateInputs();
 	};
 	rangeInput.oninput = () => clear();
-	form.onsubmit = async (event) => {
-		event.preventDefault();
-		if (compare.disabled) return;
+	function selectedRange() {
 		const range = parseWorkbookRange(rangeInput.value);
 		if (
 			!range ||
@@ -170,18 +220,102 @@ export function mountFigureReview<D extends Difference>(
 			rangeInput.focus();
 			return;
 		}
+		return {
+			range,
+			selection: {
+				outputId: file.value,
+				sheetId: tab.value,
+				range: workbookRangeText(range),
+			},
+		};
+	}
+	if (add)
+		add.onclick = () => {
+			const selected = selectedRange();
+			if (
+				!selected ||
+				additional.some((range) => sameRange(range, selected.selection))
+			)
+				return;
+			additional.push(selected.selection);
+			clear();
+			renderAdditional();
+			updateInputs();
+			file.focus();
+		};
+	form.onsubmit = async (event) => {
+		event.preventDefault();
+		if (compare.disabled) return;
+		const selected = selectedRange();
+		if (!selected) return;
+		const { range, selection } = selected;
 		const id = ++request;
 		clear(germanCopy("Checking figures…", "Zahlen werden abgeglichen…"));
 		updateInputs(true);
 		try {
-			const selection = {
-				outputId: file.value,
-				sheetId: tab.value,
-				range: workbookRangeText(range),
-			};
+			if (options.namespace === "doc.figures") {
+				const selections = [
+					selection,
+					...additional.filter((entry) => !sameRange(entry, selection)),
+				];
+				const reads = await Promise.all(
+					selections.map((entry) => readRange(entry, true)),
+				);
+				if (!active(id)) return;
+				const details = reads.map(({ detail }) => {
+					if (!detail) throw new Error("Sheet details unavailable");
+					return detail;
+				});
+				// Ranges from the same file must describe the same saved workbook.
+				const inconsistent = selections.some((entry, index) =>
+					selections.some(
+						(other, at) =>
+							other.outputId === entry.outputId &&
+							reads[index]!.revisionId !== reads[at]!.revisionId,
+					),
+				);
+				if (inconsistent) {
+					clear(
+						germanCopy(
+							"A source sheet changed during the check. Compare again.",
+							"Eine Tabelle wurde während des Abgleichs geändert. Gleiche erneut ab.",
+						),
+					);
+					return;
+				}
+				const saved = source();
+				const previous = saved ? [saved, ...(saved.additional ?? [])] : [];
+				const updated = selections.map((entry, index) => ({
+					...entry,
+					revisionId: reads[index]!.revisionId,
+				}));
+				const [primary, ...others] = updated;
+				status.textContent = options.render(details, results, () =>
+					dialog.close(),
+				);
+				remember({
+					...primary!,
+					...(others.length ? { additional: others } : {}),
+				});
+				if (
+					updated.some((entry) =>
+						previous.some(
+							(old) =>
+								sameRange(old, entry) && old.revisionId !== entry.revisionId,
+						),
+					)
+				) {
+					changed.textContent = germanCopy(
+						"A source sheet changed since the last check. These results use the latest values.",
+						"Eine Tabelle wurde seit dem letzten Abgleich geändert. Diese Ergebnisse verwenden die aktuellen Werte.",
+					);
+					changed.hidden = false;
+				}
+				return;
+			}
 			const { rows, revisionId } = await readRange(selection);
 			if (!active(id)) return;
-			const review = scan(rows);
+			const review = options.scan(rows);
 			const { checked, differences } = review;
 			remember({ ...selection, revisionId });
 			clear(
@@ -206,10 +340,10 @@ export function mountFigureReview<D extends Difference>(
 					columnEnd: range.columnEnd,
 				});
 				const values = document.createElement("span");
-				values.textContent = describe(difference, cell);
+				values.textContent = options.describe(difference, cell);
 				const jump = document.createElement("button");
 				jump.type = "button";
-				jump.textContent = jumpLabel(difference);
+				jump.textContent = options.jumpLabel(difference);
 				jump.onclick = () => {
 					if (!review.current()) {
 						clear(changedMessage);
@@ -230,14 +364,20 @@ export function mountFigureReview<D extends Difference>(
 					"Der Tabellenbereich konnte nicht abgeglichen werden. Prüfe den Zugriff und versuche es erneut.",
 				),
 			);
+		} finally {
+			if (active(id)) {
+				updateInputs();
+				compare.focus();
+			}
 		}
-		updateInputs();
-		compare.focus();
 	};
 
 	async function show(recheck = false) {
 		const id = ++request;
 		const saved = source();
+		additional = [...(saved?.additional ?? [])];
+		additionalList?.replaceChildren();
+		tabNames.clear();
 		rangeInput.value = saved?.range ?? "";
 		file.replaceChildren(new Option(filePrompt, ""));
 		tab.replaceChildren(new Option(tabPrompt, ""));
@@ -247,12 +387,22 @@ export function mountFigureReview<D extends Difference>(
 		updateInputs(true);
 		dialog.showModal();
 		try {
-			const files = await bridge.call<{ id: string; title: string }[]>(
+			files = await bridge.call<{ id: string; title: string }[]>(
 				`${namespace}.sheets`,
 			);
 			if (!active(id)) return;
 			file.append(...files.map(({ id, title }) => new Option(title, id)));
 			if (saved) {
+				await Promise.all(
+					[...new Set(additional.map(({ outputId }) => outputId))].map(
+						(outputId) =>
+							files.some(({ id }) => id === outputId)
+								? listTabs(outputId).catch(() => undefined)
+								: undefined,
+					),
+				);
+				if (!active(id)) return;
+				renderAdditional();
 				file.value = saved.outputId;
 				if (!file.value) {
 					clear(unavailable);
