@@ -73,6 +73,8 @@ export async function listWorkInteractionInbox(
 		targetId?: string | null;
 		/** Also list requests addressed to this principal (the target user's lead agent). */
 		alsoTarget?: { type: WorkInteractionTargetType; id: string };
+		/** Also list open requests of the people this user covers while they are away. */
+		covering?: string[];
 		/** Limit a shared inbox projection to open questions routed for this owner. */
 		routedForOwner?: string;
 		/**
@@ -179,6 +181,15 @@ export async function listWorkInteractionInbox(
 						: undefined,
 					p.creatorId ? eq(workInteractions.creatorId, p.creatorId) : undefined,
 					or(
+						p.covering?.length
+							? and(
+									eq(workInteractions.targetType, "user"),
+									anyIds(workInteractions.targetId, p.covering),
+									eq(effective, "open"),
+									sql`${jsonRead(workInteractions.metadata, ["schema"])} IS DISTINCT FROM 'tedix.decision-capture.v1'`,
+									sql`coalesce(${jsonRead(workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`,
+								)
+							: undefined,
 						p.alsoTarget
 							? and(
 									eq(workInteractions.targetType, p.alsoTarget.type),

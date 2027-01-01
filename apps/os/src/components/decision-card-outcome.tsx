@@ -10,6 +10,7 @@ import {
 import { connectionAccessDecision } from "@/lib/interaction-card-kind";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import { decisionOutcome } from "@/lib/decision-outcome";
+import { coveredForName } from "@/lib/request-cover";
 import { absoluteTime } from "@/lib/time";
 import { resolveWorkActor, workActorReference } from "@/lib/work-actor";
 import { OS_COPY } from "@/shared/os-copy";
@@ -69,6 +70,7 @@ export function DecisionCardOutcome({
 		request.metadata?.recommendationWorkspaceId !== undefined
 			? RecommendationAnswerSchema.safeParse(response.metadata.cardAction).data
 			: undefined;
+	const coveredFor = coveredForName(response.metadata);
 	return (
 		<div role="status" data-decision-outcome className="grid min-w-0 gap-1">
 			<p>
@@ -85,7 +87,10 @@ export function DecisionCardOutcome({
 				{pressed ?? response.body}
 			</p>
 			<p className="type-tedix-caption text-kumo-subtle">
-				{copy.answeredBy(actor.label)} ·{" "}
+				{coveredFor
+					? `${actor.label} answered for ${coveredFor}`
+					: copy.answeredBy(actor.label)}{" "}
+				·{" "}
 				<time dateTime={response.respondedAt}>
 					{absoluteTime(response.respondedAt)}
 				</time>

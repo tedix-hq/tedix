@@ -49,6 +49,12 @@ import {
 	getOrganizationProfile,
 } from "@tedix/db/queries/organizations/records";
 import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";
+import {
+	getAwayPeriod,
+	listCoverCandidates,
+	listCoveredPeriods,
+	setAwayPeriod,
+} from "@tedix/db/queries/work-items/away-cover";
 import { withOrg } from "../org-scope";
 import { getRequestOrganizationMembership } from "../org-membership";
 import {
@@ -415,7 +421,105 @@ const getBrowserMcpAuthorization = os.getBrowserMcpAuthorization
 	.use(AUTHZ.osRead)
 	.handler(({ context }) => browserMcpAuthorization(context));
 
+async function requireSignedInPerson(
+	context: BaseContext,
+	organizationId: string,
+) {
+	const userId = context.userId;
+	if (!userId || !(await isSignedInMember(context, organizationId, userId)))
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only a signed-in person can set their own away cover",
+		);
+	return userId;
+}
+
+async function readAwayCover(
+	context: BaseContext,
+	organizationId: string,
+	userId: string,
+) {
+	const now = new Date().toISOString();
+	const [period, covered, teammates] = await Promise.all([
+		getAwayPeriod(context.db, organizationId, userId, now),
+		listCoveredPeriods(context.db, organizationId, userId, now),
+		listCoverCandidates(context.db, organizationId, userId),
+	]);
+	return {
+		away: period
+			? { from: period.from, until: period.until, cover: period.cover }
+			: null,
+		covering: covered.map(({ away, cover, until }) => ({
+			userId: away.userId,
+			name: away.name,
+			until,
+			canAnswer: cover.canAnswer,
+		})),
+		teammates,
+	};
+}
+
+const getAwayCover = os.getAwayCover
+	.use(withAuth)
+	.use(AUTHZ.osRead)
+	.use(withOrg)
+	.handler(async ({ context }) =>
+		readAwayCover(
+			context,
+			context.organizationId,
+			await requireSignedInPerson(context, context.organizationId),
+		),
+	);
+
+const setAwayCover = os.setAwayCover
+	.use(withAuth)
+	.use(AUTHZ.osRead)
+	.use(withOrg)
+	.handler(async ({ context, input }) => {
+		const { organizationId } = context;
+		const userId = await requireSignedInPerson(context, organizationId);
+		const { away } = input;
+		if (away) {
+			const now = Date.now();
+			const until = Date.parse(away.until);
+			if (until <= now || until > now + 366 * DAY_MS)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an end date within the next year.",
+				);
+			if (Date.parse(away.from) >= until)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"The first day away must be before the last day.",
+				);
+			const teammates = await listCoverCandidates(
+				context.db,
+				organizationId,
+				userId,
+			);
+			if (!teammates.some((person) => person.userId === away.coverUserId))
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an active teammate to cover for you.",
+				);
+		}
+		await setAwayPeriod(context.db, {
+			orgId: organizationId,
+			userId,
+			period: away
+				? {
+						from: new Date(away.from).toISOString(),
+						until: new Date(away.until).toISOString(),
+						coverUserId: away.coverUserId,
+					}
+				: null,
+		});
+		return readAwayCover(context, organizationId, userId);
+	});
+
 export const userSettingsContractRouter = os.router({
+	getAwayCover,
+	setAwayCover,
 	getPreferences,
 	updatePreferences,
 	getPriorities,

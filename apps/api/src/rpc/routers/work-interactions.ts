@@ -1,4 +1,5 @@
 import { answersAsTarget } from "@tedix/db/queries/work-items/approval-actors";
+import { requestCoverFor } from "@tedix/db/queries/work-items/away-cover";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { OwnershipDeliverySchema } from "@tedix/api-contract/schemas/work-interactions";
 import { outboundRouter } from "./work-outbound";
@@ -159,10 +160,18 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 					"This request is outside your inbox and outbox. A Work event or wake does not grant access to the request. Use list_work_interactions or list_work_interaction_outbox for requests you can open. Reading another participant's Work request",
 				);
 		}
+		const cover = await requestCoverFor(
+			context.db,
+			orgId,
+			request,
+			actor,
+			new Date().toISOString(),
+		);
 		const detail = await readWorkInteractionDetail(context, {
 			orgId,
 			request,
 			actor,
+			cover,
 			isTarget,
 			isCreator,
 			canReadAsExecutor,

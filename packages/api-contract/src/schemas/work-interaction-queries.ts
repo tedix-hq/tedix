@@ -28,7 +28,27 @@ export const GetWorkInteractionInputSchema = z.strictObject({
 	responseLimit: z.number().int().min(1).max(100).default(50),
 });
 
+/** A request seen while the person asked is away and a teammate covers. */
+export const RequestCoverSchema = z.strictObject({
+	awayUserId: z.string(),
+	awayName: z.string(),
+	coverUserId: z.string(),
+	coverName: z.string(),
+	until: z.iso.datetime(),
+	covering: z
+		.boolean()
+		.describe("True when you are the covering teammate, not the person asked."),
+	stays: z
+		.string()
+		.nullable()
+		.describe(
+			"Why only the person who is away can answer, or null when the covering teammate may answer.",
+		),
+});
+export type RequestCover = z.infer<typeof RequestCoverSchema>;
+
 export const GetWorkInteractionResultSchema = z.strictObject({
+	cover: RequestCoverSchema.optional(),
 	request: WorkInteractionRequestSchema,
 	effectiveState: WorkInteractionStateSchema,
 	canRespond: z.boolean(),
@@ -89,6 +109,7 @@ export const WorkInteractionInboxRowSchema = z.strictObject({
 	effectiveState: WorkInteractionStateSchema,
 	canRespond: z.boolean(),
 	canCancel: z.boolean(),
+	cover: RequestCoverSchema.optional(),
 	latestDraft: WorkInteractionReplyDraftSchema.nullable().optional(),
 	outbound: OutboundRecordSchema.optional(),
 	workItem: z

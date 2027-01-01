@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { AwayCoverSection } from "@/components/away-cover-section";
 import { PageShell } from "@/components/kumo/page-shell";
 import { PersonalPreferences } from "@/components/personal-preferences";
 import { SavedSignInsSection } from "@/components/saved-sign-ins-section";
@@ -39,6 +40,7 @@ export function SettingsPreferencesPage() {
 				localEvaluation={localEvaluation}
 				preferences={preferences}
 			/>
+			<AwayCoverSection />
 			{localEvaluation ? null : <SavedSignInsSection />}
 		</PageShell>
 	);

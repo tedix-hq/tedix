@@ -15,6 +15,11 @@ const userSettingsApi = vi.hoisted(() => ({
 	getPreferences: vi.fn(),
 	updatePreferences: vi.fn(),
 	getContext: vi.fn(),
+	getAwayCover: vi.fn(async () => ({
+		away: null,
+		covering: [],
+		teammates: [],
+	})),
 }));
 const analyticsApi = vi.hoisted(() => ({
 	getExternalAgentValidationSlo: vi.fn(),

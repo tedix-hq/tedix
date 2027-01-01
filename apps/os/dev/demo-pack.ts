@@ -634,6 +634,121 @@ export function applyDemoPack(
 		observedAt: stamp(),
 	});
 	const metadataOf = (row: Request) => row.request.metadata as Row;
+	// Away periods by person, and two questions for Sam to walk cover with.
+	const away = new Map<
+		string,
+		{ from: string; until: string; coverUserId: string }
+	>();
+	const person = (userId: string) => {
+		const member = members.find((row) => row.userId === userId);
+		return {
+			userId,
+			name: member?.name ?? "A teammate",
+			canAnswer: member?.role === "owner" || member?.role === "admin",
+		};
+	};
+	[
+		["Which day suits the pricing review, Tuesday or Thursday?", null],
+		[
+			"Can you sign in to the sample billing account again?",
+			"It needs a sign-in or a secret.",
+		],
+	].forEach(([subject, stays], index) => {
+		const id = uid(170, index + 1);
+		createdRequests.set(id, {
+			...requests[0]!,
+			request: {
+				...requests[0]!.request,
+				id,
+				subject,
+				prompt: subject,
+				requestedFromId: SAMPLE_MEMBER.userId,
+				state: "open",
+				resolvedAt: null,
+				metadata: { sampleData: true, coverSample: true, sampleStays: stays },
+			},
+			effectiveState: "open",
+			canRespond: true,
+			responseCount: 0,
+			card: requests[0]!.card,
+		});
+	});
+	const coverOf = (row: Request, viewer: string) => {
+		const askedId = String(row.request.requestedFromId);
+		const period = away.get(askedId);
+		const now = stamp();
+		if (
+			!period ||
+			period.from > now ||
+			period.until <= now ||
+			row.effectiveState !== "open" ||
+			(viewer !== askedId && viewer !== period.coverUserId)
+		)
+			return undefined;
+		const cover = person(period.coverUserId);
+		return {
+			awayUserId: askedId,
+			awayName: person(askedId).name,
+			coverUserId: cover.userId,
+			coverName: cover.name,
+			until: period.until,
+			covering: viewer === cover.userId,
+			stays: !cover.canAnswer
+				? "Only an owner or admin can answer for someone else."
+				: ((metadataOf(row).sampleStays as string | null) ?? null),
+		};
+	};
+	const viewFor = (row: Request, viewer: string): Row => {
+		const cover = coverOf(row, viewer);
+		return {
+			...view(row),
+			...(cover
+				? {
+						cover,
+						canRespond: row.canRespond && !(cover.covering && cover.stays),
+					}
+				: {}),
+		};
+	};
+	const awayState = (viewer: string) => {
+		const period = away.get(viewer);
+		return {
+			away: period
+				? {
+						from: period.from,
+						until: period.until,
+						cover: person(period.coverUserId),
+					}
+				: null,
+			covering: [...away]
+				.filter(([, p]) => p.coverUserId === viewer && p.until > stamp())
+				.map(([userId, p]) => ({
+					userId,
+					name: person(userId).name,
+					until: p.until,
+					canAnswer: person(viewer).canAnswer,
+				})),
+			teammates: members
+				.filter((row) => row.userId !== viewer)
+				.map((row) => person(String(row.userId))),
+		};
+	};
+	h["userSettings/getAwayCover"] = (_input, _origin, _guest, samplePerson) =>
+		awayState(viewerId(samplePerson));
+	h["userSettings/setAwayCover"] = (
+		input: {
+			away: { from: string; until: string; coverUserId: string } | null;
+		},
+		_origin,
+		_guest,
+		samplePerson,
+	) => {
+		const viewer = viewerId(samplePerson);
+		if (input.away) away.set(viewer, input.away);
+		else away.delete(viewer);
+		return awayState(viewer);
+	};
+
 	const visibleInInbox = (row: Request) => {
 		const followThrough = metadataOf(row).followThrough as Row | undefined;
 		return (
@@ -657,7 +772,10 @@ export function applyDemoPack(
 		isCreatedRequest(row)
 			? [row.request.creatorId, row.request.requestedFromId].includes(
 					viewerId(samplePerson),
-				)
+				) ||
+				!!coverOf(row, viewerId(samplePerson)) ||
+				responses.get(String(row.request.id))?.respondedById ===
+					viewerId(samplePerson)
 			: !samplePerson;
 	const openRequest = (id: string, samplePerson?: string) => {
 		const row = find(id);
@@ -847,14 +965,15 @@ export function applyDemoPack(
 			.filter(
 				(row) =>
 					(isCreatedRequest(row)
-						? row.request.requestedFromId === viewerId(samplePerson)
+						? row.request.requestedFromId === viewerId(samplePerson) ||
+							coverOf(row, viewerId(samplePerson))?.covering
 						: !samplePerson) &&
 					visibleInInbox(row) &&
 					(!input?.projectId || row.request.projectId === input.projectId) &&
 					(!input?.states || input.states.includes(row.effectiveState)) &&
 					!input?.decisionKind,
 			)
-			.map(view),
+			.map((row) => viewFor(row, viewerId(samplePerson))),
 		nextCursor: null,
 		hasMore: false,
 		observedAt: stamp(),
@@ -884,13 +1003,16 @@ export function applyDemoPack(
 	) => {
 		const row = openRequest(requestId, samplePerson);
 		const saved = responses.get(requestId) ?? response(row);
+		const cover = coverOf(row, viewerId(samplePerson));
 		return {
+			...(cover ? { cover } : {}),
 			request: row.request,
 			effectiveState: row.effectiveState,
 			canRespond:
 				row.canRespond &&
 				(!isCreatedRequest(row) ||
-					row.request.requestedFromId === viewerId(samplePerson)),
+					row.request.requestedFromId === viewerId(samplePerson) ||
+					(!!cover?.covering && !cover.stays)),
 			canCancel: false,
 			latestDraft: null,
 			responses: {
@@ -914,8 +1036,18 @@ export function applyDemoPack(
 		samplePerson,
 	) => {
 		const row = openRequest(input.requestId, samplePerson);
+		const cover = coverOf(row, viewerId(samplePerson));
+		const covering = !!cover?.covering && !cover.stays;
 		if (
 			isCreatedRequest(row) &&
+			metadataOf(row).coverSample &&
+			(!row.canRespond ||
+				(!covering && row.request.requestedFromId !== viewerId(samplePerson)))
+		)
+			throw new RpcError("FORBIDDEN", "This sample question is not yours");
+		if (
+			isCreatedRequest(row) &&
+			!metadataOf(row).coverSample &&
 			(!row.canRespond ||
 				row.request.requestedFromId !== viewerId(samplePerson) ||
 				!input.resolvesRequest ||
@@ -942,7 +1074,17 @@ export function applyDemoPack(
 			resolvesRequest: input.resolvesRequest,
 			respondedAt: stamp(),
 			respondedById: viewerId(samplePerson),
-			metadata: input.metadata ?? {},
+			metadata: {
+				...input.metadata,
+				...(covering
+					? {
+							coveredFor: {
+								userId: cover.awayUserId,
+								name: cover.awayName,
+							},
+						}
+					: {}),
+			},
 		});
 		responses.set(row.request.id as string, saved);
 		row.request.version = (row.request.version as number) + 1;
@@ -955,7 +1097,7 @@ export function applyDemoPack(
 		return { request: row.request, response: saved };
 	};
 
-	const deckCard = (row: Request) => ({
+	const deckCard = (row: Request, viewer = "dev-operator") => ({
 		presentation: metadataOf(row).cardPresentation,
 		id: row.request.id,
 		kind: row.request.kind === "coordination" ? "question" : "decision",
@@ -967,7 +1109,7 @@ export function applyDemoPack(
 		requestedAt: row.request.requestedAt,
 		dueAt: null,
 		score: row.rank,
-		interaction: view(row),
+		interaction: viewFor(row, viewer),
 	});
 	h["attention/listDeckCards"] = (_input, _origin, _guest, samplePerson) => {
 		const cards = [...createdRequests.values(), ...requests]
@@ -977,10 +1119,12 @@ export function applyDemoPack(
 					visibleInInbox(row) &&
 					(isCreatedRequest(row)
 						? row.request.kind === "question" &&
-							row.request.requestedFromId === viewerId(samplePerson)
+							(row.request.requestedFromId === viewerId(samplePerson) ||
+								(!!coverOf(row, viewerId(samplePerson))?.covering &&
+									!coverOf(row, viewerId(samplePerson))?.stays))
 						: !samplePerson),
 			)
-			.map(deckCard);
+			.map((row) => deckCard(row, viewerId(samplePerson)));
 		return { cards, count: cards.length, complete: true, observedAt: stamp() };
 	};
 	h["attention/getDeckCard"] = (
@@ -988,7 +1132,7 @@ export function applyDemoPack(
 		_origin,
 		_guest,
 		samplePerson,
-	) => deckCard(openRequest(cardId, samplePerson));
+	) => deckCard(openRequest(cardId, samplePerson), viewerId(samplePerson));
 
 	// Card text edits keep a revision trail, as the product does.
 	const revisions = new Map<string, Row[]>();

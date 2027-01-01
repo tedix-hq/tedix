@@ -5,6 +5,7 @@ import {
 	credentialCard,
 } from "@tedix/api-contract/utils/card-secrets";
 import { WorkspaceWorkInboxInputSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
+import { answersAsCover } from "@tedix/db/queries/work-items/away-cover";
 import { resolveDecisionSteward } from "@tedix/db/queries/work-items/stewardship";
 import {
 	buildTediContextWakeRequest,
@@ -97,6 +98,9 @@ export async function workspaceWorkInbox(
 			{ ...request.page, states: ["open"] },
 			{ type: "user", id: userId },
 			new Date().toISOString(),
+			undefined,
+			false,
+			true,
 		);
 		return {
 			requests: page.data.map(({ request: row, canRespond }) => ({
@@ -119,7 +123,14 @@ export async function workspaceWorkInbox(
 	if (
 		!row ||
 		row.targetType !== "user" ||
-		row.targetId !== userId ||
+		(row.targetId !== userId &&
+			!(await answersAsCover(
+				db,
+				organizationId,
+				row,
+				{ type: "user", id: userId },
+				new Date().toISOString(),
+			))) ||
 		!workspaceMayAnswer(row) ||
 		containsCardSecret(request.answer.body)
 	)

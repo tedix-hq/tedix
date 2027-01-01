@@ -237,6 +237,13 @@ export const organizationMembers = pgTable(
 		inviteAcceptedAt: text("invite_accepted_at"),
 		invitedBy: text("invited_by"),
 		lastActiveAt: text("last_active_at"),
+		/**
+		 * The person's own away period and who answers for them then. Nothing runs
+		 * when it ends; readers compare `awayUntil` with the clock.
+		 */
+		awayFrom: text("away_from"),
+		awayUntil: text("away_until"),
+		coverUserId: text("cover_user_id"),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
@@ -256,6 +263,9 @@ export const organizationMembers = pgTable(
 		index("idx_org_members_email").on(t.email),
 		index("idx_org_members_status").on(t.status),
 		index("idx_org_members_role").on(t.role),
+		index("idx_org_members_cover")
+			.on(t.organizationId, t.coverUserId)
+			.where(sql`${t.coverUserId} IS NOT NULL`),
 		foreignKey({
 			name: "organization_members_organization_id_organizations_id_fk",
 			columns: [t.organizationId],

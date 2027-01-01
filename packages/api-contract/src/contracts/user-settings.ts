@@ -9,6 +9,8 @@ import {
 	SaveOwnPrioritiesInputSchema,
 } from "../schemas/own-priorities";
 import {
+	AwayCoverStateSchema,
+	SetAwayCoverInputSchema,
 	BrowserMcpAuthorizationSchema,
 	OsOperationalContextSchema,
 	OsUserPreferencesSchema,
@@ -119,6 +121,30 @@ export const userSettingsContract = oc
 			.errors(preferencesConflictErrors)
 			.input(SaveOwnPrioritiesInputSchema)
 			.output(OwnPrioritiesSchema),
+
+		getAwayCover: oc
+			.route({
+				method: "GET",
+				path: "/away-cover",
+				summary: "Get your away period and who covers you",
+				description:
+					"Your saved away period, the people you cover now and the teammates you can name. userIds are what set_away_cover takes.",
+				mcp: { tool: "get_away_cover", scope: "mcp:settings.read" },
+			})
+			.input(z.object({}))
+			.output(AwayCoverStateSchema),
+
+		setAwayCover: oc
+			.route({
+				method: "PUT",
+				path: "/away-cover",
+				summary: "Set yourself away and name a teammate who covers",
+				description:
+					"Use for 'I am away until <date>, <teammate> covers for me'. As a signed-in person, for yourself only. While the period lasts, an owner or admin teammate may answer your questions and task reviews in their own name; approvals, consent, sign-ins, money, outside messages, legal matters and data deletion stay with you. It ends by itself and grants no new access. away: null ends it now.",
+				mcp: { tool: "set_away_cover", scope: "mcp:settings.write" },
+			})
+			.input(SetAwayCoverInputSchema)
+			.output(AwayCoverStateSchema),
 
 		getContext: oc
 			.route({

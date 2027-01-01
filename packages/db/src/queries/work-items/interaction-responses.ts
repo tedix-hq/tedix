@@ -14,6 +14,7 @@ import {
 import { RecommendationAnswerSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { answersAsTarget } from "./approval-actors";
+import { answersAsCover } from "./away-cover";
 import { outboundInteractionOverlays } from "./outbound-overlays";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import { auditWriteTable } from "../audit-delivery/tables";
@@ -132,7 +133,12 @@ export async function respondToWorkInteraction(
 				"Choose Yes or No and add a reason.",
 			);
 	}
-	if (!(await answersAsTarget(db, p.orgId, request, p.responder)))
+	const asTarget = await answersAsTarget(db, p.orgId, request, p.responder);
+	const cover =
+		!asTarget && request.status === "open"
+			? await answersAsCover(db, p.orgId, request, p.responder, p.now)
+			: null;
+	if (!asTarget && !cover)
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			request.metadata.source === "owner-comment-update" &&
@@ -203,9 +209,15 @@ export async function respondToWorkInteraction(
 			"INVALID_TRANSITION",
 			"Done resolves a lane ask; Snooze keeps it open for one day",
 		);
-	const metadata = corrects
-		? { ...p.metadata, corrects: corrects.id }
-		: (p.metadata ?? {});
+	// Only this store says who an answer was given for.
+	const { coveredFor: _claimed, ...given } = p.metadata ?? {};
+	const metadata: Record<string, JsonValue> = {
+		...given,
+		...(corrects ? { corrects: corrects.id } : {}),
+		...(cover
+			? { coveredFor: { userId: cover.awayUserId, name: cover.awayName } }
+			: {}),
+	};
 	const accessGrants =
 		request.metadata.connectionAccess &&
 		resolvesRequest &&

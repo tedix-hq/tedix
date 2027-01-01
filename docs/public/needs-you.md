@@ -9,6 +9,7 @@ summary: "What waits for you in Work, how to respond, and where to check what ha
 read_when:
   - An agent is waiting for your decision
   - Finding a request again from the Inbox
+  - Naming a teammate to answer while you are away
 visibility: public
 ---
 
@@ -99,6 +100,32 @@ If your organization has designated an agent to decide routine questions,
 choose **Let the CTO tedi decide** on an eligible question (look under
 **More actions**). That agent receives the question and answers in its own
 name. Requests for your consent or sign-in still need you.
+
+## Let a teammate cover while you are away
+
+1. Open **Settings** and find **Away and cover** on your preferences page.
+2. Choose **Name a cover**, pick the teammate, your first day away and the last
+   day of cover.
+
+Through that period, an owner or admin you named also sees your questions and
+task reviews in their **Needs you**, marked **Covering for** you. Their answer
+is saved in their own name, and the request shows who answered for whom. You
+can still answer too; the first answer closes it. The cover ends by itself
+after the last day, or when you choose **End cover now**.
+
+Cover gives nobody new access, and some requests stay with you and say why:
+
+- approvals, sign-ins, consent and secrets;
+- money, outside messages, legal matters and deleting data;
+- private questions from your own agent sessions, and steps only you can take;
+- requests to take work on, and questions your teammate asked themself.
+
+A member who is not an owner or admin cannot answer for you, so everything
+stays with you. Questions that went to your own lead agent stay where they are,
+and the cover gets no separate phone or browser notification: they find the
+requests in **Needs you**. You can also ask an agent signed in as you to set
+your cover. [A schedule](./skills-page.md#let-a-teammate-cover-a-schedule) has
+its own cover for failure notices.
 
 ## Take back a request you no longer need
 

@@ -1,3 +1,9 @@
+import type { RequestCover } from "@tedix/api-contract/schemas/work-interaction-queries";
+import {
+	coverForRequest,
+	getAwayPeriod,
+	listCoveredPeriods,
+} from "@tedix/db/queries/work-items/away-cover";
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
 import type { ServedObjective } from "@tedix/api-contract/schemas/organization-purpose";
 import {
@@ -41,6 +47,19 @@ import type { VerifiedActiveWorkActor } from "./work-items-principal";
 
 export { projectCliInboxRow } from "./work-interactions-inbox-formatting";
 
+async function activeCovers(
+	context: BaseContext,
+	orgId: string,
+	userId: string,
+	now: string,
+) {
+	const [covered, period] = await Promise.all([
+		listCoveredPeriods(context.db, orgId, userId, now),
+		getAwayPeriod(context.db, orgId, userId, now),
+	]);
+	return { covered, mine: period && period.from <= now ? period : null };
+}
+
 /** Internal projection for an already authorized inbox subject. It grants no actor authority. */
 export async function readInteractionInbox(
 	context: BaseContext,
@@ -49,6 +68,7 @@ export async function readInteractionInbox(
 	observedAt: string,
 	interactionIds?: string[],
 	includeLead = false,
+	includeCover = includeLead,
 ) {
 	const orgId = requireOrgId(context);
 	const lead =
@@ -62,8 +82,14 @@ export async function readInteractionInbox(
 						: undefined,
 				)
 			: null;
+	// The person's own view also shows who they cover and who covers them.
+	const { covered, mine } =
+		includeCover && recipient.type === "user"
+			? await activeCovers(context, orgId, recipient.id, observedAt)
+			: { covered: [], mine: null };
 	const page = await listWorkInteractionInbox(context.db, {
 		orgId,
+		covering: covered.map((period) => period.away.userId),
 		interactionIds,
 		subjectSearch: input.subjectSearch,
 		states: input.states,
@@ -240,17 +266,42 @@ export async function readInteractionInbox(
 	const draftsByInteraction = new Map(
 		enrichment.drafts.map((draft) => [draft.interactionId, draft]),
 	);
+	const covers = new Map<string, RequestCover>();
+	await Promise.all(
+		page.data.map(async ({ request }) => {
+			if (request.targetType !== "user") return;
+			const period =
+				request.targetId === recipient.id
+					? mine
+					: covered.find(({ away }) => away.userId === request.targetId);
+			if (period)
+				covers.set(
+					request.id,
+					await coverForRequest(
+						context.db,
+						orgId,
+						request,
+						period,
+						recipient.id,
+					),
+				);
+		}),
+	);
 	return {
 		data: page.data.flatMap((row, index) => {
 			const request = requests[index] as (typeof requests)[number];
 			const quoted = new Set(quotedShortIds(request));
 			const lastRelatedDecision = lastDecisions.get(request.id);
-			const draft = draftsByInteraction.get(request.id);
+			const cover = covers.get(request.id);
+			const covering = cover?.covering === true;
+			const draft = covering ? undefined : draftsByInteraction.get(request.id);
 			const projected = {
 				request: listedRequest(request),
 				effectiveState: row.effectiveState,
-				canRespond: row.effectiveState === "open",
+				canRespond:
+					row.effectiveState === "open" && !(covering && cover?.stays),
 				canCancel: false,
+				...(cover && row.effectiveState === "open" ? { cover } : {}),
 				outbound: outbound.get(request.id)?.record,
 				latestDraft: draft
 					? {

@@ -4340,6 +4340,14 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"userSettings/updatePreferences": { scope: "mcp:settings.write" },
 	"userSettings/getPriorities": { hidden: true },
 	"userSettings/savePriorities": { hidden: true },
+	"userSettings/getAwayCover": {
+		tool: "get_away_cover",
+		scope: "mcp:settings.read",
+	},
+	"userSettings/setAwayCover": {
+		tool: "set_away_cover",
+		scope: "mcp:settings.write",
+	},
 	"userSettings/getContext": { scope: "mcp:settings.read" },
 	"userSettings/getBrowserMcpAuthorization": { scope: "mcp:settings.read" },
 	"userProfile/completeWelcome": {

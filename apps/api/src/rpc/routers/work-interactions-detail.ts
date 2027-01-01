@@ -1,4 +1,7 @@
-import type { GetWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
+import type {
+	GetWorkInteractionInputSchema,
+	RequestCover,
+} from "@tedix/api-contract/schemas/work-interaction-queries";
 import { SHARED_QUESTION_DECISION_PREFIX } from "@tedix/api-contract/utils/work-interaction-text";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
@@ -37,6 +40,7 @@ export async function readWorkInteractionDetail(
 		orgId,
 		request,
 		actor,
+		cover,
 		isTarget,
 		isCreator,
 		canReadAsExecutor,
@@ -49,6 +53,7 @@ export async function readWorkInteractionDetail(
 		orgId: string;
 		request: InteractionRow;
 		actor: InteractionActor;
+		cover: RequestCover | null;
 		isTarget: boolean;
 		isCreator: boolean;
 		canReadAsExecutor: boolean;
@@ -234,27 +239,32 @@ export async function readWorkInteractionDetail(
 					},
 				}
 			: {}),
+		...(cover && state === "open" ? { cover } : {}),
 		canRespond:
-			isTarget &&
-			(state === "open" || correctable) &&
+			((isTarget && (state === "open" || correctable)) ||
+				(state === "open" &&
+					cover?.coverUserId === actor.id &&
+					!cover.stays)) &&
 			(await decisionSourcesReview(db, orgId, request).then(
 				(review) => review.current || Boolean(review.reviewable),
 			)),
 		canCancel: state === "open" && (isCreator || closedWork),
 		ownershipRecipients,
-		latestDraft: latestDraft
-			? {
-					id: latestDraft.id,
-					body: latestDraft.body,
-					rationale: latestDraft.rationale,
-					drafterId: latestDraft.drafterId,
-					drafterName: drafter ? drafter.displayName || drafter.name : null,
-					createdAt: latestDraft.createdAt,
-					turnType: latestDraft.turnType,
-					delivery: latestDraft.delivery,
-					gate: storedGate(latestDraft.gate),
-				}
-			: null,
+		// A drafted reply is written for the person asked, not for their cover.
+		latestDraft:
+			latestDraft && cover?.coverUserId !== actor.id
+				? {
+						id: latestDraft.id,
+						body: latestDraft.body,
+						rationale: latestDraft.rationale,
+						drafterId: latestDraft.drafterId,
+						drafterName: drafter ? drafter.displayName || drafter.name : null,
+						createdAt: latestDraft.createdAt,
+						turnType: latestDraft.turnType,
+						delivery: latestDraft.delivery,
+						gate: storedGate(latestDraft.gate),
+					}
+				: null,
 		resolvingResponse: resolving ? responseOutput(resolving) : undefined,
 		responses: {
 			data: data.map(responseOutput),

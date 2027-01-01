@@ -26,6 +26,11 @@ import {
 } from "./interaction-transitions";
 import { createWorkInteraction } from "./interaction-creation";
 import { respondToWorkInteraction } from "./interaction-responses";
+import {
+	coverForRequest,
+	listCoveredPeriods,
+	setAwayPeriod,
+} from "./away-cover";
 import { getWorkRunBlockWait } from "./run-block-waits";
 import { deriveWorkItemReadiness } from "./readiness";
 import { acceptWorkItem } from "./work-item-accept";
@@ -380,6 +385,92 @@ describe("Work interaction inbox", () => {
 				now: NOW,
 			} as never),
 		).rejects.toThrow("Responder is not the request target");
+	});
+});
+
+describe("cover while a person is away", () => {
+	it("lets the named admin answer what they may, in their own name, until the period ends", async () => {
+		const { db, engine } = await inboxFixture();
+		await engine.query(
+			"UPDATE organization_members SET role='admin', name='Ada' WHERE user_id='reader'",
+		);
+		await engine.query(
+			"UPDATE organization_members SET name='Sam' WHERE user_id='owner'",
+		);
+		for (const [id, subject] of [
+			["plain", "Which day suits the launch review?"],
+			["reserved", "Approve the production data deletion"],
+		])
+			await engine.query(
+				`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+				VALUES ($1,'org','work','question',$2,$2,'tedi','cto','user','owner',$3)`,
+				[id, subject, NOW],
+			);
+		const until = "2026-08-28T00:00:00.000Z";
+		await setAwayPeriod(db, {
+			orgId: "org",
+			userId: "owner",
+			period: {
+				from: "2026-08-20T00:00:00.000Z",
+				until,
+				coverUserId: "reader",
+			},
+		});
+		const [period] = await listCoveredPeriods(db, "org", "reader", NOW);
+		expect(
+			await inboxIds(db, {
+				targetType: "user",
+				targetId: "reader",
+				covering: ["owner"],
+			}),
+		).toEqual(expect.arrayContaining(["plain", "reserved"]));
+		const answer = (interactionId: string, now: string) =>
+			respondToWorkInteraction(db, {
+				id: `answer-${interactionId}`,
+				orgId: "org",
+				interactionId,
+				expectedVersion: 1,
+				responder: { type: "user", id: "reader" },
+				responseKind: "answer",
+				body: "Tuesday",
+				resolvesRequest: true,
+				// A caller cannot say whom the answer was for.
+				metadata: { coveredFor: { userId: "someone-else", name: "Eve" } },
+				now,
+			});
+		await expect(answer("reserved", NOW)).rejects.toThrow(
+			"Responder is not the request target",
+		);
+		await expect(answer("plain", until)).rejects.toThrow(
+			"Responder is not the request target",
+		);
+		expect(await listCoveredPeriods(db, "org", "reader", until)).toEqual([]);
+		expect((await answer("plain", NOW)).metadata).toEqual({
+			coveredFor: { userId: "owner", name: "Sam" },
+		});
+		await expect(
+			coverForRequest(
+				db,
+				"org",
+				{
+					id: "x",
+					kind: "question",
+					subject: "Which day?",
+					prompt: "Which day?",
+					metadata: {},
+					workItemId: null,
+					creatorType: "user",
+					creatorId: "reader",
+					targetType: "user",
+					targetId: "owner",
+				},
+				period!,
+				"reader",
+			),
+		).resolves.toMatchObject({
+			stays: "The covering teammate asked it.",
+		});
 	});
 });
 

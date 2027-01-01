@@ -529,3 +529,49 @@ export const BrowserMcpAuthorizationSchema = z.object({
 });
 
 export const UserWelcomeStateSchema = z.object({ completed: z.boolean() });
+
+const CoverPersonSchema = z.strictObject({
+	userId: z.string(),
+	name: z.string(),
+	canAnswer: z
+		.boolean()
+		.describe("Only an owner or admin may answer for someone else."),
+});
+
+export const AwayCoverStateSchema = z.strictObject({
+	away: z
+		.strictObject({
+			from: z.iso.datetime(),
+			until: z.iso.datetime(),
+			cover: CoverPersonSchema,
+		})
+		.nullable()
+		.describe(
+			"Your own saved away period. Null when none is saved or it has ended.",
+		),
+	covering: z
+		.array(
+			z.strictObject({
+				userId: z.string(),
+				name: z.string(),
+				until: z.iso.datetime(),
+				canAnswer: z.boolean(),
+			}),
+		)
+		.describe("People you cover right now."),
+	teammates: z.array(CoverPersonSchema),
+});
+export type AwayCoverState = z.infer<typeof AwayCoverStateSchema>;
+
+export const SetAwayCoverInputSchema = z.strictObject({
+	away: z
+		.strictObject({
+			from: z.iso.datetime().describe("When you are first away"),
+			until: z.iso
+				.datetime()
+				.describe("When the cover ends, at most a year ahead"),
+			coverUserId: z.string().min(1),
+		})
+		.nullable()
+		.describe("null ends the cover now"),
+});

@@ -49,8 +49,10 @@ export function DeckCardHelpers({
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState("");
 	const request = selected.row?.request;
+	// A covering teammate only answers; putting the card away stays with its owner.
 	const live =
 		mode === "decide" &&
+		!selected.row?.cover?.covering &&
 		!(
 			request?.creatorType === "system" &&
 			request.metadata.source === "lane-failure-limit"

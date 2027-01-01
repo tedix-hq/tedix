@@ -1,4 +1,5 @@
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
+import { requestCoverLine } from "@/lib/request-cover";
 import {
 	interactionSubject,
 	isCaptureHealthRequest,
@@ -59,6 +60,11 @@ export function NeedsYouNowSection({
 				{workItem && workItem.title.trim() !== subject.trim() && (
 					<Text as="p" role="label" tone="secondary">
 						{workItem.title}
+					</Text>
+				)}
+				{row.cover && (
+					<Text as="p" role="label" tone="secondary">
+						{requestCoverLine(row.cover)}
 					</Text>
 				)}
 				<EarlierTurnsToggle

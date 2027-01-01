@@ -3,6 +3,7 @@ import type { RespondToWorkInteractionInputSchema } from "@tedix/api-contract/sc
 import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { answersAsTarget } from "@tedix/db/queries/work-items/approval-actors";
+import { answersAsCover } from "@tedix/db/queries/work-items/away-cover";
 import { isWorkAttemptCurrentAndLive } from "@tedix/db/queries/work-items/attempt-liveness";
 import {
 	latestCardChangeRequest,
@@ -120,7 +121,17 @@ export async function validateInteractionResolution(
 			);
 		}
 	}
-	if (request && (await answersAsTarget(db, orgId, request, responder))) {
+	if (
+		request &&
+		((await answersAsTarget(db, orgId, request, responder)) ||
+			(await answersAsCover(
+				db,
+				orgId,
+				request,
+				responder,
+				new Date().toISOString(),
+			)))
+	) {
 		if (request.status === "open") {
 			const changed = await recheckDecisionAction(
 				db,

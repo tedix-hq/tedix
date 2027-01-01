@@ -24,6 +24,8 @@ import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-oper
 import { respondConfirmed } from "@/lib/respond-confirmed";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { decisionText } from "@/shared/os-copy-decisions";
+import { Text } from "@/components/kumo/text";
+import { requestCoverLine } from "@/lib/request-cover";
 
 export function WorkInteractionDecisionCard(
 	props: WorkInteractionDecisionCardProps,
@@ -60,6 +62,16 @@ export function WorkInteractionDecisionCard(
 			retry={query.refetch}
 		/>
 	);
+	const notices = (
+		<>
+			{query.data?.cover && (
+				<Text as="p" role="label" data-request-cover>
+					{requestCoverLine(query.data.cover)}
+				</Text>
+			)}
+			{readNotice}
+		</>
+	);
 	const refresh = useRefreshDecisionLists();
 	const respond = useMutation({
 		mutationFn: async (feedback: DecisionCardFeedback) => {
@@ -95,7 +107,7 @@ export function WorkInteractionDecisionCard(
 				preview={preview}
 				askedBy={askedBy}
 				face={face}
-				readNotice={readNotice}
+				readNotice={notices}
 				readFailed={readFailed}
 				onDecision={(feedback) => respond.mutateAsync(feedback)}
 			/>
@@ -117,7 +129,7 @@ export function WorkInteractionDecisionCard(
 		<WorkInteractionDecisionContent
 			{...props}
 			detail={detail}
-			readNotice={readNotice}
+			readNotice={notices}
 			responsePending={respond.isPending}
 			responseError={respond.error}
 			onDecision={(feedback) => respond.mutateAsync(feedback)}

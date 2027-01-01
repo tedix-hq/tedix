@@ -1,3 +1,4 @@
+import { requestCoverLine } from "@/lib/request-cover";
 import { replyOnly } from "@tedix/api-contract/utils/decision-answer-copy";
 import { decisionCardPresentation } from "./decision-card-copy";
 import {
@@ -148,6 +149,11 @@ export function WorkInteractionsList({
 						· {sentenceCase(request.kind)}
 						{effectiveState === "expired" && withdrawal ? (
 							<span className="block">{withdrawal.line}</span>
+						) : null}
+						{row.cover ? (
+							<span className="block" data-request-cover>
+								{requestCoverLine(row.cover)}
+							</span>
 						) : null}
 						{reply?.version === 2 && reply.effectStatus === "unknown" ? (
 							<span className="block">{reply.body}</span>

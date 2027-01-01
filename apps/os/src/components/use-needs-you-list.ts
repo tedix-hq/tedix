@@ -332,7 +332,9 @@ export function useNeedsYouList(
 						}
 					: undefined,
 				// The project says what it is about; who asked only when there is none.
-				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),
+				detail: row.cover?.covering
+					? `Covering for ${row.cover.awayName}`
+					: (project ?? (row.askedBy ? plainAskerName(row.askedBy) : null)),
 				at: row.request.requestedAt,
 				href: `/work/interactions/${row.request.id}`,
 				blockedWorkItems: blockers?.length ? blockers : undefined,
