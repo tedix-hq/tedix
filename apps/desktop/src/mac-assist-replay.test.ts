@@ -196,7 +196,26 @@ test("a new tour restores the permissions page after System Settings quits the a
 const log = mock((_message: string) => {});
 mock.module("./log", () => ({ log }));
 mock.module("./mac-installed-apps", () => ({
-	installedMacApps: async () => [],
+	installedMacApps: async () => ({
+		names: ["Safari", "TextEdit", "Sketch Pad"],
+		resolve: async (name: string) => {
+			if (name === "Sketch Pad")
+				return {
+					name,
+					bundle: "example.sketch",
+					path: "/Applications/Sketch Pad.app",
+				};
+			if (name === "TextEdit" || name === "Safari")
+				return {
+					name,
+					bundle: "com.apple." + name,
+					path:
+						(name === "Safari" ? "/Applications/" : "/System/Applications/") +
+						name +
+						".app",
+				};
+		},
+	}),
 }));
 mock.module("./local-model-scan", () => ({
 	discoverLocalModels: async () => [
@@ -272,11 +291,17 @@ mock.module("node:child_process", () => ({
 	) {
 		if (file === "/usr/bin/open") {
 			const app =
-				mode === "/System/Applications/TextEdit.app" ? "TextEdit" : "Safari";
+				mode === "/Applications/Sketch Pad.app"
+					? "Sketch Pad"
+					: mode === "/System/Applications/TextEdit.app"
+						? "TextEdit"
+						: "Safari";
 			expect(mode).toBe(
-				app === "TextEdit"
-					? "/System/Applications/TextEdit.app"
-					: "/Applications/Safari.app",
+				app === "Sketch Pad"
+					? "/Applications/Sketch Pad.app"
+					: app === "TextEdit"
+						? "/System/Applications/TextEdit.app"
+						: "/Applications/Safari.app",
 			);
 			signal.throwIfAborted();
 			inputs.push({
@@ -288,7 +313,8 @@ mock.module("node:child_process", () => ({
 			// The app the task started in keeps its own process and window.
 			const back = returnsToFirstApp && app === "Safari";
 			frontWindow = back ? 30 : 32;
-			frontBundle = `com.apple.${app}`;
+			frontBundle =
+				app === "Sketch Pad" ? "example.sketch" : `com.apple.${app}`;
 			activateFixture(back ? 42 : 43);
 			reply(null, "");
 			return { stdin: { on: noop, end: noop } };
@@ -725,7 +751,7 @@ async function replay(
 		mode === "suggestedLaunch";
 	const typedTask =
 		mode === "directLaunch"
-			? "Open TextEdit and save the document."
+			? "Open Sketch Pad and save the document."
 			: mode === "namedLaunch"
 				? "Show the document in TextEdit and save it."
 				: mode === "wordEffect"
@@ -1205,7 +1231,9 @@ async function replay(
 				if (mode === "directLaunch")
 					expect(plans.map((p) => p.task)).toEqual([typedTask]);
 				expect(inputs.map((i) => i.text)).toEqual(
-					mode === "suggestedLaunch" ? [] : ["TextEdit"],
+					mode === "suggestedLaunch"
+						? []
+						: [mode === "directLaunch" ? "Sketch Pad" : "TextEdit"],
 				);
 				return;
 			}

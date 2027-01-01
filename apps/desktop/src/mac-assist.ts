@@ -1075,7 +1075,8 @@ export function createMacAssist(
 			acrossApps = acts;
 		let startedTask: string | undefined;
 		const commands = macCommands();
-		const apps = installedMacApps();
+		const catalog = installedMacApps();
+		const apps = catalog.then((index) => index.names);
 		let preferred: PreferredApps = {};
 		const eligible = (bundle: string | undefined) =>
 			bundle &&
@@ -2107,8 +2108,13 @@ export function createMacAssist(
 				!note &&
 				!command.input.progress &&
 				typeof task === "string"
-					? firstRequestedApp(task, before.bundle)
+					? await firstRequestedApp(
+							task,
+							(await catalog).resolve,
+							before.bundle,
+						)
 					: undefined;
+			if (signal.aborted) return;
 			const next = page
 				? { action: page, routineEdit: true, message: "Cannot open that site." }
 				: namedWindow
@@ -2335,6 +2341,13 @@ export function createMacAssist(
 				last?.taskId === taskId && repeatsInput(last.action, action);
 			const displayScope =
 				!job && !selected && !background && autoRoutine && acrossApps;
+			const installed =
+				action.action === "open_app"
+					? next === openingStep
+						? openingStep.app
+						: await (await catalog).resolve(action.text, task)
+					: undefined;
+			if (signal.aborted) return;
 			// Use only the person's complete request and a known app path.
 			// Permission to follow the launch expires at the destination window.
 			const routineLaunch =
@@ -2348,7 +2361,7 @@ export function createMacAssist(
 				!show &&
 				!repeated &&
 				action.action === "open_app"
-					? requestedDestination(action.text, task, false, false, true)
+					? requestedDestination(installed, task, false, false, true)
 					: undefined;
 			const launch =
 				!displayScope || namedWindow
@@ -2357,7 +2370,7 @@ export function createMacAssist(
 						? { bundle, path: page.text }
 						: action.action === "open_app"
 							? requestedDestination(
-									action.text,
+									installed,
 									task,
 									!!local || !!noteStep,
 									partial,
@@ -2660,7 +2673,7 @@ export function createMacAssist(
 					action.action === "open_app" &&
 					!destination &&
 					(next === openingStep ||
-						!!requestedDestination(action.text, task, !!local)),
+						!!requestedDestination(installed, task, !!local)),
 				reviewReason: grant ? undefined : reviewReason(),
 				// A step that belongs to the task can open it for the window.
 				// Any other step is allowed once.

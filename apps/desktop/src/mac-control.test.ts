@@ -14,6 +14,7 @@ import { screenRequest } from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { installedMacApps } from "./mac-installed-apps";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -712,7 +713,37 @@ test("a click aimed at the other named checkbox is rejected before approval", ()
 	).toBe(false);
 });
 
-test("a display switch cannot extend a window grant, change task or follow unexpected focus", () => {
+test.skipIf(process.platform !== "darwin")(
+	"installed app discovery refuses duplicates, protected bundles and partial names",
+	async () => {
+		const root = mkdtempSync(join(tmpdir(), "mac-apps-"));
+		try {
+			for (const [path, id] of [
+				["Vendor/Studio", "example.art"],
+				["Studio Pro", "example.pro"],
+				["Tools", "com.apple.Terminal"],
+				["A/Other", "example.first"],
+				["B/Other", "example.second"],
+			] as const) {
+				await Bun.write(
+					join(root, path + ".app", "Contents", "Info.plist"),
+					`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string></dict></plist>`,
+				);
+			}
+			const { resolve } = await installedMacApps([root]);
+			expect((await resolve("studio", "Open Studio"))?.bundle).toBe(
+				"example.art",
+			);
+			expect(await resolve("Studio", "Open Studio Pro")).toBeUndefined();
+			expect(await resolve("Other", "Open Other")).toBeUndefined();
+			expect(await resolve("Tools", "Open Tools")).toBeUndefined();
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	},
+);
+
+test("a display switch cannot extend a window grant, change task or follow unexpected focus", async () => {
 	const target = { pid: 4, window: 7, bundle: "com.apple.TextEdit" },
 		scope = { taskId: "a", expires: 10, display: true };
 	expect(canFollowWindow(scope, "a", 9, target, target)).toBe(true);
@@ -727,52 +758,40 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 	expect(canFollowWindow(scope, "a", 9, target, { ...target, pid: 5 })).toBe(
 		false,
 	);
+	const app = {
+		name: "Studio (Beta)",
+		bundle: "example.studio",
+		path: "/Applications/Studio (Beta).app",
+	};
+	const resolve = async (name: string) => (name === app.name ? app : undefined);
+	const task = "Open Studio (Beta) and draw a line";
+	expect((await firstRequestedApp(task, resolve))?.action.text).toBe(app.name);
+	expect(await firstRequestedApp(task, resolve, app.bundle)).toBeUndefined();
 	expect(
-		firstRequestedApp("Open Calculator and add 12", "com.apple.Safari")?.action
-			.text,
-	).toBe("Calculator");
-	expect(
-		firstRequestedApp("Open Calculator and add 12", "com.apple.calculator"),
+		await firstRequestedApp("Don't open Studio (Beta) and draw", resolve),
 	).toBeUndefined();
-	expect(firstRequestedApp("Don't open Calculator and add 12")).toBeUndefined();
 	expect(
-		firstRequestedApp("Calculate thirty seven times nineteen in Calculator")
-			?.action.text,
-	).toBe("Calculator");
-	expect(
-		firstRequestedApp("Calculate 2+2 without opening it in Calculator"),
+		await firstRequestedApp("Open Unknown and draw", resolve),
 	).toBeUndefined();
-	expect(firstRequestedApp("Open Terminal then type")).toBeUndefined();
-	expect(
-		requestedDestination("Calculator", "Open Calculator and add", false)?.path,
-	).toBe("/System/Applications/Calculator.app");
-	expect(
-		requestedDestination("Notes", "Do not open Notes", false),
-	).toBeUndefined();
-	// Without cards: an app the person named anywhere in the request.
-	const copy =
-		"Copy the Name field value in Safari and append it in the open TextEdit note";
-	expect(requestedDestination("TextEdit", copy, false)).toBeUndefined();
-	expect(requestedDestination("TextEdit", copy, false, false, true)?.path).toBe(
-		"/System/Applications/TextEdit.app",
+	const copy = "Copy the name from Safari into the open Studio (Beta) document";
+	expect(requestedDestination(app, copy, false)).toBeUndefined();
+	expect(requestedDestination(app, copy, false, false, true)?.path).toBe(
+		app.path,
 	);
-	expect(
-		requestedDestination("Notes", copy, false, false, true),
-	).toBeUndefined();
-	expect(
-		requestedDestination("Notes", "Do not open Notes", false, false, true),
-	).toBeUndefined();
-	const launch = requestedDestination("Calculator", "Open Calculator", false);
+	for (const words of [
+		"Do not open Studio (Beta)",
+		"Draw in Studio Beta",
+		"Open another editor",
+	])
+		expect(
+			requestedDestination(app, words, false, false, true),
+		).toBeUndefined();
+	const launch = requestedDestination(app, task, false);
 	expect(canFollowWindow(scope, "a", 9, launch, target)).toBe(false);
 	expect(
-		canFollowWindow(scope, "a", 9, launch, {
-			...target,
-			bundle: "com.apple.calculator",
-		}),
+		canFollowWindow(scope, "a", 9, launch, { ...target, bundle: app.bundle }),
 	).toBe(true);
-	expect(
-		requestedDestination("Terminal", "Open Terminal", true),
-	).toBeUndefined();
+	expect(requestedDestination(undefined, task, true)).toBeUndefined();
 });
 
 test("keys after Allow once go to the reviewed Notes window, never to Tedix or on a guess", async () => {

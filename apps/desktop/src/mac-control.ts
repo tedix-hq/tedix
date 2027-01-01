@@ -1,3 +1,4 @@
+import type { InstalledApp } from "./mac-installed-apps";
 import { localPlanFailure } from "./mac-assist-result";
 import {
 	actions,
@@ -428,96 +429,72 @@ export function windowAction(
 		...(a.action === "drag" ? { x2: px(a.x2), y2: py(a.y2) } : {}),
 	});
 }
-// A screen label alone must never authorize launching software. Resolve
-// explicit requests to a fixed application, not an arbitrary LaunchServices match.
-const destinations = new Map([
-	["Calculator", "com.apple.calculator"],
-	["TextEdit", "com.apple.TextEdit"],
-	["Notes", "com.apple.Notes"],
-	["Calendar", "com.apple.iCal"],
-	["Reminders", "com.apple.reminders"],
-	["Preview", "com.apple.Preview"],
-	["Safari", "com.apple.Safari"],
-	["Finder", "com.apple.finder"],
-	["Google Chrome", "com.google.Chrome"],
-	["Numbers", "com.apple.iWork.Numbers"],
-	["Pages", "com.apple.iWork.Pages"],
-	["Keynote", "com.apple.iWork.Keynote"],
-]);
-/** Resolve only the first imperative. The planner still gets the entire
- * task after activation, with a new picture of the destination. */
-export function firstRequestedApp(task: string, frontBundle?: string) {
+
+/** Only an explicit first command can skip planning. For natural-language
+ * tasks the planner chooses the operation and the Mac verifies its target. */
+export async function firstRequestedApp(
+	task: string,
+	resolve: (name: string, task: string) => Promise<InstalledApp | undefined>,
+	frontBundle?: string,
+) {
 	const name =
-		/^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte) (?:the )?([a-z ]+?),? (?:and then|then|and|und dann|und|dann) \S/iu.exec(
+		/^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte) (?:the )?(.+?),? (?:and then|then|and|und dann|und|dann) \S/iu.exec(
 			task.trim(),
-		)?.[1] ??
-		// Resolve the destination only. The expression still goes to the planner.
-		/^(?:please )?calculate ((?:[0-9.,+*/×÷−=()-]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|point|times|plus|minus|divided|by|multiplied|x) )+in (calculator)[.!?]?$/i.exec(
-			task.trim(),
-		)?.[2];
+		)?.[1];
 	if (!name) return;
-	for (const [app, bundle] of destinations) {
-		if (bundle !== frontBundle && app.toLowerCase() === name.toLowerCase()) {
-			const action = parseAction({
-				action: "open_app",
-				text: app,
-				x: 0,
-				y: 0,
-				x2: 0,
-				y2: 0,
-			});
-			if (action)
-				return { action, routineEdit: false, message: "Cannot open that app." };
-		}
-	}
+	const app = await resolve(name, task);
+	if (!app || app.bundle === frontBundle) return;
+	const action = parseAction({
+		action: "open_app",
+		text: app.name,
+		x: 0,
+		y: 0,
+		x2: 0,
+		y2: 0,
+	});
+	if (action)
+		return {
+			action,
+			routineEdit: false,
+			message: "Cannot open that app.",
+			app,
+		};
 }
 export function requestedDestination(
-	name: string,
+	target: InstalledApp | undefined,
 	task: string,
 	direct: boolean,
 	partial = false,
-	/**
-	 * Without approval cards a task may go to an app the person named
-	 * anywhere in the request: "copy the name from Safari into the TextEdit
-	 * note". Text on the screen can still not send it anywhere else.
-	 */
 	mentioned = false,
 ) {
-	const bundle = destinations.get(name);
-	if (!bundle) return;
-	const words = task
-		.toLowerCase()
-		.split(/[^\p{L}\p{N}]+/u)
-		.join(" ");
-	const app = name.toLowerCase();
-	const named =
-		mentioned &&
-		!partial &&
-		new RegExp("(?:^| )" + app + "(?: |$)").test(words) &&
-		!new RegExp(
-			"(?:^| )(?:not|never|without|nicht|nie|ohne|kein|keine)(?: [^ ]+){0,2} " +
-				app +
-				"(?: |$)",
-		).test(words);
-	if (
-		!direct &&
-		!named &&
-		!new RegExp(
+	if (!target) return;
+	const { name, path, bundle } = target;
+	if (!direct) {
+		const words = task
+			.normalize("NFC")
+			.toLowerCase()
+			.trim()
+			.replace(/\s+/gu, " ");
+		const app = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const explicit = new RegExp(
 			"^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte|switch to|wechsle zu) (?:the )?" +
 				app +
-				(partial ? "(?: (?:and|then|und|dann)\\b|$)" : "(?: |$)"),
-		).test(words.trim())
-	)
-		return;
-	const folder =
-		name === "Finder"
-			? "/System/Library/CoreServices"
-			: name === "Safari" ||
-				  !bundle.startsWith("com.apple.") ||
-				  bundle.includes("iWork")
-				? "/Applications"
-				: "/System/Applications";
-	return { bundle, path: folder + "/" + name + ".app" };
+				"(?:[.!?,]?$|,? (?:and|then|und|dann)\\b)",
+			"u",
+		).test(words);
+		const named =
+			mentioned &&
+			!partial &&
+			!/\b(?:not|never|without|nicht|nie|ohne|kein|keine)\b/u.test(words) &&
+			new RegExp(
+				"(?:^| )(?:in|into|from|to|using|with|on|open|launch|switch to|aus|mit|zu|öffne|starte) (?:the )?(?:open )?" +
+					app +
+					"(?=$|[ ,.!?])",
+				"u",
+			).test(words);
+		if (!explicit && !named) return;
+	}
+	return { bundle, path };
 }
 
 /** Voice can open an explicitly named HTTPS site in the reviewed browser.
