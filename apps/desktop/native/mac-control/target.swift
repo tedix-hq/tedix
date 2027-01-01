@@ -458,7 +458,12 @@ func identity(_ request: Request, _ label: inout String?, owner: Int32? = nil, c
     // What the app's own risk check goes by: the kind of control. `isDialog`
     // noted whether it sits in a document window or in the app's save panel.
     targetRole = current.text(kAXRoleAttribute)
-    if request.action == "type" { typingTarget = hit }
+    if request.action == "type" {
+        typingTarget = hit
+        // Only marks the field: what is typed there is left out of the step list.
+        let field = Reads(hit, textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+        if plainText(field), secretField(field) { targetFlags.insert("private") }
+    }
     if request.noteBody == true {
         guard request.action == "type", NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.Notes",
               current.text(kAXRoleAttribute) == kAXTextAreaRole,

@@ -402,7 +402,12 @@ mock.module("node:child_process", () => ({
 					if (mode === "inspect")
 						return protectedControl
 							? reply(Error("Secure input"), "Secure input")
-							: reply(null, "fixture-control\n\nAXWebArea");
+							: reply(
+									null,
+									"fixture-control\n\nAXWebArea" +
+										// The note's body field is marked as private.
+										(JSON.parse(data).text === "Hello" ? "\nprivate" : ""),
+								);
 					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
 					const { action, x, window, text } = JSON.parse(data) as {
 						action: string;
@@ -1044,6 +1049,10 @@ async function replay(
 		browser.document.querySelector<InstanceType<typeof browser.HTMLElement>>(
 			`#${id}`,
 		)!;
+	const listed = () =>
+		[...element("did").querySelectorAll("h2, p, li")].map(
+			(line) => line.textContent,
+		);
 	const calls = (name: string) =>
 		ipc.mock.calls.filter(([channel]) => channel === `mac-assist:${name}`)
 			.length;
@@ -1296,6 +1305,14 @@ async function replay(
 					);
 					element("stop").click();
 					await until(() => calls("timing") === 1, "paused note cancelled");
+					expect(listed()).toEqual([
+						"What Control Mac did",
+						typedTask,
+						"Clicked in Fixture",
+						expect.stringMatching(/^Time: /),
+						"Stopped: You pressed Stop.",
+						"Last step that worked: Clicked in Fixture",
+					]);
 					expect(inputs).toHaveLength(1);
 					expect(plans).toHaveLength(1);
 					return;
@@ -1312,6 +1329,21 @@ async function replay(
 				await until(() => calls("timing") === 1, "four note steps");
 				expect(inputs).toHaveLength(4);
 				expect(noteEdits).toEqual(["Draft", "Hello"]);
+				await until(() => calls("end") === 1, "step list shown");
+				expect(listed()).toEqual([
+					"What Control Mac did",
+					"Update the title and body of the current note to Draft and [private].",
+					"Clicked in Fixture",
+					"Typed “Draft” in Fixture",
+					"Clicked in Fixture",
+					"Typed private text in Fixture",
+					expect.stringMatching(/^Time: /),
+					expect.stringMatching(/^Result: /),
+				]);
+				expect(await ipc("mac-assist:options")).toMatchObject({
+					report: { done: true },
+					recap: expect.not.stringContaining("Hello"),
+				});
 				// Without the native receipt, the planner proposes completion
 				// and the running context checks that proposal in a second call.
 				expect(plans).toHaveLength(noteCase === "unverified" ? 4 : 2);

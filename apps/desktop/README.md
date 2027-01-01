@@ -81,6 +81,10 @@ repeated clicks, and actions classified as sensitive. The model can make
 mistakes. Use a single shared window when possible. Agent requests keep
 their own approval choice. Teach me always disables input.
 
+To see the step list that follows a task, with sample data and no Mac control,
+run `bun scripts/preview-mac-steps.ts` from `apps/desktop` and open the files it
+names.
+
 For fast local testing, run `DESKTOP_CHANNEL=local bun run --cwd apps/desktop dev:watch`
 from the repository root with Tedix Local Build closed. They share a profile.
 

@@ -102,6 +102,7 @@ import {
 	type SequenceStep,
 } from "./mac-sequence";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
+import { type MacReport, plainStep } from "./mac-steps";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readdir, stat, readFile, writeFile } from "node:fs/promises";
@@ -251,6 +252,7 @@ export function createMacAssist(
 			window: BrowserWindow;
 			result: string;
 			recap: string;
+			report?: MacReport;
 			selection?: { id: string; title: string };
 		},
 	) {
@@ -2322,6 +2324,8 @@ export function createMacAssist(
 							.catch(() => undefined);
 			const [fingerprint, button, role, places = ""] =
 				inspected?.split("\n") ?? [];
+			const secret =
+				action.action === "type" && places.split(" ").includes("private");
 			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
 				return {
 					message:
@@ -2653,6 +2657,11 @@ export function createMacAssist(
 			const beats = keyCycle(action);
 			return {
 				ticket,
+				// For the list shown after the task.
+				did: destination
+					? "Brought " + destination.name + " forward"
+					: plainStep(action, name, secret),
+				secret: secret ? action.text : undefined,
 				description: destination
 					? "Bring " + destination.name + " forward"
 					: background
@@ -3441,6 +3450,7 @@ export function createMacAssist(
 				retryText,
 				result: next?.result,
 				recap: next?.recap,
+				report: next?.report,
 				previousWindow: next?.selection?.id,
 				cloud: !!cloud,
 				hasShortcut,
@@ -3478,6 +3488,8 @@ export function createMacAssist(
 					? {
 							result: value.result.slice(0, 1000),
 							recap: value.recap.slice(0, 4000),
+							report:
+								"report" in value ? (value.report as MacReport) : undefined,
 						}
 					: undefined;
 			const message = ready?.result ?? value;

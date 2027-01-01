@@ -1,5 +1,13 @@
 import { macTurnTiming, type MacPlanTiming } from "./mac-turn-timing";
 import {
+	clickedWords,
+	macReport,
+	type MacReport,
+	type MacRun,
+	reportText,
+	showReport,
+} from "./mac-steps";
+import {
 	firstVisibleChange,
 	latestPictures,
 	screenFrames,
@@ -122,6 +130,9 @@ declare const macVoice: {
 		request:
 			| {
 					ticket: string;
+					/** The step in plain words, and private text to leave out of them. */
+					did: string;
+					secret?: string;
 					description: string;
 					automatic: boolean;
 					reviewReason?: string;
@@ -173,6 +184,7 @@ declare const macVoice: {
 		retryText?: string;
 		result?: string;
 		recap?: string;
+		report?: MacReport;
 		previousWindow?: string;
 		cloud: boolean;
 		needsSignIn: boolean;
@@ -220,7 +232,7 @@ declare const macVoice: {
 	sound: (cb: (part?: Uint8Array) => void) => void;
 	cancelActions: () => Promise<number>;
 	finder: (action: string, revision: number) => Promise<string>;
-	end: (message: string, recap?: string) => Promise<void>;
+	end: (message: string, recap?: string, report?: MacReport) => Promise<void>;
 	stop: () => void;
 };
 
@@ -509,6 +521,7 @@ document.getElementById("draft")!.onclick = async () => {
 		statusMessage.textContent =
 			"Could not fill chat. Copy this draft into a new conversation.";
 };
+const runList = document.getElementById("did")!;
 const settings = document.getElementById("settings")!;
 const tour = document.querySelector<HTMLButtonElement>("#tour")!;
 tour.onclick = () => void macVoice.tour();
@@ -955,13 +968,22 @@ function finish(message?: string, ready = false) {
 	nextStep?.();
 	settings.hidden = home.hidden = true;
 	statusMessage.hidden = false;
+	let report: MacReport | undefined;
 	if (!agent && goal) {
 		message ??= "Session stopped.";
+		if (currentRun) {
+			currentRun.endedAt ??= performance.now();
+			currentRun.outcome ??= stoppedBy ?? message;
+			report = macReport(currentRun);
+			showReport(runList, report, wording);
+		}
 		handoff.value = (
-			wording("Task: ", "Aufgabe: ") +
-			goal +
-			wording("\nResult: ", "\nErgebnis: ") +
-			(answer || message)
+			report
+				? reportText(report, wording)
+				: wording("Task: ", "Aufgabe: ") +
+					goal +
+					wording("\nResult: ", "\nErgebnis: ") +
+					(answer || message)
 		).slice(0, 4000);
 		document.getElementById("transfer")!.hidden = false;
 	}
@@ -982,7 +1004,7 @@ function finish(message?: string, ready = false) {
 	if (message) {
 		statusMessage.textContent = message;
 		void macVoice
-			.end(message, ready && !agent ? handoff.value : undefined)
+			.end(message, ready && !agent ? handoff.value : undefined, report)
 			.then(fit, () => {});
 	} else macVoice.stop();
 }
@@ -990,6 +1012,10 @@ function finish(message?: string, ready = false) {
 /** The task on the screen, paused as soon as the person speaks. */
 let running: { task: string; sent: string[] } | undefined;
 let tasksRun = 0;
+/** The record of the latest task, and steps taken while it was still spoken. */
+let currentRun: MacRun | undefined;
+const earlySteps: string[] = [];
+let stoppedBy: string | undefined;
 const speechInterruption =
 	"I heard more speech before the previous request finished.";
 const voiceDidNotDelegate = "Live voice didn't send a request to Control Mac. ";
@@ -1155,6 +1181,7 @@ async function receive(event: LiveEvent) {
 			const input = JSON.parse(item.arguments);
 			if (item.name === "use_finder") {
 				goal = input.action;
+				currentRun = undefined;
 				answer = result = await macVoice.finder(input.action, task.revision);
 			} else
 				result = await drive(
@@ -1400,7 +1427,14 @@ function runTask(
 			.filter(Boolean)
 			.join("\n");
 		lastTask = own;
+		const run: MacRun = (currentRun = {
+			asked: task,
+			steps: earlySteps.splice(0),
+			secrets: [],
+			startedAt: performance.now(),
+		});
 		const progress = {
+			run,
 			taskId: crypto.randomUUID(),
 			turns: 0,
 			lastDelivery: "",
@@ -1441,6 +1475,8 @@ function runTask(
 						? result.slice(0, 400)
 						: "The request was interrupted after sending input. The result was not confirmed.",
 			};
+		run.endedAt ??= performance.now();
+		run.outcome ??= result;
 		if (version === revision) {
 			answer = result;
 			if (running === own) running = undefined;
@@ -1755,6 +1791,7 @@ async function execute(
 		typingAdjustments?: Set<string>;
 		sent?: string[];
 		fromKeyboard?: boolean;
+		run?: MacRun;
 	},
 	resuming = false,
 	speechHistory?: string,
@@ -2136,6 +2173,7 @@ async function execute(
 				}
 				staleProposals = 0;
 			}
+			if (request.secret) progress.run?.secrets.push(request.secret);
 			const [point, second] = request.places ?? [];
 			const target =
 				point && !second ? moving.target(point, request.own) : undefined;
@@ -2277,6 +2315,12 @@ async function execute(
 				partial.push(request.description + "\n" + outcome);
 			if (progress.sent && (/^Action sent\b/.test(outcome) || delivery))
 				progress.sent.push(request.description + "\n" + outcome);
+			// Before the check below: a step that went out counts after a pause too.
+			if (/^(Action sent\b|done:)/.test(outcome)) {
+				const did =
+					clickedWords(outcome.slice("Action sent. ".length)) ?? request.did;
+				(progress.run?.steps ?? earlySteps).push(did);
+			}
 			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
@@ -3030,6 +3074,7 @@ async function share(task?: string) {
 
 function stopRequest() {
 	if (stopped || !sharing) return macVoice.stop();
+	stoppedBy = wording("You pressed Stop.", "Du hast Stopp gedrückt.");
 	finish(wording("Stopped · Microphone off", "Gestoppt · Mikrofon aus"), true);
 }
 document.querySelector("#stop")!.addEventListener("click", stopRequest);
@@ -3215,7 +3260,9 @@ void macVoice.options().then((options) => {
 	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
 	if (options.result) {
 		const result = document.getElementById("last-result")!;
-		result.hidden = false;
+		// The step list ends with the same words.
+		if (options.report) showReport(runList, options.report, wording);
+		result.hidden = !!options.report;
 		result.textContent =
 			options.result.replace(/^(done|blocked):\s*/, "").split("\n")[0] ?? "";
 		result.title = options.result;

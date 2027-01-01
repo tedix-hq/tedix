@@ -107,10 +107,10 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		cancelActions: () => ipcRenderer.invoke("mac-assist:cancel-actions"),
 		finder: (action: string, revision: number) =>
 			ipcRenderer.invoke("mac-assist:finder", { action, revision }),
-		end: (message: string, recap?: string) =>
+		end: (message: string, recap?: string, report?: object) =>
 			ipcRenderer.invoke(
 				"mac-assist:end",
-				recap === undefined ? message : { result: message, recap },
+				recap === undefined ? message : { result: message, recap, report },
 			),
 		stop: () => ipcRenderer.send("mac-assist:stop"),
 	});

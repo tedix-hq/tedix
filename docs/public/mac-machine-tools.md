@@ -139,6 +139,15 @@ It can also hold things: "shift and click the last photo", "press and hold the
 record button for three seconds" or "hold the right arrow key". It lets go after
 at most ten seconds, and at once when you stop it, move the mouse or close Tedix.
 
+When you stop sharing, or a typed task ends, Control Mac lists what the last
+task did: what you asked, each step that went through, how long it took, and the
+result it read on the screen. If the task stopped early, the list says why and
+names the last step that worked. Text typed into a field whose name marks it as
+private, such as a password, token or security code field, is left out. The list
+stays in memory with the recap, and **Open draft in Tedi chat** puts it in a chat
+draft that you send yourself. A task that another program asked for closes
+without a list.
+
 Choose **Start voice** to share audio and video with Azure. **Run text**
 sends screenshots only. Azure uses your Azure CLI sign-in and the resource
 name you enter or set in `TEDIX_AZURE_VOICE_RESOURCE` at launch. Voice can

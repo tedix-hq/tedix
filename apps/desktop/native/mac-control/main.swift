@@ -871,7 +871,7 @@ if r.background == true {
                         + instance(node, [item])
             guard let encoded = try? JSONEncoder().encode(parts) else { break }
             let hash = Data(SHA256.hash(data: encoded)).base64EncodedString()
-            if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name + "\n" + (role ?? "")); exit(0) }
+            if CommandLine.arguments.last == "inspect" { print(hash + "\n" + name + "\n" + (role ?? "") + (typing && secretField(item) ? "\nprivate" : "")); exit(0) }
             guard r.target == hash, cancelled == 0, rect(id) == frame else { fail("Background control changed") }
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
