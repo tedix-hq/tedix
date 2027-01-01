@@ -23,7 +23,6 @@ export async function indexCurrentOutputBody(
 	revision: { organizationId: string; outputId: string; id: string },
 	text: string,
 	uploadWorkspaceId?: string,
-	options: { activeOnly?: true } = {},
 ): Promise<boolean> {
 	const empty = isNull(index.bodySearchText);
 	const updated = await db
@@ -35,7 +34,6 @@ export async function indexCurrentOutputBody(
 				eq(index.outputId, revision.outputId),
 				eq(index.revisionId, revision.id),
 				eq(index.isCurrent, 1),
-				options.activeOnly && eq(index.status, "active"),
 				uploadWorkspaceId === undefined
 					? empty
 					: and(
@@ -95,77 +93,6 @@ export async function listUnindexedOutputBodies(
 		)
 		.orderBy(index.sequence)
 		.limit(limit);
-}
-
-/**
- * A page of one organization's uploads whose text was read as empty. Only
- * uploads still on their first version and in the workspace they were
- * uploaded to; a newer version is indexed when it is saved.
- */
-export async function listUploadsWithoutText(
-	db: DbQueryClient,
-	params: { organizationId: string; after: number; limit: number },
-) {
-	return db
-		.select({
-			sequence: index.sequence,
-			id: index.revisionId,
-			organizationId: index.organizationId,
-			workspaceId: index.workspaceId,
-			outputId: index.outputId,
-		})
-		.from(index)
-		.innerJoin(
-			osWorkspaceResources,
-			and(
-				eq(osWorkspaceResources.id, index.outputId),
-				eq(osWorkspaceResources.organizationId, index.organizationId),
-				eq(osWorkspaceResources.workspaceId, index.workspaceId),
-				eq(osWorkspaceResources.providerId, "tedix"),
-				eq(osWorkspaceResources.resourceType, "file"),
-				eq(osWorkspaceResources.status, "active"),
-			),
-		)
-		.where(
-			and(
-				eq(index.organizationId, params.organizationId),
-				eq(index.isCurrent, 1),
-				eq(index.status, "active"),
-				eq(index.revisionId, index.outputId),
-				eq(index.bodySearchText, ""),
-				gt(index.sequence, params.after),
-			),
-		)
-		.orderBy(index.sequence)
-		.limit(params.limit);
-}
-
-/** Empties an entry again only while it holds exactly the text that was written. */
-export async function clearUploadText(
-	db: DbQueryClient,
-	written: {
-		organizationId: string;
-		workspaceId: string;
-		outputId: string;
-		id: string;
-		textSha256: string;
-	},
-): Promise<boolean> {
-	const cleared = await db
-		.update(index)
-		.set({ bodySearchText: "" })
-		.where(
-			and(
-				eq(index.organizationId, written.organizationId),
-				eq(index.workspaceId, written.workspaceId),
-				eq(index.outputId, written.outputId),
-				eq(index.revisionId, written.id),
-				eq(index.isCurrent, 1),
-				sql`encode(sha256(convert_to(${index.bodySearchText}, 'UTF8')), 'hex') = ${written.textSha256}`,
-			),
-		)
-		.returning({ outputId: index.outputId });
-	return cleared.length > 0;
 }
 
 /** Only current uploads readable on workspace authority alone may supply evidence. */

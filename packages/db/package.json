@@ -86,7 +86,6 @@
 		"./queries/office-activity/observation-writes": "./src/queries/office-activity/observation-writes.ts",
 		"./queries/office-activity/reads": "./src/queries/office-activity/reads.ts",
 		"./queries/older-home-chats-report": "./src/queries/older-home-chats-report.ts",
-		"./queries/unsearchable-uploads-report": "./src/queries/unsearchable-uploads-report.ts",
 		"./queries/control-plane/system-policy": "./src/queries/control-plane/system-policy.ts",
 		"./queries/control-plane/capability": "./src/queries/control-plane/capability.ts",
 		"./queries/site-routing": "./src/queries/site-routing.ts",

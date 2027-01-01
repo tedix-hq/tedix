@@ -87,11 +87,7 @@ type FileRevision = {
 	resourceId?: string;
 };
 
-export async function readSearchText(
-	env: CloudflareEnv,
-	file: WorkspaceFileManifest,
-	options: { keep: boolean } = { keep: true },
-) {
+async function readSearchText(env: CloudflareEnv, file: WorkspaceFileManifest) {
 	const { organizationId, workspaceId, resourceId, filename, mimeType, size } =
 		file;
 	const format = workspaceFileTextFormat(filename, mimeType);
@@ -111,17 +107,8 @@ export async function readSearchText(
 			return parsed.data.text;
 	}
 	const { text } = await readFileText(env, file);
-	if (text && options.keep) await storeWorkspaceFileText(env, file, text);
+	if (text) await storeWorkspaceFileText(env, file, text);
 	return text?.status === "text" ? text.text : undefined;
-}
-
-/** File text as search keeps it. */
-export function searchableFileText(text: string) {
-	return text
-		.slice(0, WORKSPACE_FILE_TEXT_MAX_CHARS)
-		.replaceAll("\u0000", "")
-		.replace(/\r\n?/g, "\n")
-		.trim();
 }
 
 const LISTING_WAITS_MS = [0, 500, 1_000, 2_000, 4_000, 8_000];
@@ -149,7 +136,11 @@ export async function indexWorkspaceFileRevision(
 		if (extracted && extracted.status !== "text") return;
 		const text = extracted?.text ?? (await readSearchText(env, file));
 		if (!text) return;
-		const searchable = searchableFileText(text);
+		const searchable = text
+			.slice(0, WORKSPACE_FILE_TEXT_MAX_CHARS)
+			.replaceAll("\u0000", "")
+			.replace(/\r\n?/g, "\n")
+			.trim();
 		if (!searchable) return;
 		// The workspace lists a new upload shortly after it is saved, often later
 		// than the text of an Office file is ready.
