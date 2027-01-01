@@ -27,7 +27,10 @@ import {
 	duplicateSheet,
 	moveSheet,
 	renameSheet,
+	sheetHasDates,
 } from "../lib/workbook-sheets";
+import { columnLabel } from "../lib/sheet-grid";
+import { sortHasHeaders } from "../lib/workbook-sort-fill";
 import type { MenusContext } from "./sheet-menu-context";
 
 export function createSheetStructureActions(ctx: MenusContext) {
@@ -80,6 +83,87 @@ export function createSheetStructureActions(ctx: MenusContext) {
 		q(".command").hidden = true;
 		table.focus({ preventScroll: true });
 	};
+
+	const duplicateDialog = q<HTMLDialogElement>("#duplicate-dialog");
+	const duplicateForm = q<HTMLFormElement>("#duplicate-form");
+	const advanceDates = q<HTMLInputElement>("#duplicate-dates");
+	const keepFirstRow = q<HTMLInputElement>("#duplicate-headers");
+	const columnsToClear = q("#duplicate-column-list");
+	const dateDetail = q("#duplicate-date-detail");
+	q("#duplicate-cancel").onclick = () => duplicateDialog.close();
+	duplicateDialog.onclose = () => table.focus({ preventScroll: true });
+	advanceDates.onchange = () => {
+		dateDetail.hidden = !advanceDates.checked;
+	};
+
+	function copyActiveSheet() {
+		ctx.commitFormula();
+		const source = sheet();
+		if (state.draft!.workbook!.sheets.length >= 32) {
+			ctx.note("A workbook can hold up to 32 sheets.", true);
+			return;
+		}
+		if (!sheetHasDates(source)) {
+			ctx.workbook((w) => duplicateSheet(w, source.id));
+			return;
+		}
+		advanceDates.checked = false;
+		dateDetail.hidden = true;
+		keepFirstRow.checked =
+			source.columns.some(
+				(column) => column.dateValidation === "afterHeader",
+			) ||
+			source.filter?.row === 0 ||
+			sortHasHeaders(source, {
+				rowStart: 0,
+				rowEnd: source.rows.length - 1,
+				columnStart: 0,
+				columnEnd: source.columns.length - 1,
+			});
+		columnsToClear.replaceChildren(
+			...source.columns.map((column, index) => {
+				const label = document.createElement("label");
+				const checkbox = document.createElement("input");
+				checkbox.type = "checkbox";
+				checkbox.value = column.id;
+				const letter = columnLabel(index);
+				const heading = keepFirstRow.checked
+					? source.rows[0]?.[index]?.value
+					: null;
+				const title =
+					typeof heading === "string" && heading.trim()
+						? heading
+						: column.label;
+				label.append(
+					checkbox,
+					title === letter ? letter : `${letter} — ${title}`,
+				);
+				return label;
+			}),
+		);
+		duplicateForm.onsubmit = (event) => {
+			event.preventDefault();
+			duplicateDialog.close();
+			if (!ctx.editable()) return;
+			if (state.draft!.workbook!.sheets.length >= 32) {
+				ctx.note("A workbook can hold up to 32 sheets.", true);
+				return;
+			}
+			const clearColumns = new Set(
+				[
+					...columnsToClear.querySelectorAll<HTMLInputElement>("input:checked"),
+				].map((input) => input.value),
+			);
+			ctx.workbook((w) =>
+				duplicateSheet(w, source.id, undefined, {
+					advanceDates: advanceDates.checked,
+					clearColumns,
+					keepFirstRow: keepFirstRow.checked,
+				}),
+			);
+		};
+		duplicateDialog.showModal();
+	}
 
 	function structure(action: string) {
 		ctx.commitCell();
@@ -286,7 +370,7 @@ export function createSheetStructureActions(ctx: MenusContext) {
 				);
 				break;
 			case "duplicate-sheet":
-				apply((w) => duplicateSheet(w, id));
+				copyActiveSheet();
 				break;
 			case "delete-sheet":
 				if (lastVisible) {

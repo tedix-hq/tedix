@@ -1,4 +1,18 @@
-import type { OsWorkbook } from "@tedix/api-contract/schemas/os-output-workbook";
+import type {
+	OsWorkbook,
+	OsWorkbookCell,
+	OsWorkbookSheet,
+} from "@tedix/api-contract/schemas/os-output-workbook";
+import {
+	checkColumnDate,
+	isDateColumnHeader,
+} from "@tedix/api-contract/utils/workbook-dates";
+import {
+	shownNumberFormat,
+	spreadsheetDate,
+	spreadsheetSerial,
+	workbookDateInputSerial,
+} from "@tedix/api-contract/utils/workbook-number-format";
 import { CELL_REFERENCE } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { sheetName } from "./workbook-references";
 
@@ -49,10 +63,88 @@ export function renameSheet(
 		})),
 	};
 }
+
+type SheetCopyOptions = {
+	advanceDates: boolean;
+	clearColumns: ReadonlySet<string>;
+	keepFirstRow: boolean;
+};
+
+function dateNextWeek(sheet: OsWorkbookSheet, row: number, column: number) {
+	const cell = sheet.rows[row]?.[column];
+	if (!cell?.input.trim() || isDateColumnHeader(sheet, row, column)) return;
+	const format = shownNumberFormat(cell);
+	const dateFormat =
+		format === "date" || format === "datetime" ? format : undefined;
+	const date = checkColumnDate(sheet, row, column, cell);
+	const raw = cell.input.startsWith("=") ? cell.value : cell.input;
+	const isoSerial =
+		typeof raw === "string" && format !== "text"
+			? workbookDateInputSerial(raw, { numberFormat: "date" })
+			: undefined;
+	const serial =
+		dateFormat && typeof cell.value === "number"
+			? cell.value
+			: date?.kind === "valid"
+				? date.serial
+				: isoSerial;
+	if (serial === undefined || Math.floor(serial) === 60) return;
+	const next = spreadsheetDate(serial);
+	next.setUTCDate(next.getUTCDate() + 7);
+	const year = next.getUTCFullYear();
+	if (!(year >= 1 && year <= 9999)) return;
+	if (dateFormat) {
+		const value = spreadsheetSerial(next);
+		return {
+			input: String(value),
+			value,
+			format: { ...cell.format, numberFormat: dateFormat },
+		};
+	}
+	const input = next.toISOString().slice(0, 10);
+	return { input, value: input };
+}
+
+export function sheetHasDates(sheet: OsWorkbookSheet): boolean {
+	return (
+		!sheet.pivot &&
+		sheet.columns.some(
+			(column, index) =>
+				column.dateValidation ||
+				sheet.rows.some((_, row) => dateNextWeek(sheet, row, index)),
+		)
+	);
+}
+
+function copyCell(
+	sheet: OsWorkbookSheet,
+	row: number,
+	column: number,
+	cell: OsWorkbookCell,
+	options: SheetCopyOptions,
+): OsWorkbookCell {
+	if (
+		(row === 0 && options.keepFirstRow) ||
+		sheet.filter?.row === row ||
+		isDateColumnHeader(sheet, row, column)
+	)
+		return cell;
+
+	if (options.clearColumns.has(sheet.columns[column]?.id ?? "")) {
+		const { source, formulaLink, valueFormat, link, ...empty } = cell;
+		return { ...empty, input: "", value: null };
+	}
+	const next = options.advanceDates && dateNextWeek(sheet, row, column);
+	if (!next) return cell;
+	// Use the displayed date as a value so a later copy advances from this week.
+	const { formulaLink, valueFormat, ...literal } = cell;
+	return { ...literal, ...next };
+}
 export function duplicateSheet(
 	workbook: OsWorkbook,
 	sheetId: string,
 	id = `sheet-${crypto.randomUUID()}`,
+	options?: SheetCopyOptions,
 ): OsWorkbook {
 	const sheet = workbook.sheets.find((item) => item.id === sheetId);
 	if (
@@ -72,6 +164,12 @@ export function duplicateSheet(
 	const copy = structuredClone(sheet);
 	copy.id = id;
 	copy.name = name;
+	if (options && (options.advanceDates || options.clearColumns.size))
+		copy.rows = copy.rows.map((line, row) =>
+			line.map((cell, column) =>
+				cell ? copyCell(sheet, row, column, cell, options) : cell,
+			),
+		);
 	return {
 		...workbook,
 		activeSheetId: id,
