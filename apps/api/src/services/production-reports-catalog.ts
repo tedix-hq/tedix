@@ -154,4 +154,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	gateway_file_reads: {
+		title: "Organization gateways and their file read scope",
+		description:
+			"For Work 89ca18c9: per organization gateway, whether its stored tool scopes allow apps.write, hold the file_reads entry or name apps.read anywhere, and from its tedi sign-in clients how many hold apps.read, with digests of the client IDs and of every other scope so a change can be compared. Reads the core store and Descope; never a secret. Pages by gateway.",
+		scope: "platform",
+		source: "core_store",
+		// Leave time for admission and the Work receipt within the 15s gateway call.
+		timeLimitMs: 10_000,
+		pages: true,
+		postgresOnly: true,
+	},
 });

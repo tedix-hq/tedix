@@ -14,6 +14,7 @@
 		"./queries/work-items/agent-scorecard": "./src/queries/work-items/agent-scorecard.ts",
 		"./queries/automation-inventory": "./src/queries/automation-inventory.ts",
 		"./queries/report-explain": "./src/queries/report-explain.ts",
+		"./queries/gateway-file-reads-report": "./src/queries/gateway-file-reads-report.ts",
 		"./queries/retention-backlog-report": "./src/queries/retention-backlog-report.ts",
 		"./queries/legacy-app-billing-reports": "./src/queries/legacy-app-billing-reports.ts",
 		"./queries/billing-figure-stores-report": "./src/queries/billing-figure-stores-report.ts",
