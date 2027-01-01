@@ -50,6 +50,7 @@ import {
 	DocumentSourceTasks,
 	useDocumentRowTasks,
 } from "@/components/document-source-tasks";
+import { DraftNextAgenda } from "@/components/draft-next-agenda";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { PresentationPrint } from "@/components/presentation-print";
 import { SheetPrint, sheetPrintContent } from "@/components/sheet-print";
@@ -518,6 +519,7 @@ export function AppRuntimeSandbox({
 				grant.slot === legacyResource.slot &&
 				grant.operations.includes("outputs.write"),
 		);
+	const agendaSource = canDraftDocTask ? sourceTasksOutput : undefined;
 	// Old links can still point at the Doc gadget. Open the authorized file
 	// even if its editor binding is missing from the bounded resource list.
 	if (portableDoc) {
@@ -990,7 +992,6 @@ export function AppRuntimeSandbox({
 				<DocumentSourceTasks
 					key={sourceTasksOutput}
 					outputId={sourceTasksOutput}
-					agendaWorkspaceId={canDraftDocTask ? workspaceId : undefined}
 					open={sourceTasksOutput === sourceTasksOutputId}
 					onClose={() => setSourceTasksOutputId(undefined)}
 				/>
@@ -1097,8 +1098,15 @@ export function AppRuntimeSandbox({
 								(portableDoc || comments.panel) && "[&_iframe]:min-h-0!",
 							)}
 						>
-							{fileParticipants.length > 0 && (
-								<div className="flex shrink-0 justify-end px-3 py-1">
+							{(agendaSource || fileParticipants.length > 0) && (
+								<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 py-1">
+									{agendaSource && (
+										<DraftNextAgenda
+											key={agendaSource}
+											outputId={agendaSource}
+											workspaceId={workspaceId}
+										/>
+									)}
 									<CanvasPresence participants={fileParticipants} />
 								</div>
 							)}
