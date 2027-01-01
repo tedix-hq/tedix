@@ -185,11 +185,14 @@ export const saveWorkspaceBlueprint = os
 		for (const app of gadgets)
 			for (const grant of app.manifest.resourceGrants ?? []) {
 				if (slots.has(grant.slot) || outputSlots.has(grant.slot)) continue;
+				// Goals belong to the organization, so nothing is bound to the slot.
+				if (grant.operations.every((operation) => operation === "goals.read"))
+					continue;
 				const output = editorOutputs.get(grant.slot);
 				if (!output)
 					throw createError(
 						ErrorCodes.BAD_REQUEST,
-						`Resource slot ${grant.slot} needs a resource shape before saving`,
+						`${app.name} has nothing connected for “${grant.slot}”. Open the app, connect it under Connections, then save the template again.`,
 					);
 				let title = output.title;
 				for (let n = 2; titles.has(title); n++)

@@ -512,6 +512,42 @@ describe("editor gadget attach on create", () => {
 		);
 	});
 
+	it("saves and reuses a workspace whose app reads the organization's goals", async () => {
+		const c = await clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Quarter" });
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId: workspace.id,
+			name: "Quarter close",
+		});
+		await c.org1.gadgets.revise({
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+			manifest: {
+				entry: "tedix:runtime/v1",
+				config: { version: 1 },
+				capabilities: [],
+				resourceGrants: [
+					{ slot: "organization_goals", operations: ["goals.read"] },
+				],
+			},
+			files: {
+				"server.js":
+					"import { DurableObject } from 'cloudflare:workers'; export class App extends DurableObject {}",
+				"client.js": "document.body.textContent = 'Quarter';",
+			},
+		});
+		const saved = await c.org1.blueprints.saveWorkspace({
+			workspaceId: workspace.id,
+			name: "Quarter kit",
+		});
+		await c.org1.blueprints.publish({ blueprintId: saved.blueprint.id });
+		const made = await c.org1.blueprints.instantiate({
+			blueprintId: saved.blueprint.id,
+			workspaceName: "Next quarter",
+		});
+		expect(made.workspace.name).toBe("Next quarter");
+	});
+
 	it("carries sheet columns to another organization and rows only for seeded slots", async () => {
 		const c = await clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Review" });
