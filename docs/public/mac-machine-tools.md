@@ -121,8 +121,9 @@ proposal before you allow it.
 Open **Control Mac** in the sidebar or press **Option + Shift + Space**
 (in Tedix Nightly, add Control).
 Choose **Start voice** or type a task. **Settings** saves your model, Azure
-resource and teaching preference on this Mac. Stop ends sharing. Mute leaves
-video on.
+resource and teaching preference on this Mac. Stop ends sharing. In a live
+voice session, saying “Stop” on its own, followed by a short pause, ends it too.
+Mute leaves video on.
 
 Control Mac shares one display. With several, it takes the one your front window
 is on, and **Settings** lets you choose another, which it remembers. It moves to

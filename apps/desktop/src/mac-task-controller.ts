@@ -63,6 +63,10 @@ export type MacDelegation =
 	| { type: "unasked"; id: string }
 	| { type: "turn"; id: string; words: string };
 
+/** This long without more words or voice, and a live sentence is over. */
+export const SENTENCE_END_MS = 1200;
+/** A noisy room does not keep a sentence open for longer than this. */
+const SENTENCE_LIMIT_MS = 3000;
 /** How long after the last word a request may still arrive unremarked. */
 export const DELEGATION_WAIT_MS = 5000;
 /**
@@ -114,6 +118,9 @@ export function macTaskController({
 	const seen = new Set<string>();
 	let gapTimer: Timer | undefined;
 	let gapReported = false;
+	// The sentence being spoken, whether or not a request may still come of it.
+	let sentence = "";
+	let sentenceTimer: Timer | undefined;
 
 	const clearGapTimer = () => {
 		if (gapTimer !== undefined) clearTimer(gapTimer);
@@ -124,6 +131,11 @@ export function macTaskController({
 		if (gapReported) return;
 		gapReported = true;
 		emit({ type: "missingDelegation", reason, heard: heard.trim() });
+	};
+	const forgetSentence = () => {
+		if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
+		sentenceTimer = undefined;
+		sentence = "";
 	};
 	const forgetWords = () => {
 		heard = said = "";
@@ -179,6 +191,7 @@ export function macTaskController({
 			if (stopped) return false;
 			stopped = true;
 			clearGapTimer();
+			forgetSentence();
 			dismissPause();
 			return true;
 		},
@@ -265,11 +278,13 @@ export function macTaskController({
 		resetSpeech() {
 			onset = undefined;
 			forgetWords();
+			forgetSentence();
 			delegated = true;
 		},
 		/** The live session is gone. */
 		disconnected() {
 			forgetWords();
+			forgetSentence();
 			delegated = false;
 			liveRevision = undefined;
 			awaitingWords = false;
@@ -281,6 +296,31 @@ export function macTaskController({
 			return !stopped && !muted && speechRevision === revision;
 		},
 
+		/**
+		 * Live voice marks no transcript as final and may send no request for
+		 * "Stop". This collects each sentence apart from the request being built
+		 * and reports it once it is over, never part way through.
+		 */
+		overhear(
+			delta: string,
+			speaking: () => boolean,
+			ended: (sentence: string) => void,
+		) {
+			if (stopped || muted) return;
+			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
+			sentence = (sentence + delta).slice(0, MAX_WORDS);
+			let waited = 0;
+			const wait = () => {
+				sentenceTimer = setTimer(() => {
+					waited += SENTENCE_END_MS;
+					if (speaking() && waited < SENTENCE_LIMIT_MS) return wait();
+					const said = sentence;
+					forgetSentence();
+					if (!stopped && !muted) ended(said);
+				}, SENTENCE_END_MS);
+			};
+			wait();
+		},
 		/** What the person said, as the live session writes it down. */
 		hear(delta: string, { end }: MacSpokenAt = {}) {
 			if (heard.length + delta.length > MAX_WORDS) return "tooLong" as const;

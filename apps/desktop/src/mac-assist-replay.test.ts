@@ -689,6 +689,8 @@ async function replay(
 		/** The person ticked "allow this task in the current window". */
 		window?: boolean;
 	},
+	/** Live voice hears "Stop" and sends no request for it. */
+	spokenStop?: "beforeEnd" | "afterEnd" | "noOnset",
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -935,7 +937,16 @@ async function replay(
 		send: noop,
 	});
 	if (mode === "liveVoice") {
-		replace(globalThis, "MediaStream", browser.MediaStream);
+		replace(
+			globalThis,
+			"MediaStream",
+			class extends browser.MediaStream {
+				// happy-dom has none, and ending a session stops every stream.
+				getTracks() {
+					return [];
+				}
+			},
+		);
 		replace(globalThis, "RTCRtpSender", { getCapabilities: () => undefined });
 		replace(
 			globalThis,
@@ -1444,6 +1455,7 @@ async function replay(
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
 			(routineWindow ? "-routine-" + routineWindow : "") +
 			(agent ? `-agent-${agent.answer}-${!!agent.window}` : "") +
+			(spokenStop ? "-" + spokenStop : "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two ? `-${++twoRuns}` : "") +
@@ -2313,9 +2325,96 @@ async function replay(
 						data: JSON.stringify({ type, ...fields }),
 					}),
 				);
-			audio(0.1);
-			for (let i = 0; i < 8; i++) audio();
-			deliver("session.input_transcript.delta", { delta: pear });
+			const voice = (frames: number, level = 0) => {
+				for (let i = 0; i < frames; i++) audio(level);
+			};
+			const transcript = (delta: string) =>
+				deliver("session.input_transcript.delta", { delta });
+			const request = (id: string) =>
+				deliver("session.delegation.created", { delegation: { id } });
+			/** Past the quiet after which a sentence is over. */
+			const sentenceOver = () => Bun.sleep(1400);
+			if (spokenStop) {
+				const live = () => {
+					expect(microphone.stop).not.toHaveBeenCalled();
+					expect(track.stop).not.toHaveBeenCalled();
+					expect(element("label").textContent).not.toBe("Sharing stopped");
+				};
+				const stopped = () =>
+					element("label").textContent === "Sharing stopped";
+				transcript(pear);
+				request("pear");
+				await until(() => plans.length === 1, "live delegated plan");
+				oldPlan.resolve();
+				await until(() => !element("review").hidden, "pear review");
+				await sentenceOver();
+				if (spokenStop === "noOnset") {
+					for (const other of [
+						['Type "stop" in the search field.'],
+						["Did you see the game last night?"],
+						["Never mind."],
+						["Stop", " watching"],
+					]) {
+						for (const part of other) transcript(part);
+						await sentenceOver();
+						live();
+						expect(element("review").hidden).toBe(false);
+					}
+					transcript(" Stop.");
+				} else {
+					voice(4, 0.1);
+					if (spokenStop === "afterEnd") voice(8);
+					transcript(" Stop.");
+					if (spokenStop === "beforeEnd") voice(8);
+				}
+				// Not while the sentence may still go on.
+				live();
+				await until(stopped, "spoken Stop ends the session");
+				expect(microphone.stop).toHaveBeenCalledTimes(1);
+				expect(track.stop).toHaveBeenCalled();
+				expect(element("review").hidden).toBe(true);
+				element("allow").click();
+				element("task").click();
+				transcript(" Then choose the plum");
+				request("plum");
+				await sentenceOver();
+				expect(plans).toHaveLength(1);
+				expect(inputs).toHaveLength(0);
+				expect(calls("end")).toBe(1);
+				if (spokenStop !== "noOnset") return;
+				// A new session starts with nothing of the stopped one.
+				rendererEvents.removeAllListeners();
+				browser.document.open();
+				browser.document.write(page);
+				browser.document.close();
+				processor.onaudioprocess = null;
+				await import(`./mac-assist-ui.ts?again-${run}`);
+				await until(
+					() => !element("start").hasAttribute("disabled"),
+					"same panel ready",
+				);
+				activateFixture(42);
+				const again =
+					browser.document.querySelector<
+						InstanceType<typeof browser.HTMLSelectElement>
+					>("#model")!;
+				fixtureModel = again.value;
+				again.value = "";
+				Object.assign(element("resource"), { value: "fixture" });
+				element("start").click();
+				await until(
+					() => processor.onaudioprocess !== null,
+					"second live session",
+				);
+				transcript(apple);
+				request("apple");
+				await until(() => plans.length === 2, "second session plans");
+				expect(plans[1]).toMatchObject({ task: apple, steps: [] });
+				return;
+			}
+			voice(1, 0.1);
+			voice(8);
+			transcript(pear);
 			deliver("session.delegation.created", {
 				delegation: { id: "wrong", target: "responses" },
 			});
@@ -2706,6 +2805,25 @@ test(
 );
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
+for (const [name, when] of [
+	["before the utterance ends", "beforeEnd"],
+	["after the utterance ends", "afterEnd"],
+	["with no local onset, unlike quoted, unrelated or longer words", "noOnset"],
+] as const)
+	test(
+		`a live "Stop" with no request ends Control Mac ${name}`,
+		() =>
+			replay(
+				"liveVoice",
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				when,
+			),
+		20000,
+	);
 test("a typed correction keeps completed steps and drops the action awaiting review", () =>
 	replay("typedCorrection"));
 test(

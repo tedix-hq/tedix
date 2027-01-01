@@ -78,6 +78,7 @@ import {
 	macLiveSignal,
 	macTaskController,
 	type MacTaskEvent,
+	SENTENCE_END_MS,
 } from "./mac-task-controller";
 /** What happened to a job, and the job to open. */
 type JobNews = { text: string; job?: string };
@@ -2808,14 +2809,29 @@ async function share(task?: string) {
 			// Live owns transcription while connected. Only a fresh transcript
 			// paired with an unseen delegation may enter the normal approval path.
 			const online = async (event: unknown) => {
-				if (!remote || !session.listening()) return;
+				if (!remote) return;
 				const signal = macLiveSignal(event);
 				if (!signal) return;
+				// A film that says "open the mail" is not a request.
+				if (
+					signal.type === "heard" &&
+					mixed &&
+					performance.now() - loudAt > SPOKE_MS
+				)
+					return;
+				// Stop needs no request from live voice, and counts while paused.
+				if (signal.type === "heard")
+					session.overhear(
+						signal.delta,
+						() => performance.now() - loudAt < SENTENCE_END_MS,
+						(sentence) => {
+							if (macHeard(sentence) === "stop") stopRequest();
+						},
+					);
+				if (!session.listening()) return;
 				if (signal.type === "error")
 					return finish("Live voice stopped. Please try again.");
 				if (signal.type === "heard") {
-					// A film that says "open the mail" is not a request.
-					if (mixed && performance.now() - loudAt > SPOKE_MS) return;
 					const heard = session.hear(signal.delta, signal);
 					if (heard === "tooLong")
 						return finish("Please start again with a shorter request.");
