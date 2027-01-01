@@ -622,16 +622,21 @@ function ReplyLink({ href, children }: ComponentProps<"a"> & ExtraProps) {
 		);
 	}
 	const outputId = outputIdFromHref(resolved.href);
+	const search = outputId
+		? URL.parse(resolved.href, "https://os.invalid")?.searchParams
+		: undefined;
+	const versionedSource =
+		search?.has("sourceVersion") || search?.has("sourceLocation");
 	const page = pdfPageFromHref(resolved.href);
-	if (outputId && page)
+	if (outputId && page && !versionedSource)
 		return (
 			<PdfPageLink href={resolved.href} outputId={outputId} page={page}>
 				{children}
 			</PdfPageLink>
 		);
-	// Another page of the app goes through the router; an output
-	// opens in the host Workspace's pane on a plain click.
-	if (!(outputId && openOutput))
+	// Versioned sources need the detail route to open the saved passage.
+	// Ordinary file links can open the current file in the workspace pane.
+	if (!outputId || !openOutput || versionedSource)
 		return (
 			<Link variant="prose" href={resolved.href}>
 				{children}

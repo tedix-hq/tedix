@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { connectionCheckGuidance } from "@tedix/api-contract/utils/connection-capabilities";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { sheetSourceHref } from "@/lib/sheet-source-link";
 import { ChatMarkdown } from "./chat-markdown";
+import { ChatOutputLinkContext } from "./chat-markdown-links";
 
 /**
  * These assert on RENDERED OUTPUT, never on the sanitizer's return value.
@@ -99,6 +103,41 @@ describe("ChatMarkdown links", () => {
 		expect(html).toContain('href="https://docs.tedix.dev/x"');
 		expect(html).toContain('rel="noopener noreferrer"');
 		expect(html).toContain('target="_blank"');
+	});
+
+	it("keeps a saved passage link out of the current-file workspace pane", async () => {
+		const outputId = "00000000-0000-4000-8000-000000000001";
+		const source = sheetSourceHref({
+			outputId,
+			revision: 1,
+			locator: { kind: "text", firstLine: 3, lastLine: 3 },
+		});
+		const openOutput = vi.fn();
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(
+					<ChatOutputLinkContext.Provider value={{ openOutput }}>
+						<ChatMarkdown
+							content={`[Line 3](${source}) and [Current file](/outputs/${outputId})`}
+						/>
+					</ChatOutputLinkContext.Provider>,
+				);
+			});
+			const [passage, current] = host.querySelectorAll("a");
+			expect(passage?.getAttribute("href")).toBe(source);
+			expect(
+				passage?.dispatchEvent(
+					new MouseEvent("click", { bubbles: true, cancelable: true }),
+				),
+			).toBe(true);
+			expect(openOutput).not.toHaveBeenCalled();
+			current?.click();
+			expect(openOutput).toHaveBeenCalledWith(outputId);
+		} finally {
+			await act(async () => root.unmount());
+		}
 	});
 
 	it("retains a raw link destination without fetching remote icons or printing its query", () => {
