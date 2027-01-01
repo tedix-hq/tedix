@@ -109,7 +109,12 @@ import {
 	type Sequence,
 	type SequenceStep,
 } from "./mac-sequence";
-import { givenByPerson, notChecked, sourceVerdict } from "./mac-source";
+import {
+	asksForCopy,
+	givenByPerson,
+	notChecked,
+	sourceVerdict,
+} from "./mac-source";
 import { macLoops } from "./mac-loop";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { type MacReport, plainStep } from "./mac-steps";
@@ -2728,6 +2733,8 @@ export function createMacAssist(
 				action.action === "type" &&
 				!secret &&
 				!action.noteBody &&
+				// A separator between two copied values has nothing to compare.
+				/[\p{L}\p{N}]/u.test(action.text) &&
 				!givenByPerson(task, action.text)
 			) {
 				// As for opening an app: "from Safari" names it, "notes" does not.
@@ -2768,6 +2775,25 @@ export function createMacAssist(
 				// A request that names another app asks for its text. Finding no
 				// source for it is no proof.
 				unverified = verdict === "unknown" && named.length > 0;
+				// A copy from another window waits until that text is found there.
+				const unfound =
+					verdict === "unknown" &&
+					(named.length > 0 || earlier.length > 0) &&
+					asksForCopy(task);
+				if (unfound) {
+					log("Control Mac step held back: source text not found");
+					if (misread === taskId)
+						return ends("sourceDiffers", {
+							message:
+								"Not typed: I could not find this text in its source. Check the source and copy it yourself.",
+						});
+					misread = taskId;
+					return ends("sourceDiffers", {
+						message: "The text was not found in its source.",
+						stale: true,
+						hint: "Not typed: the Mac cannot find exactly this text in the source. Bring the source window forward and read it again, then type exactly what it says, or select it there and copy it with cmd+c and paste it. Never guess.",
+					});
+				}
 				if (verdict === "differs") {
 					log("Control Mac step held back: text differs from the screen");
 					if (misread === taskId)

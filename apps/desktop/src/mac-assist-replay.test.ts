@@ -3143,21 +3143,29 @@ for (const [name, source, plans, typed, status] of [
 	[
 		"a value unlike the source",
 		"Cobalt Meadow 481",
-		["Two other words"],
-		"Two other words",
-		unconfirmed,
+		["Two other words", "Two other words"],
+		undefined,
+		"Not typed",
 	],
 	[
 		"a value whose source can't be read",
 		undefined,
-		["Cobalt Meadow 4810"],
-		"Cobalt Meadow 4810",
-		unconfirmed,
+		["Cobalt Meadow 4810", "Cobalt Meadow 4810"],
+		undefined,
+		"Not typed",
+	],
+	[
+		"a value read again once its source can be read",
+		undefined,
+		["Cobalt Meadow 4810", "Cobalt Meadow 481"],
+		"Cobalt Meadow 481",
+		checked,
 	],
 ] as const)
 	test(`two windows: typing ${name}`, async () => {
 		const planned: string[] = [...plans];
 		windowTexts = source ? [source] : [];
+		const later = name.includes("once its source can be read");
 		textReads.length = 0;
 		noteInput = (action) => (action === "type" ? "Text inserted." : "");
 		cloudPlan = async ({ timeline }) => {
@@ -3166,6 +3174,7 @@ for (const [name, source, plans, typed, status] of [
 				.join("\n");
 			const opened = context.includes("Brought TextEdit");
 			const text = opened ? planned.shift() : undefined;
+			if (later && planned.length === 0) windowTexts = ["Cobalt Meadow 481"];
 			const action = text ? "type" : opened ? "done" : "open_app";
 			return {
 				step: {
@@ -3202,6 +3211,46 @@ for (const [name, source, plans, typed, status] of [
 			windowTexts = [];
 		}
 	});
+
+test("two windows: composing from an unread source is typed, not called checked", async () => {
+	noteInput = (action) => (action === "type" ? "Text inserted." : "");
+	let typed = false;
+	cloudPlan = async ({ timeline }) => {
+		const opened = (timeline?.entries ?? []).some((entry) =>
+			entry.text?.includes("Brought TextEdit"),
+		);
+		const write = opened && !typed;
+		if (write) typed = true;
+		return {
+			step: {
+				action: write ? "type" : opened ? "done" : "open_app",
+				text: write
+					? "Thanks, Friday works"
+					: opened
+						? "Reply written."
+						: "TextEdit",
+				x: write ? 51 : 0,
+				y: write ? 24 : 0,
+				x2: 0,
+				y2: 0,
+				routineEdit: true,
+				completes: write,
+			},
+			then: Promise.resolve([]),
+		};
+	};
+	try {
+		const run = await twoWindows({
+			task: "Write a reply to the message from Safari in the open TextEdit note.",
+			plan: [],
+			switches: ["ok"],
+		});
+		expect(run.sent).toContain("Thanks, Friday works");
+		expect(run.status).toContain(unconfirmed);
+	} finally {
+		cloudPlan = undefined;
+	}
+});
 
 test("two windows: composing with no other app named reads no window", async () => {
 	textReads.length = 0;
