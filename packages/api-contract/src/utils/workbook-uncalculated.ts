@@ -18,10 +18,6 @@ const GOOGLE_ONLY = /__xludf\.DUMMYFUNCTION\(\s*"((?:[^"]|"")*)"/i;
 const UNREAD_REFERENCES: readonly [string, RegExp][] = [
 	["links to other files", /\[\d+\]/],
 	["Excel tables", /[\p{L}\p{N}_]\[/u],
-	[
-		"whole columns or rows such as A:A",
-		/(?<![\w.$:])\$?[A-Z]{1,3}(?:\$?\d+)?:\$?[A-Z]{1,3}(?![\w$(.])|(?<![\w.$:])\$?\d+:\$?\d+(?![\w.])/i,
-	],
 ];
 
 /** What in a formula Tedix cannot calculate, or null if it can do all of it. */

@@ -800,6 +800,7 @@
 		"./utils/os-document-template": "./src/utils/os-document-template.ts",
 		"./utils/os-document-pages": "./src/utils/os-document-pages.ts",
 		"./utils/os-output-markdown": "./src/utils/os-output-markdown.ts",
+		"./utils/workbook-formula-references": "./src/utils/workbook-formula-references.ts",
 		"./utils/workbook-formulas": "./src/utils/workbook-formulas.ts",
 		"./utils/workbook-uncalculated": "./src/utils/workbook-uncalculated.ts",
 		"./utils/excel-function-names": "./src/utils/excel-function-names.ts",

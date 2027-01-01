@@ -5,6 +5,70 @@ import {
 	refreshWorkbookDisplayCaches,
 } from "./workbook-formulas";
 
+it("recalculates whole columns, whole rows and open-ended ranges as cells are added", () => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: [
+			"Quantity",
+			"Price",
+			"Total",
+			"Count",
+			"Price lookup",
+			"Open range",
+		],
+		rows: [
+			[
+				2,
+				9,
+				"=SUM(A:A)",
+				'=COUNTIF(A:A,">2")',
+				"=VLOOKUP(3,A:B,2,FALSE)",
+				"=SUM($A$2:$A)",
+			],
+			[3, 18],
+		],
+	});
+	const source = workbook.sheets[0]!;
+	source.name = "Supplier's data";
+	const report = workbookFromProjection({
+		kind: "sheet",
+		columns: [
+			"Whole column",
+			"Whole row",
+			"Open range",
+			"Local row",
+			"Text",
+			"Missing sheet",
+		],
+		rows: [
+			[
+				"=SUM('Supplier''s data'!$A:$A)",
+				"=SUM('Supplier''s data'!$2:$2)",
+				"=SUM('Supplier''s data'!A2:A)",
+				"=SUM(2:2)",
+				'=IF(TRUE,"A:A and 2:2",SUM(A:A))',
+				"=SUM(Missing!A:A)",
+			],
+			[4, 6],
+		],
+	}).sheets[0]!;
+	workbook.sheets.push({ ...report, id: "report", name: "Report" });
+
+	const totals = () =>
+		evaluateWorkbook(workbook).sheets.map((sheet) =>
+			sheet.rows[0]?.map((cell) => cell?.value),
+		);
+	expect(totals()).toEqual([
+		[2, 9, 5, 1, 18, 3],
+		[5, 21, 3, 10, "A:A and 2:2", "#REF!"],
+	]);
+	source.rows.push([{ input: "5", value: 5 }]);
+	expect(totals()).toEqual([
+		[2, 9, 10, 2, 18, 8],
+		[10, 21, 8, 10, "A:A and 2:2", "#REF!"],
+	]);
+});
+
 it("uses the referenced sheet's balance filter and skips hidden errors and nested subtotals", () => {
 	const workbook = workbookFromProjection({
 		kind: "sheet",

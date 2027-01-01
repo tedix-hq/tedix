@@ -930,7 +930,14 @@ describe("xlsx export", () => {
 				`<worksheet><sheetData>
 				<row r="1"><c r="A1"><v>2</v></c><c r="B1"><f t="shared" si="0" ref="B1:B2">A1*2</f><v>4</v></c><c r="C1" t="str"><f>_xlfn.IFS(A1=2,"_xlfn.two",TRUE,"other")</f><v>_xlfn.two</v></c></row>
 				<row r="2"><c r="A2"><v>3</v></c><c r="B2"><f t="shared" si="0"/><v>6</v></c><c r="C2"><f>_xlfn.XLOOKUP(3,A1:A2,B1:B2)</f><v>6</v></c></row>
-				<row r="3"><c r="A3"><f>SUM(A:A)</f><v>5</v></c><c r="B3"><f>IFERROR(__xludf.DUMMYFUNCTION("IMPORTRANGE(""x"",""A1"")"),7)</f><v>7</v></c><c r="C3"><f>C2+B3</f><v>13</v></c></row>
+				<row r="3">
+					<c r="B3"><f>IFERROR(__xludf.DUMMYFUNCTION("IMPORTRANGE(""x"",""A1"")"),7)</f><v>7</v></c>
+					<c r="C3"><f>C2+B3</f><v>13</v></c>
+					<c r="D3"><f t="shared" si="1" ref="D3:E3">SUM(A:A)</f><v>5</v></c>
+					<c r="E3"><f t="shared" si="1"/><v>17</v></c>
+					<c r="F3"><f>SUM(A2:A)</f><v>3</v></c>
+					<c r="G3"><f>SUM(2:2)</f><v>15</v></c>
+				</row>
 				</sheetData></worksheet>`,
 			),
 		]);
@@ -938,12 +945,8 @@ describe("xlsx export", () => {
 			await readOfficeFile(source, "xlsx", { forEditableCopy: true }),
 		);
 		expect(uploaded).toMatchObject({
-			copyLosses: { uncalculated: 3 },
-			uncalculatedParts: [
-				"XLOOKUP",
-				"whole columns or rows such as A:A",
-				"IMPORTRANGE",
-			],
+			copyLosses: { uncalculated: 2 },
+			uncalculatedParts: ["XLOOKUP", "IMPORTRANGE"],
 		});
 		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
 		if (copy.kind !== "sheet" || !copy.workbook)
@@ -953,9 +956,9 @@ describe("xlsx export", () => {
 		expect(
 			workbook.sheets[0]!.rows.map((row) => row.map((cell) => cell?.value)),
 		).toEqual([
-			[2, 4, "_xlfn.two"],
-			[10, 20, 6],
-			[5, 7, 13],
+			[2, 4, "_xlfn.two", null, null, null, null],
+			[10, 20, 6, null, null, null, null],
+			[null, 7, 13, 12, 31, 10, 36],
 		]);
 		// Excel shows #NAME? for a newer function without its prefix.
 		const exported = unzipSync(

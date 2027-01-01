@@ -8,6 +8,10 @@ import {
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
+import {
+	FORMULA_RANGE_SEPARATOR,
+	FORMULA_REFERENCE,
+} from "@tedix/api-contract/utils/workbook-formula-references";
 
 const MAX_PIVOT_SOURCE_CELLS = 200_000;
 const MAX_PIVOT_OUTPUT_CELLS = 100_000;
@@ -47,21 +51,28 @@ export function offsetFormula(
 	if (!input.startsWith("=")) return input;
 	const move = (ref: string) => {
 		const [, absoluteColumn, column, absoluteRow, row] =
-			/^(\$?)([A-Za-z]+)(\$?)(\d+)$/.exec(ref)!;
-		const nextColumn =
-			columnNumber(column!) + (absoluteColumn ? 0 : columnOffset);
-		const nextRow = Number(row) - 1 + (absoluteRow ? 0 : rowOffset);
-		if (nextColumn < 0 || nextRow < 0) return null;
-		return `${absoluteColumn}${columnName(nextColumn)}${absoluteRow}${nextRow + 1}`;
+			/^(?:(\$?)([A-Za-z]+))?(?:(\$?)(\d+))?$/.exec(ref)!;
+		const nextColumn = column
+			? columnNumber(column) + (absoluteColumn ? 0 : columnOffset)
+			: undefined;
+		const nextRow = row
+			? Number(row) - 1 + (absoluteRow ? 0 : rowOffset)
+			: undefined;
+		if ((nextColumn ?? 0) < 0 || (nextRow ?? 0) < 0) return null;
+		const columnText =
+			nextColumn === undefined
+				? ""
+				: `${absoluteColumn}${columnName(nextColumn)}`;
+		const rowText = nextRow === undefined ? "" : `${absoluteRow}${nextRow + 1}`;
+		return columnText + rowText;
 	};
 	return input.replace(
-		CELL_REFERENCE,
-		(whole, literal, prefix, first, last) => {
-			if (literal) return whole;
-			const a = move(first);
-			const b = last ? move(last) : a;
-			if (a === null || b === null) return "#REF!";
-			return `${prefix ?? ""}${a}${last ? `:${b}` : ""}`;
+		FORMULA_REFERENCE,
+		(whole, prefix: string | undefined, address: string | undefined) => {
+			if (!address) return whole;
+			const endpoints = address.split(FORMULA_RANGE_SEPARATOR).map(move);
+			if (endpoints.includes(null)) return "#REF!";
+			return `${prefix ?? ""}${endpoints.join(":")}`;
 		},
 	);
 }

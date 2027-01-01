@@ -26,6 +26,13 @@ import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
 import { calledFunctions } from "./excel-function-names";
 import { rowIsFiltered } from "./workbook-filter";
+import {
+	FORMULA_BOUNDED_REFERENCE,
+	FORMULA_COLUMN_ENDPOINT,
+	FORMULA_RANGE_SEPARATOR,
+	FORMULA_REFERENCE,
+	FORMULA_ROW_ENDPOINT,
+} from "./workbook-formula-references";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
 import {
 	isFormulaCell,
@@ -144,9 +151,6 @@ function rangeValue(
 	return rows;
 }
 
-const FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE =
-	/("(?:[^"]|"")*(?:"|$))|(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_ ]*))!(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)/gi;
-
 type Reference = {
 	sheet: OsWorkbookSheet | null;
 	range: ReturnType<typeof formulaRange>;
@@ -172,14 +176,30 @@ function columnIndex(label: string): number {
 // Excel references can extend past Tedix's grid. The range readers clip them
 // to the used rows and columns before iterating.
 function formulaRange(address: string) {
-	const match = /^\$?([A-Z]+)\$?([1-9]\d*)(?::\$?([A-Z]+)\$?([1-9]\d*))?$/.exec(
-		address.toUpperCase(),
-	);
-	if (!match) return null;
-	const firstColumn = columnIndex(match[1]!);
-	const firstRow = Number(match[2]) - 1;
-	const lastColumn = match[3] ? columnIndex(match[3]) : firstColumn;
-	const lastRow = match[4] ? Number(match[4]) - 1 : firstRow;
+	const [start = "", end, extra] = address
+		.toUpperCase()
+		.split(FORMULA_RANGE_SEPARATOR);
+	if (extra !== undefined) return null;
+	const index = (value: string) => Number(value.replace("$", "")) - 1;
+	if (
+		end !== undefined &&
+		FORMULA_ROW_ENDPOINT.test(start) &&
+		FORMULA_ROW_ENDPOINT.test(end)
+	) {
+		return {
+			rowStart: Math.min(index(start), index(end)),
+			rowEnd: Math.max(index(start), index(end)),
+			columnStart: 0,
+			columnEnd: Infinity,
+		};
+	}
+	const first = FORMULA_COLUMN_ENDPOINT.exec(start);
+	const last = end === undefined ? first : FORMULA_COLUMN_ENDPOINT.exec(end);
+	if (!first || !last || (!first[2] && end === undefined)) return null;
+	const firstColumn = columnIndex(first[1]!.replace("$", ""));
+	const lastColumn = columnIndex(last[1]!.replace("$", ""));
+	const firstRow = first[2] ? index(first[2]) : 0;
+	const lastRow = last[2] ? index(last[2]) : Infinity;
 	return {
 		rowStart: Math.min(firstRow, lastRow),
 		rowEnd: Math.max(firstRow, lastRow),
@@ -191,7 +211,7 @@ function formulaRange(address: string) {
 /**
  * Recalculate every formula without `eval`. Formula.js supplies the Excel
  * function inventory; hooks resolve A1/range references recursively and a
- * small preprocessor maps cross-sheet references to parser variables.
+ * small preprocessor maps cross-sheet and unbounded references to parser variables.
  */
 function evaluateWorkbookPass(
 	workbook: OsWorkbook,
@@ -340,21 +360,25 @@ function evaluateWorkbookPass(
 		const expression = input
 			.slice(1)
 			.replace(
-				FORMULA_TEXT_OR_CROSS_SHEET_REFERENCE,
-				(
-					match,
-					text: string | undefined,
-					quotedName: string | undefined,
-					plainName: string | undefined,
-					address: string,
-				) => {
-					if (text !== undefined) return match;
+				FORMULA_REFERENCE,
+				(match, prefix: string | undefined, address: string | undefined) => {
+					if (
+						!address ||
+						(!prefix && FORMULA_BOUNDED_REFERENCE.test(address))
+					) {
+						return match;
+					}
 					const variable = `TEDIX_REFERENCE_${references.size}`;
+					const name = prefix?.slice(0, -1);
 					references.set(variable, {
-						sheet: sheetByName(
-							workbook,
-							quotedName?.replaceAll("''", "'") ?? plainName ?? "",
-						),
+						sheet: name
+							? sheetByName(
+									workbook,
+									name.startsWith("'")
+										? name.slice(1, -1).replaceAll("''", "'")
+										: name,
+								)
+							: sheet,
 						range: formulaRange(address),
 						single: !address.includes(":"),
 					});
