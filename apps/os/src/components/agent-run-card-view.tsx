@@ -26,9 +26,11 @@ import { ChatCard } from "@/components/workspace-chat-card";
 import { attemptCommits } from "@/components/work-attempt-commits";
 import {
 	type WorkRunAttempt,
+	isWorkRunProse,
 	WorkRunEntryRow,
 	WorkRunResult,
 	workRunEntries,
+	workRunPlainText,
 	workRunStatus,
 	WorkRunStopConfirm,
 } from "@/components/work-item-run";
@@ -423,7 +425,7 @@ export function AgentRunCardView({
 						role="caption"
 						className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]"
 					>
-						{waitReason}
+						{workRunPlainText(waitReason)}
 					</Text>
 				) : null}
 				{progress ? (
@@ -434,7 +436,10 @@ export function AgentRunCardView({
 								{absoluteTime(new Date(progress.at).toISOString())}
 							</time>
 						</Text>
-						<WorkRunResult text={progress.text} />
+						<WorkRunResult
+							text={progress.text}
+							literal={!isWorkRunProse(progress.kind)}
+						/>
 					</div>
 				) : null}
 				{activeAttempt && offered?.choices ? (

@@ -55,7 +55,7 @@ describe("AgentRunCardView", () => {
 					live: false,
 					attemptId: null,
 					usageHold: {
-						explanation: "Codex waits for its weekly allowance.",
+						explanation: "Codex waits for its **weekly allowance**.",
 						retryAt: "2026-12-29T17:49:00.000Z",
 					},
 				})}
@@ -64,6 +64,7 @@ describe("AgentRunCardView", () => {
 		);
 		expect(host.textContent).toContain("Waiting for usage allowance");
 		expect(host.textContent).toContain("Codex waits for its weekly allowance.");
+		expect(host.textContent).not.toContain("**");
 		expect(host.textContent).not.toMatch(/waiting for a computer/i);
 		unmount();
 	});

@@ -230,6 +230,49 @@ it("shows no filler rows for facts the run did not report", async () => {
 	expect(host.textContent).not.toContain("Model");
 });
 
+it("formats the answer in the run activity and keeps a plain preview of a long report", async () => {
+	const answer = "Total spent: **EUR 85**.";
+	const details = "More detail about the fictional receipts. "
+		.repeat(10)
+		.trim();
+	useRunState({
+		attempt: {
+			...baseAttempt,
+			outcome: "succeeded",
+			summary: `${answer}\n${details}`,
+		},
+		run: run({
+			live: false,
+			steps: [
+				{ seq: 0, at: START, kind: "command", text: "rg --glob '**/*.txt'" },
+				{ seq: 1, at: START, kind: "finished", text: answer },
+			],
+		}),
+	});
+	const { host } = await mount();
+
+	expect(host.querySelector(".line-clamp-3")?.textContent).toContain(
+		"Total spent: EUR 85.",
+	);
+	expect(
+		host.querySelector('[data-run-step="finished"] strong')?.textContent,
+	).toBe("EUR 85");
+	expect(
+		host.querySelector('[data-run-step="command"]')?.textContent,
+	).toContain("'**/*.txt'");
+
+	const expand = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Show full report",
+	);
+	expect(expand).toBeDefined();
+	await act(async () => expand?.click());
+	expect(host.querySelector(".line-clamp-3")).toBeNull();
+	expect(host.querySelector(".chat-markdown strong")?.textContent).toBe(
+		"EUR 85",
+	);
+	expect(host.textContent).toContain(details);
+});
+
 it("shows the latest step's exact time when its live header fact is focused", async () => {
 	useRunState({
 		run: run({

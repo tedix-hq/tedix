@@ -1,4 +1,5 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import {
 	CREDIT_STOP_MARKER,
 	isWorkCreditStop,
@@ -11,6 +12,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { memo, useEffect, useRef, useState } from "react";
+import { ChatMarkdown } from "@/components/chat-markdown";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import {
@@ -20,7 +22,6 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
-import { cn } from "@/lib/utils";
 import { osApi } from "@/lib/api";
 import { osTimeZone } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
@@ -32,6 +33,7 @@ import {
 } from "@/lib/query-options/work";
 import { absoluteTime, relativeTime, formatDateTime } from "@/lib/time";
 import { STEP_LABEL } from "@/lib/work-step-label";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 /**
  * What the task page's Run section and the chat's run card share: how a run
@@ -200,34 +202,63 @@ function workRunResultText(raw: string): string {
 /** A runner report longer than this many lines opens on demand. */
 const REPORT_PREVIEW_LINES = 3;
 
+export function workRunPlainText(text: string): string {
+	return sanitizeUntrustedText(
+		text.split(/\r?\n/).map(markdownLineToPlainText).join("\n"),
+	);
+}
+
+export function isWorkRunProse(kind: WorkAttemptStep["kind"]): boolean {
+	return (
+		kind === "message" ||
+		kind === "question" ||
+		kind === "error" ||
+		kind === "finished"
+	);
+}
+
 /**
  * The runner report: its first three lines, with the rest behind a
  * disclosure, closed by default.
  */
-export function WorkRunResult({ text }: { text: string }) {
+export function WorkRunResult({
+	text,
+	literal = false,
+}: {
+	text: string;
+	literal?: boolean;
+}) {
 	const readable = workRunResultText(text);
 	const [open, setOpen] = useState(false);
 	// Wrapped lines count too: a long single paragraph clamps the same way.
 	const long =
 		readable.split("\n").length > REPORT_PREVIEW_LINES || readable.length > 280;
+	const full = literal ? (
+		<p className="m-0 whitespace-pre-wrap wrap-anywhere">{readable}</p>
+	) : (
+		<ChatMarkdown content={readable} preserveLineBreaks />
+	);
 	return (
 		<>
 			{long ? (
-				<Collapsible open={open} onOpenChange={setOpen} className="grid gap-1">
-					<p
-						className={cn(
-							"m-0 whitespace-pre-wrap break-words",
-							!open && "line-clamp-3",
-						)}
-					>
-						{readable}
-					</p>
+				<Collapsible
+					open={open}
+					onOpenChange={setOpen}
+					className="grid min-w-0 gap-1"
+				>
+					{open ? (
+						full
+					) : (
+						<p className="m-0 line-clamp-3 whitespace-pre-wrap wrap-anywhere">
+							{literal ? readable : workRunPlainText(readable)}
+						</p>
+					)}
 					<CollapsibleTrigger className="justify-self-start">
 						{open ? "Show less" : "Show full report"}
 					</CollapsibleTrigger>
 				</Collapsible>
 			) : (
-				<p className="m-0 whitespace-pre-wrap break-words">{readable}</p>
+				full
 			)}
 			{readable !== text ? (
 				<Collapsible className="min-w-0 text-kumo-subtle">
@@ -288,6 +319,10 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 		</Text>
 	);
 	if (step) {
+		const inline =
+			step.kind === "command" ||
+			step.kind === "tool" ||
+			step.kind === "file_change";
 		const ended =
 			step.kind === "finished" && step.text.match(/^Agent run ended: (\S+)$/);
 		const text = ended
@@ -308,31 +343,26 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 						role="label"
 						tone={step.kind === "error" ? "error" : "secondary"}
 						weight="medium"
-						className={
-							step.kind === "tool" ||
-							step.kind === "command" ||
-							step.kind === "file_change"
-								? "inline mr-2"
-								: "block"
-						}
+						className={inline ? "inline mr-2" : "block"}
 					>
 						{STEP_LABEL[step.kind]}
 					</Text>
-					{step.text ? (
-						<Text
-							role={step.kind === "command" ? "control" : undefined}
-							tone={step.kind === "command" ? "mono" : "default"}
-							className={
-								step.kind === "tool" ||
-								step.kind === "command" ||
-								step.kind === "file_change"
-									? "m-0 inline break-words"
-									: "m-0 whitespace-pre-wrap break-words"
-							}
-						>
-							{text}
-						</Text>
-					) : null}
+					{step.text &&
+						(isWorkRunProse(step.kind) ? (
+							<ChatMarkdown content={text} preserveLineBreaks />
+						) : (
+							<Text
+								role={step.kind === "command" ? "control" : undefined}
+								tone={step.kind === "command" ? "mono" : "default"}
+								className={
+									inline
+										? "m-0 inline wrap-anywhere"
+										: "m-0 whitespace-pre-wrap wrap-anywhere"
+								}
+							>
+								{text}
+							</Text>
+						))}
 				</div>
 			</li>
 		);
