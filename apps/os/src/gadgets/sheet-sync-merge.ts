@@ -6,7 +6,11 @@ import {
 	mergeOutputContent,
 	type OutputMergePreference,
 } from "@tedix/api-contract/utils/output-merge";
-import { concurrentRowEntries } from "@tedix/api-contract/utils/output-merge-grid";
+import {
+	concurrentCellInputs,
+	concurrentRowEntries,
+} from "@tedix/api-contract/utils/output-merge-grid";
+import { diffOutputContent } from "@tedix/api-contract/utils/output-patch";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import { offsetFormula } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { allowsSheetInput } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -80,7 +84,12 @@ export interface SheetMerge {
 	scheduleCalculation(): void;
 	external(): void;
 	rememberSaved(before: Content | undefined, after: Content): void;
-	noticeReplaced(previous: Content, incoming: Content, agent: boolean): void;
+	noticeReplaced(
+		previous: Content,
+		incoming: Content,
+		agent: boolean,
+		saver?: string | null,
+	): void;
 	onMessage(event: MessageEvent): void;
 }
 
@@ -158,6 +167,14 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 
 	let layoutConflict: Saved | undefined;
 	let rowConflict = false;
+	let cellConflict:
+		| {
+				revision: number;
+				generation: number;
+				text: string;
+				rowChoice?: "below" | "theirs";
+		  }
+		| undefined;
 	function keepOriginalLayout() {
 		if (!layoutConflict || s.choice <= s.basis) return;
 		s.ctx.commitCell();
@@ -200,6 +217,7 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			return;
 		}
 		if (state.dirty && s.choice > s.basis) {
+			s.markSave();
 			if (layoutConflict)
 				banner(
 					germanCopy(
@@ -238,7 +256,23 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 						],
 					],
 				);
-			else
+			else if (cellConflict) {
+				const conflict = cellConflict;
+				banner(conflict.text, [
+					[
+						germanCopy("Put mine back", "Meinen Wert wiederherstellen"),
+						"mine",
+						() => void mergeLatest("mine", conflict),
+					],
+					[
+						germanCopy("Keep saved value", "Gespeicherten Wert behalten"),
+						"theirs",
+						() => void mergeLatest("theirs", conflict),
+					],
+				]);
+				if (s.pendingRevision > conflict.revision)
+					void mergeLatest(undefined, conflict);
+			} else
 				banner(
 					"Someone else changed the same cells you just edited. Choose which version to keep there; all other changes from both of you are kept.",
 					[
@@ -405,6 +439,7 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 		previous: Content,
 		incoming: Content,
 		agent: boolean,
+		saver?: string | null,
 	) {
 		if (agent || !recentSaves.size) return;
 		const now = Date.now();
@@ -451,6 +486,7 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			}),
 			name = names[0]!,
 			more = cells.length - names.length;
+		const editor = saver || "someone else";
 		clearTimeout(replacedTimer);
 		replacedTimer = setTimeout(forgetReplaced, REPLACED_MS);
 		replaced = {
@@ -459,8 +495,8 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				cells.length > 1
 					? `Someone else wrote over ${cells.length} cells you just edited: ${names.join(", ")}${more ? ` and ${more} more` : ""}.`
 					: first.theirs
-						? `${name}: someone else wrote “${short(first.theirs)}” over your ${first.input ? `“${short(first.input)}”` : "empty cell"}.`
-						: `${name}: someone else cleared your “${short(first.input)}”.`,
+						? `${name}: ${editor} wrote “${short(first.theirs)}” over your ${first.input ? `“${short(first.input)}”` : "empty cell"}.`
+						: `${name}: ${editor} cleared your “${short(first.input)}”.`,
 		};
 	}
 	/**
@@ -497,11 +533,15 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				return;
 			}
 			const before = state.draft!;
+			const saver =
+				latest.revision.revision === s.basis + 1
+					? latest.revision.savedByName
+					: undefined;
 			state.loaded = latest;
 			s.basis = latest.revision.revision;
 			adopt(content);
 			s.arrive(before, state.draft!);
-			noticeReplaced(before, content, savedByAgent(latest.revision));
+			noticeReplaced(before, content, savedByAgent(latest.revision), saver);
 			q("h1").textContent = latest.output.title;
 			s.land(before, savedByAgent(latest.revision));
 			syncGrid();
@@ -523,10 +563,14 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 	function chooseRow(prefer: "below" | "theirs") {
 		s.ctx.commitCell();
 		s.ctx.commitFormula();
-		void mergeLatest(prefer);
+		void mergeLatest(undefined, undefined, prefer);
 	}
 
-	async function mergeLatest(prefer?: OutputMergePreference | "below") {
+	async function mergeLatest(
+		prefer?: OutputMergePreference,
+		shown?: NonNullable<typeof cellConflict>,
+		rowChoice = shown?.rowChoice,
+	) {
 		if (
 			!state.loaded ||
 			!state.draft ||
@@ -571,10 +615,51 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				return true;
 			};
 			if (stale()) return;
+			if (
+				shown &&
+				(shown.revision !== latest.revision.revision ||
+					shown.generation !== version)
+			) {
+				prefer = undefined;
+				rowChoice = undefined;
+			}
 			const entries = concurrentRowEntries(base, state.draft, theirs);
-			if (entries.length && !prefer) {
+			if (entries.length && !rowChoice) {
 				layoutConflict = undefined;
 				rowConflict = true;
+				cellConflict = undefined;
+				s.choice = latest.revision.revision;
+				return;
+			}
+			const cells = concurrentCellInputs(base, state.draft, theirs);
+			const saver =
+				latest.revision.revision === s.basis + 1
+					? latest.revision.savedByName
+					: undefined;
+			if (cells.length && !prefer) {
+				const quote = (input: string) =>
+					input ? `“${input}”` : germanCopy("empty", "leer");
+				cellConflict = {
+					revision: latest.revision.revision,
+					generation: version,
+					rowChoice,
+					text: cells
+						.map((cell) => {
+							const ref = cellLabel({ row: cell.row, column: cell.column });
+							const name =
+								cell.sheetId === sheet().id ? ref : `${cell.sheetName}!${ref}`;
+							const saved = saver
+								? germanCopy(`Saved by ${saver}`, `Gespeichert von ${saver}`)
+								: germanCopy("Saved value", "Gespeicherter Wert");
+							return germanCopy(
+								`${name}: ${saved}: ${quote(cell.theirs)}. Yours: ${quote(cell.mine)}.`,
+								`${name}: ${saved}: ${quote(cell.theirs)}. Dein Wert: ${quote(cell.mine)}.`,
+							);
+						})
+						.join("\n"),
+				};
+				layoutConflict = undefined;
+				rowConflict = false;
 				s.choice = latest.revision.revision;
 				return;
 			}
@@ -593,18 +678,18 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 				}
 			}
 			const result = mergeOutputContent(base, mine, theirs, {
-				prefer:
-					prefer === "below" || entries.length ? "mine" : (prefer ?? "mine"),
+				prefer: prefer ?? "mine",
 			});
 			if (!result.ok) {
 				layoutConflict = result.rowLayoutConflict ? latest : undefined;
 				rowConflict = false;
+				cellConflict = undefined;
 				s.choice = latest.revision.revision;
 				return;
 			}
 			const content = result.content as Content;
 			const resolved =
-				prefer === "below" && entries.length
+				rowChoice === "below" && entries.length
 					? addEntriesBelow(content, entries)
 					: content;
 			if (!resolved) {
@@ -622,20 +707,21 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			s.choice = 0;
 			layoutConflict = undefined;
 			rowConflict = false;
+			cellConflict = undefined;
 			const before = state.draft;
 			state.loaded = latest;
 			s.basis = latest.revision.revision;
 			adopt(merged);
 			s.generation++;
-			if (entries.length) {
+			if (entries.length || shown) {
 				s.rebaseHistory(theirs, merged);
 				s.historyButtons();
 			} else s.arrive(before, merged);
-			noticeReplaced(base, theirs, savedByAgent(latest.revision));
+			noticeReplaced(base, theirs, savedByAgent(latest.revision), saver);
 			s.land(before, savedByAgent(latest.revision));
 			syncGrid();
 			s.showLanded();
-			if (prefer === "below") {
+			if (rowChoice === "below") {
 				const entry = entries.find(({ sheetId }) => sheetId === sheet().id);
 				if (entry) {
 					const point = {
@@ -647,8 +733,10 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 					syncChrome();
 				}
 			}
-			void s.retainDraft();
-			s.scheduleSave(0);
+			if (shown)
+				state.dirty = !!diffOutputContent(latest.revision.content, merged);
+			s.syncRetainedDraft();
+			if (state.dirty) s.scheduleSave(0);
 		} catch (error) {
 			noticesRead(asked);
 			if (state.destroyed) return;

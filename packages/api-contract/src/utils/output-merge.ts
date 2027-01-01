@@ -12,6 +12,7 @@ import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-p
 import type { Json } from "@tedix/api-contract/utils/output-merge-diff";
 import {
 	alignGrids,
+	concurrentCellInputs,
 	concurrentRowEntries,
 } from "@tedix/api-contract/utils/output-merge-grid";
 import { mergeJson } from "@tedix/api-contract/utils/output-merge-json";
@@ -98,6 +99,15 @@ export function mergeOutputContent(
 				ok: false,
 				conflicts: entries.map(
 					({ sheetId, row }) => `/workbook/sheets/${sheetId}/rows/${row}`,
+				),
+			};
+		const cells = concurrentCellInputs(base, mine, theirs);
+		if (cells.length)
+			return {
+				ok: false,
+				conflicts: cells.map(
+					({ sheetId, row, column }) =>
+						`/workbook/sheets/${sheetId}/rows/${row}/${column}/input`,
 				),
 			};
 	}

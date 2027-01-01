@@ -1,5 +1,6 @@
 import { errorMessage as thrownMessage } from "@tedix/worker-kit/error-message";
 import { errorMessage } from "@/lib/orpc-error";
+import { germanCopy } from "@/shared/os-copy-de";
 import { showEditorSaveStatus } from "./editor-save-status";
 import { createOutputSync } from "../lib/output-sync";
 import type { Content, Saved } from "./sheet-state";
@@ -88,7 +89,13 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 			active: state.available && s.canEdit && !state.busy,
 			dirty: state.dirty,
 			saving: !!s.saving,
-			error: s.saveError,
+			error:
+				s.choice > s.basis
+					? germanCopy(
+							"Choose which edit to keep.",
+							"Wähle, welche Änderung du behalten möchtest.",
+						)
+					: s.saveError,
 			unsaved: s.unsaved() || !!s.saving,
 		});
 	}

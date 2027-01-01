@@ -243,6 +243,7 @@ export async function osOutputChangesSince(
 		output: OsOutputRow;
 		current: OsOutputRevisionRow;
 		sinceRevision: number;
+		savedByName?: string | null;
 		canReadRevision: (revision: OsOutputRevisionRow) => Promise<boolean>;
 		projectContent?: (content: OsOutputContent) => void;
 	},
@@ -256,6 +257,7 @@ export async function osOutputChangesSince(
 			createdAt: current.createdAt,
 			createdByKind: current.createdByKind,
 			byAgent: current.createdByKind !== "user" || current.agentTurnId != null,
+			savedByName: input.savedByName ?? null,
 		},
 	};
 	if (input.sinceRevision >= current.revision)

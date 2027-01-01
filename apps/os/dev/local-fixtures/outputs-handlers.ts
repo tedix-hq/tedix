@@ -887,6 +887,12 @@ export const outputHandlers = {
 				revision: current.revision,
 				createdAt: current.createdAt,
 				createdByKind: current.createdByKind,
+				savedByName:
+					output.kind === "sheet" &&
+					current.revision === input.sinceRevision + 1 &&
+					current.createdById === "dev-operator"
+						? "Local operator"
+						: null,
 			},
 		};
 		if (input.sinceRevision >= current.revision)

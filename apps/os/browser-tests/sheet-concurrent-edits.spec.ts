@@ -5,8 +5,8 @@ import { startEditorTabs } from "./doc-editor-tabs";
 // Journey: two people edit the same Sheet in two tabs at once. Different
 // cells, or new rows and columns past the stored edge, are all kept where they
 // were typed, whether the server merges (A's save is held) or A's editor does
-// (A's save fails for a moment); on an existing row A's unsaved value wins
-// quietly on the same cell. New entries in the same blank row get a choice.
+// (A's save fails for a moment). Overlapping values and new entries in the
+// same blank row each get a choice.
 const cell = (value: string | number) => ({ input: String(value), value });
 const rows = Array.from({ length: 6 }, (_, row) => [
 	cell(`Item ${row + 1}`),
@@ -138,17 +138,21 @@ try {
 	await type(a, 2, 1, "300");
 	await type(a, 5, 0, "Washers");
 	await a.page.waitForTimeout(1_500);
-	await type(b, 2, 1, "333");
 	await type(b, 5, 1, "66");
-	// A's unsaved value is the later one: it wins quietly, nobody is asked.
-	await shows(a, 2, 1, "300");
-	assert.equal(await question(a).count(), 0, "A was not asked");
+	await type(b, 2, 1, "333");
+	const putBack = a.frame.getByRole("button", { name: "Put mine back" });
+	await putBack.waitFor();
+	assert.match(await a.frame.locator("#updates").innerText(), /“333”.*“300”/);
 	held.release();
-	expected[2]![1] = "300";
+	await a.frame.getByRole("button", { name: "Keep saved value" }).click();
+	expected[2]![1] = "333";
 	expected[5] = ["Washers", "66"];
-	await settle(expected, "A's value won the shared cell; the rest is kept");
+	await settle(
+		expected,
+		"B's value stayed in the shared cell; the rest is kept",
+	);
 	await shows(a, 5, 1, "66");
-	await shows(b, 2, 1, "300");
+	await shows(b, 2, 1, "333");
 	await shows(b, 5, 0, "Washers");
 	await a.page.unroute("**/api/rpc/osWorkspaces/outputs/patch");
 
@@ -202,10 +206,132 @@ try {
 		await a.page.unroute("**/api/rpc/osWorkspaces/outputs/patch");
 	}
 	console.log(
-		"Sheet concurrent edits passed: server merge, editor merge, new rows and columns, and the writer's value kept on the same cell",
+		"Sheet concurrent edits passed: server merge, editor merge, new rows and columns, and recovery of the overlapping value",
 	);
 } finally {
 	await tabs.stop();
+}
+
+for (const width of [1440, 375]) {
+	const phone = width === 375;
+	const tabs = await startEditorTabs({
+		kind: "sheet",
+		desktopWidth: width,
+		phone: phone ? { width, height: 844 } : undefined,
+		ready: "#formula:enabled",
+		content: {
+			kind: "sheet",
+			columns: ["Item", "Quantity"],
+			rows: [
+				["Nuts", 5],
+				["Bolts", 10],
+				["Washers", 8],
+			],
+		},
+	});
+	try {
+		const a = await tabs.open();
+		const b = await tabs.open();
+		const cell = (tab: typeof a, row: number, column: number) =>
+			tab.frame.locator(`td[data-row="${row}"][data-column="${column}"]`);
+		const activate = (target: ReturnType<typeof cell>) =>
+			phone ? target.tap() : target.click();
+		const edit = async (tab: typeof a, row: number) => {
+			const target = cell(tab, row, 1);
+			if (phone) {
+				await target.tap();
+				return tab.frame.getByRole("textbox", { name: "Formula bar" });
+			}
+			await target.dblclick();
+			return target.locator(".cell-edit");
+		};
+		const mine = a.frame.getByRole("button", { name: "Put mine back" });
+		const saved = a.frame.getByRole("button", { name: "Keep saved value" });
+		const name = a.frame.locator("#updates");
+		for (const filtered of [false, true]) {
+			if (filtered) {
+				await activate(a.frame.getByRole("button", { name: "More actions" }));
+				await activate(
+					a.frame.getByRole("menuitem", { name: "Filter rows just for me…" }),
+				);
+				await a.frame
+					.getByRole("searchbox", { name: "Filter rows just for me" })
+					.fill("Bolts");
+				await activate(a.frame.getByRole("button", { name: "Done" }));
+				await cell(a, 0, 0).waitFor({ state: "hidden" });
+				await cell(b, 0, 0).waitFor();
+			}
+			const myValue = filtered ? 22 : 21;
+			const peerValue = filtered ? 33 : 32;
+			const peerOther = filtered ? 6 : 7;
+			const editor = await edit(a, 1);
+			await editor.fill(String(myValue));
+
+			// B changes a second cell in the same save, so recovery has
+			// something concrete to preserve besides the rest of the sheet.
+			const firstSaved = tabs.waitForSave(b.page, (content) => {
+				const { rows } = content as { rows: unknown[][] };
+				return rows[0]?.[1] === peerOther && rows[1]?.[1] === peerValue;
+			});
+			const target = cell(b, 0, 1);
+			await activate(target);
+			await target.evaluate((element, values) => {
+				const clipboardData = new DataTransfer();
+				clipboardData.setData("text/plain", values);
+				element.dispatchEvent(
+					new ClipboardEvent("paste", { bubbles: true, clipboardData }),
+				);
+			}, `${peerOther}\n${peerValue}`);
+			await firstSaved;
+			assert.equal(await editor.inputValue(), String(myValue));
+			await editor.press("Enter");
+			await mine.waitFor();
+			await saved.waitFor();
+			assert.match(
+				await name.innerText(),
+				new RegExp(
+					`B2: Saved by Local operator: “${peerValue}”. Yours: “${myValue}”`,
+				),
+			);
+			assert.deepEqual((await tabs.saved()).content.rows, [
+				["Nuts", peerOther],
+				["Bolts", peerValue],
+				["Washers", 8],
+			]);
+			if (phone) {
+				for (const button of [mine, saved]) {
+					const box = await button.boundingBox();
+					assert(
+						box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width,
+					);
+				}
+			}
+			if (process.env.SHEET_CONFLICT_EVIDENCE_DIR) {
+				await a.page.screenshot({
+					path: `${process.env.SHEET_CONFLICT_EVIDENCE_DIR}/sheet-conflict-${width}-${filtered ? "filtered" : "all"}.png`,
+				});
+			}
+			const recovered = tabs.waitForSave(
+				a.page,
+				(content) =>
+					(content as { rows: unknown[][] }).rows[1]?.[1] === myValue,
+			);
+			await activate(mine);
+			await recovered;
+			await cell(b, 1, 1).getByText(String(myValue), { exact: true }).waitFor();
+			await mine.waitFor({ state: "hidden" });
+			assert.deepEqual((await tabs.saved()).content.rows, [
+				["Nuts", peerOther],
+				["Bolts", myValue],
+				["Washers", 8],
+			]);
+			console.log(
+				`${width}px ${filtered ? "with a personal filter" : "without a filter"}: both values and author shown; put mine back; other cells preserved`,
+			);
+		}
+	} finally {
+		await tabs.stop();
+	}
 }
 
 for (const width of [1440, 375]) {

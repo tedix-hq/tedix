@@ -28,6 +28,7 @@ import { readFullOutputRevision } from "../../services/workspace-output-revision
 import { readOutputAsset } from "../../services/os-output-assets";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { saveSheetCellPatch } from "../../services/os-sheet-cell-patch";
+import { authorNames } from "../../services/author-names";
 import {
 	osOutputChangesSince,
 	saveOsOutputPatch,
@@ -153,14 +154,29 @@ export const outputsChanges = readOs.outputs.changes.handler(
 			input.outputId,
 			"comment",
 		);
+		const current = await requireCurrentOutputRevision(
+			context,
+			output,
+			undefined,
+			output.kind !== "sheet",
+		);
+		const authorType = current.createdByKind;
+		const savedByName =
+			output.kind === "sheet" &&
+			input.sinceRevision + 1 === current.revision &&
+			(authorType === "user" ||
+				authorType === "tedi" ||
+				authorType === "external_agent")
+				? (
+						await authorNames(context, output.organizationId, [
+							{ authorType, authorId: current.createdById },
+						])
+					).get(current.createdById)
+				: undefined;
 		return osOutputChangesSince(queryDb(context), {
 			output,
-			current: await requireCurrentOutputRevision(
-				context,
-				output,
-				undefined,
-				output.kind !== "sheet",
-			),
+			current,
+			savedByName,
 			sinceRevision: input.sinceRevision,
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
 		});

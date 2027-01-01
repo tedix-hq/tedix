@@ -6,7 +6,7 @@ import type { MyFilterRows } from "../lib/sheet-my-filter";
 export type Content = Extract<OsOutputContent, { kind: "sheet" }>;
 export type Saved = {
 	output: { id: string; title: string; workspaceId: string; kind: string };
-	revision: { revision: number; content: Content };
+	revision: { revision: number; content: Content; savedByName?: string | null };
 };
 
 export interface SheetState {

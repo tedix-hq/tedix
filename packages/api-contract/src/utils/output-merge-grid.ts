@@ -5,6 +5,53 @@ import { same } from "@tedix/api-contract/utils/output-merge-diff";
 type Row = OsWorkbook["sheets"][number]["rows"][number];
 type Grid = OsWorkbook["sheets"][number];
 
+/** Different inputs entered at the same position of a populated row. */
+export function concurrentCellInputs(
+	base: OsOutputContent,
+	mine: OsOutputContent,
+	theirs: OsOutputContent,
+) {
+	if (base.kind !== "sheet" || mine.kind !== "sheet" || theirs.kind !== "sheet")
+		return [];
+	const cells: {
+		sheetId: string;
+		sheetName: string;
+		row: number;
+		column: number;
+		mine: string;
+		theirs: string;
+	}[] = [];
+	for (const sheet of base.workbook?.sheets ?? []) {
+		const left = mine.workbook?.sheets.find(({ id }) => id === sheet.id);
+		const right = theirs.workbook?.sheets.find(({ id }) => id === sheet.id);
+		const sameLayout = (side: Grid | undefined): side is Grid =>
+			!!side &&
+			!side.pivot &&
+			side.rowLayoutId === sheet.rowLayoutId &&
+			side.rows.length >= sheet.rows.length &&
+			sheet.columns.every(({ id }, index) => side.columns[index]?.id === id);
+		if (sheet.pivot || !sameLayout(left) || !sameLayout(right)) continue;
+		for (const [row, line] of sheet.rows.entries()) {
+			if (!line.some((cell) => cell?.input)) continue;
+			for (const [column, original] of line.entries()) {
+				const before = original?.input ?? "";
+				const local = left.rows[row]?.[column]?.input ?? "";
+				const saved = right.rows[row]?.[column]?.input ?? "";
+				if (local !== before && saved !== before && local !== saved)
+					cells.push({
+						sheetId: sheet.id,
+						sheetName: right.name,
+						row,
+						column,
+						mine: local,
+						theirs: saved,
+					});
+			}
+		}
+	}
+	return cells;
+}
+
 /** Two edits started filling the same row while it still had no inputs. */
 export function concurrentRowEntries(
 	base: OsOutputContent,

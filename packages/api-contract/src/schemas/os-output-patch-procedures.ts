@@ -121,6 +121,13 @@ export const outputChangesResult = z.object({
 		createdByKind: OsCreatedByKindSchema.optional().describe(
 			"Who saved the current revision: a person (user) or an agent (tedi, external_agent, service). An open editor uses it to offer undo for an agent's change",
 		),
+		savedByName: z
+			.string()
+			.nullable()
+			.optional()
+			.describe(
+				"The saver’s name when this change describes a single sheet revision and the viewer may see the name.",
+			),
 		byAgent: z
 			.boolean()
 			.optional()
