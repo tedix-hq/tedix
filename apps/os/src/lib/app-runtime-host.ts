@@ -11,6 +11,7 @@ import { liveOutput } from "./app-runtime-live-output";
 import { handleDraftCall } from "./app-runtime-output-drafts";
 import { handleCoverageHandoff } from "./app-runtime-coverage";
 import { handleRecommendationReview } from "./app-runtime-recommendation";
+import { handleDocumentTasks } from "./app-runtime-document-tasks";
 import { workspaceDocumentLook } from "./app-runtime-doc-look";
 import { readAppRuntimeFont } from "./app-runtime-font";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -150,6 +151,8 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["work.coverageHandoff.send", handleCoverageHandoff],
 	["work.recommendationReview.options", handleRecommendationReview],
 	["work.recommendationReview.send", handleRecommendationReview],
+	["work.documentTasks.list", handleDocumentTasks],
+	["work.documentTasks.create", handleDocumentTasks],
 	[
 		"members.activePeople",
 		async ({ context, readActivePeople }) => {

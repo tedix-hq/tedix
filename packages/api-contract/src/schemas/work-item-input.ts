@@ -110,6 +110,15 @@ export const CreateWorkItemInputSchema = z
 			.describe(
 				"Attach a readable Tedix document as the source of a new standalone task.",
 			),
+		sourceDocumentTaskKey: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"Create or reuse one task across callers for this workspace, sourceDocumentId and key. Requires workspaceId and sourceDocumentId. A contract notice uses contract-notice:YYYY-MM-DD.",
+			),
 		workKind: WorkItemKindSchema.default("other"),
 		riskLevel: WorkItemRiskLevelSchema.default("medium"),
 		reviewPolicy: WorkItemReviewPolicySchema.optional().describe(

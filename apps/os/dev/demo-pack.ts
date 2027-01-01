@@ -152,6 +152,7 @@ export const demoWorkOutcomesId = uid(49, 42);
 export const demoHolidayHandoffId = uid(49, 43);
 export const demoContractRemindersId = uid(49, 44);
 export const demoContractRegisterId = uid(64, 44);
+export const demoNoticeContractId = uid(64, 45);
 export const demoRevenueSheetId = uid(64, 21);
 export const demoRevenueRevisionId = uid(65, 21);
 
@@ -1811,9 +1812,38 @@ export function applyDemoPack(
 		manifest: holidayHandoffManifest,
 	});
 	const registerRevisionId = uid(65, 44);
+	const noticeDate = new Date(nowMs + 20 * DAY_MS).toISOString().slice(0, 10);
+	list(state, "outputs").push({
+		...outputTemplate,
+		id: demoNoticeContractId,
+		workspaceId: workspaces[0]!.id,
+		title: "Sample print service agreement",
+		kind: "document",
+		currentRevisionId: uid(65, 45),
+	});
+	list(state, "outputRevisions").push({
+		...revisionTemplate,
+		id: uid(65, 45),
+		outputId: demoNoticeContractId,
+		content: canonicalizeOutputContent({
+			kind: "document",
+			blocks: [
+				{
+					type: "paragraph",
+					text: "Fictional agreement for office printing services.",
+				},
+			],
+		}),
+	});
 	const register = canonicalizeOutputContent({
 		kind: "sheet",
-		columns: ["Contract", "Notice date", "Recipient ID", "Muted"],
+		columns: [
+			"Contract",
+			"Notice date",
+			"Recipient ID",
+			"Muted",
+			"Contract document",
+		],
 		rows: [
 			["Sample equipment lease", "2020-10-31", "demo-former-teammate", "Yes"],
 			["Sample support agreement", "2099-03-31", "demo-alex", "No"],
@@ -1824,6 +1854,13 @@ export function applyDemoPack(
 			["Sample day 60", "2028-03-01", "demo-alex", "No"],
 			["Sample yesterday", "2027-12-31", "demo-alex", "No"],
 			["Sample day 61", "2028-03-02", "demo-alex", "No"],
+			[
+				"Sample print service agreement",
+				noticeDate,
+				"demo-alex",
+				"No",
+				`/outputs/${demoNoticeContractId}`,
+			],
 		],
 	});
 	if (register.kind === "sheet")

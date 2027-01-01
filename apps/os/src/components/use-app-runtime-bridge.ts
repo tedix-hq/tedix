@@ -7,7 +7,7 @@ import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { handleAppRuntimeCall } from "@/lib/app-runtime-host";
 import type { AppRuntimeHostDeps } from "@/lib/app-runtime-host-types";
 import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
-import { osQueryKeys } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { outputLiveChannel } from "@/lib/output-live-channel";
 import { readOutputPlace } from "@/lib/output-places";
 import { SavedOutputDecisionSourceSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
@@ -182,6 +182,51 @@ export function useAppRuntimeBridge({
 										if (!pagination.hasMore) return activeMemberOptions(people);
 										offset += pagination.limit;
 									}
+								},
+					documentTasks:
+						fileOnly || appRevisionId
+							? undefined
+							: {
+									list: async (sourceDocumentId) => {
+										const tasks = [];
+										let offset = 0;
+										while (true) {
+											const { data, pagination } = await osApi.workItems.list({
+												workspaceId,
+												sourceDocumentId,
+												offset,
+												limit: 100,
+											});
+											for (const { id, title, metadata } of data) {
+												const key = metadata?.sourceDocumentTaskKey;
+												if (typeof key === "string")
+													tasks.push({
+														key,
+														title,
+														url: new URL(
+															`/work/items/${id}`,
+															window.location.origin,
+														).href,
+													});
+											}
+											if (!pagination.hasMore) break;
+											offset += data.length;
+										}
+										return {
+											sourceUrl: new URL(
+												`/outputs/${sourceDocumentId}`,
+												window.location.origin,
+											).href,
+											tasks,
+										};
+									},
+									create: async (input) => {
+										const item = await osApi.workItems.create(input);
+										void queryClient.invalidateQueries({
+											queryKey: osQuery.workItems.list.key(),
+										});
+										return { id: item.id };
+									},
 								},
 					coverageHandoff:
 						fileOnly || appRevisionId

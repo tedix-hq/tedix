@@ -11,6 +11,7 @@ import type { PresentationAppearance } from "@tedix/api-contract/utils/presentat
 import type { OsOutputContentPatch } from "@tedix/api-contract/schemas/os-output-patch";
 import type { OsPresentationDeck } from "@tedix/api-contract/schemas/os-output-presentation";
 import type { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
+import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { output } from "zod";
 
 export interface AppRuntimeContext {
@@ -128,6 +129,15 @@ export interface AppRuntimeHostDeps {
 	}) => Promise<unknown>;
 	callServer?: (method: string, args: JsonValue[]) => Promise<JsonValue>;
 	readActivePeople?: () => Promise<{ value: string; label: string }[]>;
+	documentTasks?: {
+		list: (sourceDocumentId: string) => Promise<{
+			sourceUrl: string;
+			tasks: { key: string; title: string; url: string }[];
+		}>;
+		create: (
+			input: Partial<CreateWorkItemInput> & { title: string },
+		) => Promise<{ id: string }>;
+	};
 	readReplyLink?: () => Promise<string | null>;
 	coverageHandoff?: {
 		options: () => Promise<unknown>;

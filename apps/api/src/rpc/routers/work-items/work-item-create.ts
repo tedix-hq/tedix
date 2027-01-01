@@ -44,6 +44,7 @@ import {
 	ownerHeldRiskLevel,
 } from "./owner-lane-policy";
 import { keyedRowId } from "../../keyed-create";
+import { seededUuid } from "./proposal-start-helpers";
 import { authOs } from "./work-authorization";
 import {
 	rethrowWorkControlError,
@@ -66,10 +67,44 @@ export const createProcedure = authOs.create.handler(
 	async ({ input: { idempotencyKey, ...request }, context }) => {
 		let input = request;
 		const orgId = requireOrgId(context);
+		const { sourceDocumentTaskKey, workspaceId } = input;
+		if (
+			sourceDocumentTaskKey &&
+			(!input.sourceDocumentId || !workspaceId || idempotencyKey)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A shared document task key requires a source document and workspace, and replaces the caller's idempotency key",
+			);
+		let sourceDocumentId: string | undefined;
+		const readSourceDocument = async (outputId: string) => {
+			const { outputsGet } = await import("../os-output-reads");
+			const { output } = await call(outputsGet, { outputId }, { context });
+			if (output.kind !== "document")
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"The source must be a document",
+				);
+			return output.id;
+		};
+		if (sourceDocumentTaskKey && workspaceId && input.sourceDocumentId) {
+			await requireTaskWorkspace(context, orgId, workspaceId);
+			sourceDocumentId = await readSourceDocument(input.sourceDocumentId);
+		}
 		// A keyed create names its row, so a repeated send finds the first one.
-		const keyedId = idempotencyKey
-			? await keyedRowId(context, "work-item", orgId, idempotencyKey)
-			: undefined;
+		const keyedId = sourceDocumentTaskKey
+			? await seededUuid(
+					JSON.stringify([
+						"document-task",
+						orgId,
+						workspaceId,
+						sourceDocumentId,
+						sourceDocumentTaskKey,
+					]),
+				)
+			: idempotencyKey
+				? await keyedRowId(context, "work-item", orgId, idempotencyKey)
+				: undefined;
 		const savedForKey = async () => {
 			if (!keyedId || !(await getWorkItemById(context.db, keyedId, orgId)))
 				return null;
@@ -95,7 +130,6 @@ export const createProcedure = authOs.create.handler(
 				ErrorCodes.BAD_REQUEST,
 				"A source document can be attached when creating a standalone task",
 			);
-		const workspaceId = input.workspaceId;
 		if (workspaceId) {
 			if (
 				input.projectId ||
@@ -108,7 +142,8 @@ export const createProcedure = authOs.create.handler(
 					ErrorCodes.BAD_REQUEST,
 					"Workspace tasks must be standalone",
 				);
-			await requireTaskWorkspace(context, orgId, workspaceId);
+			if (!sourceDocumentTaskKey)
+				await requireTaskWorkspace(context, orgId, workspaceId);
 		}
 		input = await prepareFactoryCycle(context.db, orgId, input);
 		if (input.factoryCard) {
@@ -190,6 +225,9 @@ export const createProcedure = authOs.create.handler(
 			delete metadata.repeatsSetBy;
 			delete metadata.repeatSeries;
 			delete metadata.repeatsPaused;
+			delete metadata.sourceDocumentTaskKey;
+			if (sourceDocumentTaskKey)
+				metadata.sourceDocumentTaskKey = sourceDocumentTaskKey;
 			if (laneExecution) {
 				const {
 					delegationDepth: _depth,
@@ -303,21 +341,8 @@ export const createProcedure = authOs.create.handler(
 				input.approvalReviewerId ? "user" : undefined,
 				input.approvalReviewerId,
 			);
-			let sourceDocumentId: string | undefined;
-			if (input.sourceDocumentId) {
-				const { outputsGet } = await import("../os-output-reads");
-				const { output } = await call(
-					outputsGet,
-					{ outputId: input.sourceDocumentId },
-					{ context },
-				);
-				if (output.kind !== "document")
-					throw createError(
-						ErrorCodes.BAD_REQUEST,
-						"The source must be a document",
-					);
-				sourceDocumentId = output.id;
-			}
+			if (!sourceDocumentId && input.sourceDocumentId)
+				sourceDocumentId = await readSourceDocument(input.sourceDocumentId);
 			const id = keyedId ?? crypto.randomUUID();
 			return await createWorkItem(context.db, {
 				id,

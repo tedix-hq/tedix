@@ -117,6 +117,87 @@ describe("workspaces", () => {
 		).toMatchObject({ data: [], pagination: { total: 0 } });
 	});
 
+	it("reuses a source-document task across teammates and keeps earlier terms", async () => {
+		const organizationId = crypto.randomUUID();
+		await c.env.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Contract tasks', 'contract-tasks')",
+			[organizationId],
+		);
+		await c.env.engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('contract-a', $1, 'user-1', 'one@example.test', 'owner', 'active'), ('contract-b', $1, 'user-2', 'two@example.test', 'owner', 'active')",
+			[organizationId],
+		);
+		const owner = (sub: string) =>
+			userContext({ env: c.env, organizationId, sub, userRole: "owner" });
+		const connect = (context: ReturnType<typeof owner>) =>
+			createRouterClient(workItemsContractRouter, {
+				context,
+				interceptors: [workspaceTestRequest],
+			});
+		const context = owner("user-1");
+		const files = workspaceClient({ context });
+		const { workspace } = await files.workspaces.create({
+			name: "Contract register",
+		});
+		const { workspace: privateFiles } = await files.workspaces.create({
+			name: "Contracts archive",
+			visibility: "private",
+		});
+		const { output } = await files.outputs.create({
+			workspaceId: workspace.id,
+			kind: "document",
+			title: "Fictional printing agreement",
+		});
+		const { output: privateOutput } = await files.outputs.create({
+			workspaceId: privateFiles.id,
+			kind: "document",
+			title: "Fictional private agreement",
+		});
+		const first = connect(context);
+		const second = connect(owner("user-2"));
+		const input = {
+			workspaceId: workspace.id,
+			sourceDocumentId: output.id,
+			sourceDocumentTaskKey: "contract-notice:2031-06-12",
+			title: "Review printing agreement",
+			dueDate: "2031-04-12",
+			accountableOwnerType: "user" as const,
+			accountableOwnerId: "user-2",
+		};
+		const [task, retry] = await Promise.all([
+			first.create(input),
+			second.create(input),
+		]);
+		expect(retry.id).toBe(task.id);
+		expect(task).toMatchObject({
+			disposition: "proposed",
+			accountableOwnerId: input.accountableOwnerId,
+			dueDate: input.dueDate,
+		});
+		expect(
+			(await first.listWorkItemSources({ workItemId: task.id })).data,
+		).toMatchObject([
+			{ externalUrl: `/outputs/${output.id}`, kind: "document" },
+		]);
+		const renewal = await second.create({
+			...input,
+			sourceDocumentTaskKey: "contract-notice:2032-06-12",
+			dueDate: "2032-04-12",
+		});
+		const { data } = await first.list({
+			workspaceId: workspace.id,
+			sourceDocumentId: output.id,
+		});
+		expect(new Set(data.map(({ id }) => id))).toEqual(
+			new Set([task.id, renewal.id]),
+		);
+		const privateInput = { ...input, sourceDocumentId: privateOutput.id };
+		await first.create(privateInput);
+		await expect(second.create(privateInput)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	});
+
 	it("drafts a meeting agenda with each current accepted action once", async () => {
 		const organizationId = crypto.randomUUID();
 		await c.env.engine.query(

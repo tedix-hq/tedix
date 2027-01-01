@@ -1,10 +1,12 @@
 import { ui } from "tedix:ui";
 import {
 	calculateNotice,
+	noticeTaskPrefix,
 	noticeWindowEnd,
 	reassign,
 	registerRows,
 	renew,
+	upcomingReviewDueDate,
 } from "./reminder.ts";
 
 const { el } = ui;
@@ -38,6 +40,9 @@ document.head.append(
 	.reminder-card summary { cursor: pointer; align-content: center; min-height: 44px; }
 	.reminder-card[hidden] { display: none; }
 	.reminder-card ul { margin: 0; padding-inline-start: 1.25rem; }
+	.reminder-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+	.reminder-review { display: grid; gap: .5rem; padding-block: .5rem; border-block: 1px solid var(--tedix-border, GrayText); }
+	.reminder-review[hidden], .reminders button[hidden] { display: none; }
 	.reminders button { min-height: 44px; justify-self: start; }
 `,
 	}),
@@ -66,11 +71,19 @@ function detail(label, text, translate = true) {
 	);
 }
 
-async function saveChanges(revision, change, message) {
-	reload.disabled = true;
+function lockControls() {
 	const controls = [...rows.querySelectorAll("input, select, button")];
 	const previous = controls.map((control) => control.disabled);
 	for (const control of controls) control.disabled = true;
+	return () =>
+		controls.forEach((control, index) => {
+			control.disabled = previous[index];
+		});
+}
+
+async function saveChanges(revision, change, message) {
+	reload.disabled = true;
+	const unlock = lockControls();
 	try {
 		const content = await change();
 		if (!content) return;
@@ -87,9 +100,7 @@ async function saveChanges(revision, change, message) {
 			error.code === "revision_conflict" ? copy.stale : copy.saveError;
 	} finally {
 		reload.disabled = false;
-		controls.forEach((control, index) => {
-			control.disabled = previous[index];
-		});
+		unlock();
 	}
 }
 
@@ -153,8 +164,7 @@ function renewalEditor(record, data, revision) {
 	return el("details", {}, el("summary", { text: copy.editTerms }), form);
 }
 
-function showUpcoming(records, today) {
-	const end = noticeWindowEnd(today);
+function showUpcoming(records, today, end) {
 	const due = records
 		.filter(
 			({ notice, reminder }) => reminder && notice >= today && notice <= end,
@@ -179,7 +189,128 @@ function showUpcoming(records, today) {
 	upcoming.hidden = false;
 }
 
-function card(record, people, data, revision, today) {
+function taskSection(record, person, revision, today, end, history) {
+	const due = upcomingReviewDueDate(record.notice, record.reminder, today, end);
+	const { sourceDocumentId } = record;
+	const section = el("div", { class: "reminder-form" });
+	if (!sourceDocumentId) {
+		if (due && canEdit) section.append(el("p", { text: copy.sourceMissing }));
+		return section;
+	}
+	const linkButton = (label, url) =>
+		ui.button(
+			label,
+			() => {
+				void tedix.call("app.openLink", { url }).catch(() => {
+					status.textContent = copy.historyError;
+				});
+			},
+			{ variant: "quiet" },
+		);
+	if (!history) {
+		section.append(el("p", { text: copy.historyError }));
+		return section;
+	}
+	const key = noticeTaskPrefix + record.notice;
+	const tasks = history.tasks.filter(({ key }) =>
+		key.startsWith(noticeTaskPrefix),
+	);
+	const saved = tasks.find((task) => task.key === key);
+	const earlier = tasks.filter((task) => task !== saved);
+	const openSource = linkButton(copy.openSource, history.sourceUrl);
+	section.append(openSource);
+	if (saved) section.append(linkButton(copy.openTask, saved.url));
+	if (earlier.length)
+		section.append(
+			el(
+				"details",
+				{},
+				el("summary", { text: copy.history }),
+				el(
+					"ul",
+					{},
+					...earlier.map((task) =>
+						el(
+							"li",
+							{},
+							linkButton(task.key.slice(noticeTaskPrefix.length), task.url),
+						),
+					),
+				),
+			),
+		);
+	if (saved || !due || !canEdit) return section;
+	if (!person) {
+		section.append(el("p", { text: copy.taskOwnerMissing }));
+		return section;
+	}
+	const title = `${copy.taskTitle}: ${record.contract}`.slice(0, 500);
+	const review = ui.button(
+		copy.review,
+		() => {
+			review.hidden = true;
+			openSource.hidden = true;
+			panel.hidden = false;
+			confirm.focus();
+		},
+		{ variant: "quiet" },
+	);
+	const cancel = ui.button(
+		copy.cancel,
+		() => {
+			panel.hidden = true;
+			review.hidden = false;
+			openSource.hidden = false;
+			review.focus();
+		},
+		{ variant: "quiet" },
+	);
+	const confirm = ui.button(
+		copy.createTask,
+		async () => {
+			reload.disabled = true;
+			const unlock = lockControls();
+			try {
+				await tedix.call("work.documentTasks.create", {
+					slot,
+					revisionId: revision.id,
+					sourceDocumentId,
+					sourceDocumentTaskKey: key,
+					title,
+					description: `${copy.taskDetails}\n\n${copy.notice}: ${record.notice}`,
+					accountableOwnerId: person.value,
+					dueDate: due,
+				});
+				await load(copy.taskSaved);
+			} catch (error) {
+				status.textContent =
+					error.code === "revision_conflict" ? copy.taskStale : copy.taskError;
+			} finally {
+				unlock();
+				reload.disabled = false;
+				reload.focus();
+			}
+		},
+		{ variant: "primary" },
+	);
+	const panel = el(
+		"div",
+		{ class: "reminder-review", attrs: { hidden: true } },
+		el("p", { text: title }),
+		el(
+			"dl",
+			{},
+			detail(copy.recipient, person.label, false),
+			detail(copy.reviewDue, due, false),
+		),
+		linkButton(copy.openSource, history.sourceUrl),
+		el("div", { class: "reminder-actions" }, confirm, cancel),
+	);
+	section.append(review, panel);
+	return section;
+}
+
+function card(record, people, data, revision, today, tasks) {
 	const { contract, notice, reminder, recipient, muteState, rowIndex } = record;
 	const person = people?.find(({ value }) => value === recipient);
 	const timing = !reminder
@@ -214,6 +345,7 @@ function card(record, people, data, revision, today) {
 			detail(copy.delivery, copy[muteState]),
 		),
 		timing ? ui.tag(timing, "warning") : null,
+		tasks,
 	);
 	if (canEdit) article.append(renewalEditor(record, data, revision));
 	if (!canEdit || !people?.some(({ value }) => value !== recipient))
@@ -268,10 +400,43 @@ async function load(message) {
 			return;
 		}
 		const today = new Date().toISOString().slice(0, 10);
-		showUpcoming(data.rows, today);
+		const end = noticeWindowEnd(today);
+		showUpcoming(data.rows, today, end);
+		const sections = data.rows.map(() => el("div", {}));
 		rows.replaceChildren(
-			...data.rows.map((row) => card(row, people, data, revision, today)),
+			...data.rows.map((row, index) =>
+				card(row, people, data, revision, today, sections[index]),
+			),
 		);
+		const unlock = lockControls();
+		const sources = [
+			...new Set(data.rows.map((row) => row.sourceDocumentId).filter(Boolean)),
+		];
+		const histories = new Map();
+		for (let offset = 0; offset < sources.length; offset += 8) {
+			await Promise.all(
+				sources.slice(offset, offset + 8).map(async (sourceDocumentId) => {
+					const history = await tedix
+						.call("work.documentTasks.list", { sourceDocumentId })
+						.catch(() => null);
+					histories.set(sourceDocumentId, history);
+				}),
+			);
+		}
+		data.rows.forEach((row, index) => {
+			const person = people?.find(({ value }) => value === row.recipient);
+			sections[index].replaceWith(
+				taskSection(
+					row,
+					person,
+					revision,
+					today,
+					end,
+					histories.get(row.sourceDocumentId),
+				),
+			);
+		});
+		unlock();
 		status.textContent =
 			typeof message === "string"
 				? message

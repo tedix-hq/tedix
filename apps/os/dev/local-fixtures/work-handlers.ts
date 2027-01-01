@@ -26,7 +26,7 @@ import type { AttentionLayout } from "@tedix/api-contract/schemas/attention-layo
 import { sampleLearningModel } from "../demo-pack";
 import { decisionGraphFixture } from "../decision-graph-fixture";
 import { fid, ORG_ID, RpcError, T0, T5, TEDI_MILES, TEDI_NOVA } from "./core";
-import { paginate, type Pagination } from "./lookups";
+import { findOutput, paginate, type Pagination } from "./lookups";
 import {
 	LOCAL_KNOCKS,
 	LOCAL_LESSONS,
@@ -103,6 +103,7 @@ const LOCAL_EXECUTORS = new Map<string, { type: string; id: string }>();
 const LOCAL_PROJECT_MOVES = new Map<string, string>();
 const LOCAL_TASK_ARCHIVES = new Map<string, string>();
 const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
+const LOCAL_TASK_DOCUMENTS = new Map<string, string>();
 const taskComments = new Map<string, Map<string, WorkItemComment>>();
 const localDueDate = z.union([z.iso.date(), z.iso.datetime()]);
 
@@ -112,6 +113,7 @@ const workspaceTaskIntentPrefix = (workspaceId: string) =>
 export function resetLocalWorkItems(): void {
 	resetWorkItems();
 	LOCAL_TASK_SENDS.clear();
+	LOCAL_TASK_DOCUMENTS.clear();
 	LOCAL_TASK_ARCHIVES.clear();
 	taskComments.clear();
 }
@@ -196,9 +198,16 @@ export function createLocalTask(
 			"Enter a task title of 1 to 500 characters",
 		);
 	}
-	const key = task.idempotencyKey
-		? JSON.stringify([viewerId, task.idempotencyKey])
+	const source = task.sourceDocumentId
+		? findOutput(task.sourceDocumentId)
 		: undefined;
+	if (source && source.kind !== "document")
+		throw new RpcError("BAD_REQUEST", "The source must be a document");
+	const key = task.sourceDocumentTaskKey
+		? JSON.stringify([task.workspaceId, source?.id, task.sourceDocumentTaskKey])
+		: task.idempotencyKey
+			? JSON.stringify([viewerId, task.idempotencyKey])
+			: undefined;
 	const saved = key && LOCAL_TASK_SENDS.get(key);
 	if (saved) return saved;
 	if (
@@ -239,10 +248,13 @@ export function createLocalTask(
 			: (task.sourceIntentId ?? null),
 		metadata: task.repeats
 			? { repeats: task.repeats, repeatsSetBy: viewerId }
-			: null,
+			: task.sourceDocumentTaskKey
+				? { sourceDocumentTaskKey: task.sourceDocumentTaskKey }
+				: null,
 	};
 	WORK_ITEMS.unshift(item);
 	if (key) LOCAL_TASK_SENDS.set(key, item);
+	if (source) LOCAL_TASK_DOCUMENTS.set(id, source.id);
 	return item;
 }
 
@@ -733,6 +745,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					workKind?: string;
 					projectId?: string;
 					workspaceId?: string;
+					sourceDocumentId?: string;
 					idPrefix?: string;
 					parentWorkItemId?: string;
 					titleContains?: string;
@@ -789,6 +802,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 							row.projectId === input.projectId) &&
 						(input?.workspaceId === undefined ||
 							row.workspaceId === input.workspaceId) &&
+						(input?.sourceDocumentId === undefined ||
+							LOCAL_TASK_DOCUMENTS.get(row.id) === input.sourceDocumentId) &&
 						(input?.idPrefix === undefined ||
 							row.id.startsWith(input.idPrefix.toLowerCase())) &&
 						(input?.titleContains === undefined ||
@@ -906,18 +921,44 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	// Work item detail: the record and its project brief; the ledgers are empty.
 	"workItems/listWorkItemSources": (
 		input: Pagination & { workItemId?: string },
-	) => ({
-		...paginate(
-			input.workItemId ? localTaskFileSources(input.workItemId) : [],
-			input,
-		),
-		freshness: {
-			byState: {},
-			total: 0,
-			oldestCheckedAt: null,
-			neverChecked: 0,
-		},
-	}),
+	) => {
+		const id = input.workItemId;
+		const sources = id ? localTaskFileSources(id) : [];
+		const documentId = id && LOCAL_TASK_DOCUMENTS.get(id);
+		const document =
+			id && documentId
+				? {
+						id: documentId,
+						orgId: ORG_ID,
+						projectId: null,
+						workItemId: id,
+						provider: "tedix-output",
+						externalId: documentId,
+						externalUrl: `/outputs/${documentId}`,
+						title: findOutput(documentId).title,
+						kind: "document",
+						state: "current",
+						contentHash: null,
+						lastCheckedAt: null,
+						lastChangedAt: null,
+						missingSinceAt: null,
+						tombstonedAt: null,
+						attributedTo: null,
+						metadata: null,
+						createdAt: T0,
+						updatedAt: null,
+					}
+				: null;
+		return {
+			...paginate(document ? [...sources, document] : sources, input),
+			freshness: {
+				byState: {},
+				total: 0,
+				oldestCheckedAt: null,
+				neverChecked: 0,
+			},
+		};
+	},
 	"workItems/getById": (input: { id: string }) => {
 		const repeating = repeatingWorkItem(input.id);
 		const workItem =

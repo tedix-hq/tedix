@@ -3,6 +3,7 @@ import { chromium } from "playwright";
 import {
 	demoContractRegisterId,
 	demoContractRemindersId,
+	demoNoticeContractId,
 } from "../dev/demo-pack";
 import { WORKSPACE_REVENUE } from "../dev/local-fixtures/core";
 import { startFixtureServer } from "./fixture-server";
@@ -22,6 +23,7 @@ try {
 			await page.clock.setFixedTime(new Date("2028-01-01T12:00:00Z"));
 			const outgoing: string[] = [];
 			const effects: string[] = [];
+			const taskRequests: unknown[] = [];
 			await page.route(/^https?:/, (route) => {
 				const url = new URL(route.request().url());
 				if (url.origin !== server.origin) {
@@ -34,6 +36,8 @@ try {
 					)
 				)
 					effects.push(url.pathname);
+				if (url.pathname.endsWith("/workItems/create"))
+					taskRequests.push(route.request().postDataJSON());
 				return route.continue();
 			});
 			const appPath = `/workspace/${WORKSPACE_REVENUE}?pane=workpiece&workpiece=gadget%3A${demoContractRemindersId}`;
@@ -180,6 +184,178 @@ try {
 				{ exact: true },
 			);
 			await preview.waitFor();
+			const verifyReviewTasks = async () => {
+				effects.length = 0;
+				const rpc = async (method: string, input: unknown) => {
+					const response = await page.request.post(
+						`${server.origin}/api/rpc/${method}`,
+						{
+							data: { json: input },
+						},
+					);
+					assert(response.ok(), await response.text());
+					return (await response.json()).json;
+				};
+				const agreement = card("Sample print service agreement");
+				const sourceTasks = () =>
+					rpc("workItems/list", {
+						workspaceId: WORKSPACE_REVENUE,
+						sourceDocumentId: demoNoticeContractId,
+					});
+				const initialRegister = await getRegister();
+				const seedTerm = async () => {
+					const current = await getRegister();
+					const sheet = current.content.workbook.sheets[0];
+					const index = current.content.rows.findIndex(
+						(row: unknown[]) => row[0] === "Sample print service agreement",
+					);
+					const row = [
+						"Sample print service agreement",
+						null,
+						"demo-alex",
+						"No",
+						`/outputs/${demoNoticeContractId}`,
+						phone ? "2028-01-10" : "2027-12-21",
+						1,
+						0,
+					];
+					current.content.rows[index] = row;
+					sheet.rows[index] = row.map((value) => ({
+						input: String(value ?? ""),
+						value,
+					}));
+					await rpc("osWorkspaces/outputs/revise", {
+						outputId: demoContractRegisterId,
+						expectedRevision: current.revision,
+						content: current.content,
+					});
+				};
+				const review = agreement.getByRole("button", {
+					name: "Review task",
+					exact: true,
+				});
+				const confirm = agreement.getByRole("button", {
+					name: "Create assigned task",
+				});
+				const baseline = (await sourceTasks()).data.length;
+				const firstNotice = phone ? "2028-02-10" : "2028-01-21";
+				await seedTerm();
+				await page.reload();
+				await review.click();
+				await agreement.getByText("Review task due", { exact: true }).waitFor();
+				await agreement
+					.getByRole("button", { name: "Open source contract" })
+					.waitFor();
+				if (!phone) {
+					await seedTerm();
+					await confirm.click();
+					await app
+						.getByText(
+							"The register changed. Reload and review the task again.",
+						)
+						.waitFor();
+					assert.equal(taskRequests.length, 0);
+					await app.getByRole("button", { name: "Reload" }).click();
+					await review.click();
+				}
+				assert.equal(taskRequests.length, 0);
+				if (process.env.OS_CONTRACT_PROOF_DIR)
+					await agreement.screenshot({
+						path: `${process.env.OS_CONTRACT_PROOF_DIR}/review-${width}.png`,
+					});
+				await confirm.click();
+				await agreement
+					.getByRole("button", { name: "Open review task" })
+					.waitFor();
+				const first = (await sourceTasks()).data.find(
+					(item: { metadata: Record<string, unknown> }) =>
+						item.metadata?.sourceDocumentTaskKey ===
+						`contract-notice:${firstNotice}`,
+				);
+				assert(first);
+				assert.equal(first.accountableOwnerId, "demo-alex");
+				assert.equal(first.disposition, "proposed");
+				assert(first.dueDate < firstNotice);
+				const sources = await rpc("workItems/listWorkItemSources", {
+					workItemId: first.id,
+				});
+				assert.deepEqual(
+					sources.data.map(
+						({ externalUrl }: { externalUrl: string }) => externalUrl,
+					),
+					[`/outputs/${demoNoticeContractId}`],
+				);
+				const [request] = taskRequests as { json: unknown }[];
+				assert.equal(
+					(await rpc("workItems/create", request.json)).id,
+					first.id,
+				);
+				assert.equal((await sourceTasks()).data.length, baseline + 1);
+				await page.reload();
+				await agreement
+					.getByRole("button", { name: "Open review task" })
+					.waitFor();
+				assert.equal(await review.count(), 0);
+
+				const renewal = phone ? "2028-02-20" : "2028-02-29";
+				await agreement
+					.getByText("Edit contract terms", { exact: true })
+					.click();
+				await agreement
+					.getByLabel("Start date")
+					.fill(phone ? "2028-01-20" : "2028-01-31");
+				await agreement
+					.getByText(`Calculated last notice day: ${renewal}`, { exact: true })
+					.waitFor();
+				await agreement.getByRole("button", { name: "Save terms" }).click();
+				await app.getByText("Contract terms saved.", { exact: true }).waitFor();
+				await review.waitFor();
+				await agreement
+					.getByText("Earlier notice tasks", { exact: true })
+					.click();
+				await agreement
+					.getByRole("button", { name: firstNotice, exact: true })
+					.waitFor();
+				await review.click();
+				await confirm.click();
+				await agreement
+					.getByRole("button", { name: "Open review task" })
+					.waitFor();
+				await agreement
+					.getByText("Earlier notice tasks", { exact: true })
+					.click();
+				await agreement
+					.getByRole("button", { name: firstNotice, exact: true })
+					.waitFor();
+				const history = (await sourceTasks()).data;
+				assert.equal(history.length, baseline + 2);
+				assert(history.some(({ id }: { id: string }) => id === first.id));
+				assert(
+					history.some(
+						({ metadata }: { metadata: Record<string, unknown> }) =>
+							metadata?.sourceDocumentTaskKey === `contract-notice:${renewal}`,
+					),
+				);
+				assert.equal(taskRequests.length, 2);
+				assert.deepEqual(outgoing, []);
+				assert.deepEqual(effects, [
+					"/api/rpc/workItems/create",
+					"/api/rpc/osWorkspaces/outputs/revise",
+					"/api/rpc/workItems/create",
+				]);
+				if (process.env.OS_CONTRACT_PROOF_DIR)
+					await agreement.screenshot({
+						path: `${process.env.OS_CONTRACT_PROOF_DIR}/renewal-${width}.png`,
+					});
+				console.log(
+					`PASS at ${width} px: explicit review, assigned dated proposal, source link, replay without duplicates, renewed term and prior task history; no external requests.`,
+				);
+				await rpc("osWorkspaces/outputs/revise", {
+					outputId: demoContractRegisterId,
+					expectedRevision: (await getRegister()).revision,
+					content: initialRegister.content,
+				});
+			};
 			assert(
 				await app
 					.locator("body")
@@ -222,11 +398,11 @@ try {
 			const newSheet = termsAfter.content.workbook.sheets[0];
 			assert.equal(termsAfter.revision, termsBefore.revision + 1);
 			assert.deepEqual(
-				newSheet.columns.slice(0, 4),
-				oldSheet.columns.slice(0, 4),
+				newSheet.columns.slice(0, 5),
+				oldSheet.columns.slice(0, 5),
 			);
 			assert.deepEqual(
-				newSheet.columns.slice(4).map(({ label }: { label: string }) => label),
+				newSheet.columns.slice(5).map(({ label }: { label: string }) => label),
 				["Start date", "Term (months)", "Notice period (days)"],
 			);
 			const [start, months] = phone ? ["2028-02-29", 12] : ["2028-01-31", 1];
@@ -236,6 +412,7 @@ try {
 					index === 4
 						? [
 								...cells.slice(0, 4),
+								{ input: "", value: null },
 								...[start, months, phone ? 30 : 0].map((value) => ({
 									input: String(value),
 									value,
@@ -251,6 +428,7 @@ try {
 			console.log(
 				`PASS at ${width} px: invalid term rejected, ${expectedDate} calculated and saved, inclusive day 0–60 list updated, exactly one contract row changed.`,
 			);
+			await verifyReviewTasks();
 			await page.close();
 		}
 	} finally {

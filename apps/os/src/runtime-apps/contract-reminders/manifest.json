@@ -1,7 +1,7 @@
 {
 	"entry": "tedix:runtime/v1",
-	"description": "Calculate contract notice dates, review upcoming deadlines and reassign reminder recipients.",
-	"capabilities": ["members.activePeople"],
+	"description": "Calculate contract notice dates, create assigned review tasks, and manage reminder recipients.",
+	"capabilities": ["members.activePeople", "work.documentTasks"],
 	"resourceGrants": [
 		{ "slot": "register", "operations": ["outputs.read", "outputs.write"] }
 	],
@@ -17,11 +17,12 @@
 				"muted": "Muted",
 				"start": "Start date",
 				"term": "Term (months)",
-				"noticeDays": "Notice period (days)"
+				"noticeDays": "Notice period (days)",
+				"source": "Contract document"
 			},
 			"copy": {
 				"title": "Contract reminders",
-				"intro": "Enter contract terms to calculate the last day to give notice. Reminders are set two calendar months earlier. Dates are checked in UTC. This app does not send reminders or change access.",
+				"intro": "Calculate the last day to give notice and review tasks for upcoming notices. Reminders are set two calendar months earlier. Dates are checked in UTC. This app does not send reminders or change access.",
 				"notice": "Last notice day",
 				"explicitNotice": "Last notice day (entered)",
 				"calculated": "Calculated last notice day",
@@ -52,6 +53,21 @@
 				"save": "Reassign",
 				"saved": "Recipient updated. Nothing was sent.",
 				"stale": "The register changed. Reload it before saving.",
+				"review": "Review task",
+				"reviewDue": "Review task due",
+				"taskTitle": "Review contract notice",
+				"taskDetails": "Review the linked contract before its notice date. Decide whether notice is needed.",
+				"createTask": "Create assigned task",
+				"cancel": "Cancel",
+				"openSource": "Open source contract",
+				"openTask": "Open review task",
+				"history": "Earlier notice tasks",
+				"sourceMissing": "Add the source document link to the register before creating a task.",
+				"historyError": "Could not read tasks for the linked contract. Check the source link and access, then reload.",
+				"taskOwnerMissing": "Choose an active recipient before creating a task.",
+				"taskSaved": "Review task saved in Work.",
+				"taskError": "Could not confirm the task. Reload to check before trying again.",
+				"taskStale": "The register changed. Reload and review the task again.",
 				"left": "That teammate is no longer active. Reload to see available recipients.",
 				"saveError": "Could not confirm the change. Reload the register before trying again.",
 				"loadError": "Could not read the reminder register. Check the app’s sheet connection, then reload.",

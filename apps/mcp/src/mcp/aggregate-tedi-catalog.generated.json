@@ -11773,6 +11773,12 @@
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					},
+					"sourceDocumentTaskKey": {
+						"description": "Create or reuse one task across callers for this workspace, sourceDocumentId and key. Requires workspaceId and sourceDocumentId. A contract notice uses contract-notice:YYYY-MM-DD.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
+					},
 					"workKind": {
 						"default": "other",
 						"type": "string",
@@ -14605,6 +14611,12 @@
 						"type": "string",
 						"format": "uuid",
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+					},
+					"sourceDocumentTaskKey": {
+						"description": "Create or reuse one task across callers for this workspace, sourceDocumentId and key. Requires workspaceId and sourceDocumentId. A contract notice uses contract-notice:YYYY-MM-DD.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
 					},
 					"workKind": {
 						"default": "other",

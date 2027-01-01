@@ -11,8 +11,16 @@ type TermField = (typeof termFields)[number];
 type Terms = Record<TermField, string>;
 type RegisterSettings = {
 	sheetName: string;
-	columns: Record<Column | TermField, string>;
+	columns: Record<Column | TermField, string> & { source?: string };
 };
+
+function documentId(value: unknown) {
+	const text = String(value ?? "").trim();
+	const id = text.match(
+		/^(?:(?:https?:\/\/[^/]+)?\/outputs\/)?([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:[?#].*)?$/i,
+	)?.[1];
+	return id?.toLowerCase() ?? null;
+}
 
 function dateOnly(value: string) {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000"))
@@ -84,7 +92,7 @@ export function registerRows(
 		new Set(allFields.map((field) => columns[field])).size !== allFields.length
 	)
 		return null;
-	const indexes = <Key extends Column | TermField>(
+	const indexes = <Key extends Column | TermField | "source">(
 		keys: readonly Key[],
 		headings: unknown[],
 	) =>
@@ -109,6 +117,11 @@ export function registerRows(
 	if (Object.values(index).some((column) => column < 0)) return null;
 	const termIndex = indexes(termFields, headings);
 	if (Object.values(termIndex).includes(-2)) return null;
+	const sourceColumn = allFields.some(
+		(field) => columns[field] === columns.source,
+	)
+		? -1
+		: indexes(["source"], headings).source;
 	return {
 		sheet,
 		firstRow,
@@ -133,6 +146,7 @@ export function registerRows(
 					explicit,
 					terms,
 					notice,
+					sourceDocumentId: documentId(row[sourceColumn]?.value),
 					reminder: reminderDate(notice),
 					recipient: text(index.recipient),
 					muteState:
@@ -145,6 +159,18 @@ export function registerRows(
 			];
 		}),
 	};
+}
+
+export const noticeTaskPrefix = "contract-notice:";
+
+export function upcomingReviewDueDate(
+	notice: string,
+	reminder: string | null,
+	today: string,
+	windowEnd: string,
+) {
+	if (!reminder || notice <= today || notice > windowEnd) return null;
+	return reminder < today ? today : reminder;
 }
 
 export function reassign(
