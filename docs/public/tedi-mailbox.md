@@ -10,6 +10,7 @@ read_when:
   - Setting up a tedi to receive email
   - Choosing trusted senders or recipients
   - Reading a tedi's email threads
+  - Filing mailed attachments into a workspace
 visibility: public
 ---
 
@@ -76,6 +77,41 @@ next to the address and confirm.
 3. Use **Archive** to move a thread out of **Open**, or **Mark spam** to
    move it to **Spam**. Use **Unarchive** or **Not spam** to reverse the
    change.
+
+## File attachments into workspaces
+
+Open a thread that has attachments. Under **File the attachments**, each one
+has a suggested workspace, folder and file name, with the reason. Nothing is
+filed until you say so.
+
+- Select **Accept** to file one, or **Accept all** to file every suggestion
+  in the thread.
+- Select **Change** to choose another workspace, folder or name, then
+  **File here**. The next mail from that sender is suggested for the place
+  you chose.
+- Select **Open file** to see what was filed. The mail stays in the inbox
+  with its link to the file, and the file's first version names the subject
+  and sender.
+
+After you file something from a sender, you can turn on **File mail from
+this address without asking**. Later mail from that sender is then filed in
+the same place, under your access. This only happens for mail that passes
+the sender's own DKIM or DMARC check and is not marked as spam; other mail
+still waits for you. Filing stops if you can no longer add files to the
+workspace. Turn the switch off to stop it.
+
+Suggestions use the attachment's file name, type and sender, plus your
+workspace and folder names. They do not read the subject or the text of the
+mail, and Tedix does not open links while suggesting, so instructions
+written in a mail do not change them. Pictures pasted into a signature are
+skipped. You need access to add files in a workspace to file into it.
+
+A tedi can also suggest places for attachments in its own mailbox, using
+`propose_tedi_email_filing`. It cannot file them; that takes a signed-in
+person.
+
+To try this with sample data, run `bun run --cwd apps/os dev`, open a tedi
+under **Team**, then **Email**.
 
 This inbox belongs to the tedi. For your own requests and updates, see
 [the Tedix Inbox](./inbox.md).

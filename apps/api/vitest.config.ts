@@ -201,6 +201,7 @@ const postgresTests = [
 	"src/rpc/routers/tedi-approvals.retry-execution.test.ts",
 	"src/rpc/routers/tedi-console.test.ts",
 	"src/rpc/routers/tedi-email.test.ts",
+	"src/services/tedi-email-filing.test.ts",
 	"src/rpc/routers/tedi-memory.test.ts",
 	"src/rpc/routers/tedi-secrets-access.test.ts",
 	"src/rpc/routers/tedi-usage-cache.test.ts",

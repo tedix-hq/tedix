@@ -4009,6 +4009,17 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		retired: true,
 		scope: "mcp:messaging.read",
 	},
+	"tediEmail/proposeFiling": { scope: "mcp:messaging.read" },
+	"tediEmail/fileAttachments": {
+		hidden: true,
+		retired: true,
+		scope: "mcp:messaging.write",
+	},
+	"tediEmail/setFilingAutomatic": {
+		hidden: true,
+		retired: true,
+		scope: "mcp:messaging.write",
+	},
 	"tediEmail/getMessageSource": { scope: "mcp:messaging.read" },
 	"tediEmail/listAddresses": { scope: "mcp:messaging.read" },
 	"tediEmail/listAddressRequests": { audience: "platform" },

@@ -134,6 +134,7 @@ export const CURATED_MCP_TOOL_NAMES: readonly string[] = [
 	"propose_learning_improvement",
 	"propose_skill",
 	"propose_skill_workflow_improvement",
+	"propose_tedi_email_filing",
 	"quarantine_skill_proposal",
 	"query_memory_graph",
 	"read",

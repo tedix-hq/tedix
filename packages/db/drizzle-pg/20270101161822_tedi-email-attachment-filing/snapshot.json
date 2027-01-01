@@ -1,0 +1,642 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "34604aa6-c1e0-4c59-886b-994009add7be",
+	"prevIds": ["0a23471e-3259-47df-8936-afa382b20233"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "tedi_email_attachment_filings"],
+			"writes": [
+				"s|tbl|public.tedi_email_attachment_filings",
+				"n|tbl|public.tedi_email_attachment_filings",
+				"e|tbl|public.tedi_email_attachment_filings",
+				"n|rel|public.tedi_email_attachment_filings",
+				"n|type|public.tedi_email_attachment_filings",
+				"n|rel|public.tedi_email_attachment_filings_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "tedi_email_auto_filing"],
+			"writes": [
+				"s|tbl|public.tedi_email_auto_filing",
+				"n|tbl|public.tedi_email_auto_filing",
+				"e|tbl|public.tedi_email_auto_filing",
+				"n|rel|public.tedi_email_auto_filing",
+				"n|type|public.tedi_email_auto_filing",
+				"n|rel|public.tedi_email_auto_filing_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_email_attachment_filings",
+				"idx_tedi_email_filings_sender"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_email_filings_sender",
+				"n|idx|public.idx_tedi_email_filings_sender",
+				"e|idx|public.idx_tedi_email_filings_sender",
+				"n|rel|public.idx_tedi_email_filings_sender"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_attachment_filings",
+				"n|sch|public",
+				"n|col|public.tedi_email_attachment_filings.tedi_id",
+				"n|col|public.tedi_email_attachment_filings.sender",
+				"n|col|public.tedi_email_attachment_filings.filed_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_email_attachment_filings",
+				"idx_tedi_email_filings_message"
+			],
+			"writes": [
+				"s|idx|public.idx_tedi_email_filings_message",
+				"n|idx|public.idx_tedi_email_filings_message",
+				"e|idx|public.idx_tedi_email_filings_message",
+				"n|rel|public.idx_tedi_email_filings_message"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_attachment_filings",
+				"n|sch|public",
+				"n|col|public.tedi_email_attachment_filings.message_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_email_attachment_filings"],
+			"writes": [
+				"s|fk|public.tedi_email_attachment_filings.tedi_email_filings_attachment_id_fk",
+				"n|fk|public.tedi_email_attachment_filings.tedi_email_filings_attachment_id_fk",
+				"e|fk|public.tedi_email_attachment_filings.tedi_email_filings_attachment_id_fk",
+				"n|con|public.tedi_email_attachment_filings.tedi_email_filings_attachment_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_attachment_filings",
+				"n|sch|public",
+				"n|tbl|public.tedi_email_attachments",
+				"n|sch|public",
+				"n|col|public.tedi_email_attachment_filings.attachment_id",
+				"n|col|public.tedi_email_attachments.id",
+				"e|uniqueness|public.tedi_email_attachments.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_email_attachment_filings"],
+			"writes": [
+				"s|fk|public.tedi_email_attachment_filings.tedi_email_filings_organization_id_fk",
+				"n|fk|public.tedi_email_attachment_filings.tedi_email_filings_organization_id_fk",
+				"e|fk|public.tedi_email_attachment_filings.tedi_email_filings_organization_id_fk",
+				"n|con|public.tedi_email_attachment_filings.tedi_email_filings_organization_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_attachment_filings",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.tedi_email_attachment_filings.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_email_attachment_filings"],
+			"writes": [
+				"s|fk|public.tedi_email_attachment_filings.tedi_email_filings_tedi_id_fk",
+				"n|fk|public.tedi_email_attachment_filings.tedi_email_filings_tedi_id_fk",
+				"e|fk|public.tedi_email_attachment_filings.tedi_email_filings_tedi_id_fk",
+				"n|con|public.tedi_email_attachment_filings.tedi_email_filings_tedi_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_attachment_filings",
+				"n|sch|public",
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|col|public.tedi_email_attachment_filings.tedi_id",
+				"n|col|public.tedis.id",
+				"e|uniqueness|public.tedis.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_email_auto_filing"],
+			"writes": [
+				"s|fk|public.tedi_email_auto_filing.tedi_email_auto_filing_organization_id_fk",
+				"n|fk|public.tedi_email_auto_filing.tedi_email_auto_filing_organization_id_fk",
+				"e|fk|public.tedi_email_auto_filing.tedi_email_auto_filing_organization_id_fk",
+				"n|con|public.tedi_email_auto_filing.tedi_email_auto_filing_organization_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_auto_filing",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.tedi_email_auto_filing.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "tedi_email_auto_filing"],
+			"writes": [
+				"s|fk|public.tedi_email_auto_filing.tedi_email_auto_filing_tedi_id_fk",
+				"n|fk|public.tedi_email_auto_filing.tedi_email_auto_filing_tedi_id_fk",
+				"e|fk|public.tedi_email_auto_filing.tedi_email_auto_filing_tedi_id_fk",
+				"n|con|public.tedi_email_auto_filing.tedi_email_auto_filing_tedi_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_email_auto_filing",
+				"n|sch|public",
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|col|public.tedi_email_auto_filing.tedi_id",
+				"n|col|public.tedis.id",
+				"e|uniqueness|public.tedis.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "tedi_email_attachment_filings",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "tedi_email_auto_filing",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "attachment_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "tedi_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "message_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "sender",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "workspace_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "folder_path",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "file_name",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "reason",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "output_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "corrected",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "filed_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "filed_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "tedi_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "sender",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "enabled_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "enabled_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "idx_tedi_email_filings_sender",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "sender",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "filed_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "idx_tedi_email_filings_message",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "message_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "tedi_email_filings_attachment_id_fk",
+				"nameExplicit": true,
+				"columns": ["attachment_id"],
+				"schemaTo": "public",
+				"tableTo": "tedi_email_attachments",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "tedi_email_filings_organization_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "tedi_email_filings_tedi_id_fk",
+				"nameExplicit": true,
+				"columns": ["tedi_id"],
+				"schemaTo": "public",
+				"tableTo": "tedis",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "tedi_email_auto_filing_organization_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "tedi_email_auto_filing_tedi_id_fk",
+				"nameExplicit": true,
+				"columns": ["tedi_id"],
+				"schemaTo": "public",
+				"tableTo": "tedis",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_auto_filing",
+				"name": "tedi_email_auto_filing_pkey",
+				"columns": ["tedi_id", "sender"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_email_attachment_filings",
+				"name": "tedi_email_attachment_filings_pkey",
+				"columns": ["attachment_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

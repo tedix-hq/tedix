@@ -6,6 +6,7 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { formatRecipient } from "@/components/mailbox-address-card";
+import { AttachmentFiling } from "@/components/mailbox-attachment-filing";
 import { ViewOriginal } from "@/components/tedi-mailbox-original";
 import { TediMailboxReply } from "@/components/tedi-mailbox-reply";
 import { osApi } from "@/lib/api";
@@ -148,6 +149,10 @@ export function ThreadMessages({
 					</li>
 				))}
 			</ol>
+			{thread.data?.messages.some(
+				(message) =>
+					message.direction === "inbound" && message.attachments?.length,
+			) && <AttachmentFiling tediId={tediId} threadId={threadId} />}
 			{thread.isSuccess && (
 				<TediMailboxReply
 					tediId={tediId}

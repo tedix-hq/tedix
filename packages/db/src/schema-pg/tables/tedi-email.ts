@@ -10,11 +10,13 @@ import { tedis } from "./tedis";
 import { sql } from "drizzle-orm";
 import {
 	bigint,
+	boolean,
 	doublePrecision,
 	foreignKey,
 	index,
 	jsonb,
 	pgTable,
+	primaryKey,
 	text,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -345,5 +347,72 @@ export const tediEmailTrustedRecipients = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+	],
+);
+/**
+ * Where one mailed attachment belongs. A row starts as a proposal; `output_id`
+ * is set once a person's yes (or their sender rule) has filed it, and keeps the
+ * file linked to its mail.
+ */
+export const tediEmailAttachmentFilings = pgTable(
+	"tedi_email_attachment_filings",
+	{
+		attachmentId: text("attachment_id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		tediId: text("tedi_id").notNull(),
+		messageId: text("message_id").notNull(),
+		sender: text("sender").notNull(),
+		workspaceId: text("workspace_id").notNull(),
+		folderPath: text("folder_path"),
+		fileName: text("file_name").notNull(),
+		reason: text("reason").notNull(),
+		outputId: text("output_id"),
+		/** The person filed it somewhere other than proposed. */
+		corrected: boolean("corrected").notNull().default(false),
+		filedBy: text("filed_by"),
+		filedAt: text("filed_at"),
+	},
+	(t) => [
+		index("idx_tedi_email_filings_sender").on(t.tediId, t.sender, t.filedAt),
+		index("idx_tedi_email_filings_message").on(t.messageId),
+		foreignKey({
+			name: "tedi_email_filings_attachment_id_fk",
+			columns: [t.attachmentId],
+			foreignColumns: [tediEmailAttachments.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "tedi_email_filings_organization_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "tedi_email_filings_tedi_id_fk",
+			columns: [t.tediId],
+			foreignColumns: [tedis.id],
+		}).onDelete("cascade"),
+	],
+);
+/** A person turned on filing without asking for one sender of one mailbox. */
+export const tediEmailAutoFiling = pgTable(
+	"tedi_email_auto_filing",
+	{
+		tediId: text("tedi_id").notNull(),
+		sender: text("sender").notNull(),
+		organizationId: text("organization_id").notNull(),
+		enabledBy: text("enabled_by").notNull(),
+		enabledAt: text("enabled_at").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.tediId, t.sender] }),
+		foreignKey({
+			name: "tedi_email_auto_filing_organization_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		}).onDelete("cascade"),
+		foreignKey({
+			name: "tedi_email_auto_filing_tedi_id_fk",
+			columns: [t.tediId],
+			foreignColumns: [tedis.id],
+		}).onDelete("cascade"),
 	],
 );

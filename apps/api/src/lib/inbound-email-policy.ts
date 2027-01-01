@@ -72,6 +72,14 @@ function authenticatedFor(
 	);
 }
 
+/** The From address carries its own domain's DKIM or DMARC pass. */
+export function isSenderAuthenticated(
+	fromEmail: string,
+	authResults: EmailAuthResults | undefined,
+): boolean {
+	return authenticatedFor(authResults, domainOf(fromEmail.trim()));
+}
+
 export function evaluateSenderTrust(input: {
 	fromEmail: string;
 	authResults?: EmailAuthResults;

@@ -710,6 +710,7 @@
 		"./queries/growth-snapshots": "./src/queries/growth-snapshots.ts",
 		"./queries/tedi-email/addresses": "./src/queries/tedi-email/addresses.ts",
 		"./queries/tedi-email/delivery": "./src/queries/tedi-email/delivery.ts",
+		"./queries/tedi-email/filing": "./src/queries/tedi-email/filing.ts",
 		"./queries/tedi-email/events": "./src/queries/tedi-email/events.ts",
 		"./queries/tedi-email/messages": "./src/queries/tedi-email/messages.ts",
 		"./queries/tedi-email/recipients": "./src/queries/tedi-email/recipients.ts",

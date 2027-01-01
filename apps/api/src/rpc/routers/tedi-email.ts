@@ -17,6 +17,10 @@ import {
 	recordTediEmailOutcome,
 } from "@tedix/db/queries/tedi-email/events";
 import {
+	findSenderFilingPlace,
+	setSenderAutoFiling,
+} from "@tedix/db/queries/tedi-email/filing";
+import {
 	countRecentInboundTediEmailMessages,
 	findUniqueInboundTediEmailMessageIdentityByHeader,
 	getTediEmailAttachment,
@@ -38,7 +42,16 @@ import {
 	INBOUND_EMAIL_POLICY,
 	parseInboundRoutingPolicy,
 } from "../../lib/inbound-email-policy";
-import { AUTHZ, withAuthorization } from "../orpc-authorization";
+import {
+	autoFileEmailAttachments,
+	fileEmailAttachments,
+	proposeEmailFiling,
+} from "../../services/tedi-email-filing";
+import {
+	AUTHZ,
+	isPersonInTedix,
+	withAuthorization,
+} from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withServiceAuth } from "../service-auth";
@@ -172,6 +185,27 @@ const inboundEmail = serviceAuthed.inboundEmail.handler(
 				threadId: stored.thread.id,
 				spam: true,
 			});
+		}
+
+		// A person may have turned on filing for this sender. Never fails delivery.
+		if (
+			effectiveDecision !== "quarantine" &&
+			!alreadyHandled &&
+			input.attachments?.length
+		) {
+			const filing = autoFileEmailAttachments(
+				{ ...context, organizationId },
+				{ tediId, organizationId },
+				stored.message.id,
+				input.authResults,
+			).catch((error: unknown) => {
+				console.error("email_auto_filing_failed", {
+					messageId: stored.message.id,
+					name: error instanceof Error ? error.name : "unknown",
+				});
+			});
+			if (context.waitUntil) context.waitUntil(filing);
+			else await filing;
 		}
 
 		// Acknowledge durable mailbox persistence. Runtime ingress separately
@@ -394,6 +428,86 @@ const getMessageSource = authed.getMessageSource
 	});
 
 // =============================================================================
+// FILING ATTACHMENTS
+// =============================================================================
+
+const proposeFiling = authed.proposeFiling
+	.use(AUTHZ.messagingRead)
+	.handler(async ({ input, context }) => {
+		const tedi = await requireTediEmailAccess(context, input.tediId);
+		requireSameOrganization(context, tedi.organizationId);
+		return proposeEmailFiling(
+			context,
+			{ tediId: input.tediId, organizationId: tedi.organizationId },
+			input.threadId,
+		);
+	});
+
+/** A yes that files a mail's attachment belongs to a person, never an agent. */
+async function requireFilingPerson(context: BaseContext, tediId: string) {
+	const tedi = await requireTediEmailAccess(context, tediId);
+	requireSameOrganization(context, tedi.organizationId);
+	const userId = context.user?.sub;
+	if (!isPersonInTedix(context) || !userId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only a signed-in person can file mail. Open the tedi's Email page.",
+		);
+	return {
+		userId,
+		mailbox: { tediId, organizationId: tedi.organizationId },
+	};
+}
+
+/** Filing writes to workspaces, so the mailbox must be the caller's current one. */
+function requireSameOrganization(context: BaseContext, organizationId: string) {
+	if (context.organizationId !== organizationId)
+		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this mailbox");
+}
+
+const fileAttachments = authed.fileAttachments
+	.use(AUTHZ.messagingRead)
+	.use(AUTHZ.osAuthor)
+	.handler(async ({ input, context }) => {
+		const { mailbox, userId } = await requireFilingPerson(
+			context,
+			input.tediId,
+		);
+		return fileEmailAttachments(
+			context,
+			mailbox,
+			input.threadId,
+			input.items,
+			userId,
+		);
+	});
+
+const setFilingAutomatic = authed.setFilingAutomatic
+	.use(AUTHZ.messagingRead)
+	.use(AUTHZ.osAuthor)
+	.handler(async ({ input, context }) => {
+		const { mailbox, userId } = await requireFilingPerson(
+			context,
+			input.tediId,
+		);
+		const sender = input.sender.toLowerCase();
+		if (
+			input.automatic &&
+			!(await findSenderFilingPlace(context.db, { ...mailbox, sender }))
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"File one attachment from this sender first",
+			);
+		await setSenderAutoFiling(context.db, {
+			...mailbox,
+			sender,
+			enabledBy: input.automatic ? userId : null,
+		});
+		return { sender, automatic: input.automatic };
+	});
+
+// =============================================================================
 // ROUTER EXPORT
 // =============================================================================
 
@@ -406,6 +520,9 @@ export const tediEmailContractRouter = os.router({
 	mark,
 	getAttachment,
 	getMessageSource,
+	proposeFiling,
+	fileAttachments,
+	setFilingAutomatic,
 	listAddresses,
 	listAddressRequests,
 	createAddress,

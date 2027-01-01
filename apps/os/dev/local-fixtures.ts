@@ -86,6 +86,10 @@ import {
 import { gadgetHandlers } from "./local-fixtures/gadgets-handlers";
 import { fileHandlers, resetLocalFiles } from "./local-fixtures/files";
 import { installSearchSample } from "./local-fixtures/search-sample";
+import {
+	mailboxHandlers,
+	resetLocalMailbox,
+} from "./local-fixtures/mailbox-handlers";
 import { organizationHandlers } from "./local-fixtures/organization-handlers";
 import { outputHandlers } from "./local-fixtures/outputs-handlers";
 import { resetLocalOutputDownloads } from "./local-fixtures/output-downloads";
@@ -193,6 +197,7 @@ const handlers: Record<
 	) => unknown
 > = {
 	...fileHandlers,
+	...mailboxHandlers,
 	...outputHandlers,
 	...blueprintHandlers,
 	...gadgetHandlers,
@@ -253,6 +258,7 @@ export function resetLocalFixtures(): void {
 	resetMemoryPageFixtures();
 	resetLocalWorkItems();
 	resetLocalFiles();
+	resetLocalMailbox();
 	resetLocalOutputDownloads();
 	setState(seedState());
 	setSeq(0);

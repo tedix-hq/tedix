@@ -37,6 +37,12 @@ import {
 	SendEmailOutputSchema,
 } from "../schemas/tedi-email-delivery";
 import {
+	EmailFilingViewSchema,
+	FileEmailAttachmentsInputSchema,
+	ProposeEmailFilingInputSchema,
+	SetEmailFilingAutomaticInputSchema,
+} from "../schemas/tedi-email-filing";
+import {
 	EmailAttachmentSchema,
 	EmailMessageSchema,
 } from "../schemas/tedi-email-messages";
@@ -211,6 +217,41 @@ export const tediEmailContract = oc
 					truncated: z.boolean(),
 				}),
 			),
+
+		proposeFiling: oc
+			.route({
+				method: "POST",
+				path: "/filing/propose",
+				summary: "Propose where a thread's attachments belong",
+				description:
+					"For each attachment received in one thread: a workspace, folder and file name with the reason. Files nothing. A person files them from the mailbox.",
+				mcp: { scope: "mcp:messaging.read" },
+			})
+			.input(ProposeEmailFilingInputSchema)
+			.output(EmailFilingViewSchema),
+
+		fileAttachments: oc
+			.route({
+				method: "POST",
+				path: "/filing/file",
+				summary: "File mailed attachments into workspaces",
+				description:
+					"A signed-in person's yes, as proposed or corrected. Agents cannot call this.",
+				mcp: { hidden: true, retired: true, scope: "mcp:messaging.write" },
+			})
+			.input(FileEmailAttachmentsInputSchema)
+			.output(EmailFilingViewSchema),
+
+		setFilingAutomatic: oc
+			.route({
+				method: "POST",
+				path: "/filing/automatic",
+				summary: "Turn filing without asking on or off for one sender",
+				description: "A signed-in person's choice. Agents cannot call this.",
+				mcp: { hidden: true, retired: true, scope: "mcp:messaging.write" },
+			})
+			.input(SetEmailFilingAutomaticInputSchema)
+			.output(z.object({ sender: z.string(), automatic: z.boolean() })),
 
 		getMessageSource: oc
 			.route({

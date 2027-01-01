@@ -67,6 +67,7 @@ function fileDocumentRows(
 	title: string,
 	extract: OsDocumentBlock[],
 	folderPath?: string,
+	note = "Uploaded workspace file",
 ) {
 	return {
 		output: {
@@ -86,7 +87,7 @@ function fileDocumentRows(
 			outputId: resourceId,
 			revision: 1,
 			content: fileDocumentContent(workspaceId, resourceId, extract),
-			note: "Uploaded workspace file",
+			note,
 			// Uploaded bytes have no connected-source dependencies; file reads check workspace access.
 			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
 		},
@@ -295,6 +296,8 @@ export async function publishWorkspaceFile(
 	document: boolean,
 	parts?: WorkspaceFilePart[],
 	folderPath?: string,
+	/** The first version's history line, such as the mail a file came from. */
+	note?: string,
 ) {
 	if (manifest.versionOfOutputId && parts) {
 		const creator = resolveCreator(context);
@@ -391,6 +394,7 @@ export async function publishWorkspaceFile(
 					manifest.filename,
 					preview?.blocks ?? [],
 					folderPath,
+					note,
 				)
 			: {}),
 	});

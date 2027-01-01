@@ -7399,6 +7399,30 @@
 			}
 		},
 		{
+			"name": "propose_tedi_email_filing",
+			"remoteName": "propose_tedi_email_filing",
+			"description": "Propose the workspace, folder and file name for each attachment in one of this tedi's mailbox threads, with the reason. Files nothing: only a signed-in person can file, from this tedi's Email page in Team.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"threadId": {
+						"type": "string",
+						"format": "uuid"
+					}
+				},
+				"required": ["threadId"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "tediEmail/proposeFiling",
+			"allowExplicitTediId": false,
+			"paramMap": {
+				"threadId": "threadId"
+			}
+		},
+		{
 			"name": "list_tedi_email_addresses",
 			"remoteName": "list_tedi_email_addresses",
 			"description": "List this tedi's mailbox addresses ({slug}@tedix.tech, +tag aliases, custom domains) with status and routing policy. routingPolicy keys: allowedSenders = sender emails or @domain suffixes trusted only with a DKIM/DMARC pass; untrustedSenders = deliver (reply-only turn) | quarantine (stored as spam, no model) for everyone else; spamThreshold = spam score 0-20 (default 5) at or above which mail is quarantined.",

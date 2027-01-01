@@ -101,6 +101,17 @@ export const EMAIL_TOOLS: TediToolSpec[] = [
 		allowExplicitTediId: false,
 		paramMap: { messageId: "messageId", part: "part", maxBytes: "maxBytes" },
 	},
+	{
+		name: "propose_tedi_email_filing",
+		remoteName: "propose_tedi_email_filing",
+		description:
+			"Propose the workspace, folder and file name for each attachment in one of this tedi's mailbox threads, with the reason. Files nothing: only a signed-in person can file, from this tedi's Email page in Team.",
+		inputSchema: EMAIL_THREAD_READ_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "tediEmail/proposeFiling",
+		allowExplicitTediId: false,
+		paramMap: { threadId: "threadId" },
+	},
 	// Mailbox address self-serve. All four ride the aggregate rpc transport so
 	// the selected tedi is injected as `tediId` and the native dispatch gate
 	// requires mcp:messaging.read / mcp:messaging.write, matching the API's

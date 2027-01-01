@@ -15,13 +15,16 @@ import { TediMailboxReply } from "./tedi-mailbox-reply";
 
 const email = vi.hoisted(() => ({
 	createAddress: vi.fn(),
+	fileAttachments: vi.fn(),
 	getAttachment: vi.fn(),
 	listAddresses: vi.fn(),
 	listInbox: vi.fn(),
 	listTrustedRecipients: vi.fn(),
 	mark: vi.fn(),
+	proposeFiling: vi.fn(),
 	readThread: vi.fn(),
 	revokeTrustedRecipient: vi.fn(),
+	setFilingAutomatic: vi.fn(),
 	updateAddress: vi.fn(),
 }));
 
@@ -283,6 +286,11 @@ it("downloads a zero-byte attachment with its original filename", async () => {
 				],
 			},
 		],
+	});
+	email.proposeFiling.mockResolvedValue({
+		filings: [],
+		workspaces: [],
+		senders: [],
 	});
 	email.getAttachment.mockResolvedValue({
 		contentBase64: "",
