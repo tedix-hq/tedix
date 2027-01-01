@@ -180,17 +180,18 @@ describe("workspace object outputs", () => {
 	it("dedupes a byte-identical save on the digest alone", async () => {
 		const t = tenantDb();
 		await seedTenant(t.db);
-		const same = await revisions.createOsOutputRevision(t.db, {
+		const params = {
 			id: "rev-same",
 			organizationId: "org-1",
 			outputId: "out-1",
 			bodyR2Key: "org-1/outputs/out-1/other-key",
 			contentSha256: await sha256Hex(BODY),
 			contentBytes: BODY.length,
-			createdByKind: "user",
+			createdByKind: "user" as const,
 			createdById: "u-1",
 			expectedRevision: 1,
-		});
+		};
+		const same = await revisions.createOsOutputRevision(t.db, params);
 		expect(same).toMatchObject({
 			ok: true,
 			output: { currentRevisionId: "rev-1" },
@@ -201,6 +202,48 @@ describe("workspace object outputs", () => {
 				.prepare("SELECT count(*) AS count FROM os_output_revisions")
 				.get(),
 		).toEqual({ count: 1 });
+		const autosave = {
+			...params,
+			id: "autosave",
+			contentSha256: await sha256Hex(BODY_V2),
+			note: "Automatic save",
+		};
+		await revisions.createOsOutputRevision(t.db, autosave);
+		await revisions.createOsOutputRevision(t.db, {
+			...autosave,
+			id: "base",
+			expectedRevision: 2,
+			contentSha256: params.contentSha256,
+		});
+		const review = {
+			...params,
+			reviewedRevisionId: "autosave",
+			note: "Comparison review: version 2 against version 3\nPart 1: Refused — Keep the original.",
+			expectedRevision: 3,
+		};
+		expect(await revisions.createOsOutputRevision(t.db, review)).toMatchObject({
+			ok: true,
+			revision: { id: "rev-same", revision: 4, note: review.note },
+		});
+		expect(
+			await revisions.createOsOutputRevision(t.db, { ...review, id: "stale" }),
+		).toEqual({ ok: false, reason: "revision_conflict" });
+		t.sqlite.exec(
+			"UPDATE os_output_revisions SET created_at = '2026-08-13T18:00:00.000Z'",
+		);
+		expect(
+			await revisions.thinOsOutputRevisions(
+				t.db,
+				{ organizationId: "org-1", workspaceId: "ws-1" },
+				{
+					outputId: "out-1",
+					revisionIds: ["autosave", "base"],
+					autosaveNote: "Automatic save",
+					olderThan: "2026-08-14T18:00:00.000Z",
+					dryRun: false,
+				},
+			),
+		).toEqual([]);
 	});
 
 	it("excludes removed uploads before paging while keeping ordinary documents and revisions", async () => {

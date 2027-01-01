@@ -1192,7 +1192,7 @@ describe("outputs", () => {
 		expect((await current(c.org1, created.output.id)).revision).toBe(1);
 	});
 
-	it("denies history when an older revision has unreadable sources", async () => {
+	it("checks source access when reading history or saving a document review", async () => {
 		const created = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),
 			kind: "document",
@@ -1224,6 +1224,40 @@ describe("outputs", () => {
 		await expect(
 			c.org1.outputs.history({ outputId: created.output.id }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		const review = {
+			outputId: created.output.id,
+			content: "Version 2",
+			expectedRevisionId: revised.revision.id,
+			reviewedRevisionId: created.revision.id,
+			note: "Comparison review: version 1 against version 2\nPart 1: Refused — Keep the current value.",
+		};
+		await expect(c.org1.outputs.revise(review)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		mocks.authorizeDerivedOutputSources.mockResolvedValue(true);
+		await expect(c.machine.outputs.revise(review)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(c.org1.outputs.revise(review)).resolves.toMatchObject({
+			status: "saved",
+			revision: {
+				revision: 3,
+				note: review.note,
+				content: revised.revision.content,
+			},
+		});
+		await expect(c.org1.outputs.revise(review)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		mocks.authorizeDerivedOutputSources.mockImplementation(
+			async (_context, input: { accessEnvelope: { sources: unknown[] } }) =>
+				input.accessEnvelope.sources.length === 0,
+		);
+		await expect(
+			c.org1.outputs.get({ outputId: created.output.id }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 
 	it("reveals a Home authoring link only with conversation read access", async () => {

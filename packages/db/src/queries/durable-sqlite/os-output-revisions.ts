@@ -27,6 +27,8 @@ export interface CreateOsOutputRevisionParams {
 	/** Byte size of the R2 object. */
 	contentBytes: number;
 	note?: string | null;
+	/** An earlier revision this review records. It must still exist at commit. */
+	reviewedRevisionId?: string;
 	suggestionsOnly?: boolean;
 	createdByKind: OsOutputRevisionRow["createdByKind"];
 	createdById: string;
@@ -257,6 +259,27 @@ export async function createOsOutputRevision(
 		) {
 			return { ok: false, reason: "revision_conflict" };
 		}
+		if (params.reviewedRevisionId) {
+			const reviewed = tx
+				.select({ revision: osOutputRevisions.revision })
+				.from(osOutputRevisions)
+				.where(
+					and(
+						eq(osOutputRevisions.id, params.reviewedRevisionId),
+						eq(osOutputRevisions.organizationId, params.organizationId),
+						eq(osOutputRevisions.outputId, params.outputId),
+					),
+				)
+				.get();
+			if (
+				!reviewed ||
+				reviewed.revision >= base.revision ||
+				!params.note?.startsWith(
+					`Comparison review: version ${reviewed.revision} against version ${base.revision}\n`,
+				)
+			)
+				return { ok: false, reason: "revision_conflict" };
+		}
 		const accessEnvelope = mergeOsOutputAccessEnvelopes(
 			base.accessEnvelope,
 			params.accessEnvelope,
@@ -264,6 +287,7 @@ export async function createOsOutputRevision(
 		// A save that changes nothing returns the current revision instead of
 		// storing another pointer at the same R2 bytes.
 		if (
+			!params.reviewedRevisionId &&
 			base.contentSha256 === params.contentSha256 &&
 			(accessEnvelope ?? null) === (base.accessEnvelope ?? null)
 		) {

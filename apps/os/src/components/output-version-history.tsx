@@ -296,6 +296,7 @@ export function OutputVersionHistoryDialog({
 					</Suspense>
 				) : viewing !== null ? (
 					<VersionView
+						key={viewing}
 						outputId={outputId}
 						revision={viewing}
 						isCurrent={viewing === currentRevision?.revision}

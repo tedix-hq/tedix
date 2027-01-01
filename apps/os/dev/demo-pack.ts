@@ -670,6 +670,7 @@ export function applyDemoPack(
 			requestedFrom: { type: string; id: string };
 			subject: string;
 			prompt: string;
+			reason?: string;
 			metadata: Row;
 		},
 		_origin,
@@ -697,8 +698,35 @@ export function applyDemoPack(
 			value.kind === "question" &&
 			reviewSources?.[0]?.fileKind === "document" &&
 			reviewSources[1]?.fileKind === "sheet";
+		const comparison = value.metadata?.documentComparison as
+			| { outputId: string; base: number; earlier: number; part: number }
+			| undefined;
+		const comparedFile =
+			comparison &&
+			list(state, "outputs").find(
+				(file) => file.id === comparison.outputId && file.kind === "document",
+			);
+		const documentQuestion =
+			value.kind === "question" &&
+			comparison &&
+			comparedFile &&
+			list(state, "workspaceProjects").some(
+				(link) =>
+					link.workspaceId === comparedFile.workspaceId &&
+					link.projectId === value.projectId &&
+					link.status === "active",
+			) &&
+			Number.isSafeInteger(comparison.part) &&
+			comparison.part > 0 &&
+			comparison.earlier < comparison.base &&
+			[comparison.earlier, comparison.base].every((revision) =>
+				list(state, "outputRevisions").some(
+					(row) =>
+						row.outputId === comparedFile.id && row.revision === revision,
+				),
+			);
 		if (
-			(!coverage && !recommendation) ||
+			(!coverage && !recommendation && !documentQuestion) ||
 			value.requestedFrom?.type !== "user" ||
 			!ctx.projects.some(({ id }) => id === value.projectId)
 		)
@@ -766,12 +794,14 @@ export function applyDemoPack(
 				version: 1,
 				metadata: packet
 					? { coverageHandoff: packet }
-					: {
-							...review,
-							decisionSources: reviewSources?.map(
-								({ fileKind: _kind, ...source }) => source,
-							),
-						},
+					: documentQuestion
+						? { documentComparison: comparison, reason: value.reason }
+						: {
+								...review,
+								decisionSources: reviewSources?.map(
+									({ fileKind: _kind, ...source }) => source,
+								),
+							},
 			},
 			effectiveState: "open",
 			canRespond: true,

@@ -746,7 +746,45 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 			);
 		}
 		const creator = resolveCreator(context);
-		const accessEnvelope = await resolveAccessEnvelope(context);
+		let accessEnvelope = await resolveAccessEnvelope(context);
+		if (input.reviewedRevisionId) {
+			if (
+				context.authType !== "user" ||
+				creator.kind !== "user" ||
+				context.workspaceAgentTurnId
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only a person can save comparison decisions.",
+				);
+			if (
+				content.kind !== "document" ||
+				!input.expectedRevisionId ||
+				!input.note?.trim()
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Pin both document versions and include the decision note.",
+				);
+			const reviewed = await readOutputRevisionRow(db, {
+				organizationId: output.organizationId,
+				workspaceId: output.workspaceId ?? undefined,
+				revisionId: input.reviewedRevisionId,
+			});
+			if (
+				reviewed?.outputId !== output.id ||
+				reviewed.revision >= base.revision ||
+				!(await canReadDerivedRevision(context, reviewed))
+			)
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"The earlier document version is unavailable.",
+				);
+			accessEnvelope = mergeOsOutputAccessEnvelopes(
+				accessEnvelope,
+				reviewed.accessEnvelope,
+			);
+		}
 		let expectedRevision =
 			input.expectedRevision ??
 			(input.expectedRevisionId ? base.revision : undefined);
@@ -785,6 +823,7 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 			...resolveProducer(context),
 			accessEnvelope,
 			expectedRevision,
+			reviewedRevisionId: input.reviewedRevisionId,
 		});
 		if (!result.ok) {
 			if (result.reason === "output_not_found") {

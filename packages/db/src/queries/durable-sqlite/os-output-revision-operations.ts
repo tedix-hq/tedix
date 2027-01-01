@@ -147,6 +147,10 @@ export async function thinOsOutputRevisions(
  AND unixepoch(${r.createdAt}) < ${Math.floor(Date.parse(params.olderThan) / 1000)}
  AND ${r.revision} > (SELECT min(first.revision) FROM ${r} AS first WHERE first.output_id = ${r.outputId})
  AND ${r.revision} < (SELECT max(newest.revision) FROM ${r} AS newest WHERE newest.output_id = ${r.outputId})
+ AND NOT EXISTS (SELECT 1 FROM ${r} AS reviewed WHERE reviewed.output_id = ${r.outputId}
+ AND reviewed.revision > ${r.revision}
+ AND (reviewed.note GLOB ('Comparison review: version ' || ${r.revision} || ' against version *' || char(10) || '*')
+ OR reviewed.note GLOB ('Comparison review: version * against version ' || ${r.revision} || char(10) || '*')))
  AND EXISTS (SELECT 1 FROM ${r} AS kept WHERE kept.output_id = ${r.outputId}
  AND kept.created_by_kind = ${r.createdByKind} AND kept.created_by_id = ${r.createdById}
  AND kept.revision > ${r.revision} AND unixepoch(kept.created_at) / CAST(${OUTPUT_THINNING_WINDOW_SECONDS} AS INTEGER) = unixepoch(${r.createdAt}) / CAST(${OUTPUT_THINNING_WINDOW_SECONDS} AS INTEGER))`,

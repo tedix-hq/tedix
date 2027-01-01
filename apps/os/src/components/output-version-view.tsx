@@ -30,6 +30,15 @@ const SheetVersionEdit = lazy(() =>
 	})),
 );
 
+const DocumentComparisonReview = lazy(
+	() => import("@/components/document-comparison-review"),
+);
+const ComparisonDecisionNote = lazy(() =>
+	import("@/components/document-comparison-review").then((module) => ({
+		default: module.ComparisonDecisionNote,
+	})),
+);
+
 export type RestoreRequest = {
 	revision: number;
 	base: { id: string; revision: number };
@@ -75,6 +84,7 @@ export function VersionView({
 		}),
 	);
 	const content = version.data?.revisions[0]?.content;
+	const savedRevision = version.data?.revisions[0];
 	const previous = useQuery(
 		osQuery.osWorkspaces.outputs.history.queryOptions({
 			input: { outputId, revision: older },
@@ -124,9 +134,20 @@ export function VersionView({
 				<Collapsible>
 					<CollapsibleDefaultTrigger>Version note</CollapsibleDefaultTrigger>
 					<CollapsibleDefaultContent>
-						<Text as="p" role="body" tone="secondary" className="wrap-anywhere">
-							{note}
-						</Text>
+						{note.startsWith("Comparison review: ") ? (
+							<Suspense fallback={<ListSkeleton rows={1} rowClassName="h-4" />}>
+								<ComparisonDecisionNote note={note} outputId={outputId} />
+							</Suspense>
+						) : (
+							<Text
+								as="p"
+								role="body"
+								tone="secondary"
+								className="wrap-anywhere"
+							>
+								{note}
+							</Text>
+						)}
 					</CollapsibleDefaultContent>
 				</Collapsible>
 			)}
@@ -163,11 +184,28 @@ export function VersionView({
 							/>
 						) : (
 							<Suspense fallback={<ListSkeleton rows={2} rowClassName="h-4" />}>
-								<VersionChanges
-									current={base.content}
-									earlier={content}
-									onRestorePart={(part) => onRestore({ revision, base, part })}
-								/>
+								{current.data?.output?.workspaceId &&
+								base.content.kind === "document" &&
+								content.kind === "document" &&
+								savedRevision ? (
+									<DocumentComparisonReview
+										outputId={outputId}
+										workspaceId={current.data.output.workspaceId}
+										base={{ ...base, content: base.content }}
+										earlier={{ ...savedRevision, content }}
+										onRestorePart={(part) =>
+											onRestore({ revision, base, part })
+										}
+									/>
+								) : (
+									<VersionChanges
+										current={base.content}
+										earlier={content}
+										onRestorePart={(part) =>
+											onRestore({ revision, base, part })
+										}
+									/>
+								)}
 							</Suspense>
 						))}
 					<div data-version-content className="min-w-0 overflow-x-auto">

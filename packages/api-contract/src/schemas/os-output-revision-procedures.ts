@@ -137,6 +137,12 @@ export const reviseOutputInput = outputIdInput.extend({
 		.uuid()
 		.optional()
 		.describe("Last-read revision ID. A mismatch returns CONFLICT."),
+	reviewedRevisionId: z
+		.uuid()
+		.optional()
+		.describe(
+			"Earlier revision of this document in a comparison. A signed-in person supplies this with expectedRevisionId and a decision note. Keeps the source access checks and records the note even if no text changed.",
+		),
 	expectedWorkspaceId: z
 		.uuid()
 		.optional()

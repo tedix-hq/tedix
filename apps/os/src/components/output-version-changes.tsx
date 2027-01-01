@@ -48,7 +48,7 @@ function UnchangedBlocks({
 	);
 }
 
-function VersionChangeText({
+export function VersionChangeText({
 	part,
 	removed = "Removed by restoring",
 	added = "Added by restoring",
@@ -215,10 +215,12 @@ export default function VersionChanges({
 	current,
 	earlier,
 	onRestorePart,
+	onReview,
 }: {
 	current: Parameters<typeof describeVersionChanges>[0];
 	earlier: Parameters<typeof describeVersionChanges>[1];
 	onRestorePart: (part: DocumentVersionChange) => void;
+	onReview?: (parts: DocumentVersionChange[]) => void;
 }) {
 	const changes = useMemo(
 		() => describeVersionChanges(current, earlier),
@@ -253,6 +255,15 @@ export default function VersionChanges({
 			)}
 			{changes.kind === "document" && (
 				<>
+					{onReview && (
+						<Button
+							variant="outline"
+							className="my-2 max-sm:min-h-11"
+							onClick={() => onReview(changes.parts)}
+						>
+							Review changes
+						</Button>
+					)}
 					<Text as="p" role="label" tone="secondary">
 						Struck-through text is removed; underlined text is brought back.
 					</Text>
