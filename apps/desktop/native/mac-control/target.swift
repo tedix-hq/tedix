@@ -148,12 +148,12 @@ func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
 }
 /// Keep a planned separator only where it is needed. A screenshot can't
 /// show whether there's already whitespace before the cursor.
-func typedText(_ text: String, into field: AXUIElement, exact: Bool = false) -> String {
+func typedText(_ text: String, into field: AXUIElement, exact: Bool = false, moveCaret: Bool = false) -> String {
     guard !exact else { return text }
     let role = Reads(field, [kAXRoleAttribute]).text(kAXRoleAttribute)
     let singleLine = role == kAXTextFieldRole || role == kAXComboBoxRole
     guard singleLine || role == kAXTextAreaRole,
-          text.first?.isWhitespace == true || text.last == " " else { return text }
+          moveCaret || text.first?.isWhitespace == true || text.last == " " else { return text }
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
           let whole = value as? NSString else { return text }
@@ -162,13 +162,43 @@ func typedText(_ text: String, into field: AXUIElement, exact: Bool = false) -> 
         let rest = result.drop(while: \.isWhitespace)
         if !rest.isEmpty { result = rest }
     }
-    var selected: CFTypeRef?
-    var range = CFRange()
-    guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selected) == .success,
-          let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
-          AXValueGetValue(selected as! AXValue, .cfRange, &range),
+    let selectionKey = kAXSelectedTextRangeAttribute as CFString
+    func selection() -> NSRange? {
+        var selected: CFTypeRef?
+        var range = CFRange()
+        guard AXUIElementCopyAttributeValue(field, selectionKey, &selected) == .success,
+              let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
+              AXValueGetValue(selected as! AXValue, .cfRange, &range) else { return nil }
+        return NSRange(location: range.location, length: range.length)
+    }
+    guard var range = selection(),
           range.location >= 0, range.length >= 0, range.location <= whole.length - range.length
     else { return String(result) }
+    // Continue after the existing separator at the end of this line.
+    if moveCaret, range.length == 0, range.location < whole.length,
+       whole.character(at: range.location) == 0x20,
+       result.drop(while: { $0 == " " }).first?.isWhitespace == false,
+       !result.contains(where: \.isNewline) {
+        var start = 0, end = 0
+        whole.getLineStart(&start, end: nil, contentsEnd: &end, for: range)
+        let prefix = whole.substring(with: NSRange(location: start, length: range.location - start))
+        let suffix = whole.substring(with: NSRange(location: range.location, length: end - range.location))
+        if prefix.contains(where: { !$0.isWhitespace }), suffix.allSatisfy({ $0 == " " }) {
+            var pid: pid_t = 0
+            var focused: CFTypeRef?, current: CFTypeRef?
+            var destination = CFRange(location: end, length: 0)
+            guard let caret = AXValueCreate(.cfRange, &destination),
+                  AXUIElementGetPid(field, &pid) == .success,
+                  AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &current) == .success,
+                  let current = current as? NSString, current == whole, selection() == range,
+                  AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+                  let focused, CFEqual(focused, field)
+            else { fail("Control changed before typing") }
+            range.location = end
+            guard AXUIElementSetAttributeValue(field, selectionKey, caret) == .success,
+                  selection() == range else { fail("Could not move the cursor to the end of the line") }
+        }
+    }
     if result.first == " ", range.length == 0, range.location > 0,
        let before = Unicode.Scalar(whole.character(at: range.location - 1)),
        CharacterSet.whitespacesAndNewlines.contains(before) {

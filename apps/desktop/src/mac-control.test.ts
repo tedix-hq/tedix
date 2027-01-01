@@ -1485,6 +1485,35 @@ test.skipIf(process.platform !== "darwin")(
 			expect(typed("Ada ", 4, " ")).toBe("[]");
 			expect(typed("Ada ", 4, " Paris ")).toBe("[Paris]");
 			expect(typed("Ada end", 3, ", Paris ")).toBe("[, Paris ]");
+			const typedResult = (
+				before: string,
+				caret: number,
+				text: string,
+				exact = false,
+			) =>
+				check(
+					exact ? "typed-exact-result" : "typed-result",
+					"1.AXRole=AXTextArea",
+					`1.AXValue=${before}`,
+					`1.AXSelectedTextRange=@${caret}:0`,
+					`text=${text}`,
+				)
+					.slice(0, -1)
+					.join("\n");
+			for (const caret of [11, 12]) {
+				expect(typedResult("Guest list: ", caret, " Maren Oak, Lisbon")).toBe(
+					"Guest list: Maren Oak, Lisbon",
+				);
+			}
+			expect(typedResult("Guest list: later", 11, " Maren Oak, Lisbon")).toBe(
+				"Guest list: Maren Oak, Lisbon later",
+			);
+			expect(typedResult("Guest list:  \nLater", 11, "Maren Oak, Lisbon")).toBe(
+				"Guest list:  Maren Oak, Lisbon\nLater",
+			);
+			expect(typedResult("Guest list: ", 11, " Maren Oak, Lisbon", true)).toBe(
+				"Guest list: Maren Oak, Lisbon ",
+			);
 			expect(
 				check(
 					"typed",

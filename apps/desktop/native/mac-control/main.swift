@@ -1021,7 +1021,10 @@ if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus change
 if let field = pointedField(r),
    !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
 if r.action == "type", noteEditor == nil, let field = typingTarget {
-    r.text = typedText(r.text, into: field, exact: r.exactText == true)
+    if let changed = stillInFront(r) { fail(changed) }
+    checkDeadline()
+    guard cancelled == 0 else { fail("Interrupted") }
+    r.text = typedText(r.text, into: field, exact: r.exactText == true, moveCaret: true)
     if r.text.isEmpty {
         print("Not typed: there is already a space before the cursor.")
         exit(0)

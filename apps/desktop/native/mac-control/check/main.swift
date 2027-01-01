@@ -71,7 +71,11 @@ func answer(_ element: AXUIElement, _ key: String) -> (AXError, CFTypeRef?) {
     return .success
 }
 @discardableResult func AXUIElementGetPid(_ element: AXUIElement, _ pid: UnsafeMutablePointer<pid_t>) -> AXError { pid.pointee = app; return .success }
-@discardableResult func AXUIElementSetAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: CFTypeRef) -> AXError { .attributeUnsupported }
+@discardableResult func AXUIElementSetAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: CFTypeRef) -> AXError {
+    guard id(element) == 1, key as String == kAXSelectedTextRangeAttribute else { return .attributeUnsupported }
+    controls[1]![kAXSelectedTextRangeAttribute] = value
+    return .success
+}
 @discardableResult func AXUIElementIsAttributeSettable(_ element: AXUIElement, _ key: CFString, _ can: UnsafeMutablePointer<DarwinBoolean>) -> AXError { .success }
 
 if CommandLine.arguments[1] == "insertion" {
@@ -141,8 +145,17 @@ let mode = CommandLine.arguments[1]
 let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: "x", display: 0, pid: app,
                       window: nil, target: nil, background: nil, noteBody: nil, timing: nil)
 switch mode {
-case "typed", "typed-exact":
-    print("[" + typedText(typed, into: control(1), exact: mode == "typed-exact") + "]")
+case "typed", "typed-exact", "typed-result", "typed-exact-result":
+    let showResult = mode.hasSuffix("-result")
+    let text = typedText(typed, into: control(1), exact: mode.hasPrefix("typed-exact"), moveCaret: showResult)
+    if showResult {
+        let before = controls[1]![kAXValueAttribute] as! String
+        var range = CFRange()
+        AXValueGetValue(controls[1]![kAXSelectedTextRangeAttribute] as! AXValue, .cfRange, &range)
+        print(TextInsertion(before, replacing: NSRange(location: range.location, length: range.length), with: text)!.expected)
+    } else {
+        print("[" + text + "]")
+    }
 case "field": print(acceptsText(control(1)))
 case "said": print(outcome(request) ?? "nothing")
 default:
