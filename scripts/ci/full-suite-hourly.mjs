@@ -327,13 +327,23 @@ export function scriptsConsumers(root, workspaceDirs, files) {
 
 export function suiteSelection(root, { eventName, files }) {
 	const matrix = workspaceMatrix(root);
-	const full = () => ({ matrix, repository: true, scope: "full" });
+	const full = () => ({
+		matrix,
+		repository: true,
+		scope: "full",
+		officeEditors: true,
+	});
 	if (eventName !== "push" || files === null) return full();
 	if (files.some((file) => GLOBAL_INPUT.test(file) || DEPLOY_CONFIG.test(file)))
 		return full();
 	const source = files.filter((file) => !PROSE.test(file));
 	if (!source.length)
-		return { matrix: { include: [] }, repository: false, scope: "docs" };
+		return {
+			matrix: { include: [] },
+			repository: false,
+			scope: "docs",
+			officeEditors: false,
+		};
 	const manifests = new Map();
 	for (const directory of ["apps", "packages"])
 		for (const entry of readdirSync(join(root, directory), {
@@ -382,11 +392,15 @@ export function suiteSelection(root, { eventName, files }) {
 		},
 		repository: scriptFiles.length > 0,
 		scope: "affected",
+		// The office editor bundles and the Tedix OS production build read only
+		// apps/os and the packages it depends on.
+		officeEditors: affected.has("apps/os"),
 	};
 }
 
 // The push gate runs migration policy when global inputs change; its office
-// editor check is a workflow job that does not wait for this plan. Verify
+// editor job runs this plan itself, beside the plan job, and skips its checks
+// when officeEditors is false. Verify
 // checks workspace types. Manual full runs include the test matrices.
 export const SUITE_LANES = ["full", "gate", "verify"];
 export const REPOSITORY_CHECKS = ["onboarding", "scripts", "policy"];
@@ -619,7 +633,7 @@ if (
 	);
 	appendFileSync(
 		env.GITHUB_OUTPUT,
-		`matrix=${JSON.stringify(plan.matrix)}\nworkspace=${plan.matrix.include.length > 0}\nrepository=${plan.repository && plan.checks.length > 0}\nchecks=${JSON.stringify(plan.checks)}\nlane=${plan.lane}\nchanged-files=${JSON.stringify(files ?? [])}\ncertified-range=${files !== null}\nrunners=${JSON.stringify(runners)}\n`,
+		`matrix=${JSON.stringify(plan.matrix)}\nworkspace=${plan.matrix.include.length > 0}\nrepository=${plan.repository && plan.checks.length > 0}\nchecks=${JSON.stringify(plan.checks)}\nlane=${plan.lane}\nchanged-files=${JSON.stringify(files ?? [])}\ncertified-range=${files !== null}\noffice-editors=${plan.officeEditors}\nrunners=${JSON.stringify(runners)}\n`,
 	);
 	appendFileSync(
 		env.GITHUB_STEP_SUMMARY,

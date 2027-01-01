@@ -95,3 +95,33 @@ test("an unavailable certification lookup falls back to the full suite", async (
 		}),
 	).toBeNull();
 });
+
+test("the office editor and Tedix OS build checks follow what Tedix OS bundles", () => {
+	const root = mkdtempSync(join(tmpdir(), "affected-suite-"));
+	try {
+		const manifests = {
+			"apps/os": { name: "@x/os", dependencies: { "@x/ui": "*" } },
+			"apps/api": { name: "@x/api" },
+			"packages/ui": { name: "@x/ui", dependencies: { "@x/core": "*" } },
+			"packages/core": { name: "@x/core" },
+		};
+		for (const [workspace, manifest] of Object.entries(manifests)) {
+			mkdirSync(join(root, workspace), { recursive: true });
+			writeFileSync(
+				join(root, workspace, "package.json"),
+				JSON.stringify({ ...manifest, scripts: { "test:run": "tests" } }),
+			);
+		}
+		const checked = (files: string[] | null) =>
+			suiteSelection(root, { eventName: "push", files }).officeEditors;
+		expect(checked(["apps/os/src/app.tsx"])).toBe(true);
+		// A package Tedix OS reaches only through another package.
+		expect(checked(["packages/core/src/index.ts"])).toBe(true);
+		expect(checked(["bun.lock"])).toBe(true);
+		expect(checked(null)).toBe(true);
+		expect(checked(["apps/api/src/index.ts"])).toBe(false);
+		expect(checked(["docs/public/index.md"])).toBe(false);
+	} finally {
+		rmSync(root, { recursive: true });
+	}
+});

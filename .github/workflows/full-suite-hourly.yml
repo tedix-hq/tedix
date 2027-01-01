@@ -211,8 +211,8 @@ jobs:
         uses: ./.github/actions/actionlint
 
   # Push gates check the office editor bundles and the Tedix OS production build
-  # that Ship runs. The checks need nothing from the plan, so they run beside
-  # the plan, not after it.
+  # that Ship runs, when the push changed Tedix OS or a package it depends on.
+  # The job works out that scope itself so it starts beside the plan, not after it.
   office-editors:
     name: repository (office-editors)
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -223,21 +223,32 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24.22.1"
           package-manager-cache: false
+      - name: Decide whether this push changed an office editor or Tedix OS input
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SUITE_LANE: gate
+        run: node scripts/ci/full-suite-hourly.mjs
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.scope.outputs.office-editors == 'true'
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Share the frozen dependency cache
+        if: steps.scope.outputs.office-editors == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
-      - run: bun install --frozen-lockfile --ignore-scripts
+      - if: steps.scope.outputs.office-editors == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Check office editor clients
+        if: steps.scope.outputs.office-editors == 'true'
         shell: bash
         run: |
           bun run --cwd apps/os doc:check
@@ -247,7 +258,7 @@ jobs:
       # and tests resolve imports with a bundler, so only a build finds one that
       # Node cannot resolve.
       - name: Build Tedix OS for production
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.scope.outputs.office-editors == 'true' }}
         env:
           TEDIX_BUILD_API_URL: https://api.example.test
           TEDIX_BUILD_DESCOPE_PROJECT_ID: public-ci-placeholder
