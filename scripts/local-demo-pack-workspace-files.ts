@@ -14,6 +14,7 @@ import cards from "../apps/os/dev/demo-pack/cards.json";
 import { LOCAL_DEMO_TEAMMATES } from "../packages/auth/src/local-demo";
 import {
 	APP_WORKSPACE,
+	demoCustomer,
 	memberHandover,
 	OPPORTUNITIES_SHEET,
 	ORG,
@@ -53,12 +54,103 @@ export function demoPackWorkspaceFiles(
 				card.status === "decided" ? "yes" : "",
 			]),
 	};
+	const customerFiles: Array<
+		[{ id: string; revisionId: string }, string, OsOutputContentDraft]
+	> = [
+		[
+			demoCustomer.sheet,
+			"Customers",
+			{
+				kind: "sheet",
+				columns: ["Customer", "Contact", "Email", "Phone", "Terms"],
+				rows: [
+					[
+						demoCustomer.name,
+						"Jo Rivera",
+						"jo@harborpine.example",
+						"+1 555 0134",
+						`http://localhost:3030/outputs/${demoCustomer.terms.id}`,
+					],
+					["Quill Books", "Sam Lee", "sam@quill.example", "+1 555 0172", ""],
+				],
+			},
+		],
+		[
+			demoCustomer.orderNotes,
+			"Harbor & Pine Cafe order notes",
+			{
+				kind: "document",
+				blocks: [
+					{
+						type: "paragraph",
+						text: "Harbor & Pine Cafe ordered 40 cups. Twelve arrived late.",
+					},
+				],
+			},
+		],
+		[
+			demoCustomer.terms,
+			"Delivery terms",
+			{
+				kind: "document",
+				blocks: [
+					{ type: "paragraph", text: "Deliveries are due within ten days." },
+				],
+			},
+		],
+	];
+	const fileTables = (
+		files: typeof customerFiles,
+		workspaceId: string,
+		authorId: string,
+	): Record<string, Row[]> => ({
+		os_outputs: files.map(([file, title, content]) => ({
+			id: file.id,
+			organization_id: ORG,
+			workspace_id: workspaceId,
+			kind: content.kind,
+			title,
+			status: "active",
+			current_revision_id: file.revisionId,
+			created_by_kind: "user",
+			created_by_id: authorId,
+			created_at: now,
+			updated_at: now,
+		})),
+		os_output_revisions: files.map(([file, , content]) => ({
+			id: file.revisionId,
+			organization_id: ORG,
+			output_id: file.id,
+			revision: 1,
+			...inlineRevisionBody(content),
+			access_envelope: ENVELOPE,
+			created_by_kind: "user",
+			created_by_id: authorId,
+			created_at: now,
+		})),
+	});
+	const appFiles = fileTables(customerFiles, APP_WORKSPACE, "local-demo-owner");
+	const privateFiles = fileTables(
+		[
+			[
+				demoCustomer.privateNotes,
+				"Harbor & Pine Cafe discount plan",
+				{
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "Private draft." }],
+				},
+			],
+		],
+		memberHandover.workspaceId,
+		LOCAL_DEMO_TEAMMATES[0].id,
+	);
 	return [
 		{
 			workspaceId: memberHandover.workspaceId,
 			tables: {
-				os_outputs: memberHandover.documents.map(
-					({ id, title, revisionId }) => ({
+				os_outputs: [
+					...privateFiles.os_outputs!,
+					...memberHandover.documents.map(({ id, title, revisionId }) => ({
 						id,
 						organization_id: ORG,
 						workspace_id: memberHandover.workspaceId,
@@ -70,10 +162,11 @@ export function demoPackWorkspaceFiles(
 						created_by_id: LOCAL_DEMO_TEAMMATES[0].id,
 						created_at: now,
 						updated_at: now,
-					}),
-				),
-				os_output_revisions: memberHandover.documents.map(
-					({ id, revisionId, text }) => ({
+					})),
+				],
+				os_output_revisions: [
+					...privateFiles.os_output_revisions!,
+					...memberHandover.documents.map(({ id, revisionId, text }) => ({
 						id: revisionId,
 						organization_id: ORG,
 						output_id: id,
@@ -86,8 +179,8 @@ export function demoPackWorkspaceFiles(
 						created_by_kind: "user",
 						created_by_id: LOCAL_DEMO_TEAMMATES[0].id,
 						created_at: now,
-					}),
-				),
+					})),
+				],
 			},
 		},
 		{
@@ -121,6 +214,7 @@ export function demoPackWorkspaceFiles(
 						current_revision_id: demoRevenueRevisionId,
 						...owner,
 					},
+					...appFiles.os_outputs!,
 				],
 				os_output_revisions: [
 					{
@@ -154,6 +248,7 @@ export function demoPackWorkspaceFiles(
 						access_envelope: ENVELOPE,
 						...owner,
 					},
+					...appFiles.os_output_revisions!,
 				],
 			},
 		},

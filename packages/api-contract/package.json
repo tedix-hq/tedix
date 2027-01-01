@@ -427,6 +427,8 @@
 		"./contracts/os-workspaces": "./src/contracts/os-workspaces.ts",
 		"./contracts/os-workspaces-blueprints": "./src/contracts/os-workspaces-blueprints.ts",
 		"./contracts/os-workspaces-collaboration": "./src/contracts/os-workspaces-collaboration.ts",
+		"./contracts/os-workspaces-customer-pages": "./src/contracts/os-workspaces-customer-pages.ts",
+		"./schemas/customer-page": "./src/schemas/customer-page.ts",
 		"./contracts/os-workspaces-conversations": "./src/contracts/os-workspaces-conversations.ts",
 		"./contracts/os-workspaces-gadgets": "./src/contracts/os-workspaces-gadgets.ts",
 		"./contracts/os-workspaces-inspections": "./src/contracts/os-workspaces-inspections.ts",

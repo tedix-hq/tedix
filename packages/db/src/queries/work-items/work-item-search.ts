@@ -78,6 +78,29 @@ export function workSearchWorkspaceVisibility(
 	);
 }
 
+/** The given Work Items this viewer may see by their workspace. */
+export async function listVisibleWorkItemIds(
+	db: DbQueryClient,
+	{
+		orgId,
+		ids,
+		viewer,
+	}: { orgId: string; ids: string[]; viewer: OsWorkspaceViewer | undefined },
+): Promise<string[]> {
+	if (!ids.length) return [];
+	const rows = await db
+		.select({ id: workItems.id })
+		.from(workItems)
+		.where(
+			and(
+				eq(workItems.orgId, orgId),
+				anyIds(workItems.id, ids),
+				workSearchWorkspaceVisibility(db, orgId, viewer),
+			),
+		);
+	return rows.map((row) => row.id);
+}
+
 export async function searchWorkItemContent(
 	db: DbQueryClient,
 	{

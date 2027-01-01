@@ -15,6 +15,8 @@
 export const OS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 	"osWorkspaces.blueprints.previewApply":
 		"read-only provisioning plan; creates no resources",
+	"osWorkspaces.customerPages.get":
+		"read-only customer page; a POST only for its typed input",
 	"osWorkspaces.inspections.start":
 		"the handler writes os.workspace.inspected itself and fails when it cannot: that row is the inspection",
 	"osWorkspaces.workspaces.previewArchivedCleanup":

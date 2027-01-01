@@ -14,6 +14,7 @@ import { workContract } from "@tedix/api-contract/contracts/os-workspaces-work";
 import { conversationsContract } from "@tedix/api-contract/contracts/os-workspaces-conversations";
 import { collaborationContract } from "@tedix/api-contract/contracts/os-workspaces-collaboration";
 import { inspectionsContract } from "@tedix/api-contract/contracts/os-workspaces-inspections";
+import { customerPagesContract } from "@tedix/api-contract/contracts/os-workspaces-customer-pages";
 
 /**
  * Tedix OS workspace domain: workspaces contain gadgets, gadgets carry
@@ -44,4 +45,5 @@ export const osWorkspacesContract = oc
 		collaboration: collaborationContract,
 		blueprints: blueprintsContract,
 		inspections: inspectionsContract,
+		customerPages: customerPagesContract,
 	});

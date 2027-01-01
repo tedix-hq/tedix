@@ -2989,6 +2989,16 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"osWorkspaces/inspections/workspaces": { hidden: true },
 	"osWorkspaces/inspections/start": { hidden: true },
 	"osWorkspaces/inspections/history": { hidden: true },
+	"osWorkspaces/customerPages/get": {
+		tool: "read_customer_page",
+		kind: "read",
+		endpointScope: "mcp:apps.read",
+	},
+	"osWorkspaces/customerPages/decide": {
+		tool: "decide_customer_match",
+		kind: "write",
+		endpointScope: "mcp:apps.write",
+	},
 	"osGadgetState/get": {
 		tool: "get_os_gadget_state",
 		kind: "read",

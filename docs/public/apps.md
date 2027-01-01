@@ -106,6 +106,39 @@ You can ask the workspace agent or a tedi with access to the app what is free,
 and to book or cancel for you. The booking is yours, under the same list of who
 may book. An agent that isn't acting for a signed-in person can only read.
 
+## See everything about one customer
+
+Before a call, a **Customer page** collects what your team has on one
+customer: the contact details from their sheet row, files and tasks that are
+linked or name them, open questions and the last messages, each with its
+source and date.
+
+1. Keep one customer per row in a sheet, with a header row. Call the name
+   column **Customer**, **Company** or **Name**.
+2. In the workspace, ask the agent to "add a customer page for this sheet".
+3. Open the app. Choose a customer from the list, or type a name and choose
+   **Open page**.
+4. To open the page from the sheet, choose **Copy link for the sheet** on the
+   page and paste the link into that customer's row.
+
+To link a file or a task to a customer, paste its address into a cell of their
+row. It shows as **Linked**. A record that only has the same name shows as
+**Possible match**. Choose **Confirm** or **Remove** once; the choice stays for
+everyone who uses this workspace's page.
+
+You see only what you can already open. A file in someone else's private
+workspace is not listed or counted for you. **Open questions** are the
+unanswered requests on these tasks that you were asked or that you asked. Chat
+messages appear only for the signed-in person. **Last messages** also lists
+messages sent through Tedix that name the customer.
+
+The agent can prepare the same page for a call: "Prepare me for my call with
+Harbor & Pine Cafe". It reads the page under its own access and cannot read
+your chats.
+
+To try it without an account, run `bun run-local --demo`, open the **Customer
+page** app and choose **Harbor & Pine Cafe**.
+
 ## Vote on a question
 
 Use a **Team vote** for a quick choice, such as a date or a supplier. Open a

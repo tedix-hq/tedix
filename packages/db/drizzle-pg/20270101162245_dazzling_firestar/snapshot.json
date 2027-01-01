@@ -1,0 +1,264 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "2c2f97b1-6d7b-4e8a-8617-70455aea247f",
+	"prevIds": ["34604aa6-c1e0-4c59-886b-994009add7be"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "os_customer_matches"],
+			"writes": [
+				"s|tbl|public.os_customer_matches",
+				"n|tbl|public.os_customer_matches",
+				"e|tbl|public.os_customer_matches",
+				"n|rel|public.os_customer_matches",
+				"n|type|public.os_customer_matches",
+				"n|rel|public.os_customer_matches_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_customer_matches"],
+			"writes": [
+				"s|fk|public.os_customer_matches.os_customer_matches_organization_id_organizations_id_fk",
+				"n|fk|public.os_customer_matches.os_customer_matches_organization_id_organizations_id_fk",
+				"e|fk|public.os_customer_matches.os_customer_matches_organization_id_organizations_id_fk",
+				"n|con|public.os_customer_matches.os_customer_matches_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_customer_matches",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.os_customer_matches.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_customer_matches"],
+			"writes": [
+				"s|fk|public.os_customer_matches.os_customer_matches_workspace_id_os_workspaces_id_fk",
+				"n|fk|public.os_customer_matches.os_customer_matches_workspace_id_os_workspaces_id_fk",
+				"e|fk|public.os_customer_matches.os_customer_matches_workspace_id_os_workspaces_id_fk",
+				"n|con|public.os_customer_matches.os_customer_matches_workspace_id_os_workspaces_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_customer_matches",
+				"n|sch|public",
+				"n|tbl|public.os_workspaces",
+				"n|sch|public",
+				"n|col|public.os_customer_matches.workspace_id",
+				"n|col|public.os_workspaces.id",
+				"e|uniqueness|public.os_workspaces.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "os_customer_matches",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "workspace_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "customer_key",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "record_kind",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "record_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "decision",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "decided_by_kind",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "decided_by_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "decided_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "os_customer_matches_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "os_customer_matches_workspace_id_os_workspaces_id_fk",
+				"nameExplicit": true,
+				"columns": ["workspace_id"],
+				"schemaTo": "public",
+				"tableTo": "os_workspaces",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_customer_matches",
+				"name": "os_customer_matches_pkey",
+				"columns": [
+					"organization_id",
+					"workspace_id",
+					"customer_key",
+					"record_kind",
+					"record_id"
+				],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

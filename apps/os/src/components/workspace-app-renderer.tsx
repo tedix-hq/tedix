@@ -1,4 +1,8 @@
 import {
+	CUSTOMER_PAGE_ENTRY,
+	CustomerPageConfigSchema,
+} from "@tedix/api-contract/schemas/customer-page";
+import {
 	AGENT_USAGE_ENTRY,
 	WORK_DISPATCH_ENTRY,
 	OFFICE_ENTRY,
@@ -171,6 +175,9 @@ const WorkProposalTriageSettingsApp = lazy(() =>
 
 const WorkDispatchApp = lazy(() =>
 	import("./work-dispatch-app").then((m) => ({ default: m.WorkDispatchApp })),
+);
+const CustomerPageApp = lazy(() =>
+	import("./customer-page-app").then((m) => ({ default: m.CustomerPageApp })),
 );
 const OfficeApp = lazy(() =>
 	import("./work-office-page").then((m) => ({ default: m.OfficeApp })),
@@ -727,6 +734,17 @@ function InstalledApp({
 		OfficeConfigSchema.safeParse(manifest.config).success
 	)
 		return <OfficeApp />;
+	if (entry === CUSTOMER_PAGE_ENTRY && workspaceId) {
+		const config = CustomerPageConfigSchema.safeParse(manifest.config);
+		if (config.success)
+			return (
+				<CustomerPageApp
+					key={`${workspaceId}:${config.data.sheetOutputId ?? ""}`}
+					workspaceId={workspaceId}
+					sheetOutputId={config.data.sheetOutputId}
+				/>
+			);
+	}
 	if (entry === AGENTS_ENTRY) {
 		const config = AgentsConfigSchema.safeParse(manifest.config);
 		if (config.success)

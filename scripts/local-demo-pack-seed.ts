@@ -6,6 +6,7 @@
  * state directory when it is older than a week. Nothing here reads a tenant, and the demo API runs
  * with sending switched off (TEDIX_DEMO_SENDING_OFF).
  */
+import { CUSTOMER_PAGE_ENTRY } from "../packages/api-contract/src/schemas/customer-page";
 import { createHash } from "node:crypto";
 import {
 	LOCAL_DEMO_TEAMMATES,
@@ -36,6 +37,7 @@ import {
 	OPPORTUNITIES_SHEET,
 	ORG,
 	REPLY_COLLECTION_APP,
+	demoCustomer,
 	REPLY_COLLECTION_SHARE,
 	REPLY_COLLECTION_SHEET,
 	REVENUE_OPS,
@@ -232,6 +234,17 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 		// The Opportunities sheet's slot, and the sample tedi so its Agents view has a row.
 		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, slot, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(uid(70, 1))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'opportunities', 'tedix', 'tenant', 'output', ${q(OPPORTUNITIES_SHEET)}, 'Opportunities sheet', 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
 		`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(uid(70, 2))}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'tedix', 'tenant', 'tedi', ${q(TEDI)}, 'Local Tedi', 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+	);
+	const customerManifest = {
+		entry: CUSTOMER_PAGE_ENTRY,
+		description: "Everything about one customer before a call",
+		capabilities: [],
+		config: { version: 1, sheetOutputId: demoCustomer.sheet.id },
+	};
+	sql.push(
+		`INSERT INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id, created_at, updated_at) VALUES (${q(demoCustomer.app.id)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, 'Customer page', ${q(demoCustomer.app.revisionId)}, 'user', 'local-demo-owner', ${q(now)}, ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at) VALUES (${q(demoCustomer.app.revisionId)}, ${q(ORG)}, ${q(demoCustomer.app.id)}, 1, ${json(customerManifest)}, 'user', 'local-demo-owner', ${q(now)}) ON CONFLICT DO NOTHING;`,
+		`INSERT INTO work_items (id, org_id, workspace_id, title, description, disposition, accountable_owner_type, accountable_owner_id, admission_spec_revision, metadata, created_at, updated_at) VALUES (${q(demoCustomer.taskId)}, ${q(ORG)}, ${q(APP_WORKSPACE)}, ${q(`Call ${demoCustomer.name} about the late cups`)}, 'Confirm a new delivery date.', 'accepted', 'user', ${q(USER)}, 'sample-pack-v1', ${json({ sampleData: true })}, ${q(daysAgo(1))}, ${q(daysAgo(1))}) ON CONFLICT DO NOTHING;`,
 	);
 	blueprint.gadgets.forEach((gadget, i) => {
 		const id = uid(49, 10 + i);

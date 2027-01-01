@@ -158,6 +158,19 @@ function weekAwayChats(nowMs: number) {
 				],
 			},
 			{
+				id: uid(180, 20),
+				title: "Harbor & Pine delivery",
+				turns: [
+					{
+						id: uid(180, 21),
+						at: daysAgo(2),
+						question: "What did we tell Harbor & Pine Cafe about the cups?",
+						reply:
+							"Harbor & Pine Cafe was told the twelve late cups ship this week.",
+					},
+				],
+			},
+			{
 				id: uid(176, 3),
 				title: "Reddit review while I’m away",
 				turns: [

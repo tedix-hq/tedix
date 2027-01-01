@@ -53,6 +53,8 @@ export type CanvasWorkpieceMode =
 	| "change-records";
 
 export type CanvasSearch = {
+	/** The customer shown by a customer page app. */
+	customer?: string;
 	/** Durable Home conversation selected in the Workspace chat pane. */
 	conversation?: string;
 	/** Original chat upload and the sequence of the message that attached it. */
@@ -341,6 +343,12 @@ export function validateWorkspaceSearch(
 			? { chatDetails: true }
 			: {}),
 		workpiece: workpiece ? canvasDocKey(workpiece) : undefined,
+		// The customer a customer page app shows.
+		...(workpiece?.type === "gadget" &&
+		typeof search.customer === "string" &&
+		search.customer.length <= 120
+			? { customer: search.customer }
+			: {}),
 		...(workpiece &&
 		typeof search.passage === "string" &&
 		(parseOutputPassage(search.passage) || parseCommentPassage(search.passage))

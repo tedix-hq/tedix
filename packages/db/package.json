@@ -80,6 +80,7 @@
 		"./queries/os-workspace-access/tedi": "./src/queries/os-workspace-access/tedi.ts",
 		"./queries/approvals/personal-agent-operations": "./src/queries/approvals/personal-agent-operations.ts",
 		"./queries/personal-agent-sessions": "./src/queries/personal-agent-sessions.ts",
+		"./queries/os-workspaces/customer-matches": "./src/queries/os-workspaces/customer-matches.ts",
 		"./queries/os-workspaces/install-app": "./src/queries/os-workspaces/install-app.ts",
 		"./tenant-scope": "./src/tenant-scope.ts",
 		"./queries/office-activity/observation-writes": "./src/queries/office-activity/observation-writes.ts",

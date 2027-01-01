@@ -25,6 +25,17 @@ import { optionalString } from "@tedix/worker-kit/text";
 /** Shared by `os-workspaces.ts`, `os-workspace-library.ts` and `os-agent-browser-chat.ts`. */
 export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 	[osAuditContract]: osWorkspacesContract,
+	// Which record matched; the customer's name stays out of the trail.
+	"customerPages.decide": {
+		action: "os.customer_page.match_decided",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input, output }) => ({
+			recordKind: optionalString(fields(input).kind),
+			recordId: optionalString(fields(input).id),
+			decision: optionalString(output.decision),
+		}),
+	},
 	"conversations.confirmImport": {
 		action: "os.conversation.imported",
 		resourceType: "os_workspace",

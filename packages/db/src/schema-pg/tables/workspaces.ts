@@ -17,6 +17,10 @@ import type {
 	osWorkspaceResources as d1OsWorkspaceResources,
 	osWorkspaces as d1OsWorkspaces,
 } from "../../schema/os-workspaces";
+import type {
+	CustomerMatchDecision,
+	CustomerRecordKind,
+} from "@tedix/api-contract/schemas/customer-page";
 import { organizations } from "./access";
 import { projects } from "./work";
 import type {
@@ -1295,6 +1299,47 @@ export const osWorkspaceShareLinks = pgTable(
 			name: "os_workspace_share_links_organization_id_organizations_id_fk",
 			columns: [t.organizationId],
 			foreignColumns: [organizations.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+
+/** Whether a name match on a customer page is about that customer. Decided once. */
+export const osCustomerMatches = pgTable(
+	"os_customer_matches",
+	{
+		organizationId: text("organization_id").notNull(),
+		workspaceId: text("workspace_id").notNull(),
+		customerKey: text("customer_key").notNull(),
+		recordKind: text("record_kind").$type<CustomerRecordKind>().notNull(),
+		recordId: text("record_id").notNull(),
+		decision: text("decision").$type<CustomerMatchDecision>().notNull(),
+		decidedByKind: text("decided_by_kind").notNull(),
+		decidedById: text("decided_by_id").notNull(),
+		decidedAt: text("decided_at").notNull(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [
+				t.organizationId,
+				t.workspaceId,
+				t.customerKey,
+				t.recordKind,
+				t.recordId,
+			],
+		}),
+		foreignKey({
+			name: "os_customer_matches_organization_id_organizations_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "os_customer_matches_workspace_id_os_workspaces_id_fk",
+			columns: [t.workspaceId],
+			foreignColumns: [osWorkspaces.id],
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),

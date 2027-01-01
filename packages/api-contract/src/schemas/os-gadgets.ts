@@ -1,3 +1,4 @@
+import { CUSTOMER_PAGE_ENTRY, CustomerPageConfigSchema } from "./customer-page";
 import {
 	OFFICE_ENTRY,
 	AGENTS_ENTRY,
@@ -278,11 +279,13 @@ export const OsGadgetManifestWriteSchema = OsGadgetManifestSchema.superRefine(
 														? WorkMapConfigSchema
 														: value.entry.trim() === CATALOG_SURFACE_ENTRY
 															? CatalogSurfaceConfigSchema
-															: value.entry.trim() === APP_RUNTIME_ENTRY
-																? AppRuntimeConfigSchema
-																: value.entry.trim() === KERNEL_TRACES_ENTRY
-																	? KernelTracesConfigSchema
-																	: null;
+															: value.entry.trim() === CUSTOMER_PAGE_ENTRY
+																? CustomerPageConfigSchema
+																: value.entry.trim() === APP_RUNTIME_ENTRY
+																	? AppRuntimeConfigSchema
+																	: value.entry.trim() === KERNEL_TRACES_ENTRY
+																		? KernelTracesConfigSchema
+																		: null;
 		if (!schema) return;
 		const parsed = schema.safeParse(value.config);
 		if (!parsed.success) {

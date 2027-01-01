@@ -12,6 +12,18 @@ export const REPLY_COLLECTION_APP = uid(49, 23);
 export const REPLY_COLLECTION_SHEET = uid(64, 23);
 export const REPLY_COLLECTION_SHARE = "demoReplyCollection001";
 
+/** A fictional customer for the customer page: sheet, files, task, chat. */
+export const demoCustomer = {
+	name: "Harbor & Pine Cafe",
+	sheet: { id: uid(180, 1), revisionId: uid(180, 2) },
+	orderNotes: { id: uid(180, 3), revisionId: uid(180, 4) },
+	terms: { id: uid(180, 5), revisionId: uid(180, 6) },
+	app: { id: uid(180, 7), revisionId: uid(180, 8) },
+	taskId: uid(180, 9),
+	// In a teammate's private workspace: the demo owner must not see it.
+	privateNotes: { id: uid(180, 10), revisionId: uid(180, 11) },
+};
+
 export const memberHandover = {
 	workspaceId: uid(179, 1),
 	taskId: uid(179, 2),

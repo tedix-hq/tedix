@@ -460,4 +460,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 			(await import("./os-workspace-blueprint-router")).blueprintRouter,
 	),
 	inspections: workspaceInspections.osWorkspaceInspectionProcedures,
+	customerPages: deferred(
+		async () => (await import("./os-customer-pages")).customerPageProcedures,
+	),
 });
