@@ -276,14 +276,15 @@ function unusedStep(sequence: Sequence, now: SequenceTurn) {
 		(!step.routineEdit || !sent.said.startsWith("Text inserted."))
 	)
 		return "saving needs typing that was confirmed";
-	// Return on text that did not arrive acts on what was there before, as a
-	// calculator repeats its last sum. Without the Mac's word, look first.
+	// Text ending in = was already evaluated where keys are read one by one:
+	// Return after it would repeat the sum.
 	if (
 		step.action.action === "press" &&
+		/^(?:return|enter|=)$/.test(step.action.text) &&
 		sent.action.action === "type" &&
-		!sent.said.startsWith("Text inserted.")
+		/[=\n]$/.test(sent.action.text)
 	)
-		return "a key after typing needs typing that was confirmed";
+		return "the typed text already ended with that key";
 }
 
 /** A form can move focus without changing its window, even after a successful click.
