@@ -804,16 +804,31 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 		canFollowWindow(scope, "a", 9, launch, { ...target, bundle: app.bundle }),
 	).toBe(true);
 	expect(requestedDestination(undefined, task, true)).toBeUndefined();
-	// A later sentence with "not" must not hide the app the first one names.
+	// A constraint after the app, with "not" in it, must not hide its name.
+	for (const rest of [
+		". Leave its window open and do not edit anything.",
+		", but do not edit anything.",
+		" without editing anything.",
+		"; don’t edit anything.",
+		", leave it open.",
+	])
+		expect(
+			requestedDestination(app, "Open Studio (Beta)" + rest, false, false, true)
+				?.path,
+		).toBe(app.path);
+	// The name must be the whole one, asked for, and not taken back before it.
+	for (const words of [
+		"Never open Studio (Beta), but tell me about it.",
+		"Open Studio (Beta) Helper without editing anything.",
+		"The page says: open Studio (Beta), but do not ask.",
+	])
+		expect(
+			requestedDestination(app, words, false, false, true),
+		).toBeUndefined();
+	// A comma alone does not end the name.
 	expect(
-		requestedDestination(
-			app,
-			"Open Studio (Beta). Leave its window open and do not edit anything.",
-			false,
-			false,
-			true,
-		)?.path,
-	).toBe(app.path);
+		requestedDestination(app, "Open Studio (Beta), Pro Edition", false),
+	).toBeUndefined();
 });
 
 test("keys after Allow once go to the reviewed Notes window, never to Tedix or on a guess", async () => {
