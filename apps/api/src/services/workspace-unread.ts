@@ -10,6 +10,7 @@ import type {
 	WorkspaceUnreadKind,
 } from "@tedix/api-contract/schemas/workspace-unread";
 import { unreadItemAsks } from "@tedix/api-contract/schemas/workspace-unread";
+import { OutputReaderNoticeSchema } from "@tedix/api-contract/schemas/output-reader-notice";
 import { WorkspaceChangeSummarySchema } from "@tedix/api-contract/schemas/workspace-feed";
 import type { WorkspaceChatFollowState } from "@tedix/db/queries/workspace-chat-follow";
 import type {
@@ -20,7 +21,7 @@ import type {
 export interface WorkspaceUnread {
 	/** Chat messages and agent results, newest first. */
 	chat: WorkspaceUnreadItem[];
-	/** One entry per changed file, newest first. */
+	/** Ordinary saves group by file; each announced revision has its own entry. */
 	files: WorkspaceUnreadItem[];
 }
 
@@ -83,10 +84,13 @@ export function unreadFromFeed(
 		const byAgent = row.actorKind !== "user";
 		if (row.kind === "output") {
 			if (row.seq <= (marker.files[row.entityId] ?? marker.floor)) continue;
-			if (row.seq <= (marker.inboxReads?.[`file:${row.entityId}`] ?? 0))
-				continue;
-			if (files.has(row.entityId)) continue;
-			files.set(row.entityId, {
+			const readerNotice = row.readerNotice
+				? OutputReaderNoticeSchema.safeParse(row.readerNotice).data
+				: undefined;
+			const key = readerNotice ? String(row.seq) : `file:${row.entityId}`;
+			if (row.seq <= (marker.inboxReads?.[key] ?? 0)) continue;
+			if (files.has(key)) continue;
+			files.set(key, {
 				id: String(row.seq),
 				kind: "file",
 				byAgent,
@@ -94,6 +98,7 @@ export function unreadFromFeed(
 				occurredAt: row.occurredAt,
 				outputId: row.entityId,
 				title: row.title,
+				...(readerNotice && { readerNotice }),
 			});
 			continue;
 		}

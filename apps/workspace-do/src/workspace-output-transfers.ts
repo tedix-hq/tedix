@@ -142,6 +142,7 @@ export function createWorkspaceOutputTransfers(host: Host) {
 						revision,
 						{
 							historical: revision.id !== snapshot.output.currentRevisionId,
+							transferred: true,
 							continuesBurst: continuesOutputAutosaveBurst(
 								snapshot.revisions.find(
 									(row) => row.revision === revision.revision - 1,

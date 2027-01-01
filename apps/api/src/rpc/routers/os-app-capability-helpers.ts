@@ -1,4 +1,8 @@
 import { requireSavableText } from "../../lib/savable-text";
+import {
+	encodeOutputReaderNotice,
+	OutputReaderNoticeSchema,
+} from "@tedix/api-contract/schemas/output-reader-notice";
 import { call as callProcedure } from "@orpc/server";
 import { z } from "zod";
 import {
@@ -214,6 +218,7 @@ export async function invokeOutputCapability({
 			content: OsOutputContentInputSchema,
 			expectedRevision: z.number().int().positive(),
 			expectedOutputId: z.uuid().optional(),
+			readerNotice: OutputReaderNoticeSchema.optional(),
 		})
 		.strict()
 		.parse(input.args);
@@ -221,6 +226,18 @@ export async function invokeOutputCapability({
 		throw createError(ErrorCodes.CONFLICT, "Output slot changed");
 	if (args.content.kind !== output.kind)
 		throw createError(ErrorCodes.BAD_REQUEST, "Output kind mismatch");
+	if (
+		args.readerNotice &&
+		(output.kind !== "document" ||
+			envelope.sources.length !== 0 ||
+			!memberIsActive ||
+			session.principal.kind !== "user" ||
+			session.principal.id !== session.actorUserId)
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Reader notice requires a signed-in publisher and a document without protected sources",
+		);
 	const result = await saveOutputRevision(
 		queryDb(acting),
 		{
@@ -236,6 +253,10 @@ export async function invokeOutputCapability({
 					: canonicalizeOutputContent(args.content),
 			),
 			expectedRevision: args.expectedRevision,
+			...(args.readerNotice && {
+				expectedWorkspaceId: scope.workspaceId,
+				note: encodeOutputReaderNotice(args.readerNotice),
+			}),
 			createdByKind:
 				session.principal.kind === "external_agent" ? "external_agent" : "user",
 			// A trigger acts for the person who saved the app revision.

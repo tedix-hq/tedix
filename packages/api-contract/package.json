@@ -156,6 +156,7 @@
 		"./schemas/workspace-management": "./src/schemas/workspace-management.ts",
 		"./schemas/chat-groups": "./src/schemas/chat-groups.ts",
 		"./schemas/workspace-unread": "./src/schemas/workspace-unread.ts",
+		"./schemas/output-reader-notice": "./src/schemas/output-reader-notice.ts",
 		"./contracts/workspace-unread": "./src/contracts/workspace-unread.ts",
 		"./contracts/os-app-runtime": "./src/contracts/os-app-runtime.ts",
 		"./utils/app-source-validation": "./src/utils/app-source-validation.ts",

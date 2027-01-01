@@ -1,4 +1,6 @@
 import type { DbQueryClient } from "../../query-client";
+import { readOutputReaderNotice } from "@tedix/api-contract/schemas/output-reader-notice";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import type {
 	OsOutputRow,
 	OsOutputRevisionRow,
@@ -27,6 +29,8 @@ export async function publishOutputProjection(
 	options: {
 		historical?: boolean;
 		continuesBurst?: boolean;
+		/** Moving a file indexes its history without announcing old publications. */
+		transferred?: boolean;
 		/** Searchable text of the saved body, when the writer knows it. */
 		excerpt?: string;
 		readBodySearchText?: () => Promise<string>;
@@ -67,6 +71,22 @@ export async function publishOutputProjection(
 		return;
 	}
 	const excerpt = options.excerpt ?? current?.searchText;
+	const readerNotice =
+		!options.transferred &&
+		output.kind === "document" &&
+		revision.createdByKind === "user" &&
+		readOutputReaderNotice(revision.note);
+	let hasNoSources = false;
+	if (readerNotice && revision.accessEnvelope) {
+		try {
+			hasNoSources =
+				OsDerivedAccessEnvelopeSchema.safeParse(
+					JSON.parse(revision.accessEnvelope),
+				).data?.sources.length === 0;
+		} catch {
+			// An unverifiable source envelope must not publish a passage.
+		}
+	}
 	const event = await appendWorkspaceFeedLedger(db, {
 		organizationId: output.organizationId,
 		workspaceId: output.workspaceId,
@@ -83,6 +103,7 @@ export async function publishOutputProjection(
 			createdBy: { kind: output.createdByKind, id: output.createdById },
 			createdAt: output.createdAt,
 			note: revision.note,
+			...(hasNoSources && readerNotice && { readerNotice }),
 			// Metadata writes record their own activity. Refreshing the index
 			// for an already indexed revision is not another save by its author.
 			continuesBurst:

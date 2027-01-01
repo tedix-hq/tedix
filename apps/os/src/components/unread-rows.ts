@@ -106,7 +106,7 @@ export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 		const key =
 			item.kind === "scheduled_reminder"
 				? `schedule:${item.chatScheduleId}`
-				: item.kind === "file"
+				: item.kind === "file" && !item.readerNotice
 					? item.outputId && `file:${item.outputId}`
 					: item.workItemId && item.kind !== "work_mention"
 						? `task:${item.workItemId}:${item.kind}`
@@ -170,6 +170,19 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 				"Der Agent wartet auf deine Entscheidung",
 			);
 		case "file":
+			if (item.readerNotice) {
+				const { passage, effectiveDate, removed } = item.readerNotice;
+				const text = sanitizeUntrustedText(passage);
+				if (removed)
+					return germanCopy(
+						`Removed · Effective ${effectiveDate}: ${text}`,
+						`Entfernt · Gültig ab ${effectiveDate}: ${text}`,
+					);
+				return germanCopy(
+					`Published · Effective ${effectiveDate}: ${text}`,
+					`Veröffentlicht · Gültig ab ${effectiveDate}: ${text}`,
+				);
+			}
 			return germanCopy(
 				`${who} changed this file`,
 				`${who} hat diese Datei geändert`,
@@ -276,8 +289,10 @@ export function orderUnreadItems(items: readonly WorkspaceUnreadItem[]): {
 	rows: UnreadRow[];
 	agentFiles: WorkspaceUnreadItem[];
 } {
-	const agentFiles = items.filter((i) => i.kind === "file" && i.byAgent);
-	const rest = items.filter((i) => !(i.kind === "file" && i.byAgent));
+	const isAgentFile = (item: WorkspaceUnreadItem) =>
+		item.kind === "file" && item.byAgent && !item.readerNotice;
+	const agentFiles = items.filter(isAgentFile);
+	const rest = items.filter((item) => !isAgentFile(item));
 	// A request keeps its own row, even in a conversation with other news.
 	const rows = [
 		...unreadRows(rest.filter(unreadItemAsks)),

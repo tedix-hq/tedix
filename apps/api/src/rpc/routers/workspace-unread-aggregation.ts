@@ -148,7 +148,7 @@ function state(
 	}
 	return {
 		...counts(workspaceId, unread),
-		fileIds: unread.files.flatMap((item) => item.outputId ?? []),
+		fileIds: [...new Set(unread.files.flatMap((item) => item.outputId ?? []))],
 		conversations: [...conversations].map(([conversationId, entry]) => ({
 			conversationId,
 			...entry,
@@ -338,6 +338,7 @@ function filesWithNewsOn(
 ) {
 	return items.filter((item) => {
 		const choice = choices.get(item.outputId ?? "");
+		if (item.readerNotice && choice?.choice !== "follow") return false;
 		if (!choice || choice.choice === "default")
 			return (
 				!workspaceMuted &&

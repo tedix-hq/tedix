@@ -14,6 +14,10 @@ const draftOnly = "Draft: delete access logs after one day.";
 const summary = "Reduced access log retention from 30 days to 14 days.";
 const readerEmail = "kai@example.test";
 const { draftSlot, publishedSlot } = manifest.config.settings;
+const owners = [
+	{ id: "sample-maya", name: "Maya Chen" },
+	{ id: "sample-ren", name: "Ren Ortiz" },
+];
 const {
 	gadgets: [starter],
 } = await buildHandbookPublicationStarter();
@@ -48,6 +52,11 @@ try {
 					type: "doc",
 					content: [
 						{
+							type: "heading",
+							attrs: { level: 2 },
+							content: [{ type: "text", text: "Access logs" }],
+						},
+						{
 							type: "paragraph",
 							content: text ? [{ type: "text", text }] : [],
 						},
@@ -81,10 +90,14 @@ try {
 					name: starter.name,
 				},
 			);
+			const config = {
+				...manifest.config,
+				settings: { ...manifest.config.settings, reviewOwners: owners },
+			};
 			await rpc("osWorkspaces/gadgets/revise", {
 				workspaceId: workspace.id,
 				gadgetId: gadget.id,
-				manifest: starter.manifest,
+				manifest: { ...starter.manifest, config },
 				files: starter.files,
 			});
 			const { share } = await rpc<{ share: Ref & { url: string } }>(
@@ -111,12 +124,13 @@ try {
 					delete: pending.delete.bind(pending),
 				},
 			};
+			const notices: unknown[] = [];
 			const appFor = (kind: string, actorUserId: string, role: string) =>
 				new App(
 					{ storage },
 					{
-						CONFIG: manifest.config,
-						CALLER: { principal: { kind }, actorUserId, role },
+						CONFIG: config,
+						CALLER: { principal: { kind, id: actorUserId }, actorUserId, role },
 						TEDIX: {
 							async outputsRead(slot: string) {
 								assert([draftSlot, publishedSlot].includes(slot));
@@ -131,16 +145,25 @@ try {
 									},
 								};
 							},
-							outputsWrite(
+							async outputsWrite(
 								slot: string,
-								{ expectedOutputId, ...input }: { expectedOutputId: string },
+								{
+									expectedOutputId,
+									readerNotice,
+									...input
+								}: {
+									expectedOutputId: string;
+									readerNotice: unknown;
+								},
 							) {
 								assert.equal(slot, publishedSlot);
 								assert.equal(expectedOutputId, published.id);
-								return rpc("osWorkspaces/outputs/revise", {
+								const result = await rpc("osWorkspaces/outputs/revise", {
 									...input,
 									outputId: published.id,
 								});
+								notices.push(readerNotice);
+								return result;
 							},
 						},
 					},
@@ -148,13 +171,16 @@ try {
 			const app = appFor("user", "sample-author", "build");
 			await author.route("**/api/rpc/osAppRuntime/call", async (route) => {
 				const { method, args } = route.request().postDataJSON().json;
-				assert(["review", "publish"].includes(method));
+				assert(
+					["review", "publish", "sectionReviews", "saveSectionReview"].includes(
+						method,
+					),
+				);
 				const result = await Reflect.apply(Reflect.get(app, method), app, args);
 				await route.fulfill({ json: { json: { result } } });
 			});
-			await author.goto(
-				`${server.origin}/workspace/${workspace.id}?workpiece=gadget%3A${gadget.id}&pane=workpiece`,
-			);
+			const appUrl = `${server.origin}/workspace/${workspace.id}?workpiece=gadget%3A${gadget.id}&pane=workpiece`;
+			await author.goto(appUrl);
 			const frame = author
 				.frameLocator(`iframe[title="${starter.name}"]`)
 				.frameLocator("iframe");
@@ -162,11 +188,90 @@ try {
 				frame.getByRole("button", { name: "Review saved version" }).click();
 			const publish = () =>
 				frame.getByRole("button", { name: "Approve and publish" }).click();
-			const fillNote = async (text: string, date: string) => {
+			const fillNote = async (text: string, date: string, passage: string) => {
 				await frame.getByLabel("What changed").fill(text);
 				await frame.getByLabel("Effective date").fill(date);
+				await frame.getByLabel("Quote from the changed passage").fill(passage);
 			};
-			await fillNote("Initial rule.", "2027-01-01");
+			const reviewer = appFor("user", owners[0].id, "use");
+			const other = appFor("user", owners[1].id, "use");
+			await frame
+				.getByLabel("Review owner")
+				.selectOption({ label: owners[0].name });
+			await frame.getByLabel("Review date", { exact: true }).fill("2020-02-01");
+			await frame.getByRole("button", { name: "Save section review" }).click();
+			await frame.getByText(/Maya Chen · 2020-02-01 · Overdue/).waitFor();
+			assert.equal(
+				(await reviewer.sectionReviews()).sections[0].review?.overdue,
+				true,
+			);
+			assert.deepEqual((await other.sectionReviews()).sections, []);
+			const reviewerPage = await browser.newPage({ viewport });
+			await routeSandboxProxy(reviewerPage);
+			await reviewerPage.route(
+				"**/api/rpc/osWorkspaces/workspaces/openItem",
+				async (route) => {
+					const response = await route.fetch();
+					const body = await response.json();
+					await route.fulfill({
+						response,
+						json: {
+							json: {
+								...body.json,
+								opened: { ...body.json.opened, role: "use", isOwner: false },
+							},
+						},
+					});
+				},
+			);
+			await reviewerPage.route(
+				"**/api/rpc/osAppRuntime/call",
+				async (route) => {
+					assert.equal(
+						route.request().postDataJSON().json.method,
+						"sectionReviews",
+					);
+					await route.fulfill({
+						json: { json: { result: await reviewer.sectionReviews() } },
+					});
+				},
+			);
+			await reviewerPage.goto(appUrl);
+			const reviewerFrame = reviewerPage
+				.frameLocator(`iframe[title="${starter.name}"]`)
+				.frameLocator("iframe");
+			await reviewerFrame
+				.getByRole("heading", { name: "My section reviews" })
+				.waitFor();
+			await reviewerFrame
+				.getByText(/Maya Chen · 2020-02-01 · Overdue/)
+				.waitFor();
+			assert.equal(
+				await reviewerFrame
+					.getByRole("button", { name: "Save section review" })
+					.count(),
+				0,
+			);
+			await frame.getByLabel("Review date", { exact: true }).fill("2099-02-01");
+			await frame.getByLabel("Flag for review").check();
+			await frame.getByRole("button", { name: "Save section review" }).click();
+			await frame.getByText(/Maya Chen · 2099-02-01 · Flagged/).waitFor();
+			const { review: assignment } = (await reviewer.sectionReviews())
+				.sections[0];
+			assert.equal(assignment?.overdue, false);
+			assert.equal(assignment?.flagged, true);
+			await reviewerFrame
+				.getByRole("button", { name: "Refresh sections" })
+				.click();
+			await reviewerFrame
+				.getByText(/Maya Chen · 2099-02-01 · Flagged/)
+				.waitFor();
+			await reviewerPage.close();
+			await assert.rejects(
+				appFor("share_session", "sample-link", "use").sectionReviews(),
+				/^Error: access$/,
+			);
+			await fillNote("Initial rule.", "2027-01-01", initialRule);
 			await review();
 			await frame
 				.getByRole("heading", { name: "Review saved version 1" })
@@ -212,7 +317,7 @@ try {
 			const readerBody = guest.locator("[data-shared-output]");
 			await readerBody.getByText(initialRule, { exact: true }).waitFor();
 			await saveDraft(draftOnly);
-			await fillNote(summary, "2027-03-01");
+			await fillNote(summary, "2027-03-01", draftOnly);
 			await review();
 			await frame.getByText(draftOnly, { exact: true }).waitFor();
 			await saveDraft(approvedRule);
@@ -224,6 +329,10 @@ try {
 				(await get(published.id)).currentRevision.revision,
 				initialPublication,
 			);
+			assert.deepEqual(notices, [
+				{ passage: initialRule, effectiveDate: "2027-01-01" },
+			]);
+			await fillNote(summary, "2027-03-01", approvedRule);
 			await review();
 			await frame.getByText(approvedRule, { exact: true }).waitFor();
 			await reader.reload();
@@ -248,6 +357,20 @@ try {
 				(await get(published.id)).currentRevision.revision,
 				initialPublication + 1,
 			);
+			assert.deepEqual(notices[1], {
+				passage: approvedRule,
+				effectiveDate: "2027-03-01",
+			});
+			const nextToken = pending.get("review:sample-author");
+			assert.equal(nextToken, undefined);
+			await assert.rejects(
+				app.review({
+					summary,
+					effectiveDate: "2027-03-01",
+					passage: approvedRule,
+				}),
+				/^Error: invalidPassage$/,
+			);
 			await saveDraft(draftOnly);
 			await reader.reload();
 			assert.equal(reader.url(), share.url);
@@ -263,6 +386,8 @@ try {
 				"Version history",
 				"Restore",
 				"Handbook team",
+				"Maya Chen",
+				"Flagged",
 			]) {
 				assert.equal(await guest.getByText(text, { exact: true }).count(), 0);
 			}
@@ -287,7 +412,7 @@ try {
 			await author.close();
 			await reader.close();
 			console.log(
-				`PASS ${width}px: stale review refused; one approved version, summary and date on the same named-reader link; draft and controls absent`,
+				`PASS ${width}px: named owner sees overdue and flagged sections; stale and repeat publications refused; guest sees only the approved version and the change note`,
 			);
 		}
 	} finally {

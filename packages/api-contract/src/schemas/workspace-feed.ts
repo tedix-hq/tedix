@@ -11,6 +11,7 @@
 
 import * as z from "zod";
 import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "../utils/os-output-limits";
+import { OutputReaderNoticeSchema } from "./output-reader-notice";
 
 export const WORKSPACE_CHANGE_MESSAGE_KIND = "workspace_change" as const;
 
@@ -86,6 +87,8 @@ export const WorkspaceChangeSummarySchema = z
 			.optional(),
 		status: z.enum(["active", "archived"]).optional(),
 		note: z.string().max(2_000).nullable().optional(),
+		/** One Inbox notice for authorized readers following this published revision. */
+		readerNotice: OutputReaderNoticeSchema.optional(),
 		/** Index this save without adding another activity entry. */
 		continuesBurst: z.boolean().optional(),
 		/** A suggestion-only save stays in activity but is not unread file news. */

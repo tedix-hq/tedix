@@ -375,6 +375,7 @@ export interface WorkspaceUnreadFeedRow {
 	occurredAt: string;
 	/** JSON `WorkspaceChangeSummary` of a run row; null for a file row. */
 	runSummary: string | null;
+	readerNotice?: unknown;
 }
 
 /**
@@ -415,6 +416,10 @@ function buildWorkspaceUnreadFeedStatement(
 			),
 			runSummary: sql<string | null>`CASE WHEN ${workspaceActivity.kind} = 'run'
 				THEN ${workspaceFeedLedger.summary} END`.as("unread_run_summary"),
+			readerNotice: sql<unknown>`CASE WHEN ${workspaceActivity.kind} = 'output'
+				THEN ${workspaceFeedLedger.summary}::jsonb -> 'readerNotice' END`.as(
+				"unread_reader_notice",
+			),
 		})
 		.from(workspaceActivity)
 		.leftJoin(
@@ -484,7 +489,8 @@ export function buildWorkspaceUnreadFeedsStatement(params: {
 			feed.unread_seq AS "seq", feed.unread_kind AS "kind",
 			feed.unread_entity_id AS "entityId", feed.unread_actor_kind AS "actorKind",
 			feed.unread_actor_id AS "actorId", feed.unread_title AS "title",
-			feed.unread_occurred_at AS "occurredAt", feed.unread_run_summary AS "runSummary"
+			feed.unread_occurred_at AS "occurredAt", feed.unread_run_summary AS "runSummary",
+			feed.unread_reader_notice AS "readerNotice"
 		FROM unnest(
 			${pgTextArray(params.workspaces.map((entry) => entry.workspaceId))}::text[],
 			${pgTextArray(params.workspaces.map((entry) => String(entry.afterSeq)))}::bigint[]

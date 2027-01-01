@@ -1,14 +1,16 @@
 {
 	"entry": "tedix:runtime/v1",
-	"description": "Review a saved handbook version and publish it with a change note and effective date.",
+	"description": "Assign handbook section reviews and publish approved changes to readers.",
 	"capabilities": [],
 	"config": {
 		"version": 1,
+		"privateCallData": true,
 		"privateDocumentSlots": ["handbook_draft", "handbook_published"],
 		"settings": {
 			"locale": "en",
 			"draftSlot": "handbook_draft",
 			"publishedSlot": "handbook_published",
+			"reviewOwners": [],
 			"copy": {
 				"title": "Publish handbook",
 				"draftTitle": "Handbook draft",
@@ -21,18 +23,40 @@
 				"effectiveLine": "Effective from {date}",
 				"review": "Review saved version",
 				"confirm": "Approve and publish",
-				"confirmHelp": "This replaces what readers see on their existing link. Link labels appear as plain text.",
+				"confirmHelp": "This replaces what readers see on their existing link. Readers who follow this file in Tedix get the passage and effective date in Inbox. Link labels appear as plain text.",
 				"back": "Back to change note",
 				"openDraft": "Open draft",
 				"openPublished": "Open published handbook",
 				"shareHelp": "Share only the published handbook. In Share, add the reader by name or email with view access to the latest version. Keep using that link.",
+				"followHelp": "Ask intended readers who already have workspace and file access to follow Published handbook in Tedix. A guest can reopen the shared link but does not get Inbox updates.",
 				"published": "Published version {version}. Readers can reopen their existing link.",
+				"changedPassage": "Quote from the changed passage",
+				"inboxPassage": "Passage for Inbox",
+				"removedPassage": "Removed passage for Inbox",
+				"sectionReviews": "Section reviews",
+				"myReviews": "My section reviews",
+				"refreshSections": "Refresh sections",
+				"noAssignments": "No sections assigned.",
+				"addHeadings": "Add and save section headings in the draft, then refresh.",
+				"addOwners": "Add the names and Tedix IDs of review owners in this app’s settings.",
+				"section": "Section",
+				"reviewOwner": "Review owner",
+				"chooseOwner": "Choose a review owner",
+				"reviewDate": "Review date",
+				"flagSection": "Flag for review",
+				"flagged": "Flagged",
+				"overdue": "Overdue",
+				"saveSection": "Save section review",
+				"sectionSaved": "Section review saved.",
+				"sectionChanged": "This section review changed. Check the current assignment before saving again.",
 				"loading": "Reading the saved version…",
 				"publishing": "Publishing…",
 				"exportRestricted": "This draft uses protected sources, an uploaded file, or content this app cannot publish. Use a handbook document with text and no open suggestions.",
 				"changed": "The draft or published handbook changed. Review the saved version again.",
 				"access": "A signed-in author with build access must review and publish.",
 				"invalid": "Enter a change summary and a valid effective date.",
+				"invalidPassage": "Quote up to 400 characters from a changed passage in the saved draft or a passage removed from the published version.",
+				"invalidSection": "Choose a configured review owner and enter a valid review date.",
 				"failed": "Could not confirm the action. Check both documents before trying again."
 			}
 		}
@@ -50,6 +74,36 @@
 			"description": "Prepare a handbook publication: explain where the author reviews and approves the saved version and which document the reader receives.",
 			"effect": "read",
 			"input": { "type": "object", "additionalProperties": false }
+		},
+		{
+			"name": "sectionReviews",
+			"description": "Read the handbook section assignments, including flagged and overdue reviews.",
+			"effect": "read",
+			"outputSlot": "handbook_draft",
+			"input": { "type": "object", "additionalProperties": false }
+		},
+		{
+			"name": "saveSectionReview",
+			"description": "Assign or update a handbook section review as a builder. Use sectionReviews first for the section key, configured owner ID and current version.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"sectionKey",
+					"ownerId",
+					"reviewDate",
+					"flagged",
+					"expectedVersion"
+				],
+				"properties": {
+					"sectionKey": { "type": "string" },
+					"ownerId": { "type": "string" },
+					"reviewDate": { "type": "string" },
+					"flagged": { "type": "boolean" },
+					"expectedVersion": { "type": ["string", "null"] }
+				}
+			}
 		}
 	]
 }

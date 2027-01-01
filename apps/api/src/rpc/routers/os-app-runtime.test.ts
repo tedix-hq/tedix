@@ -83,6 +83,10 @@ import {
 	type ApiKeyContextOptions,
 } from "../test-context";
 import { createOsAppRuntimeRouter } from "./os-app-runtime";
+import { workspaceUnreadRouter } from "./workspace-unread";
+import { inboxUpdateRef } from "@tedix/api-contract/schemas/workspace-unread";
+import { savePushConfig } from "@tedix/db/queries/web-push";
+import { getWorkspaceReadMarker } from "@tedix/db/queries/workspace-unread";
 import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-code";
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
@@ -1651,6 +1655,105 @@ describe("workspace app runtime API under attack", () => {
 			output: { id: outputId },
 		});
 		await expectErrorCode(internal.capability(write(session)), "FORBIDDEN");
+	});
+
+	it("announces committed publications once to authorized followers in Inbox", async () => {
+		const f = await outputFixture(readWrite);
+		const { session } = await f.client.open(scope);
+		const inbox = (userId: string) =>
+			createRouterClient(workspaceUnreadRouter, {
+				context: userContext({
+					env: f.env,
+					sub: userId,
+					userId,
+					permissions: ["os:read"],
+				}),
+				interceptors: [workspaceTestRequest],
+			});
+		await f.db.insert(organizationMembers).values({
+			id: "member-3",
+			organizationId: appOwner.organizationId,
+			userId: "user-3",
+			email: "user3@example.test",
+			role: "member",
+			status: "active",
+		});
+		const follower = inbox("user-2");
+		const bystander = inbox("user-3");
+		const target = { type: "file", id: outputId, workspaceId } as const;
+		await follower.setResourceNews({ target, choice: "follow" });
+		await bystander.markRead({ workspaceId, target: { type: "visit" } });
+		await savePushConfig(
+			f.db,
+			{ organizationId: appOwner.organizationId, userId: "user-2" },
+			"preferences",
+			{ mutedProjectIds: [], mutedWorkspaceIds: [workspaceId] },
+		);
+		const first = {
+			passage: "Keep access logs for 14 days.",
+			effectiveDate: "2027-03-01",
+		};
+		const second = {
+			passage: "Keep access logs for 10 days.",
+			effectiveDate: "2027-04-01",
+		};
+		const publish = (expectedRevision: number, readerNotice: typeof first) => {
+			const input = write(session, expectedRevision);
+			return f.internal.capability({
+				...input,
+				args: {
+					...input.args,
+					content: {
+						kind: "document",
+						blocks: [{ type: "paragraph", text: readerNotice.passage }],
+					},
+					readerNotice,
+				},
+			});
+		};
+		await expect(publish(1, first)).resolves.toMatchObject({ ok: true });
+		await expectErrorCode(publish(1, first), "CONFLICT");
+		await expect(publish(2, second)).resolves.toMatchObject({ ok: true });
+		await f.outputs.runtime.refreshOutputProjection(
+			{ organizationId: appOwner.organizationId, workspaceId },
+			outputId,
+		);
+		const notices = async () =>
+			(await follower.list({})).groups.flatMap(({ items }) => items);
+		const both = await notices();
+		expect(both.map(({ readerNotice }) => readerNotice)).toEqual([
+			second,
+			first,
+		]);
+		expect((await bystander.list({})).total).toBe(0);
+		await follower.markInboxUpdatesRead({
+			updates: [inboxUpdateRef(both[0]!, workspaceId)],
+		});
+		expect(
+			await getWorkspaceReadMarker(
+				f.db,
+				{
+					organizationId: appOwner.organizationId,
+					userId: "user-2",
+				},
+				workspaceId,
+			),
+		).toMatchObject({ inboxReads: { [both[0]!.id]: Number(both[0]!.id) } });
+		expect((await notices()).map(({ readerNotice }) => readerNotice)).toEqual([
+			first,
+		]);
+		await follower.setResourceNews({ target, choice: "mute" });
+		expect(await notices()).toEqual([]);
+		await follower.setResourceNews({ target, choice: "follow" });
+		await expect(publish(3, first)).resolves.toMatchObject({ ok: true });
+		expect((await notices()).map(({ readerNotice }) => readerNotice)).toEqual([
+			first,
+		]);
+		await f.db
+			.update(osWorkspaces)
+			.set({ visibility: "private", ownerUserId: "user-1" })
+			.where(eq(osWorkspaces.id, workspaceId));
+		expect(await notices()).toEqual([]);
 	});
 
 	it("lets a patch grant patch a granted Output but never write its whole body", async () => {

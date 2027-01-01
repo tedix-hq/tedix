@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { OsAccessRequestSchema } from "./os-collaborators";
+import { OutputReaderNoticeSchema } from "./output-reader-notice";
 import { WorkspaceChatStateFields } from "./workspace-chat-state";
 
 /**
@@ -102,6 +103,8 @@ export const WorkspaceUnreadItemSchema = z.object({
 	occurredAt: z.string(),
 	/** Set for a file and for comments on it. */
 	outputId: z.string().optional(),
+	/** An approved revision announced to readers who explicitly follow the file. */
+	readerNotice: OutputReaderNoticeSchema.optional(),
 	/** A link to the place in the file where the activity happened. */
 	passage: z.string().optional(),
 	/** Set for task news and mentions. */

@@ -674,7 +674,9 @@ export const workspaceUnreadRouter = os.router({
 					[...unread.chat, ...unread.files]
 						.filter((item) => seen(item, workspace.id))
 						.map((item) => [
-							item.outputId ? `file:${item.outputId}` : item.id,
+							item.outputId && !item.readerNotice
+								? `file:${item.outputId}`
+								: item.id,
 							Number(item.id),
 						]),
 				);
