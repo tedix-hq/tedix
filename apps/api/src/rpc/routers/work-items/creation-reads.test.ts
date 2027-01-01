@@ -30,6 +30,12 @@ vi.mock("@tedix/db/queries/work-items/work-item-lists", async (original) => ({
 vi.mock("@tedix/db/queries/work-item-sources/attach", () => ({
 	attachWorkItemSource: mocks.attachSource,
 }));
+vi.mock("@tedix/db/queries/work-item-sources/reads", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/work-item-sources/reads")
+	>()),
+	listTaskFiles: async () => ({ taskFiles: [], taskFilesNextOffset: null }),
+}));
 vi.mock("@tedix/db/queries/work-items/attempt-reads", async (original) => ({
 	...(await original<
 		typeof import("@tedix/db/queries/work-items/attempt-reads")

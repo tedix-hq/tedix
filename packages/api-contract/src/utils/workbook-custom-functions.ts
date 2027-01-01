@@ -1,3 +1,4 @@
+/// <reference path="../types/hot-formula-parser.d.ts" />
 import type { Parser } from "hot-formula-parser";
 import {
 	datedif,

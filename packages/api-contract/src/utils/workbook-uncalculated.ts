@@ -1,3 +1,4 @@
+/// <reference path="../types/hot-formula-parser.d.ts" />
 import { SUPPORTED_FORMULAS } from "hot-formula-parser";
 import { calledFunctions } from "./excel-function-names";
 import type { OfficeFileContent } from "./office-file-read";
