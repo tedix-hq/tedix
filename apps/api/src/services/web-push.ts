@@ -1,3 +1,4 @@
+import { runAskedChat } from "./asked-chat";
 import { chatWorkspaceId } from "../rpc/routers/kernel/conversation-ids";
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import {
@@ -176,6 +177,7 @@ export async function deliverWebPush(
 			member.userId,
 			recipient?.personStarted === true,
 			keys,
+			kind === "approval" && runAskedChat(run?.metadata) !== null,
 		);
 	}
 }
@@ -188,26 +190,31 @@ async function deliverToMember(
 	userId: string,
 	personStarted: boolean,
 	keys: NonNullable<ReturnType<typeof webPushKeys>>,
+	/** The run was asked in a private chat; approvers need not see that chat. */
+	askedApproval = false,
 ) {
-	const access = await resolveKernelConversationAccess(context.db, {
-		organizationId: event.organizationId,
-		conversationId: event.conversationId,
-		descopeUserId: subject,
-		required: "read",
-	});
-	if (!access.allowed) return;
+	if (!askedApproval) {
+		const access = await resolveKernelConversationAccess(context.db, {
+			organizationId: event.organizationId,
+			conversationId: event.conversationId,
+			descopeUserId: subject,
+			required: "read",
+		});
+		if (!access.allowed) return;
+	}
 	const scope = { organizationId: event.organizationId, userId };
 	const conversation = await getKernelConversation(context.db, {
 		organizationId: event.organizationId,
 		conversationId: event.conversationId,
 	});
-	// A run of a workspace chat has no Home chat. That chat reports the result
-	// itself, so only the questions the person must answer are sent from here.
+	// Only an older Home chat has a row. A workspace chat reports the result
+	// itself and a run without a chat has nowhere to open it, so only the
+	// questions someone must answer are sent for those.
 	const chatWorkspace = chatWorkspaceId(event.conversationId);
-	if (chatWorkspace ? kind === "finished" : !conversation) return;
+	if (!conversation && kind === "finished") return;
 	if (conversation?.deletedAt) return;
 	const workspaceId = conversation?.workspaceId ?? chatWorkspace;
-	if (workspaceId) {
+	if (workspaceId && !askedApproval) {
 		const workspace = await getOsWorkspace(context.db, {
 			organizationId: event.organizationId,
 			workspaceId,

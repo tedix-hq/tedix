@@ -19,6 +19,7 @@
  *   Sec-WebSocket-Protocol: bearer-<token>
  */
 
+import { askedConversation } from "../services/asked-chat";
 import type { KernelVoiceDO } from "./kernel-voice-do";
 import { pickEchoableSubprotocol } from "@tedix/worker-kit/request-auth";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
@@ -59,22 +60,26 @@ export async function handleKernelVoiceCall(
 	const { identity } = authResult;
 
 	const url = new URL(request.url);
-	const conversation = url.searchParams.get("conversation") ?? "home:main";
+	const caller = {
+		db: coreDb(env),
+		authType: "user" as const,
+		user: { sub: identity.descopeUserId },
+		organizationId: identity.organizationId,
+	};
+	let conversation: string;
 
 	try {
-		await ensureHomeConversationAccess(
-			{
-				db: coreDb(env),
-				authType: "user",
-				user: { sub: identity.descopeUserId },
-				organizationId: identity.organizationId,
-			},
-			{
+		const asked = await askedConversation(caller, {
+			organizationId: identity.organizationId,
+			conversationId: url.searchParams.get("conversation") ?? undefined,
+		});
+		conversation = asked.conversationId;
+		if (!asked.own)
+			await ensureHomeConversationAccess(caller, {
 				organizationId: identity.organizationId,
 				conversationId: conversation,
 				required: "edit",
-			},
-		);
+			});
 	} catch (error) {
 		if (error instanceof ORPCError) {
 			if (

@@ -52,8 +52,10 @@ turn suggestions off, open your account preferences and set **Suggest next
 message** to **Off**.
 
 Each new chat is saved in **Chats**, your private workspace, so only you can see
-it unless you move it. To start it somewhere else, select **Chats** below the
-text and choose a workspace. You can also start a chat from a workspace; see
+it unless you move it. Messages you send with `tedix ask`, from the command line
+or through a coding agent are kept there too, and you can continue them here. To
+start a chat somewhere else, select **Chats** below the text and choose a
+workspace. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
 
 ## Start a chat without memory

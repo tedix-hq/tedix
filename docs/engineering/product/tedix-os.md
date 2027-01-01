@@ -88,9 +88,11 @@ routing context, never authority.
 | Live collaborative state                    | `CollabRoom` Durable Object in `apps/os`                                                                                                   | OT stream and presence only; never commits revisions |
 | Per-user OS preferences                     | Core Postgres `user_configs`, namespace `os.preferences`                                                                                   | Revision-guarded full replace via `userSettings`     |
 
-OS Chat is a Home/kernel surface; the embedded widget is the one chat surface
-on the tedi runtime ([agent runtime](../tedi/agent-runtime.md)). Both share
-`packages/chat-transport`. Deleting a Home conversation cancels its active runs
+New chats live in the workspace Durable Object (`apps/workspace-do`). A message
+from `tedix ask`, the MCP `ask` tool, a goal or the CLI runs in the kernel, and
+`apps/api/src/services/asked-chat.ts` shows its question and reply in a private
+chat of the person who asked. The embedded widget is the one chat surface on the
+tedi runtime ([agent runtime](../tedi/agent-runtime.md)). Deleting a Home conversation cancels its active runs
 first, then purges conversation-owned kernel records in one database batch and leaves
 a content-free tombstone so late events cannot resurrect it; accepted Work
 Items and child-tedi ledgers survive, and shared R2 attachment blobs are not

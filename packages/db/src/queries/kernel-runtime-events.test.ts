@@ -21,7 +21,6 @@ import {
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { readPartitionAssistantReply } from "./kernel-runtime-events/partition-reads";
 import {
-	countKernelConversationTitleGuardEvents,
 	findKernelRunAssistantReply,
 	getKernelRuntimeEventById,
 } from "./kernel-runtime-events/single-run-reads";
@@ -325,25 +324,6 @@ describe("runtime events", () => {
 				})
 			).map((row) => row.id),
 		).toEqual(["child"]);
-		await insertKernelRuntimeEventIfAbsent(db, {
-			id: "title",
-			...scope,
-			kind: "conversation.updated",
-			conversationId: "conversation",
-			payload: { conversation: { title: "Title" } },
-			createdAt: at,
-		});
-		expect(
-			await countKernelConversationTitleGuardEvents(db, {
-				...scope,
-				conversationId: "conversation",
-			}),
-		).toEqual(
-			new Map([
-				["conversation.updated", 1],
-				["message.completed", 1],
-			]),
-		);
 	});
 
 	it("reads large run sets once with global ordering and scope", async () => {

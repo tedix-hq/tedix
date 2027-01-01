@@ -1,3 +1,7 @@
+import {
+	findAskedConversation,
+	runAskedChat,
+} from "../../../services/asked-chat";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { type BaseContext } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
@@ -37,8 +41,12 @@ export const readRunSetRoute = authed.readRunSet
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "read",
 		});
@@ -47,7 +55,7 @@ export const readRunSetRoute = authed.readRunSet
 				console.warn("[kernelRuntime] run-set read failed", {
 					part,
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					error: errorMessage(error),
 				});
 				return undefined;
@@ -56,7 +64,7 @@ export const readRunSetRoute = authed.readRunSet
 			"run page",
 			listKernelRuntimeRuns(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				limit: input.limit ?? 50,
 				offset: input.offset ?? 0,
 			}),
@@ -66,7 +74,7 @@ export const readRunSetRoute = authed.readRunSet
 			return {
 				runSet: {
 					...emptyKernelRunSet({
-						conversationId: input.conversationId,
+						conversationId,
 						organizationId,
 					}),
 					readStatus: "unavailable" as const,
@@ -85,7 +93,7 @@ export const readRunSetRoute = authed.readRunSet
 						"approval mirrors",
 						listActiveKernelApprovalMirrors(context.db, {
 							organizationId,
-							parentConversationId: input.conversationId,
+							parentConversationId: conversationId,
 							limit: 100,
 						}),
 						RUN_STATE_BUDGET_MS,
@@ -96,7 +104,7 @@ export const readRunSetRoute = authed.readRunSet
 		if (reconciliation) {
 			console.info("[kernelRuntime] run-set reconciliation applied", {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				...reconciliation,
 			});
 		}
@@ -133,7 +141,7 @@ export const readRunSetRoute = authed.readRunSet
 				activeRunIds: runs
 					.filter((run) => isActiveHomeRunStatus(run.status))
 					.map((run) => run.id),
-				conversationId: input.conversationId,
+				conversationId,
 				organizationId,
 				runs,
 				...(partial ? { readStatus: "partial" as const } : {}),
@@ -208,8 +216,12 @@ export const readConversationChargesRoute = authed.readConversationCharges
 	.use(withAuthorization(["tedis:read", "billing:read"], "billing:read"))
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "read",
 		});
@@ -218,7 +230,7 @@ export const readConversationChargesRoute = authed.readConversationCharges
 		for (let page = 0; page < CONVERSATION_CHARGE_RUN_PAGES; page++) {
 			const rows = await listKernelRuntimeRuns(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				orderBy: "created",
 				limit: CONVERSATION_CHARGE_RUN_PAGE,
 				offset: page * CONVERSATION_CHARGE_RUN_PAGE,
@@ -294,11 +306,13 @@ export const listPendingHomeDelegationsRoute = authed.listPendingHomeDelegations
 			candidates,
 		)) {
 			try {
-				await ensureHomeConversationAccess(context, {
-					conversationId: candidate.conversationId,
-					organizationId,
-					required: "read",
-				});
+				// An owner or admin decides a run asked in a person's private chat.
+				if (!runAskedChat(candidate.metadata))
+					await ensureHomeConversationAccess(context, {
+						conversationId: candidate.conversationId,
+						organizationId,
+						required: "read",
+					});
 				visible.push(
 					normalizeHomeRunRecord(
 						withHomeDelegationExpiry(candidate, approvalTtlHours),

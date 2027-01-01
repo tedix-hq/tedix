@@ -190,6 +190,15 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		const { db, client } = await setupKernelDo(async (input) =>
 			doTurnResult(input.runId),
 		);
+		await db.seed(kernelConversations, [
+			{
+				id: `${ORG_ID}:home:batched`,
+				organizationId: ORG_ID,
+				conversationId: "home:batched",
+				lastMessageAt: "2026-06-06T08:00:00.000Z",
+				messageCount: 1,
+			},
+		]);
 		const batch = vi.spyOn(db, "batch");
 		const message = {
 			conversationId: "home:batched",
@@ -222,7 +231,7 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 			(row) => row.conversationId === "home:batched",
 		);
 		expect(indexRows).toHaveLength(1);
-		expect(indexRows[0]?.messageCount).toBe(1);
+		expect(indexRows[0]?.messageCount).toBe(2);
 	});
 
 	it("issues the governance, allowlist and replay-probe reads together", async () => {

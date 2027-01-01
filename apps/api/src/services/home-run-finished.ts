@@ -1,3 +1,4 @@
+import { chatPersonOf } from "./asked-chat";
 import { ORPCError } from "@orpc/server";
 import { hasPermission } from "@tedix/auth/rbac";
 import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events/home-run-finished";
@@ -113,7 +114,11 @@ export async function pollHomeRunFinished(
 		const access = await resolveKernelConversationAccess(context.db, {
 			organizationId,
 			conversationId: row.conversationId,
-			descopeUserId: context.descopeUserId ?? context.user?.sub ?? null,
+			descopeUserId:
+				context.descopeUserId ??
+				context.user?.sub ??
+				chatPersonOf(context)?.personId ??
+				null,
 			required: "read",
 		});
 		if (!access.allowed) continue;

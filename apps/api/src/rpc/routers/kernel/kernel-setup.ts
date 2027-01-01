@@ -1,3 +1,4 @@
+import { chatWorkspaceId } from "./conversation-ids";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import {
 	type HomeInventorySnapshot,
@@ -126,6 +127,15 @@ export async function prepareKernelTurn(args: KernelTurnInput) {
 	// reused by later passes of the same turn.
 	let inventorySnapshot = args.previousInventorySnapshot ?? null;
 
+	const chatScreen =
+		conversationId && chatWorkspaceId(conversationId)
+			? import("../../../services/asked-chat-history").then(
+					({ readChatScreenHistory }) =>
+						readChatScreenHistory(env, { organizationId, conversationId }),
+				)
+			: undefined;
+	chatScreen?.catch(() => undefined);
+
 	// Attachment bodies are inlined after assembly measures the prompt, so
 	// report their added size for the routing pass to recheck the budget.
 	async function assemblePass(pass: {
@@ -143,6 +153,7 @@ export async function prepareKernelTurn(args: KernelTurnInput) {
 			...(canReadWorkItems !== undefined ? { canReadWorkItems } : {}),
 			conversationId,
 			excludeMessageId: currentUserMessageId,
+			...(chatScreen ? { chatScreen } : {}),
 			operatorMessage: content,
 			...(descopeUserId && runId && conversationId
 				? {

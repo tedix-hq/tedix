@@ -215,6 +215,10 @@ export interface AssembleHomeContextOptions {
 	 * message (persist-first ordering) — excluded from history so it is not
 	 * duplicated alongside the operator message. */
 	excludeMessageId?: string;
+	/** What the person wrote in this chat on the chat screen. */
+	chatScreen?: Promise<
+		import("../../../services/asked-chat-history").ChatScreenHistory | null
+	>;
 	/**
 	 * Token budget for the assembled prompt (char/4 heuristic), measured
 	 * against the window of the model that will actually serve this turn.

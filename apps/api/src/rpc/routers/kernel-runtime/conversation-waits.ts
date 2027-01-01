@@ -1,3 +1,4 @@
+import { findAskedConversation } from "../../../services/asked-chat";
 import {
 	getProviderEventSubscription,
 	listConversationWakeSubscriptions,
@@ -15,15 +16,19 @@ export const listConversationWaitsRoute = authed.listConversationWaits
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "read",
 		});
 		const rows = await listConversationWakeSubscriptions(
 			context.db,
 			organizationId,
-			input.conversationId,
+			conversationId,
 		);
 		return {
 			waits: rows.map((row) => {
@@ -47,8 +52,12 @@ export const stopConversationWaitRoute = authed.stopConversationWait
 	.use(AUTHZ.homeUse)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "edit",
 		});
@@ -57,7 +66,7 @@ export const stopConversationWaitRoute = authed.stopConversationWait
 			organizationId,
 			input.subscriptionId,
 		);
-		if (!row || row.wakeConversationId !== input.conversationId)
+		if (!row || row.wakeConversationId !== conversationId)
 			throw createError(ErrorCodes.NOT_FOUND, "Wait not found");
 		if (row.status === "disabled") return { stopped: false };
 		await disableSubscription(context, organizationId, row.id);

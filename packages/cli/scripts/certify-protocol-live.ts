@@ -40,7 +40,7 @@ try {
 		? {
 				passed: true,
 				result: await client.callTool(taskTool, {
-					conversationId: `home:cli-protocol-cert:${crypto.randomUUID()}`,
+					conversationId: `cli-protocol-cert:${crypto.randomUUID()}`,
 					limit: 1,
 				}),
 			}

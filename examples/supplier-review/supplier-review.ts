@@ -123,7 +123,7 @@ const prompt = [
 ].join(" ");
 
 const turn = await tedix.kernelRuntime.enqueueMessage({
-	conversationId: "home:main",
+	conversationId: "supplier-review",
 	content: prompt,
 	idempotencyKey: crypto.randomUUID(),
 	workspaceContext: {

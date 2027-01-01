@@ -189,35 +189,3 @@ async function readAssistantReply(
 		.limit(1);
 	return row;
 }
-
-/** Count first-settlement events and title-bearing conversation updates only. */
-export async function countKernelConversationTitleGuardEvents(
-	db: DbQueryClient,
-	input: {
-		organizationId: string;
-		conversationId: string;
-	} & TenantScope,
-): Promise<Map<TediRuntimeEventKind, number>> {
-	input = { ...input, ...normalizeTenantScope(input) };
-	const rows = await db
-		.select({
-			kind: kernelRuntimeEvents.kind,
-			count: sql<number>`count(*)`,
-		})
-		.from(kernelRuntimeEvents)
-		.where(
-			and(
-				eq(kernelRuntimeEvents.organizationId, input.organizationId),
-				eq(kernelRuntimeEvents.conversationId, input.conversationId),
-				or(
-					eq(kernelRuntimeEvents.kind, "message.completed"),
-					and(
-						eq(kernelRuntimeEvents.kind, "conversation.updated"),
-						sql`(${jsonRead(kernelRuntimeEvents.payload, ["conversation", "title"])} IS NOT NULL OR ${jsonRead(kernelRuntimeEvents.payload, ["title"])} IS NOT NULL)`,
-					),
-				),
-			),
-		)
-		.groupBy(kernelRuntimeEvents.kind);
-	return new Map(rows.map((row) => [row.kind, Number(row.count) || 0]));
-}

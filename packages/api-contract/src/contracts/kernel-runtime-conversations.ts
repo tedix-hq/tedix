@@ -193,7 +193,7 @@ export const kernelRuntimeConversationsContract = {
 			path: "/conversations",
 			summary: "List Tedix Home conversations",
 			description:
-				"Lists or searches the organization's Home conversations (chats) by title. Home is a control-plane subject, not a tedi identity.",
+				"Lists or searches chats by title: the organization's older Home conversations and, for a signed-in person calling through MCP or the CLI, their own chats in Tedix OS.",
 		})
 		.input(ListHomeConversationsInputSchema)
 		.output(
@@ -337,7 +337,7 @@ export const kernelRuntimeConversationsContract = {
 			path: "/messages/enqueue",
 			summary: "Record or delegate a Tedix Home message",
 			description:
-				"Records a Home turn against the organization. Delegated execution remains explicit through delegateToTediId.",
+				"Records a message and its run. A person's message goes to one of their private chats in Tedix OS, unless it names an older Home conversation or a workspace chat they can use; the returned conversationId says which. Delegated execution remains explicit through delegateToTediId.",
 		})
 		.input(EnqueueHomeMessageInputSchema)
 		.output(EnqueueHomeMessageOutputSchema),
@@ -384,7 +384,7 @@ export const kernelRuntimeConversationsContract = {
 			path: "/conversations/{conversationId}/events",
 			summary: "Read a conversation's run-free durable event stream by offset",
 			description:
-				"Canonical-D1 replay of a Home conversation's durable events that carry no run id — the conversation.updated overlay family (rename, pin, archive, auto-title) and, once the ledger is purged, the permanent-delete tombstone marker as the stream's terminal frame. Returns the same stream receipt shape as readRunEvents so resume-by-offset clients share one cursor model.",
+				"Canonical-D1 replay of a Home conversation's durable events that carry no run id — the conversation.updated overlay family (rename, pin, archive) and, once the ledger is purged, the permanent-delete tombstone marker as the stream's terminal frame. Returns the same stream receipt shape as readRunEvents so resume-by-offset clients share one cursor model.",
 			mcp: { endpointScope: true, scope: "mcp:tedis.read" },
 		})
 		.input(ReadHomeConversationEventsInputSchema)

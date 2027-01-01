@@ -16,6 +16,7 @@ import {
 	kernelConversationGrants as kernelConversationGrantsTable,
 	kernelRuntimeRuns as kernelRuntimeRunsTable,
 } from "@tedix/db/schema-pg/tables/kernel";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
 import {
 	tediRuntimeEvents as tediRuntimeEventsTable,
@@ -25,6 +26,7 @@ import {
 import { workAttempts, projects } from "@tedix/db/schema-pg/tables/work";
 import { vi } from "vite-plus/test";
 import { createApiPostgresFixture } from "./api-postgres";
+import { chatsWorkspaceNames } from "../../../services/os-default-workspace";
 import type { BaseContext } from "../../orpc";
 import { kernelRuntimeContractRouter } from "../kernel-runtime";
 
@@ -347,6 +349,22 @@ export async function createKernelRuntimeDb(opts?: {
 		seed: fixture.seed,
 		read: fixture.read,
 		controls,
+		/** The workspace that keeps this person's own chats; returns its id. */
+		async seedPersonChats(personId: string) {
+			const id = crypto.randomUUID();
+			await fixture.seed(osWorkspaces, [
+				{
+					id,
+					organizationId: ORG_ID,
+					name: chatsWorkspaceNames(personId)[1],
+					visibility: "private",
+					ownerUserId: personId,
+					createdByKind: "user",
+					createdById: personId,
+				},
+			]);
+			return id;
+		},
 		/** Seed the admitted submissions each named run opened before these suites start. */
 		async admitSubmissions(...runIds: string[]) {
 			await fixture.seed(
@@ -424,6 +442,9 @@ export function createContext(
 			TEDI_R2_BUCKET: {
 				list: vi.fn(async () => ({ objects: [], truncated: false })),
 				delete: vi.fn(async () => {}),
+			},
+			WORKSPACE_RUNTIME: {
+				recordAskedMessage: vi.fn(async () => ({ status: "saved" })),
 			},
 			...overrides?.env,
 		} as unknown as CloudflareEnv,

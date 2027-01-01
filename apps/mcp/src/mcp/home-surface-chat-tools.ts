@@ -36,7 +36,7 @@ const ASK_HOME_SCHEMA: ToolInputJsonSchema = {
 		conversationId: {
 			type: "string",
 			description:
-				"Home conversation to post into. OMIT to post into your own caller-scoped agent thread — that is the right default for probes, smoke tests, and any automated turn. Pass 'home:main' ONLY when the operator explicitly asked you to write into their main Home thread: that is the transcript a human reads in Tedix OS, and validation traffic posted there is indistinguishable from the operator's own messages.",
+				"The chat to post into: the conversationId an earlier ask returned, or a short name you choose for this task, which finds the same chat again. Omit it to use your own default chat. When you act for a person, the chat is one of that person's private chats in Tedix OS, where they read it and can continue it, so use one chat per task and never post test messages.",
 		},
 		delegateToTediId: {
 			type: "string",
@@ -112,7 +112,12 @@ const SYNTHESIZE_SPOKEN_REPLY_SCHEMA: ToolInputJsonSchema = {
 const READ_HOME_MESSAGES_SCHEMA: ToolInputJsonSchema = {
 	type: "object",
 	properties: {
-		conversationId: { type: "string", default: "home:main" },
+		conversationId: {
+			type: "string",
+			default: "home:main",
+			description:
+				"The conversationId that ask returned, or the name you gave it.",
+		},
 		limit: { type: "integer", minimum: 1, maximum: 500 },
 		cursor: { type: "string" },
 	},
@@ -136,7 +141,7 @@ const RENAME_HOME_CONVERSATION_SCHEMA: ToolInputJsonSchema = {
 	properties: {
 		conversationId: {
 			type: "string",
-			description: "Home conversation id to rename.",
+			description: "Id of the chat to rename.",
 		},
 		title: {
 			type: "string",
@@ -154,7 +159,7 @@ const PIN_HOME_CONVERSATION_SCHEMA: ToolInputJsonSchema = {
 	properties: {
 		conversationId: {
 			type: "string",
-			description: "Home conversation id to pin or unpin.",
+			description: "Id of the chat to pin or unpin.",
 		},
 		pinned: {
 			type: "boolean",
@@ -171,7 +176,7 @@ const DELETE_HOME_CONVERSATION_SCHEMA: ToolInputJsonSchema = {
 		conversationId: {
 			type: "string",
 			description:
-				"Home conversation id to permanently delete. The org's main Home thread cannot be deleted.",
+				"Id of the chat to permanently delete. The organization's main Home thread cannot be deleted.",
 		},
 		reason: {
 			type: "string",
@@ -194,7 +199,7 @@ const ARCHIVE_HOME_CONVERSATION_SCHEMA: ToolInputJsonSchema = {
 	properties: {
 		conversationId: {
 			type: "string",
-			description: "Home conversation id to archive or restore.",
+			description: "Id of the chat to archive or restore.",
 		},
 		archived: {
 			type: "boolean",
@@ -250,7 +255,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "read_home_messages",
 		description:
-			"Read the tenant Home transcript (plan, approval, and async delegation proof) for the caller's organization. Reads still default to the operator's main thread ('home:main') — deliberately NOT symmetric with ask, whose omitted conversationId is caller-scoped. To read back a turn you just posted, pass the conversationId that ask returned.",
+			"Read the messages of a chat you asked in with ask, including plans, approvals and the results of delegated work. Pass the conversationId that ask returned. Messages the person typed on the chat screen in Tedix OS are not included.",
 		inputSchema: withCompactView(READ_HOME_MESSAGES_SCHEMA),
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/readMessages",
@@ -268,7 +273,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "read_conversation_title",
 		description:
-			"Find a Home conversation title in one page. Follow nextCursor until found or exhausted.",
+			"Find a chat's title in one page. Follow nextCursor until found or exhausted.",
 		inputSchema: {
 			...LIST_HOME_CONVERSATIONS_SCHEMA,
 			properties: {
@@ -292,7 +297,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "list_conversations",
 		description:
-			"List or search the caller organization's Home conversations (chats; the tenant operating threads), with optional search/channel filters.",
+			"List or search chats, with optional search/channel filters: the signed-in person's own chats in Tedix OS and the organization's older Home conversations.",
 		inputSchema: LIST_HOME_CONVERSATIONS_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "kernelRuntime/listConversations",
@@ -300,7 +305,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "rename_conversation",
 		description:
-			"Rename a Home conversation (chat): update its operator-facing title, shown in Tedix OS and CLI session lists.",
+			"Rename a chat. The title shows in Tedix OS and in CLI session lists.",
 		inputSchema: RENAME_HOME_CONVERSATION_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/renameConversation",
@@ -308,7 +313,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "pin_conversation",
 		description:
-			"Pin or unpin a Home conversation (chat). Pins are org-durable and shared across every surface (Tedix OS + CLI) — pinned conversations sort to the top of session lists.",
+			"Pin or unpin a chat. Pinned chats sort to the top in Tedix OS and the CLI.",
 		inputSchema: PIN_HOME_CONVERSATION_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/pinConversation",
@@ -316,7 +321,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "archive_conversation",
 		description:
-			"Archive or restore a Home conversation (chat) without deleting its runtime ledger. Archived conversations are hidden from ordinary lists; pass archived=false to restore one.",
+			"Archive or restore a chat without deleting its run records. Archived chats are hidden from ordinary lists; pass archived=false to restore one.",
 		inputSchema: ARCHIVE_HOME_CONVERSATION_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/archiveConversation",
@@ -324,7 +329,7 @@ export const HOME_SURFACE_CHAT_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 	{
 		name: "delete_conversation",
 		description:
-			"Permanently delete a Home conversation (chat) and its conversation-owned runtime content. Active parent and delegated child runs are canceled first; accepted Work Items and child-tedi ledgers remain. A content-free tombstone prevents late events from reviving the conversation. The org's main Home thread cannot be deleted.",
+			"Permanently delete a chat. For an older Home conversation this also cancels its active runs and removes its saved run content; accepted Work Items and the tedis' own records remain, and the organization's main Home thread cannot be deleted. A late message never brings a deleted chat back.",
 		inputSchema: DELETE_HOME_CONVERSATION_SCHEMA,
 		annotations: DESTRUCTIVE,
 		rpcEndpoint: "kernelRuntime/deleteConversation",

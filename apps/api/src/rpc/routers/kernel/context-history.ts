@@ -1,4 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
+import type { ChatScreenHistory } from "../../../services/asked-chat-history";
 import { excludeWithdrawnSteering } from "./steering-history";
 import { TediMessageAttachmentSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
@@ -170,6 +171,7 @@ class KernelHomeSessionBackend implements SessionHarnessBackend {
 		private readonly db: DbClient,
 		private readonly organizationId: string,
 		private readonly excludeMessageId?: string,
+		private readonly chatScreen?: ChatScreenHistory | null,
 	) {}
 
 	listTurns(): ReadonlyArray<TediSessionTurn> {
@@ -203,8 +205,11 @@ class KernelHomeSessionBackend implements SessionHarnessBackend {
 			sessionKey,
 			rows,
 		);
-		return [...projectedRows]
-			.reverse()
+		const shown = withChatScreenTurns(
+			[...projectedRows].reverse(),
+			this.chatScreen,
+		);
+		const entries = shown.rows
 			.filter(
 				(row) =>
 					!this.excludeMessageId || row.messageId !== this.excludeMessageId,
@@ -223,7 +228,43 @@ class KernelHomeSessionBackend implements SessionHarnessBackend {
 					runId: row.runId ?? undefined,
 				};
 			});
+		if (!shown.added.length) return entries;
+		return [...entries, ...shown.added].sort((a, b) => a.ts - b.ts);
 	}
+}
+
+/**
+ * A chat asked in from outside also holds what the person wrote on the chat
+ * screen, and no longer holds what they removed or deleted there. `rows` are
+ * the runs' own messages, oldest first.
+ */
+export function withChatScreenTurns<
+	Row extends {
+		runId: string | null;
+		messageId: string | null;
+		createdAt: string;
+	},
+>(rows: Row[], chat: ChatScreenHistory | null | undefined) {
+	if (!chat) return { rows, added: [] };
+	const shownIds = new Set(chat.turns.map((turn) => turn.turnId));
+	// A direct read has no run; its message names the turn.
+	const turnId = (row: Row) => row.runId ?? row.messageId ?? "";
+	const firstShown = rows.find((row) => shownIds.has(turnId(row)));
+	const kept = rows.filter(
+		(row) =>
+			!chat.removedTurnIds.has(turnId(row)) &&
+			// Older than the chat itself: the person deleted it and asked again.
+			!(chat.complete && firstShown && row.createdAt < firstShown.createdAt),
+	);
+	const runIds = new Set(rows.map(turnId));
+	const added = chat.turns
+		.filter((turn) => !runIds.has(turn.turnId))
+		.flatMap((turn) => [
+			{ role: "user" as const, content: turn.question, ts: turn.at },
+			{ role: "assistant" as const, content: turn.answer, ts: turn.at },
+		])
+		.filter((entry) => entry.content);
+	return { rows: kept, added };
 }
 
 /**
@@ -275,16 +316,19 @@ export function readContextHistory(
 	organizationId: string,
 	conversationId: string | undefined,
 	excludeMessageId?: string,
+	chatScreen?: Promise<ChatScreenHistory | null>,
 ): Promise<ConversationHistoryRead> {
 	const emptyHistory = { messages: [], lastStepPromptTokens: null };
 	return conversationId
 		? safeRead(
-				() =>
+				async () =>
 					fetchConversationHistory(
 						db,
 						organizationId,
 						conversationId,
 						excludeMessageId,
+						chatScreen &&
+							(await safeRead(() => chatScreen, null, "chatScreen")),
 					),
 				emptyHistory,
 				"history",
@@ -311,11 +355,13 @@ export async function fetchConversationHistory(
 	organizationId: string,
 	conversationId: string,
 	excludeMessageId?: string,
+	chatScreen?: ChatScreenHistory | null,
 ): Promise<ConversationHistoryRead> {
 	const backend = new KernelHomeSessionBackend(
 		db,
 		organizationId,
 		excludeMessageId,
+		chatScreen,
 	);
 	const harness = new SessionHarness(backend);
 	const messages = await harness.buildContext(conversationId, {

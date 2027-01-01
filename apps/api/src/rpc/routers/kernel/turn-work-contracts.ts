@@ -107,8 +107,7 @@ export interface KernelTurnWorkDeps {
 		terminalEvent: KernelRuntimeEvent;
 	}>;
 	/**
-	 * Optional holder for post-settlement work (conversation auto-title, trace
-	 * evidence) that must not delay the settled answer. The promise handed over
+	 * Optional holder for post-settlement work (trace evidence) that must not delay the settled answer. The promise handed over
 	 * never rejects. Inline /rpc path: `context.waitUntil`. KernelDO: a tracker
 	 * drained after the live turn state is cleared and before the RPC returns,
 	 * because a promise detached in a DO can be dropped on abort/idle. Absent ⇒
@@ -344,33 +343,6 @@ export interface KernelTurnWorkDeps {
 		organizationId: string;
 	}) => Promise<string | null>;
 	/**
-	 * Optional conversation auto-title sink (ChatGPT-parity sidebar labels).
-	 * Called after the run row and transcript events are durable, only on turns
-	 * that produced a real assistant reply. The dep owns the whole pipeline
-	 * (first-exchange guard, cheap LLM call, `conversation.updated` persist)
-	 * and must be fail-soft internally — the call site additionally try/catches
-	 * so a throwing/rejecting sink can never affect the settled turn.
-	 *
-	 * Durability contract (who holds the promise):
-	 * - Dep returns `void` ⇒ the dep registered the work with a real
-	 *   `waitUntil` (inline /rpc HTTP path) — fire-and-forget, the settle does
-	 *   not wait on title completion.
-	 * - Dep returns a `Promise` ⇒ the context has no waitUntil (e.g. the
-	 *   KernelDO's synthetic `turnContext()`). The turn body hands it to
-	 *   {@link holdAfterSettle} (the KernelDO drains it after the live turn
-	 *   state clears, before the RPC returns) or, without a holder, awaits it
-	 *   itself — so the promise cannot be dropped when the DO is aborted/idled
-	 *   between turns. Bounded: the helper has a 10s LLM abort and never throws.
-	 * Absent in tests that don't exercise titling.
-	 */
-	generateConversationTitle?: (input: {
-		organizationId: string;
-		conversationId: string;
-		runId: string;
-		userContent: string;
-		assistantContent: string;
-	}) => Promise<void> | void;
-	/**
 	 * Tedi principal that asked Home for this turn (`context.tediId`), when a
 	 * tedi did. The agent approver must be independent of it.
 	 */
@@ -386,9 +358,8 @@ export interface KernelTurnWorkDeps {
 		input: HomeDelegationAgentReviewRequest,
 	) => Promise<HomeDelegationAgentReview>;
 	/**
-	 * Optional approver wake after the run parked. Same durability contract as
-	 * {@link generateConversationTitle}: `void` ⇒ parked on a real waitUntil,
-	 * a promise ⇒ awaited. The cron redrive re-wakes pending proposals, so a
+	 * Optional approver wake after the run parked. `void` ⇒ parked
+	 * on a real waitUntil, a promise ⇒ awaited. The cron redrive re-wakes pending proposals, so a
 	 * failed wake is logged, not fatal.
 	 */
 	wakeDelegationAgentReview?: (input: {

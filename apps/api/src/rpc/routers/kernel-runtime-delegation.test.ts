@@ -68,6 +68,7 @@ async function personContext(
 	headers = new Headers(),
 ) {
 	db ??= await createKernelRuntimeDb();
+	await db.seedPersonChats("operator-1");
 	return {
 		...createContext(db, { userSub: "operator-1" }),
 		apiKey: undefined,
@@ -662,12 +663,6 @@ describe("kernel runtime router: delegation", () => {
 		).toHaveLength(1);
 		// The chat lives in the workspace: no Home chat appears beside it.
 		expect(await db.select().from(kernelConversations)).toEqual([]);
-		await expect(
-			createKernelRuntimeClient(context).enqueueMessage({
-				conversationId,
-				content: "Hello",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("reports a terminal Home failure in-band when isolate dispatch fails", async () => {

@@ -7,6 +7,10 @@
  * connection credentials, and telemetry. We retain only a bounded durable
  * request/receipt in the Home transcript.
  */
+import {
+	askedConversation,
+	showInAskedChat,
+} from "../../../services/asked-chat";
 import type {
 	ExecuteHomeReadOnlyToolOutput,
 	HomeReadOnlyApp,
@@ -276,11 +280,16 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
-				conversationId: input.conversationId,
+			const { conversationId, chat, own } = await askedConversation(context, {
 				organizationId,
-				required: "edit",
+				conversationId: input.conversationId,
 			});
+			if (!own)
+				await ensureHomeConversationAccess(context, {
+					conversationId,
+					organizationId,
+					required: "edit",
+				});
 			const createdAt = nowIso();
 			const userMessageId = `${input.idempotencyKey}:direct-read:input`;
 			const receiptMessageId = `${input.idempotencyKey}:direct-read:receipt`;
@@ -293,13 +302,13 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 			const requestInsert = await insertKernelRuntimeEventWithStatus(context, {
 				id: homeRuntimeEventId({
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					kind: "message.received",
 					messageId: userMessageId,
 				}),
 				organizationId,
 				kind: "message.received",
-				conversationId: input.conversationId,
+				conversationId,
 				messageId: userMessageId,
 				payload: {
 					role: "user",
@@ -316,7 +325,7 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 			if (!requestInsert.inserted) {
 				const receiptEventId = homeRuntimeEventId({
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					kind: "message.completed",
 					messageId: receiptMessageId,
 				});
@@ -338,7 +347,7 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 							id: receiptEventId,
 							organizationId,
 							kind: "message.completed",
-							conversationId: input.conversationId,
+							conversationId,
 							messageId: receiptMessageId,
 							payload: {
 								role: "assistant",
@@ -371,6 +380,12 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				};
 			}
 
+			// No run answers a direct read, so its own message names the turn.
+			const showInChat = (event: typeof request) =>
+				chat
+					? showInAskedChat(context, { ...event, runId: userMessageId }, chat)
+					: undefined;
+			await showInChat(request);
 			let receiptContent: string;
 			let receiptMetadata: Record<string, unknown> = {
 				directRead: { appSlug: input.appSlug, toolName: input.toolName },
@@ -381,7 +396,7 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				const data = unwrapDirectReadToolResult(result, input.toolName);
 				const readObservation = ownedHomeReadObservation(result, {
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					requestEventId: request.id,
 					idempotencyKey: input.idempotencyKey,
 					actor: { type: actor.actorType, id: actor.actorId },
@@ -394,7 +409,7 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 					db: context.db,
 					bucket: context.env.TEDI_R2_BUCKET,
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					sourceKind: "direct_read",
 					sourceId: input.idempotencyKey,
 					value: data,
@@ -429,13 +444,13 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 			const receipt = await insertKernelRuntimeEvent(context, {
 				id: homeRuntimeEventId({
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					kind: "message.completed",
 					messageId: receiptMessageId,
 				}),
 				organizationId,
 				kind: "message.completed",
-				conversationId: input.conversationId,
+				conversationId,
 				messageId: receiptMessageId,
 				payload: {
 					role: "assistant",
@@ -446,12 +461,13 @@ export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 				runtimeMetadata,
 				createdAt: offsetIso(createdAt, 1),
 			});
+			await showInChat(receipt);
 			return {
 				requestMessage: messageFromDirectReadEvent(request, "user"),
 				receiptMessage: {
 					id: receiptMessageId,
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					role: "assistant",
 					status: "completed",
 					content: receiptContent,

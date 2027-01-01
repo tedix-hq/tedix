@@ -395,6 +395,7 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 				organizationId: "foreign-org",
 			},
 		]);
+		await db.seedPersonChats("admin-1");
 		const client = createKernelRuntimeClient({
 			...createContext(db, { userSub: "admin-1" }),
 			authType: "user",

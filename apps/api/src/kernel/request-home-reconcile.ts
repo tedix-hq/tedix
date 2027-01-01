@@ -264,6 +264,9 @@ export async function reconcileHomeKernelRequest(
 					await (
 						await import("../rpc/routers/kernel/conversation-index-writes")
 					).applyKernelConversationEvent(context.db, event);
+					await (
+						await import("../rpc/routers/kernel/kernel-event-writes")
+					).showReplyInAskedChat(context, event);
 					return { status: "acknowledged", receiptRef: event.id };
 				},
 			},

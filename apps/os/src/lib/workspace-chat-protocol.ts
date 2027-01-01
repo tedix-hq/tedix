@@ -383,6 +383,8 @@ export type WorkspaceChatLedgerEvent =
 			authorKind: "person" | "tedi";
 			/** The workspace app the person asked from. */
 			fromAppId?: string;
+			/** Sent from outside the chat screen, by the person or their agent. */
+			asked?: "person" | "agent";
 			/** The model id the message asked for; absent when it named none. */
 			requestedModelId?: string;
 			/** It ran on the person's or organization's own AI, not on Tedix credits. */

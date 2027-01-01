@@ -1,5 +1,6 @@
 import { auditEvents } from "@tedix/db/schema-pg/tables/access";
 import {
+	kernelConversations,
 	kernelRuntimeRuns,
 	kernelRuntimeEvents,
 } from "@tedix/db/schema-pg/tables/kernel";
@@ -200,6 +201,7 @@ describe("home approved-write layer (v1)", () => {
 		"records whether %s asked for the write",
 		async (_name, caller, startedByPerson) => {
 			const db = await createKernelRuntimeDb();
+			await db.seedPersonChats("person-sub");
 			const { result } = await enqueueWriteProposalTurn(
 				db,
 				"home-write-1",
@@ -583,6 +585,14 @@ describe("home approved-write layer (v1)", () => {
 					},
 				} as unknown as KernelRuntimeRunRow,
 			]);
+			await db.seed(kernelConversations, [
+				{
+					id: `${ORG_ID}:home:write`,
+					organizationId: ORG_ID,
+					conversationId: "home:write",
+					lastMessageAt: "2020-01-01T00:00:00.000Z",
+				},
+			]);
 			const executor = vi.fn(async () => ({ ok: true as const, data: {} }));
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 
@@ -730,6 +740,7 @@ describe("home approved-write layer (v1)", () => {
 
 		it("rejects a write and prevents late approval from executing it", async () => {
 			const db = await createKernelRuntimeDb();
+			await db.seedPersonChats("operator-1");
 			const runId = "home-write-1";
 			const operator = {
 				...createContext(db, { userSub: "operator-1" }),
@@ -737,7 +748,7 @@ describe("home approved-write layer (v1)", () => {
 				apiKey: undefined,
 				userRole: "admin" as const,
 			};
-			const { client, context } = await enqueueWriteProposalTurn(
+			const { context } = await enqueueWriteProposalTurn(
 				db,
 				runId,
 				PROPOSAL,
@@ -747,6 +758,11 @@ describe("home approved-write layer (v1)", () => {
 			kernelRuntimeTestHooks.setKernelWriteExecutorForTest(executor);
 			const lateApproval = await approvedWrite(db);
 
+			// The approver decides without access to the asker's private chat.
+			const client = createKernelRuntimeClient({
+				...operator,
+				user: { sub: "approver-2" } as BaseContext["user"],
+			});
 			const { run } = await client.respondApproval({
 				runId,
 				decision: "reject",
@@ -755,14 +771,14 @@ describe("home approved-write layer (v1)", () => {
 
 			expect((await db.read(tediApprovalRequests))[0]).toMatchObject({
 				status: "rejected",
-				resolvedBy: "operator-1",
+				resolvedBy: "approver-2",
 				resolution: "not now",
 			});
 			expect(await db.read(auditEvents)).toContainEqual(
 				expect.objectContaining({
 					action: "approval.rejected",
 					resourceId: lateApproval.approval.id,
-					actorId: "operator-1",
+					actorId: "approver-2",
 					actorType: "user",
 				}),
 			);

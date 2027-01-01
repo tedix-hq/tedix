@@ -1,37 +1,29 @@
-import { isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { kernelConversations as conversations } from "../../schema-pg/tables/kernel";
 import type { KernelConversationOrigin } from "../../schema/kernel-conversations";
 import { kernelConversationRowId } from "./row-id";
 
-/**
- * Merge rule for the conversation-origin stamp on an existing row.
- *
- * - `human` always wins and is not conditional: the moment a human operator
- *   sends into a conversation it is theirs, whatever created it.
- * - `agent` is first-writer-only: it applies to a row with no messages yet
- *   and never reclassifies a chat that already has history.
- */
-function originConflictValue(origin: KernelConversationOrigin) {
-	if (origin === "human") return sql`'human'`;
-	return sql`CASE WHEN ${conversations.messageCount} = 0 THEN 'agent' ELSE ${conversations.origin} END`;
-}
+const isConversation = (input: {
+	organizationId: string;
+	conversationId: string;
+}) =>
+	eq(
+		conversations.id,
+		kernelConversationRowId(input.organizationId, input.conversationId),
+	);
 
 export interface RecordKernelConversationMessageParams {
 	organizationId: string;
 	conversationId: string;
 	channel: string | null;
 	createdAt: string;
-	provisionalTitle: string | null;
 	/**
-	 * Origin of the turn that produced this event, or `null` when the event
-	 * carries no stamp (assistant completions and replayed events). A
-	 * `null` origin leaves an existing row as it is; a new row takes the
-	 * column default, `human`.
+	 * Who sent this message, or `null` when the event carries no stamp
+	 * (assistant completions and replayed events). A person who writes in a
+	 * chat makes it theirs; an agent never takes one over.
 	 */
 	origin?: KernelConversationOrigin | null;
-	workpieceKind?: "gadget" | "output" | null;
-	workpieceId?: string | null;
 }
 
 export async function recordKernelConversationMessage(
@@ -42,60 +34,29 @@ export async function recordKernelConversationMessage(
 }
 
 /**
- * Unexecuted recency/count bump for one message event, for `db.batch()`
- * composition. Not idempotent: the caller composes it only for an event it
+ * Unexecuted recency/count bump of an older Home chat for one message event,
+ * for `db.batch()` composition. It never adds a chat: new ones are kept in
+ * workspaces. Not idempotent: the caller composes it only for an event it
  * knows is being inserted for the first time.
  */
 export function buildRecordKernelConversationMessageStatement(
 	db: DbClient,
 	input: RecordKernelConversationMessageParams,
 ) {
-	const updatedAt = new Date().toISOString();
-	const origin = input.origin ?? null;
-	return db
-		.insert(conversations)
-		.values({
-			id: kernelConversationRowId(input.organizationId, input.conversationId),
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-			...(input.provisionalTitle
-				? { title: input.provisionalTitle, titleSource: "provisional" as const }
-				: {}),
-			channel: input.channel,
-			...(origin ? { origin } : {}),
-			...(input.workpieceKind
-				? { workpieceKind: input.workpieceKind, workpieceId: input.workpieceId }
-				: {}),
-			lastMessageAt: input.createdAt,
-			messageCount: 1,
-			createdAt: input.createdAt,
-			updatedAt,
-		})
-		.onConflictDoUpdate({
-			target: conversations.id,
-			// A permanent-delete tombstone is terminal. Late runtime frames must
-			// not repopulate its content-free projection.
-			setWhere: isNull(conversations.deletedAt),
-			set: {
+	return (
+		db
+			.update(conversations)
+			.set({
 				lastMessageAt: sql`CASE WHEN ${conversations.lastMessageAt} < ${input.createdAt} THEN ${input.createdAt} ELSE ${conversations.lastMessageAt} END`,
 				messageCount: sql`${conversations.messageCount} + 1`,
 				channel: sql`COALESCE(${input.channel}, ${conversations.channel})`,
-				...(origin ? { origin: originConflictValue(origin) } : {}),
-				...(input.workpieceKind
-					? {
-							workpieceKind: input.workpieceKind,
-							workpieceId: input.workpieceId ?? null,
-						}
-					: {}),
-				...(input.provisionalTitle
-					? {
-							title: sql`CASE WHEN ${conversations.title} IS NULL AND ${conversations.titleSource} IS NULL AND ${conversations.messageCount} = 0 THEN ${input.provisionalTitle} ELSE ${conversations.title} END`,
-							titleSource: sql`CASE WHEN ${conversations.title} IS NULL AND ${conversations.titleSource} IS NULL AND ${conversations.messageCount} = 0 THEN 'provisional' ELSE ${conversations.titleSource} END`,
-						}
-					: {}),
-				updatedAt,
-			},
-		});
+				...(input.origin === "human" ? { origin: "human" as const } : {}),
+				updatedAt: new Date().toISOString(),
+			})
+			// A permanent-delete tombstone is terminal. Late runtime frames must
+			// not repopulate its content-free projection.
+			.where(and(isConversation(input), isNull(conversations.deletedAt)))
+	);
 }
 
 export async function recordKernelConversationDeleted(
@@ -140,24 +101,13 @@ export async function recordKernelConversationPinned(
 		pinned: boolean;
 	},
 ): Promise<void> {
-	const updatedAt = new Date().toISOString();
-	const pinnedAt = input.pinned ? input.createdAt : null;
 	await db
-		.insert(conversations)
-		.values({
-			id: kernelConversationRowId(input.organizationId, input.conversationId),
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-			lastMessageAt: input.createdAt,
-			messageCount: 0,
-			pinnedAt,
-			createdAt: input.createdAt,
-			updatedAt,
+		.update(conversations)
+		.set({
+			pinnedAt: input.pinned ? input.createdAt : null,
+			updatedAt: new Date().toISOString(),
 		})
-		.onConflictDoUpdate({
-			target: conversations.id,
-			set: { pinnedAt, updatedAt },
-		});
+		.where(isConversation(input));
 }
 
 export async function recordKernelConversationArchived(
@@ -169,24 +119,13 @@ export async function recordKernelConversationArchived(
 		archived: boolean;
 	},
 ): Promise<void> {
-	const updatedAt = new Date().toISOString();
-	const archivedAt = input.archived ? input.createdAt : null;
 	await db
-		.insert(conversations)
-		.values({
-			id: kernelConversationRowId(input.organizationId, input.conversationId),
-			organizationId: input.organizationId,
-			conversationId: input.conversationId,
-			lastMessageAt: input.createdAt,
-			messageCount: 0,
-			archivedAt,
-			createdAt: input.createdAt,
-			updatedAt,
+		.update(conversations)
+		.set({
+			archivedAt: input.archived ? input.createdAt : null,
+			updatedAt: new Date().toISOString(),
 		})
-		.onConflictDoUpdate({
-			target: conversations.id,
-			set: { archivedAt, updatedAt },
-		});
+		.where(isConversation(input));
 }
 
 export async function recordKernelConversationTitle(
@@ -194,42 +133,15 @@ export async function recordKernelConversationTitle(
 	input: {
 		organizationId: string;
 		conversationId: string;
-		createdAt: string;
 		title: string;
-		titleSource: "rename" | "autoTitle";
 	},
 ): Promise<void> {
-	const updatedAt = new Date().toISOString();
-	const values = {
-		id: kernelConversationRowId(input.organizationId, input.conversationId),
-		organizationId: input.organizationId,
-		conversationId: input.conversationId,
-		title: input.title,
-		titleSource: input.titleSource,
-		lastMessageAt: input.createdAt,
-		messageCount: 0,
-		createdAt: input.createdAt,
-		updatedAt,
-	};
-	if (input.titleSource === "rename") {
-		await db
-			.insert(conversations)
-			.values(values)
-			.onConflictDoUpdate({
-				target: conversations.id,
-				set: { title: input.title, titleSource: input.titleSource, updatedAt },
-			});
-		return;
-	}
 	await db
-		.insert(conversations)
-		.values(values)
-		.onConflictDoUpdate({
-			target: conversations.id,
-			set: {
-				title: sql`CASE WHEN ${conversations.titleSource} = 'rename' THEN ${conversations.title} ELSE ${input.title} END`,
-				titleSource: sql`CASE WHEN ${conversations.titleSource} = 'rename' THEN ${conversations.titleSource} ELSE 'autoTitle' END`,
-				updatedAt,
-			},
-		});
+		.update(conversations)
+		.set({
+			title: input.title,
+			titleSource: "rename",
+			updatedAt: new Date().toISOString(),
+		})
+		.where(isConversation(input));
 }

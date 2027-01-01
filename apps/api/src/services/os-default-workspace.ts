@@ -33,7 +33,7 @@ function personalNameFallback(base: string, ownerUserId: string): string {
 	return `${base} · ${hash.toString(16).padStart(8, "0")}`;
 }
 
-function chatsWorkspaceNames(ownerUserId: string) {
+export function chatsWorkspaceNames(ownerUserId: string) {
 	return [
 		PERSONAL_OS_WORKSPACE_NAME,
 		personalNameFallback(PERSONAL_OS_WORKSPACE_NAME, ownerUserId),

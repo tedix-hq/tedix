@@ -148,7 +148,7 @@ and owns auth, MCP, admin APIs, status/wake, sync, and mesh.
 
 | Surface                    | Backend                                                                  | Loop owner                     |
 | -------------------------- | ------------------------------------------------------------------------ | ------------------------------ |
-| Home chat, `tedix` CLI/TUI | Home/kernel in `apps/api` (`apps/api/src/rpc/routers/kernel/`, `KERNEL`) | Kernel router; one answer/turn |
+| `tedix` CLI, MCP `ask`     | Home/kernel in `apps/api` (`apps/api/src/rpc/routers/kernel/`, `KERNEL`) | Kernel router; one answer/turn |
 | Workspace chat in Tedix OS | Pi `WorkspacePiFacet` in `apps/workspace-do`                             | native Pi Durable loop         |
 | Embedded widget            | Pi `ConversationFacet` in `apps/tedi-runtime`                            | native Pi Durable loop         |
 

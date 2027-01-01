@@ -20,6 +20,7 @@ type ContextReadSource =
 	| "workflows"
 	| "speaker"
 	| "history"
+	| "chatScreen"
 	| "selectionPriors"
 	| "conversationCapabilities"
 	| "conversationArtifactPins"

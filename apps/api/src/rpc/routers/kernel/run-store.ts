@@ -31,6 +31,7 @@ import {
 import { recordHomeDelegationDispatchFailure } from "./run-store-dispatch-failure";
 import { nonNullRecord } from "./runtime-shared";
 import { optionalString } from "@tedix/worker-kit/text";
+import { runAskedChat, showInAskedChat } from "../../../services/asked-chat";
 
 export async function persistKernelTurnStart(
 	context: BaseContext,
@@ -126,6 +127,7 @@ export async function persistKernelTurnStart(
 			ErrorCodes.INTERNAL_SERVER_ERROR,
 			"kernel turn start batch returned fewer events than it wrote",
 		);
+	const askedChat = runAskedChat(input.run.metadata);
 	// A first delivery bumped the index inside the batch. A replay that still
 	// inserted (a legacy partial write) takes the write-through instead.
 	// The index write-through(s) and a separate submission admit touch
@@ -141,6 +143,9 @@ export async function persistKernelTurnStart(
 		submission
 			? undefined
 			: admitKernelRunSubmission(context, input.run, input.submission),
+		askedChat && receivedPersisted.inserted
+			? showInAskedChat(context, receivedPersisted.row, askedChat)
+			: undefined,
 	]);
 	return {
 		receivedEvent: receivedEvent.event,

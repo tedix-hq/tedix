@@ -121,7 +121,6 @@ const postgresTests = [
 	"src/rpc/routers/kernel/context-cache-fact-update.test.ts",
 	"src/rpc/routers/kernel/context-compaction.test.ts",
 	"src/rpc/routers/kernel/conversation-index.test.ts",
-	"src/rpc/routers/kernel/conversation-title.test.ts",
 	"src/rpc/routers/kernel/delegation-work-item.triage.test.ts",
 	"src/rpc/routers/kernel/llm.test.ts",
 	"src/rpc/routers/kernel/model-fallback.test.ts",

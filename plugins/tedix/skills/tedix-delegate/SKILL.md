@@ -36,7 +36,8 @@ service's `/health` endpoint, or use the verified-session test chat tools
    result and any user limits in `content`. Preserve a selected conversation
    or an earlier dispatch receipt when continuing the same task. For a new
    task, use a stable task-scoped conversation ID when the discovered schema
-   supports it; omission does not prove caller isolation. Do not reuse a shared
+   supports it. The conversation appears among the private chats of the person you
+   act for in Tedix OS, and they can continue it there. Do not reuse a shared
    conversation merely because another request returned it. Supply the exact
    verified `workspaceContext` when the task belongs to a Workspace; never
    inherit an unrelated Workspace as the destination. Use `home:main` only

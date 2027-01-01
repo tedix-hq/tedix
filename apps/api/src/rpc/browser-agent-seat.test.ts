@@ -252,10 +252,6 @@ describe("browser agent seats", () => {
 		});
 		const message = normalizeHomeMessage(event, new Map());
 		expect(message.metadata?.author).toEqual(event.payload?.author);
-		expect(
-			(await core.engine.query("SELECT origin FROM kernel_conversations"))
-				.rows[0],
-		).toMatchObject({ origin: "agent" });
 	});
 
 	it("denies a previously authenticated session on the next request after deactivation", async () => {

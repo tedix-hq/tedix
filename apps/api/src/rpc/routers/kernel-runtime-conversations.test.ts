@@ -328,41 +328,101 @@ describe("kernel runtime router: conversations", () => {
 		expect(secondPage.nextCursor).toBeNull();
 	});
 
-	it("enqueueMessage stamps the conversation with the calling principal's origin", async () => {
+	it("keeps a person's message in their own chats and adds no Home chat", async () => {
 		const db = await createKernelRuntimeDb();
-		const machineClient = createKernelRuntimeClient(createContext(db));
-		await machineClient.enqueueMessage({
-			conversationId: "home:probe",
-			content: "Count Tedis via MCP",
-			idempotencyKey: "home-origin-agent-1",
-		});
-		expect(
-			(await db.read(kernelRuntimeEvents)).find(
-				(event) =>
-					event.kind === "message.received" &&
-					event.conversationId === "home:probe",
-			)?.payload,
-		).toMatchObject({ origin: "agent" });
-
-		const operatorClient = createKernelRuntimeClient({
+		const workspaceId = await db.seedPersonChats("operator-1");
+		const context = {
 			...createContext(db, { userSub: "operator-1" }),
 			apiKey: undefined,
-			authType: "user",
+			authType: "user" as const,
 			userRole: "owner",
-		});
-		await operatorClient.enqueueMessage({
-			conversationId: "home:operator",
-			content: "What changed in billing yesterday?",
-			idempotencyKey: "home-origin-human-1",
+		};
+		const client = createKernelRuntimeClient(context);
+		kernelRuntimeTestHooks.setKernelForTest(async () => null);
+		const ask = (conversationId: string, idempotencyKey: string) =>
+			client.enqueueMessage({
+				conversationId,
+				content: `Question ${idempotencyKey}`,
+				idempotencyKey,
+			});
+
+		const first = await ask("billing", "ask-1");
+		expect(first.run.conversationId).toMatch(
+			new RegExp(`^ws:${workspaceId}:[0-9a-f-]{36}$`),
+		);
+		// The name finds the same chat again, and so does the id it returned.
+		expect((await ask("billing", "ask-2")).run.conversationId).toBe(
+			first.run.conversationId,
+		);
+		expect((await ask("other", "ask-3")).run.conversationId).not.toBe(
+			first.run.conversationId,
+		);
+		expect(await db.read(kernelConversations)).toEqual([]);
+		await Promise.all(context.waitUntilPromises);
+		const { recordAskedMessage } = context.env.WORKSPACE_RUNTIME as unknown as {
+			recordAskedMessage: ReturnType<typeof vi.fn>;
+		};
+		expect(recordAskedMessage.mock.calls).toContainEqual([
+			{ organizationId: ORG_ID, workspaceId },
+			{
+				chatId: first.run.conversationId.split(":").at(-1),
+				personId: "operator-1",
+				runId: "ask-1",
+				text: "Question ask-1",
+			},
+		]);
+
+		// An older Home chat goes on where it is until it is moved.
+		await db.seed(kernelConversations, [conversationRow("home:older")]);
+		expect((await ask("home:older", "ask-4")).run.conversationId).toBe(
+			"home:older",
+		);
+
+		// No person is talking through an API key, so its run has no chat.
+		const machine = createKernelRuntimeClient(createContext(db));
+		await machine.enqueueMessage({
+			conversationId: "home:probe",
+			content: "Count tedis",
+			idempotencyKey: "machine-1",
 		});
 		expect(
-			Object.fromEntries(
-				(await db.read(kernelConversations)).map((row) => [
-					row.conversationId,
-					row.origin,
-				]),
-			),
-		).toEqual({ "home:probe": "agent", "home:operator": "human" });
+			(await db.read(kernelConversations)).map((row) => row.conversationId),
+		).toEqual(["home:older"]);
+	});
+
+	it("lets a coding agent reach only the chats it asked in", async () => {
+		const db = await createKernelRuntimeDb();
+		await db.seedPersonChats("operator-1");
+		const agent = (externalAgentPrincipalId: string) =>
+			createKernelRuntimeClient({
+				...createContext(db),
+				apiKey: undefined,
+				authType: "service-binding",
+				headers: new Headers({ "X-Service-Binding": "true" }),
+				tediScopes: ["*"],
+				externalAgentPrincipalId,
+				gatewayEndUserId: "operator-1",
+			});
+		kernelRuntimeTestHooks.setKernelForTest(async () => null);
+		const { run } = await agent("agent-1").enqueueMessage({
+			conversationId: "plan",
+			content: "Check the plan",
+			idempotencyKey: "agent-ask-1",
+		});
+		expect(run.conversationId).toMatch(/^ws:/);
+
+		const own = await agent("agent-1").readMessages({ conversationId: "plan" });
+		expect(own.messages[0]).toMatchObject({ role: "user" });
+		const foreign = agent("agent-2");
+		await expect(
+			foreign.readMessages({ conversationId: run.conversationId }),
+		).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
+		await expect(
+			foreign.enqueueMessage({
+				conversationId: run.conversationId,
+				content: "Let me in",
+			}),
+		).rejects.toMatchObject({ code: ErrorCodes.FORBIDDEN });
 	});
 
 	it("filters automated conversations before the page limit and keeps default-origin rows", async () => {

@@ -1,4 +1,5 @@
-import { resolveOsWorkspacePrincipal } from "../../../services/os-workspace-visibility";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
+import { chatPersonOf } from "../../../services/asked-chat";
 import { privateChatWorkspaceId } from "../../../services/person-chat";
 import { chatWorkspaceId } from "../kernel/conversation-ids";
 import { AUTHZ } from "../../orpc-authorization";
@@ -26,20 +27,31 @@ export const startGoalLoopRoute = authed.startGoalLoop
 				ErrorCodes.BAD_REQUEST,
 				"Write /goal in that chat to start a goal there",
 			);
-		// A person's goal without a chat runs in a new one they can follow.
-		const starter = input.conversationId
-			? null
-			: await resolveOsWorkspacePrincipal(context);
-		const person =
-			starter?.actorKind === "user"
-				? {
-						userId: starter.actorId,
-						workspaceId: await privateChatWorkspaceId(context, {
-							organizationId,
-							personId: starter.actorId,
-						}),
-					}
-				: undefined;
+		const older =
+			input.conversationId &&
+			(await getKernelConversation(context.db, {
+				organizationId,
+				conversationId: input.conversationId,
+			}));
+		// Only an older Home chat is continued; any other goal a person starts
+		// runs in a new chat they can follow.
+		const conversationId =
+			older && !older.deletedAt ? input.conversationId : undefined;
+		const starter =
+			conversationId || organizationId !== context.organizationId
+				? null
+				: chatPersonOf(context);
+		const person = starter
+			? {
+					userId: starter.personId,
+					workspaceId: await privateChatWorkspaceId(context, {
+						organizationId,
+						personId: starter.personId,
+					}),
+					// A coding agent's goal keeps the agent's own rights.
+					...(starter.agentId ? { agentId: starter.agentId } : {}),
+				}
+			: undefined;
 		const instance = await context.env.KERNEL_GOAL_LOOP_WORKFLOW.create({
 			params: {
 				organizationId,
@@ -49,7 +61,7 @@ export const startGoalLoopRoute = authed.startGoalLoop
 				budgetUsd: input.budgetUsd,
 				evaluator: input.evaluator,
 				objectiveId: input.objectiveId,
-				conversationId: input.conversationId,
+				conversationId,
 				person,
 			},
 		});

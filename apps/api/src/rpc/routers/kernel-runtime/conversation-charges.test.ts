@@ -18,6 +18,10 @@ vi.mock("@tedix/db/queries/kernel-run-reads", async (importOriginal) => ({
 	>()),
 	listKernelRuntimeRuns: mocks.listRuns,
 }));
+// These reads name an older Home chat.
+vi.mock("@tedix/db/queries/kernel-conversations/reads", () => ({
+	getKernelConversation: async () => ({ deletedAt: null }),
+}));
 vi.mock("@tedix/db/queries/billing/spending", () => ({
 	sumRunCredits: mocks.sumCharges,
 	sumRunCreditsByRun: mocks.sumChargesByRun,

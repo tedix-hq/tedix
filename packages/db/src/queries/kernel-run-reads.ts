@@ -72,6 +72,31 @@ export async function kernelConversationStartedInKeepWindow(
 	return !older;
 }
 
+/** Whether a conversation has a run, or one that this coding agent asked for. */
+export async function hasKernelRunInConversation(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		conversationId: string;
+		askedByAgentId?: string;
+	},
+): Promise<boolean> {
+	const rows = await db
+		.select({ id: kernelRuntimeRuns.id })
+		.from(kernelRuntimeRuns)
+		.where(
+			and(
+				eq(kernelRuntimeRuns.organizationId, input.organizationId),
+				eq(kernelRuntimeRuns.conversationId, input.conversationId),
+				input.askedByAgentId === undefined
+					? undefined
+					: sql`${kernelRuntimeRuns.metadata} -> 'askedChat' ->> 'agentId' = ${input.askedByAgentId}`,
+			),
+		)
+		.limit(1);
+	return rows.length > 0;
+}
+
 /** The organization that holds a run id, from any organization. Run ids are
  * global, so a caller-chosen id must be checked before it is reused. */
 export async function getKernelRuntimeRunOrganizationId(

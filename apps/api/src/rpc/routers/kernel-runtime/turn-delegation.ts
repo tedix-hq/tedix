@@ -1,3 +1,5 @@
+import { chatWorkspaceId } from "../kernel/conversation-ids";
+import { latestAskedChat, showInAskedChat } from "../../../services/asked-chat";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { resolveHomeAttachments } from "./attachment-storage";
@@ -30,7 +32,6 @@ import { homeRequestingPerson } from "../kernel/delegation-request-context";
 import { createDelegationWorkItem } from "../kernel/delegation-work-item";
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
-import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";
 import { existingRunStartedCause } from "../kernel/kernel-event-rows";
 import {
 	insertKernelRuntimeEvent,
@@ -304,26 +305,12 @@ export function buildKernelTurnWorkDeps(
 		// IS the return value, relayed verbatim by the wake intercept.
 		readChildRunFinalAssistantMessage: (input) =>
 			readChildRunFinalAssistantMessage(context, input),
-		// Conversation auto-title (ChatGPT-parity sidebar labels): background task
-		// dispatched by the turn body after settle. The helper is fail-soft
-		// internally (guard → cheap kernelModel call → `conversation.updated`
-		// event, source `kernelRuntime.autoTitle`). Durability contract with
-		// `runKernelTurnWork`:
-		// - `context.waitUntil` present (inline /rpc HTTP path, Hono executionCtx):
-		//   register the work with waitUntil and return `void` — fire-and-forget,
-		//   the settle gains zero latency.
-		// - `context.waitUntil` ABSENT (the KernelDO's synthetic `turnContext()`
-		//   has no execution context): RETURN the promise so the turn body awaits
-		//   it. Detaching here is what dropped titles live — the DO's
-		//   `ctx.waitUntil` is a lifetime no-op and the instance can be
-		//   aborted/idled (version-reset `ctx.abort`) before the detached promise
-		//   resumes. Awaiting is bounded: 10s LLM abort inside, never rejects
-		//   past the `.catch` below.
 		// Agent-in-the-loop review of a held delegation (Work approval plane).
 		requesterTediId: context.tediId ?? null,
 		requestDelegationAgentReview: (reviewInput) =>
 			requestHomeDelegationAgentReview(context, reviewInput),
-		// Same durability contract as the title sink below.
+		// With `waitUntil` the wake runs after the reply. Without it (the
+		// KernelDO) the promise is returned, so the turn waits for it.
 		wakeDelegationAgentReview: (wakeInput) => {
 			const work = wakeHomeDelegationAgentReview(context, wakeInput).catch(
 				(error) => {
@@ -333,22 +320,6 @@ export function buildKernelTurnWorkDeps(
 					);
 				},
 			);
-			if (context.waitUntil) {
-				context.waitUntil(work);
-				return;
-			}
-			return work;
-		},
-		generateConversationTitle: (titleInput) => {
-			const work = generateAndPersistHomeConversationTitle(
-				context,
-				titleInput,
-			).catch((error) => {
-				console.warn(
-					"[kernelRuntime] conversation auto-title background task failed",
-					errorMessage(error),
-				);
-			});
 			if (context.waitUntil) {
 				context.waitUntil(work);
 				return;
@@ -415,8 +386,15 @@ export async function startKernelTurn(
 			...metadata,
 			executionPolicy,
 		};
+		const askedChat =
+			input.startedByPerson &&
+			input.descopeUserId &&
+			chatWorkspaceId(input.conversationId)
+				? { personId: input.descopeUserId }
+				: await latestAskedChat(context.db, input);
 		const runRowMetadata = {
 			source,
+			...(askedChat ? { askedChat } : {}),
 			contentLength: input.content.length,
 			attachmentCount: 0,
 			idempotencyKey: runId,
@@ -450,6 +428,8 @@ export async function startKernelTurn(
 			runtimeMetadata,
 			createdAt,
 		});
+		if (askedChat && !askedChat.answersRunId)
+			await showInAskedChat(context, inputEvent, askedChat);
 		await insertKernelRuntimeEvent(context, {
 			organizationId: input.organizationId,
 			kind: "run.started",

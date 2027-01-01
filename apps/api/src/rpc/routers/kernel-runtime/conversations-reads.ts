@@ -1,3 +1,4 @@
+import { findAskedConversation } from "../../../services/asked-chat";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { auditActor } from "../../audit-helpers";
@@ -49,14 +50,18 @@ export const listConversationCapabilitiesRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversationId = await findAskedConversation(context, {
+				organizationId,
 				conversationId: input.conversationId,
+			});
+			await ensureHomeConversationAccess(context, {
+				conversationId,
 				organizationId,
 				required: "read",
 			});
 			const references = await listConversationCapabilities(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 			});
 			const capabilities = await Promise.all(
 				references.map(async (reference) => {
@@ -82,8 +87,12 @@ export const attachConversationCapabilityRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversationId = await findAskedConversation(context, {
+				organizationId,
 				conversationId: input.conversationId,
+			});
+			await ensureHomeConversationAccess(context, {
+				conversationId,
 				organizationId,
 				required: "edit",
 			});
@@ -101,7 +110,7 @@ export const attachConversationCapabilityRoute =
 				reference = await attachConversationCapability(context.db, {
 					id: crypto.randomUUID(),
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					capabilityId: input.capabilityId,
 					replayName: input.replayName,
 					attachedByType: actor.actorType,
@@ -120,7 +129,7 @@ export const attachConversationCapabilityRoute =
 				actorType: actor.actorType,
 				action: "kernel.conversation.capability_attached",
 				resourceType: "kernel_conversation",
-				resourceId: input.conversationId,
+				resourceId: conversationId,
 				metadata: toJsonRecord({
 					...actor.actorMetadata,
 					capabilityId: capability.id,
@@ -139,14 +148,18 @@ export const detachConversationCapabilityRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversationId = await findAskedConversation(context, {
+				organizationId,
 				conversationId: input.conversationId,
+			});
+			await ensureHomeConversationAccess(context, {
+				conversationId,
 				organizationId,
 				required: "edit",
 			});
 			const detached = await detachConversationCapability(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				referenceId: input.referenceId,
 			});
 			if (!detached) {
@@ -162,7 +175,7 @@ export const detachConversationCapabilityRoute =
 				actorType: actor.actorType,
 				action: "kernel.conversation.capability_detached",
 				resourceType: "kernel_conversation",
-				resourceId: input.conversationId,
+				resourceId: conversationId,
 				metadata: toJsonRecord({
 					...actor.actorMetadata,
 					capabilityId: detached.capabilityId,
@@ -180,15 +193,19 @@ export const listConversationArtifactPinsRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversationId = await findAskedConversation(context, {
+				organizationId,
 				conversationId: input.conversationId,
+			});
+			await ensureHomeConversationAccess(context, {
+				conversationId,
 				organizationId,
 				required: "read",
 			});
 			return {
 				pins: await readConversationArtifactPins(context.db, {
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 				}),
 			};
 		});
@@ -201,8 +218,12 @@ export const attachConversationArtifactPinRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversationId = await findAskedConversation(context, {
+				organizationId,
 				conversationId: input.conversationId,
+			});
+			await ensureHomeConversationAccess(context, {
+				conversationId,
 				organizationId,
 				required: "edit",
 			});
@@ -212,7 +233,7 @@ export const attachConversationArtifactPinRoute =
 				pin = await pinConversationArtifactRevision(context.db, {
 					id: crypto.randomUUID(),
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					artifactId: input.artifactId,
 					replayName: input.replayName,
 					attachedByType: actor.actorType,
@@ -237,7 +258,7 @@ export const attachConversationArtifactPinRoute =
 				actorType: actor.actorType,
 				action: "kernel.conversation.artifact_pinned",
 				resourceType: "kernel_conversation",
-				resourceId: input.conversationId,
+				resourceId: conversationId,
 				metadata: toJsonRecord({
 					...actor.actorMetadata,
 					artifactId: pin.artifactId,
@@ -257,14 +278,18 @@ export const detachConversationArtifactPinRoute =
 				context,
 				input.organizationId,
 			);
-			await ensureHomeConversationAccess(context, {
+			const conversationId = await findAskedConversation(context, {
+				organizationId,
 				conversationId: input.conversationId,
+			});
+			await ensureHomeConversationAccess(context, {
+				conversationId,
 				organizationId,
 				required: "edit",
 			});
 			const detached = await detachConversationArtifactPin(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				pinId: input.pinId,
 			});
 			if (!detached) {
@@ -277,7 +302,7 @@ export const detachConversationArtifactPinRoute =
 				actorType: actor.actorType,
 				action: "kernel.conversation.artifact_unpinned",
 				resourceType: "kernel_conversation",
-				resourceId: input.conversationId,
+				resourceId: conversationId,
 				metadata: toJsonRecord({
 					...actor.actorMetadata,
 					artifactId: detached.artifactId,

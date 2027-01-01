@@ -40,6 +40,18 @@ export type ApiAuthType =
 	| "tedi"
 	| "service-binding";
 
+/** The person whose chat a message is for, and the coding agent that sent it. */
+export type ChatPerson = {
+	/** The person's sign-in id, as workspaces know them. */
+	personId: string;
+	/** A coding agent with its own identity, signed in by the person. */
+	agentId?: string;
+	/** A coding agent that used the person's own sign-in. */
+	byAgent?: true;
+	/** The earlier message a follow-up run answers, such as finished background work. */
+	answersRunId?: string;
+};
+
 /**
  * Base context available to all procedures
  * Includes Cloudflare bindings and request metadata
@@ -66,6 +78,8 @@ export interface BaseContext {
 	 * Present when authenticated via Descope SSO (Tedix OS and user-facing endpoints)
 	 */
 	user?: JWTPayload;
+	/** Set in-process for a run Tedix continues in a person's chat, such as a goal's. Never from input. */
+	chatPerson?: ChatPerson;
 	/** Set when Tedix starts something at a set time for a person who is not there. */
 	startedOnSchedule?: true;
 	/** Trusted workspace-store source for an automatic app draft decision. */

@@ -25,7 +25,7 @@ test("settlement retries a failed approval read and returns the hydrated run", a
 			run: {
 				id: homeRunId,
 				status: "requires_approval",
-				conversationId: "home:cli:test",
+				conversationId: "cli:test",
 			},
 			assistantMessage: { content: "Approval required." },
 		});
@@ -52,7 +52,7 @@ test("settlement retries a failed approval read and returns the hydrated run", a
 	expect(summary).toMatchObject({
 		homeRunId,
 		status: "requires_approval",
-		conversationId: "home:cli:test",
+		conversationId: "cli:test",
 		assistantText: "Approval required.",
 	});
 

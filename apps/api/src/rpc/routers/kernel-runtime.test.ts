@@ -1,5 +1,6 @@
 import { auditEvents } from "@tedix/db/schema-pg/tables/access";
 import {
+	kernelConversations,
 	kernelRuntimeEvents,
 	kernelRuntimeRuns,
 	kernelConversationGrants,
@@ -226,6 +227,7 @@ describe("kernel runtime router: core", () => {
 		"Fix the bug in tedix-hq/tedix, then git push to main.",
 	])("delivers a person's message as written: %s", async (content) => {
 		const db = await createTedixRepositoryDb();
+		await db.seedPersonChats("operator-1");
 		const client = createKernelRuntimeClient({
 			...createContext(db, { userSub: "operator-1" }),
 			apiKey: undefined,
@@ -908,6 +910,14 @@ describe("kernel runtime router: core", () => {
 
 	it("queues a route failure for automatic redrive, and preserves manual retry access checks after exhaustion", async () => {
 		const db = await createKernelRuntimeDb();
+		await db.seed(kernelConversations, [
+			{
+				id: `${ORG_ID}:home:test`,
+				organizationId: ORG_ID,
+				conversationId: "home:test",
+				lastMessageAt: "2026-06-06T08:00:00.000Z",
+			},
+		]);
 		const context = {
 			...createContext(db, { userSub: "member-1" }),
 			authType: "user" as const,

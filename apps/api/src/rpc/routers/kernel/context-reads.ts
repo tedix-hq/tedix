@@ -304,6 +304,7 @@ export async function readHomeContextInputs(
 			organizationId,
 			conversationId,
 			opts?.excludeMessageId,
+			opts?.chatScreen,
 		),
 		// Per-tedi delegation success priors (one bounded indexed read). Gated by
 		// KERNEL_SELECTION_PRIORS; fail-soft → empty Map leaves the roster as-is.

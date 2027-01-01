@@ -16,6 +16,7 @@ import {
 } from "@tedix/db/schema/runtime-event-ledgers";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
+import { hasKernelRunInConversation } from "@tedix/db/queries/kernel-run-reads";
 import {
 	requireWorkspaceCollaboratorAccess,
 	type WorkspaceCollaboratorContext,
@@ -66,14 +67,78 @@ export function normalizeHomeEvent(
 	};
 }
 
+type ConversationAccessContext = WorkspaceCollaboratorContext &
+	Pick<
+		BaseContext,
+		| "chatPerson"
+		| "descopeUserId"
+		| "externalAgentPrincipalId"
+		| "gatewayEndUserId"
+	>;
+
+async function requireChatInWorkspace(
+	context: ConversationAccessContext,
+	input: { organizationId: string },
+	workspaceId: string,
+): Promise<void> {
+	const { workspace } = await requireWorkspaceCollaboratorAccess(
+		context,
+		workspaceId,
+		"app.chat",
+		{ collaborators: false },
+	);
+	if (workspace.organizationId !== input.organizationId)
+		throw createError(ErrorCodes.NOT_FOUND, "Workspace conversation not found");
+}
+
+/**
+ * A chat in a workspace follows that workspace's rules. A coding agent with
+ * its own identity reaches only the chats it asked in, and only while the
+ * person it asked for may still chat there.
+ */
+async function ensureWorkspaceChatAccess(
+	context: ConversationAccessContext,
+	input: { conversationId: string; organizationId: string },
+	workspaceId: string,
+): Promise<void> {
+	const agentId = context.externalAgentPrincipalId;
+	const personId =
+		context.chatPerson?.personId ??
+		(agentId ? context.gatewayEndUserId : undefined);
+	if (!agentId && !context.chatPerson)
+		return requireChatInWorkspace(context, input, workspaceId);
+	const [access, asked] = await Promise.all([
+		resolveKernelConversationAccess(context.db, {
+			...input,
+			descopeUserId: personId,
+			required: "edit",
+		}),
+		context.chatPerson ||
+			hasKernelRunInConversation(context.db, {
+				...input,
+				askedByAgentId: agentId,
+			}),
+	]);
+	if (!access.allowed || !asked)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"You don't have access to this chat",
+		);
+}
+
 export async function ensureHomeConversationAccess(
-	context: WorkspaceCollaboratorContext & Pick<BaseContext, "descopeUserId">,
+	context: ConversationAccessContext,
 	input: {
 		conversationId: string;
 		organizationId: string;
 		required: KernelConversationAccessLevel;
 	},
 ): Promise<Awaited<ReturnType<typeof getKernelConversation>>> {
+	const chatWorkspace = chatWorkspaceId(input.conversationId);
+	if (chatWorkspace) {
+		await ensureWorkspaceChatAccess(context, input, chatWorkspace);
+		return getKernelConversation(context.db, input);
+	}
 	const decision = await resolveKernelConversationAccess(context.db, {
 		conversationId: input.conversationId,
 		descopeUserId: context.descopeUserId ?? context.user?.sub ?? null,
@@ -82,22 +147,8 @@ export async function ensureHomeConversationAccess(
 	});
 	if (decision.allowed) {
 		const conversation = await getKernelConversation(context.db, input);
-		const workspaceId =
-			conversation?.workspaceId ?? chatWorkspaceId(input.conversationId);
-		if (workspaceId) {
-			const { workspace } = await requireWorkspaceCollaboratorAccess(
-				context,
-				workspaceId,
-				"app.chat",
-				{ collaborators: false },
-			);
-			if (workspace.organizationId !== input.organizationId) {
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"Workspace conversation not found",
-				);
-			}
-		}
+		if (conversation?.workspaceId)
+			await requireChatInWorkspace(context, input, conversation.workspaceId);
 		return conversation;
 	}
 	throw createError(

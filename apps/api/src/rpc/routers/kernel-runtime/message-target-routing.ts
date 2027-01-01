@@ -4,7 +4,6 @@ import { canStartChatsOnOwnModel } from "@tedix/api-contract/schemas/model-catal
 import { ownChatDefaultRef } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import { getOrganizationChatModelPreferences } from "@tedix/db/queries/model-catalog";
 import { ErrorCodes, createError } from "../../orpc";
-import { chatWorkspaceId } from "../kernel/conversation-ids";
 import { resolveKernelConversationOrigin } from "../kernel/conversation-origin";
 import { deriveEmbodiedCapability } from "../kernel/tedi-availability";
 import { errorMessage, predictAgentRunId } from "../kernel/runtime-shared";
@@ -23,7 +22,7 @@ import type {
 export async function resolveMessageTargetRouting(
 	context: BaseContext,
 	input: ParsedHomeMessageInput,
-	{ organizationId, runId }: MessageScope,
+	{ organizationId, runId, isTaskRun }: MessageScope,
 ) {
 	const delegateTarget = input.delegateToTediId
 		? await resolveKernelDelegateTarget(context, {
@@ -39,7 +38,7 @@ export async function resolveMessageTargetRouting(
 	// A task's run has its chat in a workspace. The tedi does it on its own
 	// model, as the task page says, not on the person's chat default.
 	const personChat =
-		!(input.conversationId && chatWorkspaceId(input.conversationId)) &&
+		!isTaskRun &&
 		context.authType === "user" &&
 		resolveKernelConversationOrigin(context) === "human";
 	let chatModelRef = input.modelRef;

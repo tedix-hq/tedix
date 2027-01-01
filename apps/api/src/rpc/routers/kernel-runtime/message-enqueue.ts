@@ -12,7 +12,6 @@ import {
 	type ParsedHomeMessageInput,
 	prepareMessageInput,
 } from "./message-input-checks";
-import { chatWorkspaceId } from "../kernel/conversation-ids";
 import type { BaseContext } from "../../context";
 import { resolveMessageTargetRouting } from "./message-target-routing";
 import {
@@ -25,13 +24,14 @@ import { persistAndDispatchMessageRun } from "./message-run-persistence";
 async function startMessageRun(
 	context: BaseContext,
 	input: ParsedHomeMessageInput,
+	taskChatId?: string,
 ) {
 	const enqueueStartedAtMs = Date.now();
 	// Time and database calls per step, so a slow send shows which step
 	// held it.
 	const { steps, mark: markStep } = stepMarks();
 
-	const scope = await checkMessageInput(context, input);
+	const scope = await checkMessageInput(context, input, taskChatId);
 	markStep("inputChecked");
 	const { organizationId, conversationId, runId } = scope;
 	const routing = await resolveMessageTargetRouting(context, input, scope);
@@ -97,19 +97,14 @@ async function startMessageRun(
 
 export const enqueueMessageRoute = authed.enqueueMessage
 	.use(AUTHZ.homeUse)
-	.handler(({ context, input }) => {
-		if (input.conversationId && chatWorkspaceId(input.conversationId))
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"This chat belongs to a workspace. Send the message in that workspace.",
-			);
-		return startMessageRun(context, input);
-	});
+	.handler(({ context, input }) => startMessageRun(context, input));
 
 /**
- * The same start for a run whose chat is in a workspace: same checks, approval
- * and records, without a Home chat. Only `startTediRunInChat` calls it.
+ * The same start for a task's run, which opens a chat for itself: same checks,
+ * approval and records. Only `startTediRunInChat` calls it.
  */
 export const startWorkspaceChatRun = authed.enqueueMessage
 	.use(AUTHZ.homeUse)
-	.handler(({ context, input }) => startMessageRun(context, input));
+	.handler(({ context, input }) =>
+		startMessageRun(context, input, input.conversationId),
+	);

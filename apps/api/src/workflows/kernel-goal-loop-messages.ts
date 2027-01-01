@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import type { DbClient } from "@tedix/db/client";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import type { ChatPerson } from "../rpc/context";
 import { type BaseContext, createContext } from "../rpc/orpc";
 import { kernelRuntimeContractRouter } from "../rpc/routers/kernel-runtime";
 
@@ -10,6 +11,8 @@ export const FINAL_ASSISTANT_MESSAGE_CHAR_CAP = 8_192;
 export function internalKernelContext(
 	env: CloudflareEnv,
 	organizationId: string,
+	/** The person whose chat the runs are shown in. */
+	chatPerson?: ChatPerson,
 ): BaseContext {
 	const headers = new Headers();
 	headers.set("X-Service-Binding", "true");
@@ -24,15 +27,17 @@ export function internalKernelContext(
 		headers,
 		authType: "service-binding",
 		tediScopes: ["tedis:write", "tedis:read"],
+		...(chatPerson ? { chatPerson } : {}),
 	};
 }
 
 export function kernelRuntimeClient(
 	env: CloudflareEnv,
 	organizationId: string,
+	chatPerson?: ChatPerson,
 ) {
 	return createRouterClient(kernelRuntimeContractRouter, {
-		context: internalKernelContext(env, organizationId),
+		context: internalKernelContext(env, organizationId, chatPerson),
 	});
 }
 

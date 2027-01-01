@@ -1,3 +1,4 @@
+import { runAskedChat } from "../../../services/asked-chat";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
@@ -48,11 +49,14 @@ export const respondApprovalRoute = authed.respondApproval
 		if (!existingRun) {
 			throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
 		}
-		await ensureHomeConversationAccess(context, {
-			conversationId: existingRun.conversationId,
-			organizationId,
-			required: "edit",
-		});
+		// Whoever may approve decides a run asked in a person's private chat too;
+		// they see the request, not the chat.
+		if (!runAskedChat(existingRun.metadata))
+			await ensureHomeConversationAccess(context, {
+				conversationId: existingRun.conversationId,
+				organizationId,
+				required: "edit",
+			});
 		if (input.resumeOnly === true) {
 			await assertHomeDelegationOperatorAuthority(context, organizationId);
 			const { resumeRecordedHomeDelegationApproval } =

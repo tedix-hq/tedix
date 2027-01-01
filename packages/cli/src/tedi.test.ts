@@ -18,7 +18,7 @@ function makeContext(
 	return {
 		client: { runCode, callTool: unexpectedCall } as unknown as TedixHomeClient,
 		color: { enabled: false },
-		conversationId: "home:cli:test",
+		conversationId: "cli:test",
 		follow: false,
 		includeArchived: false,
 		json: false,

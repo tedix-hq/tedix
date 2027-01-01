@@ -17,7 +17,7 @@ test("recovers the matching Home answer without resending the submission", async
 	});
 	const result = await askHomeOnce({
 		content: "hello",
-		conversationId: "home:cli:test",
+		conversationId: "cli:test",
 		client: {
 			askHome,
 			readHomeRunSet: async () => ({

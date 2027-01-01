@@ -113,7 +113,7 @@ export function switchSession(
 // `tedix --thread <name> chat` reopens it from any directory.
 export function freshSessionId(name?: string): string {
 	if (name) {
-		const id = `home:cli:thread:${name.replace(/[^a-zA-Z0-9_.:-]+/g, "-").slice(-80)}`;
+		const id = `cli:thread:${name.replace(/[^a-zA-Z0-9_.:-]+/g, "-").slice(-80)}`;
 		setThread(name, id);
 		return id;
 	}

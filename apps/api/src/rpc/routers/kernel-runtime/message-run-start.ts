@@ -41,6 +41,7 @@ export async function persistMessageRunStart(
 	const {
 		organizationId,
 		conversationId,
+		chat,
 		runId,
 		kernelRequestId,
 		createdAt,
@@ -83,6 +84,7 @@ export async function persistMessageRunStart(
 	// patch).
 	const runRowMetadata = {
 		source: "kernelRuntime.enqueueMessage",
+		...(chat ? { askedChat: chat } : {}),
 		...(kernelRequestId ? { kernelRequestId } : {}),
 		...(typeof promptTokenBudget === "number" &&
 		Number.isFinite(promptTokenBudget)

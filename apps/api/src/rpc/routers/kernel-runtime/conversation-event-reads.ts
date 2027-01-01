@@ -1,3 +1,4 @@
+import { findAskedConversation } from "../../../services/asked-chat";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { ownKeyFallbackFromEvents } from "../kernel/child-run-assistant-result";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
@@ -65,8 +66,12 @@ export const readConversationEventsRoute = authed.readConversationEvents
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		const authorizedConversation = await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		const authorizedConversation = await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "read",
 		});
@@ -88,11 +93,11 @@ export const readConversationEventsRoute = authed.readConversationEvents
 						? authorizedConversation
 						: getKernelConversation(context.db, {
 								organizationId,
-								conversationId: input.conversationId,
+								conversationId,
 							}),
 					listKernelRuntimeEvents(context.db, {
 						organizationId,
-						conversationId: input.conversationId,
+						conversationId,
 						runIdNull: true,
 						order: "asc",
 						limit: pageLimit,
@@ -103,13 +108,13 @@ export const readConversationEventsRoute = authed.readConversationEvents
 				if (shouldFailSoftKernelRuntimeRead(error)) {
 					console.warn("[kernelRuntime] conversation events read failed", {
 						organizationId,
-						conversationId: input.conversationId,
+						conversationId,
 						exception: safeExceptionTopology(error),
 					});
 					return {
 						events: [],
 						stream: {
-							streamId: `home:conversation:${input.conversationId}`,
+							streamId: `home:conversation:${conversationId}`,
 							offset: start,
 							nextOffset: start,
 							closed: false,
@@ -121,9 +126,9 @@ export const readConversationEventsRoute = authed.readConversationEvents
 			const page = buildSelectedRunEventStreamPage(
 				rows.map(kernelStreamRow),
 				[],
-				{ runId: input.conversationId, start },
+				{ runId: conversationId, start },
 			);
-			page.stream.streamId = `home:conversation:${input.conversationId}`;
+			page.stream.streamId = `home:conversation:${conversationId}`;
 			const deletedAt = conversation?.deletedAt ?? null;
 			// The tombstone frame occupies the position after the last live row;
 			// a full page means more live rows remain, so the marker waits for
@@ -142,11 +147,11 @@ export const readConversationEventsRoute = authed.readConversationEvents
 						id: homeRuntimeEventId({
 							organizationId,
 							kind: "conversation.updated",
-							conversationId: input.conversationId,
+							conversationId,
 							suffix: `deleted:${deletedAt}`,
 						}),
 						kind: "conversation.updated",
-						conversationId: input.conversationId,
+						conversationId,
 						payload: {
 							conversation: { deletedAt },
 							deletedAt,
@@ -196,8 +201,12 @@ export const readMessagesRoute = authed.readMessages
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "read",
 		});
@@ -207,7 +216,7 @@ export const readMessagesRoute = authed.readMessages
 		try {
 			rows = await listKernelRuntimeEvents(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				kinds: [
 					"message.received",
 					"message.completed",
@@ -222,7 +231,7 @@ export const readMessagesRoute = authed.readMessages
 			if (shouldFailSoftKernelRuntimeRead(error)) {
 				console.warn("[kernelRuntime] message history read failed", {
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					exception: safeExceptionTopology(error),
 				});
 				return {
@@ -236,7 +245,7 @@ export const readMessagesRoute = authed.readMessages
 		rows = await excludeWithdrawnSteering(
 			context.db,
 			organizationId,
-			input.conversationId,
+			conversationId,
 			rows,
 		);
 		const orderedRows = [...rows].reverse();
@@ -254,7 +263,7 @@ export const readMessagesRoute = authed.readMessages
 		// `readChildRunStatuses` needs them to skip live child reads for turns
 		// whose parent run is already terminal (one turn, one status).
 		const homeRunsById = await readKernelRunRecordsForConversation(context, {
-			conversationId: input.conversationId,
+			conversationId,
 			organizationId,
 			limit: rowReadLimit,
 		});

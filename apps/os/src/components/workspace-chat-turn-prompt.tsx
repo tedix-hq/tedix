@@ -110,6 +110,13 @@ export function TurnPrompt({
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
 					) : null}
+					{turn.askedByAgent ? (
+						<div className="workspace-chat-user">
+							<Text role="caption" tone="secondary">
+								Sent by an agent
+							</Text>
+						</div>
+					) : null}
 					<WorkspaceChatFocusChip focus={turn.focus} />
 				</>
 			) : null}

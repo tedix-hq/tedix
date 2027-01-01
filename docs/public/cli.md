@@ -900,21 +900,27 @@ to print the full list.
 These commands cover chats, workspaces, disk use and your shell. Run
 `tedix <command> --help` for every option.
 
-| Command                               | What it does                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------ |
-| `tedix chat [message]`                | Open Home, or send one message and wait for the result (`tedix ask` too) |
-| `tedix threads list`                  | List conversations saved with `tedix chat --thread <name>`               |
-| `tedix threads show <name>`           | Show one saved conversation                                              |
-| `tedix threads rename <old> <new>`    | Rename a saved conversation; `--force` replaces an existing name         |
-| `tedix threads rm <name>`             | Remove a saved conversation name                                         |
-| `tedix use <workspace>`               | Make a saved workspace login the default for later commands              |
-| `tedix who [--paths a,b] [--hours N]` | Show which agents recently changed files in this repository              |
-| `tedix storage`                       | Show how much disk Tedix uses under `~/.tedix`                           |
-| `tedix storage clean [--dry-run]`     | Reclaim that space now; `--dry-run` only reports what it would free      |
-| `tedix apps stats <app>`              | Show an app's tool calls and errors; `--period 24h`, `7d` or `30d`       |
-| `tedix completion bash`               | Print a tab-completion script for bash (also `zsh` and `fish`)           |
-| `tedix connections list`              | List your connected accounts; see [Connections](./connections.md)        |
-| `tedix events list`                   | List provider event subscriptions; see [Connections](./connections.md)   |
+| Command                               | What it does                                                               |
+| ------------------------------------- | -------------------------------------------------------------------------- |
+| `tedix chat [message]`                | Open a chat, or send one message and wait for the result (`tedix ask` too) |
+| `tedix threads list`                  | List conversations saved with `tedix chat --thread <name>`                 |
+| `tedix threads show <name>`           | Show one saved conversation                                                |
+| `tedix threads rename <old> <new>`    | Rename a saved conversation; `--force` replaces an existing name           |
+| `tedix threads rm <name>`             | Remove a saved conversation name                                           |
+| `tedix use <workspace>`               | Make a saved workspace login the default for later commands                |
+| `tedix who [--paths a,b] [--hours N]` | Show which agents recently changed files in this repository                |
+| `tedix storage`                       | Show how much disk Tedix uses under `~/.tedix`                             |
+| `tedix storage clean [--dry-run]`     | Reclaim that space now; `--dry-run` only reports what it would free        |
+| `tedix apps stats <app>`              | Show an app's tool calls and errors; `--period 24h`, `7d` or `30d`         |
+| `tedix completion bash`               | Print a tab-completion script for bash (also `zsh` and `fish`)             |
+| `tedix connections list`              | List your connected accounts; see [Connections](./connections.md)          |
+| `tedix events list`                   | List provider event subscriptions; see [Connections](./connections.md)     |
+
+Chats from the command line, and goals started with `tedix goal`, appear among
+your own chats in Tedix OS, where you can continue them. Each folder has one
+default chat; use `tedix chat --thread <name>` for another. When a coding agent
+with its own identity asks for you, the chat is also yours, and its messages say
+**Sent by an agent**. The agent can read only the chats it asked in.
 
 To turn on tab completion, add `source <(tedix completion bash)` to
 `~/.bashrc`, or `source <(tedix completion zsh)` to `~/.zshrc` after

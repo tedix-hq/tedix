@@ -99,7 +99,6 @@ async function handleGoal(args: string, ctx: CommandContext): Promise<number> {
 		maxTurns,
 		budgetUsd,
 		evaluator,
-		conversationId: ctx.conversationId,
 		...(ctx.goalObjectiveId ? { objectiveId: ctx.goalObjectiveId } : {}),
 	};
 	const result = await ctx.client.runCode(
@@ -116,6 +115,9 @@ async function handleGoal(args: string, ctx: CommandContext): Promise<number> {
 		return 0;
 	}
 	(ctx.output ?? console).log(`Goal loop started: ${workflowId}`);
+	(ctx.output ?? console).log(
+		"  it runs in a new chat of yours in Tedix OS, where you can continue it",
+	);
 	(ctx.output ?? console).log(`  inspect with: /goal-status ${workflowId}`);
 	(ctx.output ?? console).log(
 		`  ceilings: ${maxTurns} turn(s) · $${budgetUsd.toFixed(2)} · ${evaluator} evaluator`,

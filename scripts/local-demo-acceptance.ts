@@ -398,13 +398,17 @@ if (process.env.TEDIX_LOCAL_INFERENCE_ENABLED === "true") {
 	const backendLabel = backend === "local" ? "local model" : "Workers AI";
 	const marker = `TEDIX_LOCAL_INFERENCE_${crypto.randomUUID()}`;
 	const enqueue = await osClient.kernelRuntime.enqueueMessage({
-		conversationId: "home:main",
 		content: `Answer this simple question directly in Home without tools or delegation: what is 2 + 2? Include this marker verbatim in the answer: ${marker}`,
 		idempotencyKey: crypto.randomUUID(),
 	});
 	assert(
 		enqueue.status === "queued" || enqueue.status === "completed",
 		`Local inference enqueue returned ${enqueue.status}: ${enqueue.error ?? "no detail"}`,
+	);
+
+	assert(
+		enqueue.conversationId.startsWith("ws:"),
+		"The message did not go to a chat in the person's workspace",
 	);
 
 	let offset = 0;

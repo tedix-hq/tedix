@@ -12,7 +12,6 @@ import {
 	selectKernelConversationIndexPage,
 } from "./conversation-index-reads";
 import { applyKernelConversationEvent } from "./conversation-index-writes";
-import { KERNEL_AUTO_TITLE_SOURCE } from "./conversation-title-text";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -67,6 +66,29 @@ async function apply(db: DbClient, ...events: KernelRuntimeEvent[]) {
 	}
 }
 
+/** Older Home chats, as they were saved before new chats moved to workspaces. */
+async function seedChats(
+	db: DbClient,
+	...chats: Partial<typeof kernelConversations.$inferInsert>[]
+) {
+	await db.insert(kernelConversations).values(
+		(chats.length ? chats : [{}]).map((chat) => {
+			const organizationId = chat.organizationId ?? ORG;
+			const conversationId = chat.conversationId ?? CHAT;
+			return {
+				id: `${organizationId}:${conversationId}`,
+				organizationId,
+				conversationId,
+				channel: "home",
+				lastMessageAt: START,
+				createdAt: START,
+				messageCount: 1,
+				...chat,
+			};
+		}),
+	);
+}
+
 function page(
 	db: DbClient,
 	options: Partial<
@@ -82,11 +104,23 @@ function page(
 }
 
 describe("conversation index write-through", () => {
-	it("counts messages and keeps the newest activity time when a late event arrives", async () => {
-		const { db } = await realDb();
+	it("adds no chat for a message, a rename, a pin or an archive", async () => {
+		const { db, pg } = await realDb();
 		await apply(
 			db,
 			event("first"),
+			update("rename", { title: "New" }, START),
+			update("pin", { pinned: true }, START),
+			update("archive", { archived: true }, START),
+		);
+		expect(await pg.select().from(kernelConversations)).toEqual([]);
+	});
+
+	it("counts messages and keeps the newest activity time when a late event arrives", async () => {
+		const { db } = await realDb();
+		await seedChats(db);
+		await apply(
+			db,
 			event("completion", { kind: "message.completed", createdAt: LATEST }),
 			event("late", { createdAt: FOLLOW_UP }),
 		);
@@ -104,10 +138,9 @@ describe("conversation index write-through", () => {
 
 	it("keeps a deleted chat out of the list after a late message and a retry", async () => {
 		const { db, pg } = await realDb();
+		await seedChats(db, {}, { conversationId: "home:visible" });
 		await apply(
 			db,
-			event("visible", { conversationId: "home:visible" }),
-			event("first"),
 			update("delete", { conversation: { deletedAt: FOLLOW_UP } }, FOLLOW_UP),
 			event("late", { kind: "message.completed", createdAt: LATEST }),
 			update("retry", { deletedAt: LATEST }, LATEST),
@@ -126,9 +159,9 @@ describe("conversation index write-through", () => {
 
 	it("lists an archived chat only on request until it is restored", async () => {
 		const { db } = await realDb();
+		await seedChats(db);
 		await apply(
 			db,
-			event("first"),
 			update("archive", { conversation: { archived: true } }, FOLLOW_UP),
 		);
 		expect(await page(db)).toEqual([]);
@@ -149,169 +182,32 @@ describe("conversation index write-through", () => {
 	});
 });
 
-describe("conversation origin", () => {
-	it("classifies a pinned empty chat and keeps its agent stamp until a human replies", async () => {
-		const { db } = await realDb();
-		await apply(
-			db,
-			update("pin", { pinned: true }, START),
-			event("agent", {
-				payload: { role: "user", origin: "agent" },
-				createdAt: FOLLOW_UP,
-			}),
-			event("completion", {
-				kind: "message.completed",
-				payload: { role: "assistant" },
-				createdAt: LATEST,
-			}),
-		);
-		expect((await page(db))[0]?.origin).toBe("agent");
-
-		await apply(
-			db,
-			event("human", {
-				payload: { role: "user", origin: "human" },
-				createdAt: LATEST,
-			}),
-		);
-		expect((await page(db))[0]?.origin).toBe("human");
-	});
-
-	it("does not reclassify a chat with history after an agent reply", async () => {
-		const { db } = await realDb();
-		await apply(
-			db,
-			event("legacy", { payload: { role: "user" } }),
-			event("agent", {
-				payload: { role: "user", origin: "agent" },
-				createdAt: FOLLOW_UP,
-			}),
-		);
-		expect((await page(db))[0]?.origin).toBe("human");
-	});
-});
-
-describe("conversation titles", () => {
-	it.each([false, true])(
-		"keeps the first message title (row already pinned: %s)",
-		async (pinned) => {
-			const { db } = await realDb();
-			if (pinned) {
-				await apply(db, update("pin", { pinned: true }, START));
-			}
-			await apply(
-				db,
-				event("first", {
-					payload: { role: "user", content: "Review invoice sync" },
-					createdAt: FOLLOW_UP,
-				}),
-				event("second", {
-					payload: { role: "user", content: "Different topic" },
-					createdAt: LATEST,
-				}),
-			);
-			expect((await page(db))[0]).toMatchObject({
-				title: "Review invoice sync",
-				titleSource: "provisional",
-			});
-		},
+it("keeps a rename when more messages arrive", async () => {
+	const { db } = await realDb();
+	await seedChats(db, { title: "Invoice Sync", titleSource: "autoTitle" });
+	await apply(
+		db,
+		update("rename", { title: "Quarterly Invoicing" }, FOLLOW_UP),
+		event("next", {
+			payload: { role: "user", content: "Different topic" },
+			createdAt: LATEST,
+		}),
 	);
-
-	it("upgrades a first-message title and keeps a rename ahead of a late auto-title", async () => {
-		const { db } = await realDb();
-		await apply(
-			db,
-			event("first", {
-				payload: { role: "user", content: "Review invoice sync" },
-			}),
-			update(
-				"auto",
-				{
-					conversation: { title: "Invoice Sync" },
-					source: KERNEL_AUTO_TITLE_SOURCE,
-				},
-				FOLLOW_UP,
-			),
-		);
-		expect((await page(db))[0]).toMatchObject({
-			title: "Invoice Sync",
-			titleSource: "autoTitle",
-		});
-
-		await apply(
-			db,
-			update("rename", { title: "Quarterly Invoicing" }, LATEST),
-			update(
-				"late-auto",
-				{ title: "Stale Title", source: KERNEL_AUTO_TITLE_SOURCE },
-				LATEST,
-			),
-		);
-		expect((await page(db))[0]).toMatchObject({
-			title: "Quarterly Invoicing",
-			titleSource: "rename",
-		});
-	});
-
-	it("keeps a rename made before the first message", async () => {
-		const { db } = await realDb();
-		await apply(
-			db,
-			update("rename", { title: "Prepared thread" }, START),
-			event("first", {
-				payload: { role: "user", content: "Review invoice sync" },
-				createdAt: FOLLOW_UP,
-			}),
-		);
-		expect((await page(db))[0]?.title).toBe("Prepared thread");
-	});
-
-	it.each([
-		[
-			"assistant completion",
-			event("completion", {
-				kind: "message.completed",
-				payload: { role: "assistant", content: "Assistant answer" },
-			}),
-		],
-		[
-			"message without a role",
-			event("no-role", { payload: { content: "Unattributed message" } }),
-		],
-		[
-			"main thread",
-			event("main", {
-				conversationId: "home:main",
-				payload: { role: "user", content: "Main thread message" },
-			}),
-		],
-		[
-			"smoke thread",
-			event("smoke", {
-				conversationId: "home:kernel-steering:1751328000000",
-				payload: { role: "user", content: "Smoke test message" },
-			}),
-		],
-	] as const)("does not title a %s", async (_scenario, entry) => {
-		const { db, pg } = await realDb();
-		await apply(db, entry);
-		const [row] = await pg.select().from(kernelConversations);
-		expect(row).toMatchObject({ title: null, titleSource: null });
+	expect((await page(db))[0]).toMatchObject({
+		title: "Quarterly Invoicing",
+		titleSource: "rename",
 	});
 });
 
 describe("conversation index pages", () => {
 	it("continues across a timestamp tie even when the cursor ID contains a separator", async () => {
 		const { db } = await realDb();
-		await apply(
+		await seedChats(
 			db,
-			event("old", { conversationId: "home:z", createdAt: START }),
-			event("tie-short", { conversationId: "home:b", createdAt: FOLLOW_UP }),
-			event("tie-long", {
-				conversationId: "home:b|thread",
-				createdAt: FOLLOW_UP,
-			}),
-			event("new", { conversationId: "home:c", createdAt: LATEST }),
+			{ conversationId: "home:z" },
+			{ conversationId: "home:b", lastMessageAt: FOLLOW_UP },
+			{ conversationId: "home:b|thread", lastMessageAt: FOLLOW_UP },
+			{ conversationId: "home:c", lastMessageAt: LATEST },
 		);
 
 		const firstPage = await page(db, { limit: 2 });
@@ -340,14 +236,14 @@ describe("conversation index pages", () => {
 
 	it("keeps a newer conversation from another organization out of the page", async () => {
 		const { db } = await realDb();
-		await apply(
+		await seedChats(
 			db,
-			event("mine"),
-			event("theirs", {
+			{},
+			{
 				organizationId: OTHER_ORG,
 				conversationId: "home:theirs",
-				createdAt: LATEST,
-			}),
+				lastMessageAt: LATEST,
+			},
 		);
 
 		expect(

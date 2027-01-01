@@ -1,8 +1,11 @@
 import type { DbClient } from "@tedix/db/client";
+import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
 import { listKernelConversationGrants } from "@tedix/db/queries/kernel-conversation-access";
+import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import type { KernelConversationGrantAccess } from "@tedix/db/schema";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../rpc/orpc";
+import { chatWorkspaceId } from "../rpc/routers/kernel/conversation-ids";
 
 export type KernelConversationAccessLevel = KernelConversationGrantAccess;
 
@@ -37,6 +40,15 @@ export async function resolveKernelConversationAccess(
 	},
 ): Promise<KernelConversationAccessDecision> {
 	const userId = input.descopeUserId?.trim();
+	// A chat in a workspace is open to the people who may chat there.
+	const workspaceId = chatWorkspaceId(input.conversationId);
+	if (workspaceId) {
+		const role = userId
+			? await readWorkspaceSessionRole(db, workspaceId, userId)
+			: null;
+		const allowed = role !== null && operationAllowed(role, "app.chat");
+		return { allowed, access: allowed ? "edit" : null, policy: "grant" };
+	}
 	const pageSize = 50;
 	let grantRows: Awaited<ReturnType<typeof listKernelConversationGrants>>;
 	try {

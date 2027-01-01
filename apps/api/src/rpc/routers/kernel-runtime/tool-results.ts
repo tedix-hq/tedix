@@ -1,3 +1,4 @@
+import { findAskedConversation } from "../../../services/asked-chat";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	literalSearch,
@@ -14,9 +15,13 @@ export const readToolResultRoute = authed.readToolResult
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
 			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			organizationId,
+			conversationId,
 			required: "read",
 		});
 		if (input.mode === "search" && !input.query)
@@ -25,7 +30,7 @@ export const readToolResultRoute = authed.readToolResult
 			db: context.db,
 			bucket: context.env.TEDI_R2_BUCKET,
 			organizationId,
-			conversationId: input.conversationId,
+			conversationId,
 			id: input.resultId,
 			sha256: input.sha256,
 		}).catch((error) => {

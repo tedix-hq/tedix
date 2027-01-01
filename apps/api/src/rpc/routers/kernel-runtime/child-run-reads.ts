@@ -1,3 +1,4 @@
+import { findAskedConversation } from "../../../services/asked-chat";
 import { AUTHZ, withToolFiguresWithheld } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { attachDelegationRecovery } from "./child-tree-recovery";
@@ -160,8 +161,12 @@ export const readChildRunTreeRoute = authed.readChildRunTree
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "read",
 		});
@@ -170,20 +175,20 @@ export const readChildRunTreeRoute = authed.readChildRunTree
 		try {
 			rows = await listKernelRuntimeRuns(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				limit,
 			});
 		} catch (error) {
 			if (shouldFailSoftHomeRunSetRead(error)) {
 				console.warn("[kernelRuntime] child-run tree read failed", {
 					organizationId,
-					conversationId: input.conversationId,
+					conversationId,
 					error: errorMessage(error),
 				});
 				return {
 					tree: buildHomeChildRunTree({
 						organizationId,
-						conversationId: input.conversationId,
+						conversationId,
 						runs: [],
 					}),
 				};
@@ -199,7 +204,7 @@ export const readChildRunTreeRoute = authed.readChildRunTree
 		);
 		const baseTree = buildHomeChildRunTree({
 			organizationId,
-			conversationId: input.conversationId,
+			conversationId,
 			runs,
 		});
 		const fanoutTree = await augmentTreeWithFanoutChildren(
@@ -208,7 +213,7 @@ export const readChildRunTreeRoute = authed.readChildRunTree
 			rows,
 		);
 		const canEdit = await ensureHomeConversationAccess(context, {
-			conversationId: input.conversationId,
+			conversationId,
 			organizationId,
 			required: "edit",
 		}).then(

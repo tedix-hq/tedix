@@ -1,3 +1,5 @@
+import { changePersonChat } from "../../../services/asked-chat-management";
+import { findAskedConversation } from "../../../services/asked-chat";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { HOME_MAIN_CONVERSATION_ID } from "../kernel/conversation-ids";
@@ -28,48 +30,57 @@ export const renameConversationRoute = authed.renameConversation
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "edit",
 		});
 		const title = input.title.trim();
 		const renamedAt = nowIso();
-		// The event write-through updates the durable conversation projection.
-		await insertKernelRuntimeEvent(context, {
-			id: [
-				"home",
-				organizationId,
-				"event",
-				"conversation.updated",
-				input.conversationId,
-				renamedAt,
-			].join(":"),
-			organizationId,
-			kind: "conversation.updated",
-			conversationId: input.conversationId,
-			payload: {
-				conversation: {
-					title,
-				},
-				title,
-				source: "kernelRuntime.renameConversation",
-			},
-			createdAt: renamedAt,
+		const inChat = await changePersonChat(context, organizationId, {
+			conversationId,
+			change: { action: "rename", title },
 		});
+		// The event write-through updates an older Home chat.
+		if (!inChat)
+			await insertKernelRuntimeEvent(context, {
+				id: [
+					"home",
+					organizationId,
+					"event",
+					"conversation.updated",
+					conversationId,
+					renamedAt,
+				].join(":"),
+				organizationId,
+				kind: "conversation.updated",
+				conversationId,
+				payload: {
+					conversation: {
+						title,
+					},
+					title,
+					source: "kernelRuntime.renameConversation",
+				},
+				createdAt: renamedAt,
+			});
 		await recordObservedLearningInteraction(context, {
 			organizationId,
 			clientEventId: await observedLearningEventId(
 				"rename",
-				input.conversationId,
+				conversationId,
 				renamedAt,
 			),
 			eventKind: "manually_replaced",
 			surface: "kernel",
 			issueKey: "kernel-conversation-title",
 			targetType: "conversation_title",
-			targetId: input.conversationId,
-			threadId: input.conversationId,
+			targetId: conversationId,
+			threadId: conversationId,
 			metadata: {
 				replacementChars: title.length,
 			},
@@ -77,7 +88,7 @@ export const renameConversationRoute = authed.renameConversation
 		});
 		return {
 			conversation: {
-				id: input.conversationId,
+				id: conversationId,
 				organizationId,
 				title,
 				status: "active" as const,
@@ -94,18 +105,26 @@ export const deleteConversationRoute = authed.deleteConversation
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		if (input.conversationId === HOME_MAIN_CONVERSATION_ID) {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
+			conversationId: input.conversationId,
+		});
+		if (conversationId === HOME_MAIN_CONVERSATION_ID) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"The org's main Home thread cannot be deleted",
 			);
 		}
 		await ensureHomeConversationAccess(context, {
-			conversationId: input.conversationId,
+			conversationId,
 			organizationId,
 			required: "edit",
 		});
 		const deletedAt = nowIso();
+		await changePersonChat(context, organizationId, {
+			conversationId,
+			change: { action: "delete" },
+		});
 
 		// Snapshot before cancellation: canceling changes updatedAt and therefore
 		// must not race an offset-paginated read. Every active parent cancel uses
@@ -116,7 +135,7 @@ export const deleteConversationRoute = authed.deleteConversation
 		for (let offset = 0; ; offset += 100) {
 			const page = await listKernelRuntimeRuns(context.db, {
 				organizationId,
-				conversationId: input.conversationId,
+				conversationId,
 				orderBy: "created",
 				limit: 100,
 				offset,
@@ -137,12 +156,12 @@ export const deleteConversationRoute = authed.deleteConversation
 
 		const purged = await purgeKernelConversation(context.db, {
 			organizationId,
-			conversationId: input.conversationId,
+			conversationId,
 			deletedAt,
 		});
 		await clearConversationSessionPolicies(context.db, {
 			organizationId,
-			conversationId: input.conversationId,
+			conversationId,
 		});
 		await cleanupExactKernelToolResults({
 			db: context.db,
@@ -152,7 +171,7 @@ export const deleteConversationRoute = authed.deleteConversation
 		await deleteConversationHarnessSubjectTraceBundleArchives(
 			context.env.TEDI_R2_BUCKET,
 			organizationId,
-			[input.conversationId],
+			[conversationId],
 		);
 
 		// Preserve only a content-free compliance receipt outside the purged
@@ -165,7 +184,7 @@ export const deleteConversationRoute = authed.deleteConversation
 			actorType: actor.actorType,
 			action: "kernel.conversation.deleted",
 			resourceType: "kernel_conversation",
-			resourceId: input.conversationId,
+			resourceId: conversationId,
 			metadata: toJsonRecord({
 				...actor.actorMetadata,
 				source: "kernelRuntime.deleteConversation",
@@ -177,7 +196,7 @@ export const deleteConversationRoute = authed.deleteConversation
 		});
 		return {
 			ok: true as const,
-			conversationId: input.conversationId,
+			conversationId,
 			deletedAt,
 			hardDeleted: true as const,
 			canceledRunCount: activeRuns.length,
@@ -188,43 +207,52 @@ export const pinConversationRoute = authed.pinConversation
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		await ensureHomeConversationAccess(context, {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
 			conversationId: input.conversationId,
+		});
+		await ensureHomeConversationAccess(context, {
+			conversationId,
 			organizationId,
 			required: "edit",
 		});
 		const pinnedAtIso = nowIso();
 		const pinnedAt = input.pinned ? pinnedAtIso : null;
+		const inChat = await changePersonChat(context, organizationId, {
+			conversationId,
+			change: { action: input.pinned ? "pin" : "unpin" },
+		});
 		// Event-sourced pin, org-durable + shared: reuses the SAME
 		// `conversation.updated` event kind rename/delete write — a `pinned`
 		// boolean payload sibling to `title`/`deletedAt` — so the projection
 		// overlay rides the existing plumbing with no new query surface. Unlike
 		// deletedAt this is clearable: `pinned: false` writes pinnedAt = null.
-		await insertKernelRuntimeEvent(context, {
-			id: [
-				"home",
+		if (!inChat)
+			await insertKernelRuntimeEvent(context, {
+				id: [
+					"home",
+					organizationId,
+					"event",
+					"conversation.updated",
+					conversationId,
+					input.pinned ? "pinned" : "unpinned",
+					pinnedAtIso,
+				].join(":"),
 				organizationId,
-				"event",
-				"conversation.updated",
-				input.conversationId,
-				input.pinned ? "pinned" : "unpinned",
-				pinnedAtIso,
-			].join(":"),
-			organizationId,
-			kind: "conversation.updated",
-			conversationId: input.conversationId,
-			payload: {
-				conversation: {
+				kind: "conversation.updated",
+				conversationId,
+				payload: {
+					conversation: {
+						pinned: input.pinned,
+					},
 					pinned: input.pinned,
+					source: "kernelRuntime.pinConversation",
 				},
-				pinned: input.pinned,
-				source: "kernelRuntime.pinConversation",
-			},
-			createdAt: pinnedAtIso,
-		});
+				createdAt: pinnedAtIso,
+			});
 		return {
 			conversation: {
-				id: input.conversationId,
+				id: conversationId,
 				organizationId,
 				status: "active" as const,
 				channel: "home",
@@ -241,41 +269,50 @@ export const archiveConversationRoute = authed.archiveConversation
 	.use(AUTHZ.tedisWrite)
 	.handler(async ({ context, input }) => {
 		const organizationId = resolveOrganizationId(context, input.organizationId);
-		if (input.conversationId === HOME_MAIN_CONVERSATION_ID) {
+		const conversationId = await findAskedConversation(context, {
+			organizationId,
+			conversationId: input.conversationId,
+		});
+		if (conversationId === HOME_MAIN_CONVERSATION_ID) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"The org's main Home thread cannot be archived",
 			);
 		}
 		await ensureHomeConversationAccess(context, {
-			conversationId: input.conversationId,
+			conversationId,
 			organizationId,
 			required: "edit",
 		});
 		const changedAt = nowIso();
-		await insertKernelRuntimeEvent(context, {
-			id: [
-				"home",
-				organizationId,
-				"event",
-				"conversation.updated",
-				input.conversationId,
-				input.archived ? "archived" : "restored",
-				changedAt,
-			].join(":"),
-			organizationId,
-			kind: "conversation.updated",
-			conversationId: input.conversationId,
-			payload: {
-				conversation: { archived: input.archived },
-				archived: input.archived,
-				source: "kernelRuntime.archiveConversation",
-			},
-			createdAt: changedAt,
+		const inChat = await changePersonChat(context, organizationId, {
+			conversationId,
+			change: { action: input.archived ? "archive" : "restore" },
 		});
+		if (!inChat)
+			await insertKernelRuntimeEvent(context, {
+				id: [
+					"home",
+					organizationId,
+					"event",
+					"conversation.updated",
+					conversationId,
+					input.archived ? "archived" : "restored",
+					changedAt,
+				].join(":"),
+				organizationId,
+				kind: "conversation.updated",
+				conversationId,
+				payload: {
+					conversation: { archived: input.archived },
+					archived: input.archived,
+					source: "kernelRuntime.archiveConversation",
+				},
+				createdAt: changedAt,
+			});
 		return {
 			conversation: {
-				id: input.conversationId,
+				id: conversationId,
 				organizationId,
 				status: input.archived ? ("archived" as const) : ("active" as const),
 				channel: "home",

@@ -1,5 +1,9 @@
 import { organizations } from "@tedix/db/schema-pg/tables/access";
-import { kernelConversationGrants } from "@tedix/db/schema-pg/tables/kernel";
+import {
+	kernelConversationGrants,
+	kernelConversations,
+} from "@tedix/db/schema-pg/tables/kernel";
+import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { migratedCoreFixture } from "../../test/core-postgres";
@@ -56,13 +60,13 @@ describe.each([
 		path: "call",
 		handle: handleKernelVoiceCall,
 		binding: "KERNEL_VOICE",
-		target: ":home:main",
+		target: /^:ws:chats:[0-9a-f-]{36}$/,
 	},
 	{
 		path: "live",
 		handle: handleKernelVoiceLive,
 		binding: "KERNEL_VOICE_INPUT",
-		target: ":live:user",
+		target: /^:live:user$/,
 	},
 ])("voice/$path", ({ path, handle: route, binding, target }) => {
 	const handle = scoped(route);
@@ -117,7 +121,21 @@ describe.each([
 		},
 	);
 	it("forwards the canonical identity and replaces spoofed headers", async () => {
-		const { env, fetch, captured } = await capturingEnv(binding);
+		const { env, db, fetch, captured } = await capturingEnv(binding);
+		await db.insert(organizations).values({
+			id: ORG,
+			name: "Fictional team",
+			slug: "fictional-team",
+		});
+		await db.insert(osWorkspaces).values({
+			id: "chats",
+			organizationId: ORG,
+			name: "Chats",
+			visibility: "private",
+			ownerUserId: "user",
+			createdByKind: "user",
+			createdById: "user",
+		});
 		const { token } = await scopedToken();
 		await handle(
 			new Request(endpoint, {
@@ -131,7 +149,7 @@ describe.each([
 			env,
 		);
 		expect(fetch).toHaveBeenCalledOnce();
-		expect(captured.name).toBe(ORG + target);
+		expect(captured.name?.slice(ORG.length)).toMatch(target);
 		expect(captured.request?.headers.get("X-Kernel-Organization-Id")).toBe(ORG);
 		expect(captured.request?.headers.get("X-Kernel-Descope-User-Id")).toBe(
 			"user",
@@ -167,6 +185,12 @@ it.each([
 			id: ORG,
 			name: "Fictional team",
 			slug: "fictional-team",
+		});
+		await db.insert(kernelConversations).values({
+			id: `${ORG}:restricted`,
+			organizationId: ORG,
+			conversationId: "restricted",
+			lastMessageAt: "2026-06-06T08:00:00.000Z",
 		});
 		await db.insert(kernelConversationGrants).values({
 			id: "grant",

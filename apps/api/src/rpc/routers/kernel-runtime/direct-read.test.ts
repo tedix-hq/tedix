@@ -12,6 +12,7 @@ import {
 	MCP_PROTOCOL_VERSION_HEADER,
 } from "@tedix/mcp-shared/protocol";
 import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
+import { getKernelConversation } from "@tedix/db/queries/kernel-conversations/reads";
 import type { BaseContext } from "../../orpc";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./direct-read-receipt";
 
 vi.mock("@tedix/db/queries/apps", { spy: true });
+vi.mock("@tedix/db/queries/kernel-conversations/reads", { spy: true });
 vi.mock("@tedix/db/queries/app-records", { spy: true });
 vi.mock("./direct-read-mcp", { spy: true });
 vi.mock("../kernel/kernel-event-rows", { spy: true });
@@ -407,6 +409,9 @@ it("keeps billing figures out of a Home conversation, even for an owner", async 
 		saved.push(event);
 		return event;
 	};
+	vi.mocked(getKernelConversation).mockResolvedValue({
+		deletedAt: null,
+	} as never);
 	vi.mocked(ensureHomeConversationAccess).mockResolvedValue(undefined as never);
 	vi.mocked(insertKernelRuntimeEvent).mockImplementation(save as never);
 	vi.mocked(insertKernelRuntimeEventWithStatus).mockImplementation((async (

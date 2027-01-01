@@ -52,12 +52,13 @@ export function selfCommand(): [string, string[]] {
 	];
 }
 
+/** One chat per folder, among your own chats in Tedix OS. */
 export function defaultConversationId(): string {
 	const cwd = process
 		.cwd()
 		.replace(/[^a-zA-Z0-9_.:-]+/g, "-")
 		.slice(-96);
-	return `home:cli:${cwd || "main"}`;
+	return `cli:${cwd || "main"}`;
 }
 
 export function firstWord(text: string): [string, string] {

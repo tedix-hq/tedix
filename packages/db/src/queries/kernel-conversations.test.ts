@@ -16,7 +16,6 @@ import {
 } from "./kernel-conversations/reads";
 import { kernelConversationRowId } from "./kernel-conversations/row-id";
 import { recordKernelConversationMessage } from "./kernel-conversations/writes";
-import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/single-run-reads";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -60,7 +59,7 @@ function homeConversation(
 	};
 }
 
-describe("recordKernelConversationMessage origin", () => {
+describe("recordKernelConversationMessage", () => {
 	const scope = { organizationId: ORG, conversationId: "home:chat" };
 	const record = (
 		db: DbClient,
@@ -71,30 +70,26 @@ describe("recordKernelConversationMessage origin", () => {
 			...scope,
 			channel: "home",
 			createdAt,
-			provisionalTitle: null,
 			origin,
 		});
-	const readOrigin = async (db: DbClient) =>
-		(await getKernelConversation(db, scope))?.origin;
 
-	it("preserves the agent stamp on unstamped turns and lets only a human take over", async () => {
+	it("updates a chat that exists and never adds one", async () => {
 		const db = await realDb();
 		await record(db, FIRST_MESSAGE, "agent");
-		expect(await readOrigin(db)).toBe("agent");
-		await record(db, NEXT_MESSAGE);
-		expect(await readOrigin(db)).toBe("agent");
-		await record(db, "2026-07-01T00:02:00.000Z", "human");
-		expect(await readOrigin(db)).toBe("human");
-		await record(db, "2026-07-01T00:03:00.000Z", "agent");
-		expect(await readOrigin(db)).toBe("human");
-	});
+		expect(await getKernelConversation(db, scope)).toBeUndefined();
 
-	it("does not reclassify a chat with history after an agent turn", async () => {
-		const db = await realDb();
-		await record(db, FIRST_MESSAGE);
-		expect(await readOrigin(db)).toBe("human");
+		await db
+			.insert(kernelConversations)
+			.values({ ...homeConversation(scope.conversationId), origin: "agent" });
 		await record(db, NEXT_MESSAGE, "agent");
-		expect(await readOrigin(db)).toBe("human");
+		expect(await getKernelConversation(db, scope)).toMatchObject({
+			messageCount: 2,
+			lastMessageAt: NEXT_MESSAGE,
+			origin: "agent",
+		});
+		await record(db, NEXT_MESSAGE, "human");
+		await record(db, NEXT_MESSAGE, "agent");
+		expect((await getKernelConversation(db, scope))?.origin).toBe("human");
 	});
 });
 
@@ -221,7 +216,6 @@ describe("purgeKernelConversation", () => {
 			...scope,
 			channel: "home",
 			createdAt: "2026-08-31T12:31:00.000Z",
-			provisionalTitle: "Late private message",
 		});
 		expect(await getKernelConversation(db, scope)).toEqual(tombstone);
 		expect(
@@ -257,41 +251,5 @@ describe("listKernelConversationPage hiddenPrefixes", () => {
 			hiddenPrefixes: [smokePrefix],
 		});
 		expect(filtered.map((row) => row.conversationId)).toEqual([visibleId]);
-	});
-});
-
-describe("countKernelConversationTitleGuardEvents", () => {
-	it("ignores pin and archive updates but counts title updates", async () => {
-		const db = await realDb();
-		await db.insert(kernelRuntimeEvents).values([
-			{
-				id: "pinned",
-				organizationId: ORG,
-				conversationId: "home:chat",
-				kind: "conversation.updated",
-				payload: { conversation: { pinned: true } },
-			},
-			{
-				id: "archived",
-				organizationId: ORG,
-				conversationId: "home:chat",
-				kind: "conversation.updated",
-				payload: { conversation: { archived: true } },
-			},
-			{
-				id: "title",
-				organizationId: ORG,
-				conversationId: "home:chat",
-				kind: "conversation.updated",
-				payload: { conversation: { title: "User title" } },
-			},
-		]);
-
-		const counts = await countKernelConversationTitleGuardEvents(db, {
-			organizationId: ORG,
-			conversationId: "home:chat",
-		});
-
-		expect(counts.get("conversation.updated")).toBe(1);
 	});
 });

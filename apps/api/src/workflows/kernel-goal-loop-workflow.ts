@@ -10,7 +10,7 @@ import type { KernelPricingEvidence } from "@tedix/api-contract/schemas/cost-pro
  * `step.do`/`step.sleep` checkpoints — the loop itself stays exactly as
  * tested in `goal-loop.test.ts`; only the ports are real here:
  *
- *   - `runTurn`: for a goal a person started without a chat, one turn in a new
+ *   - `runTurn`: for a goal a person started, one turn in a new
  *     chat in their private workspace (`kernel-goal-loop-chat.ts`). Otherwise
  *     submits one Home turn via an internal
  *     service-binding kernel client (`X-Service-Binding` + `X-Tedix-Org-Id`,
@@ -81,14 +81,15 @@ export interface KernelGoalLoopWorkflowParams {
 	evaluator?: GoalLoopEvaluator;
 	/** Required for evaluator === "work_items" — see goal-loop.ts. */
 	objectiveId?: string;
-	/** Reuses an existing Home conversation when supplied. */
+	/** An older Home chat the goal continues. */
 	conversationId?: string;
 	/**
-	 * The person who started a goal without a chat, and their private
-	 * workspace: the turns run in a new chat there. Absent for a goal no person
-	 * started, whose turns get a conversation id of their own.
+	 * The person who started a goal, and their private workspace: the turns run
+	 * in a new chat there. `agentId` is the coding agent that started it for
+	 * them; its turns keep the rights of an agent. Absent for a goal no person
+	 * started, whose turns belong to no chat.
 	 */
-	person?: { userId: string; workspaceId: string };
+	person?: { userId: string; workspaceId: string; agentId?: string };
 }
 
 const TERMINAL_RUN_STATUSES = new Set([
@@ -111,26 +112,32 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 	): Promise<GoalLoopResult> {
 		step = withCoreStoreSteps(this.env, step);
 		const { organizationId, person } = event.payload;
+		const agentChat = person?.agentId
+			? { personId: person.userId, agentId: person.agentId }
+			: undefined;
 		const conversationId =
 			event.payload.conversationId ??
 			(person
-				? await openGoalChat(step, this.env, {
-						...event.payload,
-						...person,
-						chatId: event.instanceId,
-					})
+				? agentChat
+					? `ws:${person.workspaceId}:${event.instanceId}`
+					: await openGoalChat(step, this.env, {
+							...event.payload,
+							...person,
+							chatId: event.instanceId,
+						})
 				: await step.do("resolve-conversation-id", async () =>
 						crypto.randomUUID(),
 					));
 		const db = coreDb(this.env);
 		let turnCounter = 0;
-		const chatTurn = person
-			? goalChatTurn(step, this.env, {
-					organizationId,
-					conversationId,
-					instanceId: event.instanceId,
-				})
-			: null;
+		const chatTurn =
+			person && !agentChat
+				? goalChatTurn(step, this.env, {
+						organizationId,
+						conversationId,
+						instanceId: event.instanceId,
+					})
+				: null;
 
 		const runTurn = async (content: string): Promise<GoalLoopSettledTurn> => {
 			turnCounter += 1;
@@ -168,7 +175,11 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 				`goal-turn-${turn}-submit`,
 				{ retries: { limit: 2, delay: "5 seconds" }, timeout: "1 minute" },
 				async () => {
-					const client = kernelRuntimeClient(this.env, organizationId);
+					const client = kernelRuntimeClient(
+						this.env,
+						organizationId,
+						agentChat,
+					);
 					const result = await client.enqueueMessage({
 						organizationId,
 						conversationId,
@@ -202,7 +213,11 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 					`goal-turn-${turn}-poll-${attempt}`,
 					{ retries: { limit: 3, delay: "5 seconds" }, timeout: "30 seconds" },
 					async () => {
-						const client = kernelRuntimeClient(this.env, organizationId);
+						const client = kernelRuntimeClient(
+							this.env,
+							organizationId,
+							agentChat,
+						);
 						const { run } = await client.readRun({
 							organizationId,
 							runId: submitted.runId,
@@ -223,7 +238,11 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 					`goal-turn-${turn}-cancel`,
 					{ retries: { limit: 2, delay: "5 seconds" }, timeout: "30 seconds" },
 					async () => {
-						const client = kernelRuntimeClient(this.env, organizationId);
+						const client = kernelRuntimeClient(
+							this.env,
+							organizationId,
+							agentChat,
+						);
 						try {
 							await client.cancelRun({
 								organizationId,
@@ -242,7 +261,11 @@ export class KernelGoalLoopWorkflow extends WorkflowEntrypoint<
 				`goal-turn-${turn}-settle`,
 				{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
 				async () => {
-					const client = kernelRuntimeClient(this.env, organizationId);
+					const client = kernelRuntimeClient(
+						this.env,
+						organizationId,
+						agentChat,
+					);
 					const { run } = await client.readRun({
 						organizationId,
 						runId: submitted.runId,

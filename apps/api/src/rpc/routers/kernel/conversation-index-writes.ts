@@ -1,6 +1,8 @@
 /**
- * Write-through for the Home conversation index. The event ledger remains the
- * source of truth. Projection failures never break the event write.
+ * Write-through for the older Home chats that still exist. It changes their
+ * rows and adds none: a new chat is kept in a workspace (`asked-chat.ts`). The
+ * event ledger remains the source of truth. Projection failures never break
+ * the event write.
  */
 import {
 	type RecordKernelConversationMessageParams,
@@ -12,16 +14,8 @@ import {
 } from "@tedix/db/queries/kernel-conversations/writes";
 import type { KernelRuntimeEvent } from "@tedix/db/schema/runtime-event-ledgers";
 import type { BaseContext } from "../../orpc";
-import {
-	chatWorkspaceId,
-	HOME_MAIN_CONVERSATION_ID,
-	isEphemeralHomeConversation,
-} from "./conversation-ids";
+import { chatWorkspaceId } from "./conversation-ids";
 import { kernelConversationOriginFromPayload } from "./conversation-origin";
-import {
-	fallbackConversationTitle,
-	KERNEL_AUTO_TITLE_SOURCE,
-} from "./conversation-title-text";
 import { errorMessage, nonNullRecord } from "./runtime-shared";
 import { optionalString } from "@tedix/worker-kit/text";
 
@@ -67,20 +61,12 @@ function archivedFromEventPayload(
 	return typeof payload?.archived === "boolean" ? payload.archived : undefined;
 }
 
-function titleSourceFromEventPayload(
-	payload: Record<string, unknown> | undefined,
-): "autoTitle" | "rename" {
-	return optionalString(payload?.source) === KERNEL_AUTO_TITLE_SOURCE
-		? "autoTitle"
-		: "rename";
-}
-
 /**
  * The conversation-index bump a `message.received` / `message.completed`
  * event produces, or `null` for every other kind. Pure: callers either apply
  * it through {@link applyKernelConversationEvent} or compose it into the
- * turn-ingress batch (`persistKernelTurnStart`). A run of a workspace chat has
- * no Home chat to bump.
+ * turn-ingress batch (`persistKernelTurnStart`). Only an older Home chat has
+ * a row to bump.
  */
 export function kernelConversationMessageParams(
 	event: KernelRuntimeEvent,
@@ -92,22 +78,11 @@ export function kernelConversationMessageParams(
 		return null;
 	const payload = nonNullRecord(event.payload);
 	const channel = optionalString(payload?.channel) ?? null;
-	// A first user message provisionally labels a topical Home chat in the
-	// same statement as the recency/count bump. There is no title event, so
-	// auto-titling can still run; a rename takes precedence over both titles.
-	const provisionalTitle =
-		event.kind === "message.received" &&
-		optionalString(payload?.role) === "user" &&
-		event.conversationId !== HOME_MAIN_CONVERSATION_ID &&
-		!isEphemeralHomeConversation(event.conversationId)
-			? fallbackConversationTitle(optionalString(payload?.content) ?? "")
-			: null;
 	return {
 		organizationId: event.organizationId,
 		conversationId: event.conversationId,
 		channel,
 		createdAt: event.createdAt,
-		provisionalTitle,
 		// Only turn ingress supplies an origin. An absent stamp leaves the
 		// column unchanged.
 		origin: kernelConversationOriginFromPayload(payload),
@@ -115,7 +90,7 @@ export function kernelConversationMessageParams(
 }
 
 /**
- * Apply at most one upsert for a message or conversation update. Ignore
+ * Apply at most one write for a message or conversation update. Ignore
  * unrelated events and log projection failures without throwing.
  */
 export async function applyKernelConversationEvent(
@@ -153,7 +128,6 @@ export async function applyKernelConversationEvent(
 			}
 			const pinned = pinnedFromEventPayload(payload);
 			if (pinned !== undefined) {
-				// Pinning only seeds last_message_at if the row does not exist.
 				await recordKernelConversationPinned(db, {
 					organizationId: event.organizationId,
 					conversationId: event.conversationId,
@@ -164,13 +138,10 @@ export async function applyKernelConversationEvent(
 			}
 			const title = titleFromEventPayload(payload);
 			if (!title) return;
-			const titleSource = titleSourceFromEventPayload(payload);
 			await recordKernelConversationTitle(db, {
 				organizationId: event.organizationId,
 				conversationId: event.conversationId,
-				createdAt: event.createdAt,
 				title,
-				titleSource,
 			});
 		}
 	} catch (error) {

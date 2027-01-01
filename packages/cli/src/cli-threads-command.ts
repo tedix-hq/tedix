@@ -81,8 +81,7 @@ export async function prepareCliThread(
 	const name = options.thread!.trim();
 	if (!name) throw new Error("--thread needs a conversation name.");
 	options.conversationId =
-		resolveThread(name, threadOptions) ??
-		`home:cli:thread:${crypto.randomUUID()}`;
+		resolveThread(name, threadOptions) ?? `cli:thread:${crypto.randomUUID()}`;
 	setThread(name, options.conversationId, threadOptions);
 	return false;
 }

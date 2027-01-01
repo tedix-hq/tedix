@@ -16,6 +16,7 @@ import type { TransitionKernelRuntimeRunStatusParams } from "@tedix/db/queries/k
 import { settleKernelRuntimeTurn } from "@tedix/db/queries/kernel-run-turns";
 import { publishOsWorkspaceSummaryForKernelEvent } from "../../../services/workspace-summaries";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { chatWorkspaceId } from "./conversation-ids";
 import { applyKernelConversationEvent } from "./conversation-index-writes";
 import {
 	buildKernelRuntimeEventRow,
@@ -47,6 +48,17 @@ async function notifyPersistedPush(
 	else await work;
 }
 
+/** Show a run's reply in the chat it was asked in; see `asked-chat.ts`. */
+export async function showReplyInAskedChat(
+	context: BaseContext,
+	row: KernelRuntimeEventRow,
+) {
+	if (row.kind !== "message.completed" || !chatWorkspaceId(row.conversationId))
+		return;
+	const { showInAskedChat } = await import("../../../services/asked-chat");
+	await showInAskedChat(context, row);
+}
+
 /**
  * Finish a persisted event: write-through to the durable Home conversation
  * index only on a REAL insert (an idempotent replay returns the existing row
@@ -59,6 +71,7 @@ export async function finishPersistedKernelRuntimeEvent(
 ): Promise<{ event: KernelRuntimeEvent; inserted: boolean }> {
 	if (persisted.inserted) {
 		await applyKernelConversationEvent(context.db, persisted.row);
+		await showReplyInAskedChat(context, persisted.row);
 		await notifyPersistedPush(context, persisted.row);
 		await publishOsWorkspaceSummaryForKernelEvent(
 			context,
@@ -151,6 +164,7 @@ export async function persistKernelTurnSettlement(
 			.filter((event) => event.inserted)
 			.map(async (event) => {
 				await applyKernelConversationEvent(context.db, event.row);
+				await showReplyInAskedChat(context, event.row);
 				await notifyPersistedPush(context, event.row);
 				await publishOsWorkspaceSummaryForKernelEvent(
 					context,

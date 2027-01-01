@@ -225,6 +225,8 @@ export type ChatTurn = {
 	goalClear?: true;
 	/** The workspace app the person asked from. */
 	fromAppId?: string;
+	/** A coding agent signed in as the person sent this message. */
+	askedByAgent?: true;
 	focus?: WorkspaceChatFocus;
 	attachments?: WorkspaceChatAttachment[];
 	attachmentSeq?: number;

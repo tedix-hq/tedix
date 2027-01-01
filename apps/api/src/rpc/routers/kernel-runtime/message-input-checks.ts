@@ -7,7 +7,7 @@ import { userHoldsPermission } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import { type VoiceSttEnv, resolveVoiceMessageContent } from "@tedix/voice/stt";
-import { defaultHomeConversationIdForCaller } from "../kernel/conversation-origin";
+import { askedConversation } from "../../../services/asked-chat";
 import {
 	nonNullRecord,
 	nowIso,
@@ -32,6 +32,8 @@ export type ParsedHomeMessageInput = ReturnType<
 export async function checkMessageInput(
 	context: BaseContext,
 	input: ParsedHomeMessageInput,
+	/** The chat a task's run opens for itself, which shows the run already. */
+	taskChatId?: string,
 ) {
 	if (
 		(input.delegateToTediId || input.executionPolicy !== "normal") &&
@@ -77,18 +79,22 @@ export async function checkMessageInput(
 		);
 	}
 	const organizationId = resolveOrganizationId(context, input.organizationId);
-	// An absent conversationId is caller-scoped, NOT the operator's durable
-	// `home:main` thread — see defaultHomeConversationIdForCaller.
-	const conversationId =
-		input.conversationId ?? defaultHomeConversationIdForCaller(context);
+	const { conversationId, chat, own } = taskChatId
+		? { conversationId: taskChatId, chat: null, own: false }
+		: await askedConversation(context, {
+				organizationId,
+				conversationId: input.conversationId,
+			});
 	// The access check gates everything below; the independent reads it
 	// guards start with it so they cost no extra round trip, and their
 	// results are used only once access is granted.
-	const access = ensureHomeConversationAccess(context, {
-		conversationId,
-		organizationId,
-		required: "edit",
-	});
+	const access = own
+		? undefined
+		: ensureHomeConversationAccess(context, {
+				conversationId,
+				organizationId,
+				required: "edit",
+			});
 	// The skill reference check starts alongside the access check so it
 	// costs no extra round trip of wall time.
 	const ingressContextReads = unresolvedSkillReferences(
@@ -148,6 +154,8 @@ export async function checkMessageInput(
 	return {
 		organizationId,
 		conversationId,
+		chat,
+		isTaskRun: taskChatId !== undefined,
 		runId,
 		kernelRequestId,
 		createdAt,

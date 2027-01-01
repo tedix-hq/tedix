@@ -106,7 +106,8 @@ export function applyTurnToConversationSummary(
 					event.runReport ||
 					event.commandReport ||
 					event.backgroundTask ||
-					event.fromAppId)
+					event.fromAppId ||
+					event.asked)
 					? (previous.tediId ?? null)
 					: event.handedFrom
 						? event.handedFrom.tediId

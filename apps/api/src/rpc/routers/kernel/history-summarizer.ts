@@ -9,8 +9,8 @@
  * Until this existed the seam had exactly one caller — a test — so every live
  * compaction emitted the digest. That was the whole defect.
  *
- * Shape, deliberately identical to the other secondary kernel inference sites
- * (`conversation-title.ts`, `run-store.ts`):
+ * Shape, deliberately identical to the other secondary kernel inference site
+ * (`run-store.ts`):
  * - {@link kernelModel} for the provider decision (Azure via authenticated AI
  *   Gateway, or Workers AI under the force flag / open breaker). A `null` model
  *   means NO summarizer is produced at all, so assembly behaves exactly as it
@@ -21,9 +21,8 @@
  * - `kernelSpanContext()` so span attribution matches the AI Gateway metadata
  *   `kernelModel` already attaches to the same call.
  *
- * FAIL-SOFT IS LOAD-BEARING. Compaction runs INSIDE turn assembly: unlike the
- * auto-title path this is not post-settle, so a throw here would take the whole
- * operator turn down. Every failure — provider error, timeout/abort, unusable
+ * FAIL-SOFT IS LOAD-BEARING. Compaction runs INSIDE turn assembly: it
+ * is not post-settle, so a throw here would take the whole operator turn down. Every failure — provider error, timeout/abort, unusable
  * output — returns `null` and lets `compactKernelHistory` fall back to the
  * extractive digest. This function never throws outward.
  */
@@ -47,10 +46,9 @@ export const HISTORY_SUMMARY_SOURCE = "kernel:history_compaction";
 export const HISTORY_SUMMARY_FUNCTION_ID = "kernel.history_compaction";
 
 /**
- * Bounded wall-clock budget for the summarization round trip. Tighter than the
- * auto-title's 10s would be generous — but this one sits in front of the
- * operator's reply, so it stays small: a slow provider costs a worse checkpoint,
- * never a stalled turn.
+ * Bounded wall-clock budget for the summarization round trip. It sits in
+ * front of the operator's reply, so it stays small: a slow provider costs a
+ * worse checkpoint, never a stalled turn.
  */
 export const HISTORY_SUMMARY_TIMEOUT_MS = 8_000;
 

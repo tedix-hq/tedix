@@ -2,6 +2,7 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbClient } from "../client";
 import { createMigratedPostgres } from "../test/test-postgres";
 import { getKernelConversation } from "./kernel-conversations/reads";
+import { kernelConversationRowId } from "./kernel-conversations/row-id";
 import { KernelRuntimeEventConflictError } from "./kernel-runtime-events/writes";
 import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
@@ -9,6 +10,7 @@ import { openKernelRuntimeTurn } from "./kernel-run-turns";
 import { admitSubmission } from "./runtime-submissions/admission";
 import { startAttempt } from "./runtime-submissions/attempts";
 import { getSubmissionById } from "./runtime-submissions/read-models";
+import { kernelConversations } from "../schema-pg/tables/kernel";
 import { runtimeSubmissionAttempts } from "../schema-pg/tables/tedis";
 
 const CREATED_AT = "2026-10-11T10:00:00.000Z";
@@ -66,7 +68,6 @@ function turnParams(options?: {
 					conversationId: "home:topic",
 					channel: "home",
 					createdAt: CREATED_AT,
-					provisionalTitle: "hello",
 				},
 		submission: options?.attemptId
 			? {
@@ -104,6 +105,13 @@ function admitRunSubmission(db: DbClient) {
 describe("openKernelRuntimeTurn", () => {
 	it("persists the turn and replays it without duplicating events or counting the message twice", async () => {
 		const db = await setup();
+		await db.insert(kernelConversations).values({
+			id: kernelConversationRowId("org-1", "home:topic"),
+			organizationId: "org-1",
+			conversationId: "home:topic",
+			lastMessageAt: CREATED_AT,
+			messageCount: 0,
+		});
 		const result = await openKernelRuntimeTurn(db, turnParams());
 		expect(result.events.map((event) => event.inserted)).toEqual([true, true]);
 		expect(
@@ -116,7 +124,6 @@ describe("openKernelRuntimeTurn", () => {
 		};
 		expect(await getKernelConversation(db, conversationScope)).toMatchObject({
 			messageCount: 1,
-			title: "hello",
 		});
 
 		const replay = await openKernelRuntimeTurn(

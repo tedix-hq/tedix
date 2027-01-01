@@ -59,9 +59,13 @@ import {
 	auditEvents,
 	auditDeliveryOutbox,
 } from "../../schema-pg/tables/access";
-import { kernelRuntimeRuns } from "../../schema-pg/tables/kernel";
+import {
+	kernelConversations,
+	kernelRuntimeRuns,
+} from "../../schema-pg/tables/kernel";
 import { tediApprovalRequests } from "../../schema-pg/tables/tedis";
 import { resolveApprovalRequest } from "../approvals/resolve";
+import { kernelConversationRowId } from "../kernel-conversations/row-id";
 import { recordKernelConversationArchived } from "../kernel-conversations/writes";
 import { withdrawEndedChatApprovals } from "../owner-tool-approvals/pending";
 import {
@@ -2636,6 +2640,11 @@ describe("Run blocker routing", () => {
 		const inOtherChat = await request({ conversationId: "chat-2" });
 		const direct = await request({});
 		const viaChat = { ...chat, createdAt: at, archived: true };
+		await db.insert(kernelConversations).values({
+			...chat,
+			id: kernelConversationRowId(chat.organizationId, chat.conversationId),
+			lastMessageAt: at,
+		});
 		await recordKernelConversationArchived(db, { ...viaChat, archived: false });
 
 		// A run that ends while its task goes on keeps the task's requests.
