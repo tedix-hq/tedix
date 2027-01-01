@@ -257,9 +257,13 @@ export function AppRuntimeSandbox({
 		draft: DocTaskDraft;
 		outputId: string;
 	}>();
-	const filePick = useRef<((resourceId: string | null) => void) | null>(null);
-	const finishFilePick = (resourceId: string | null) => {
-		filePick.current?.(resourceId);
+	const filePick = useRef<
+		Parameters<typeof EditorFilePicker>[0]["onPick"] | null
+	>(null);
+	const finishFilePick: Parameters<typeof EditorFilePicker>[0]["onPick"] = (
+		file,
+	) => {
+		filePick.current?.(file);
 		filePick.current = null;
 		setFilePickerOpen(false);
 	};
@@ -857,19 +861,9 @@ export function AppRuntimeSandbox({
 					pdfRequest.current = controller;
 					const value = await exportAppRuntimeOutput(
 						{ ...request, workspaceId, outputId },
-						async (href, filename) => {
-							const response = await fetch(href, {
-								credentials: "include",
-								signal: controller.signal,
-							});
-							if (!response.ok)
-								throw new Error("The saved PDF could not be read.");
-							const blob = await response.blob();
-							controller.signal.throwIfAborted();
-							setPdfPreview({
-								outputId,
-								file: new File([blob], filename, { type: "application/pdf" }),
-							});
+						{
+							signal: controller.signal,
+							show: (file) => setPdfPreview({ outputId, file }),
 						},
 					);
 					return { ok: true, value };
@@ -909,11 +903,20 @@ export function AppRuntimeSandbox({
 							filePick.current
 						)
 							return { ok: false, error: "not_permitted" };
-						const picked = new Promise<string | null>((resolve) => {
-							filePick.current = resolve;
-						});
+						const picked = new Promise<Parameters<typeof finishFilePick>[0]>(
+							(resolve) => {
+								filePick.current = resolve;
+							},
+						);
 						setFilePickerOpen(true);
-						return { ok: true, value: await picked };
+						const file = await picked;
+						return {
+							ok: true,
+							value:
+								isRecord(args) && args.includeName === true
+									? file
+									: (file?.resourceId ?? null),
+						};
 					}
 					const parsed = docFileLayout.safeParse(args);
 					if (!parsed.success) return { ok: false, error: "bad_arguments" };

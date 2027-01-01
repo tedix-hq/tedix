@@ -216,7 +216,7 @@ export function EditorFilePicker({
 	workspaceId: string;
 	resources: readonly OsWorkspaceResource[] | undefined;
 	open: boolean;
-	onPick: (resourceId: string | null) => void;
+	onPick: (file: { resourceId: string; name: string } | null) => void;
 }) {
 	const pickableFiles = resources?.filter(
 		(resource) =>
@@ -251,7 +251,12 @@ export function EditorFilePicker({
 								<Button
 									variant="ghost"
 									className="w-full justify-start"
-									onClick={() => onPick(resource.providerResourceId)}
+									onClick={() =>
+										onPick({
+											resourceId: resource.providerResourceId,
+											name: resource.name.slice(0, 200),
+										})
+									}
 								>
 									<span className="truncate">{resource.name}</span>
 								</Button>

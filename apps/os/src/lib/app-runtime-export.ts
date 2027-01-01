@@ -19,6 +19,30 @@ export async function requestOutputExport(
 	return result;
 }
 
+export function inlineOutputExportFile(
+	{
+		filename,
+		mimeType,
+		base64,
+	}: NonNullable<Awaited<ReturnType<typeof requestOutputExport>>["inline"]>,
+	name = filename,
+): File {
+	const binary = atob(base64);
+	const bytes = new Uint8Array(binary.length);
+	for (let index = 0; index < binary.length; index++)
+		bytes[index] = binary.charCodeAt(index);
+	return new File([bytes], name, { type: mimeType });
+}
+
+export function downloadInlineOutputExport(file: File) {
+	const href = URL.createObjectURL(file);
+	const download = document.createElement("a");
+	download.href = href;
+	download.download = file.name;
+	download.click();
+	setTimeout(() => URL.revokeObjectURL(href), 30_000);
+}
+
 export async function exportAppRuntimeOutput(
 	input: {
 		workspaceId: string;
@@ -32,7 +56,7 @@ export async function exportAppRuntimeOutput(
 		downloadName?: string;
 		linkedSheetView?: OsSlideSheetView;
 	},
-	previewPdf?: (href: string, filename: string) => Promise<void>,
+	pdfPreview?: { signal: AbortSignal; show: (file: File) => void },
 ) {
 	const { OS_API_URL } = await import("./api");
 	const { workspaceId, downloadName: requestedName, ...request } = input;
@@ -54,20 +78,15 @@ export async function exportAppRuntimeOutput(
 	if (result.revision !== input.expectedRevision)
 		throw new Error("The saved revision changed. Reload before exporting.");
 	if (result.inline) {
-		const { filename, mimeType, base64 } = result.inline;
-		const bytes = Uint8Array.from(atob(base64), (character) =>
-			character.charCodeAt(0),
-		);
-		const href = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
-		const download = document.createElement("a");
-		download.href = href;
-		download.download = downloadName ?? filename;
-		download.click();
-		setTimeout(() => URL.revokeObjectURL(href), 30_000);
+		pdfPreview?.signal.throwIfAborted();
+		const file = inlineOutputExportFile(result.inline, downloadName);
+		if (pdfPreview) pdfPreview.show(file);
+		else downloadInlineOutputExport(file);
 		return {
-			filename: download.download,
+			filename: file.name,
 			revision: result.revision,
 			format: result.format,
+			...(pdfPreview ? { previewed: true } : {}),
 		};
 	}
 	const url = new URL(result.url);
@@ -76,8 +95,15 @@ export async function exportAppRuntimeOutput(
 	const filename =
 		downloadName ?? url.pathname.split("/").pop() ?? `export.${input.format}`;
 	const href = `${OS_API_URL}${url.pathname}${url.search}`;
-	if (previewPdf) {
-		await previewPdf(href, filename);
+	if (pdfPreview) {
+		const response = await fetch(href, {
+			credentials: "include",
+			signal: pdfPreview.signal,
+		});
+		if (!response.ok) throw new Error("The saved PDF could not be read.");
+		const blob = await response.blob();
+		pdfPreview.signal.throwIfAborted();
+		pdfPreview.show(new File([blob], filename, { type: "application/pdf" }));
 		return {
 			filename,
 			revision: result.revision,

@@ -35,7 +35,11 @@ import {
 } from "@/components/save-to-drive";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { OS_API_URL } from "@/lib/api";
-import { requestOutputExport } from "@/lib/app-runtime-export";
+import {
+	downloadInlineOutputExport,
+	inlineOutputExportFile,
+	requestOutputExport,
+} from "@/lib/app-runtime-export";
 import { sheetExportCommentNotice } from "@/lib/sheet-export-comment-notice";
 import { wordExportCommentNotice } from "@/lib/word-export-comment-notice";
 import { errorMessage } from "@/lib/orpc-error";
@@ -200,6 +204,10 @@ export function OutputExportButtons({
 		},
 		onSuccess: (result) => {
 			if (!result) return;
+			if (result.inline) {
+				downloadInlineOutputExport(inlineOutputExportFile(result.inline));
+				return;
+			}
 			const exportUrl = new URL(result.url);
 			// Keep downloads on the same authenticated API proxy as the export call.
 			const download = document.createElement("a");

@@ -47,15 +47,26 @@ export function documentCellFill(value: unknown): string | undefined {
 		: undefined;
 }
 
+export type ExportedWorkspaceFile = {
+	name: string;
+	src?: string;
+};
+
 /** The body of a document, with its tables of contents filled in. */
-export function renderRichText(nodes: readonly OsRichTextNode[]): string {
+export function renderRichText(
+	nodes: readonly OsRichTextNode[],
+	workspaceFiles?: ReadonlyMap<OsRichTextNode, ExportedWorkspaceFile>,
+): string {
 	const contents = documentContents(nodes);
-	return nodes.map((node) => renderRichTextNode(node, contents)).join("");
+	return nodes
+		.map((node) => renderRichTextNode(node, contents, workspaceFiles))
+		.join("");
 }
 
 export function renderRichTextNode(
 	node: OsRichTextNode,
 	contents?: ReadonlyMap<OsRichTextNode, DocumentContentsEntry>,
+	workspaceFiles?: ReadonlyMap<OsRichTextNode, ExportedWorkspaceFile>,
 ): string {
 	if (node.type === "text") {
 		let value = escapeHtml(node.text ?? "");
@@ -121,7 +132,7 @@ export function renderRichTextNode(
 		return value;
 	}
 	const children = (node.content ?? [])
-		.map((child) => renderRichTextNode(child, contents))
+		.map((child) => renderRichTextNode(child, contents, workspaceFiles))
 		.join("");
 	const indent = Math.min(8, Math.trunc(Number(node.attrs?.indent) || 0));
 	const blockStyles = [
@@ -220,6 +231,14 @@ export function renderRichTextNode(
 			return '<div style="break-after:page" role="separator" aria-label="Page break"></div>';
 		case "footnoteReference":
 			return escapeHtml(documentFootnoteLabel(node.attrs?.text));
+		case "workspaceFile": {
+			const file = workspaceFiles?.get(node);
+			if (!file) return "";
+			const name = escapeHtml(file.name);
+			return file.src
+				? `<figure class="doc-workspace-photo"><img src="${escapeHtml(file.src)}" alt="${name}"><figcaption>${name}</figcaption></figure>`
+				: `<p class="doc-caption">${name} — preview unavailable</p>`;
+		}
 		case "inlineImage":
 		case "image": {
 			const source = typeof node.attrs?.src === "string" ? node.attrs.src : "";

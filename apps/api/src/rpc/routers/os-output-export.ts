@@ -6,6 +6,7 @@ import { Buffer } from "node:buffer";
 import { presentationSlideTextLength } from "@tedix/api-contract/schemas/os-output-presentation";
 import { OS_SLIDE_MAX_TEXT_CHARS } from "@tedix/api-contract/utils/os-output-limits";
 import { readableDocument } from "@tedix/api-contract/utils/os-document-template";
+import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import { withSlideSheetValues } from "@tedix/api-contract/utils/slide-sheet-values";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { call, implement } from "@orpc/server";
@@ -39,6 +40,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { outputsListComments } from "./os-output-comments";
+import { readExportWorkspaceFiles } from "./os-output-export-workspace-files";
 import { requireSharedOutput } from "./workspace-guards";
 import { requireCurrentOutputRevision } from "./os-output-edits";
 
@@ -70,7 +72,7 @@ async function renderExportBytes(
 	organization: PresentationAppearance,
 	readAsset: OsExportAssetReader,
 	revisionHeader: boolean,
-): Promise<Uint8Array> {
+) {
 	const saved = revision.content;
 	if (format === "pdf" && saved.kind === "presentation") {
 		const slides = saved.deck?.slides ?? saved.slides;
@@ -84,6 +86,14 @@ async function renderExportBytes(
 		);
 	}
 	const content = await inlineOsExportImages(revision.content, readAsset);
+	const workspaceFiles =
+		format === "pdf" && content.kind === "document"
+			? await readExportWorkspaceFiles(
+					context,
+					output,
+					(content.richText ??= richTextFromBlocks(content.blocks)).content,
+				)
+			: undefined;
 	const html = renderOsOutputHtml(
 		mapOsOutputRow(output),
 		{
@@ -91,7 +101,12 @@ async function renderExportBytes(
 			content,
 		},
 		organization,
-		{ loadBodyFont: true, revisionHeader, omitSkippedSlides: format === "pdf" },
+		{
+			loadBodyFont: true,
+			revisionHeader,
+			omitSkippedSlides: format === "pdf",
+			workspaceFiles,
+		},
 	);
 	let response: Response;
 	let bytes: Uint8Array;
@@ -136,7 +151,7 @@ async function renderExportBytes(
 			"Browser Rendering returned an empty PDF",
 		);
 	}
-	return bytes;
+	return { bytes, privateExport: Boolean(workspaceFiles?.size) };
 }
 
 async function preparePresentationAppearance(
@@ -339,6 +354,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 			outputId: output.id,
 		});
 		let bytes: Uint8Array;
+		let privateExport = false;
 		let extension: string = input.format === "markdown" ? "md" : input.format;
 		let contentType: string = EXPORT_CONTENT_TYPES[input.format];
 		let commentCounts: { included: number; skipped: number } | undefined;
@@ -377,7 +393,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 				));
 			}
 		} else if (input.format === "pdf" || input.format === "png") {
-			bytes = await renderExportBytes(
+			({ bytes, privateExport } = await renderExportBytes(
 				context,
 				output,
 				revision,
@@ -385,7 +401,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 				organization,
 				readAsset,
 				revisionHeader,
-			);
+			));
 		} else if (input.format === "csv" && revision.content.kind === "sheet") {
 			const { buildOsSheetCsv } = await import("../../lib/os-output-csv");
 			({ bytes, extension, contentType } = await buildOsSheetCsv(
@@ -463,9 +479,9 @@ export const outputsExport = authorOs.outputs.export.handler(
 					? "-header"
 					: "";
 		const file = `rev-${revision.revision}${tabSuffix}${suffix}.${extension}`;
-		// An open view can contain values visible only to this caller. Never
-		// replace the shared export for a saved revision with those values.
-		if (input.linkedSheetView)
+		// Embedded workspace files and open linked values have their own access
+		// rules. Return the caller's copy without writing a shared export.
+		if (privateExport || input.linkedSheetView)
 			return {
 				key: "",
 				url: "",
@@ -473,7 +489,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 				revision: revision.revision,
 				sizeBytes: bytes.byteLength,
 				inline: {
-					filename: `view-${file}`,
+					filename: privateExport ? file : `view-${file}`,
 					mimeType: contentType,
 					base64: Buffer.from(bytes).toString("base64"),
 				},

@@ -88,6 +88,10 @@ const DOCUMENT_CSS = `
 	article aside, article details { break-inside: avoid; }
 	article .doc-caption { font-size: .875em; color: rgba(26,26,26,.62); }
 	article :has(+ .doc-caption) { break-after: avoid; }
+	article :is(p, h1, h2, h3, h4):has(+ .doc-workspace-photo) { break-after: avoid; }
+	article .doc-workspace-photo { margin: 0 0 .8em; break-inside: avoid; }
+	article .doc-workspace-photo img { display: block; max-height: 240px; }
+	article .doc-workspace-photo figcaption { font-size: .875em; }
 	.doc-contents { margin: 0 0 1em; }
 	.doc-contents a { display: flex; align-items: baseline; gap: .4em; padding: .15em 0; color: inherit; text-decoration: none; break-inside: avoid; }
 	.doc-contents a[data-level="2"] { padding-left: 1.5em; }

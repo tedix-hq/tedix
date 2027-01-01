@@ -5,6 +5,7 @@ import {
 	workspaceRoomName,
 } from "@tedix/api-contract/utils/workspace-room";
 import { singleOutputResult } from "@tedix/api-contract/schemas/os-output-bulk";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { trackCoreStoreWork, withCoreStore } from "@tedix/db/core-store/scope";
 import { auditDeliveryOutbox } from "@tedix/db/schema-pg/tables/access";
 import {
@@ -22,6 +23,7 @@ import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	osCollaborationProposals,
 	osWorkspaceAccessEdges,
+	osWorkspaceResources,
 	workspaceActivity,
 	workspaceFeedLedger,
 	workspaceOutputIndex,
@@ -4479,6 +4481,128 @@ describe("output export", () => {
 			},
 		});
 	});
+	it("renders only readable workspace photos and does not store the PDF as a shared export", async () => {
+		const { env, client, calls, files } = await exportEnv({});
+		const workspaceId = await homeWorkspaceId(env);
+		const organizationId = "org-1";
+		const photos = [
+			"Loading ramp.jpg",
+			"Exit sign.jpg",
+			"Meter panel.jpg",
+			"Roof access.jpg",
+		];
+		const resources = photos.map((name) => ({
+			id: crypto.randomUUID(),
+			organizationId,
+			workspaceId,
+			name,
+			providerId: "tedix",
+			connectionScope: "tenant" as const,
+			resourceType: "file",
+			createdByKind: "user" as const,
+			createdById: "user-1",
+		}));
+		const objects = new Map<string, object>();
+		for (const [index, resource] of resources.entries()) {
+			const bytes = new Uint8Array([255, 216, 255, index]);
+			const key = workspaceFileKey(organizationId, workspaceId, resource.id);
+			objects.set(`${key}.json`, {
+				json: async () => ({
+					organizationId,
+					workspaceId,
+					resourceId: resource.id,
+					filename: index === 3 ? "Private source name.jpg" : resource.name,
+					mimeType: "image/jpeg",
+					mimeValidated: true,
+					size: bytes.byteLength,
+					createdByKind: "user",
+					createdById: "user-1",
+					createdAt: "2026-12-30T00:00:00Z",
+					expiresAt: "2026-12-31T00:00:00Z",
+				}),
+			});
+			objects.set(key, {
+				size: bytes.byteLength,
+				arrayBuffer: async () => bytes.buffer,
+			});
+		}
+		await env.db.insert(osWorkspaceResources).values(
+			resources.map((resource) => ({
+				...resource,
+				providerResourceId: resource.id,
+				status: resource === resources[3] ? "removed" : "active",
+			})),
+		);
+		const readObject = vi.fn(async (key: string) => objects.get(key) ?? null);
+		Object.assign(env.SKILL_ARTIFACTS, { get: readObject });
+		const { output, revision } = await client.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Fictional site visit",
+			content: {
+				kind: "document",
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						...resources.flatMap(({ id, name }, index) => [
+							{
+								type: "paragraph",
+								content: [
+									{
+										type: "text",
+										text: `Finding ${index + 1}: ${name.split(".")[0]} inspected.`,
+									},
+								],
+							},
+							{
+								type: "workspaceFile",
+								attrs: {
+									workspaceId,
+									resourceId: id,
+									...(index === 3 ? { name } : {}),
+								},
+							},
+						]),
+						{
+							type: "image",
+							attrs: {
+								src: "data:image/png;base64,iVBORw0KGgo=",
+								alt: "Inline image",
+							},
+						},
+					],
+				},
+			},
+		});
+		const exported = await client.outputs.export({
+			outputId: output.id,
+			format: "pdf",
+			expectedWorkspaceId: workspaceId,
+			expectedRevision: revision.revision,
+		});
+		expect(exported).toMatchObject({
+			key: "",
+			url: "",
+			inline: { mimeType: "application/pdf", base64: "AQID" },
+		});
+		expect(files.size).toBe(0);
+		const html = String(calls[0]?.payload.html);
+		for (const name of photos.slice(0, 3)) {
+			expect(html).toContain(
+				`${name.split(".")[0]} inspected.</p><figure class="doc-workspace-photo">`,
+			);
+			expect(html).toContain(`<figcaption>${name}</figcaption>`);
+		}
+		expect(html.match(/<img /g)).toHaveLength(4);
+		expect(html).toContain('alt="Inline image"');
+		expect(html).toContain("Roof access.jpg — preview unavailable");
+		expect(html).not.toContain("Private source name");
+		expect(readObject).not.toHaveBeenCalledWith(
+			workspaceFileKey(organizationId, workspaceId, resources[3]!.id),
+		);
+	});
+
 	it("keeps speaker notes out of renders", async () => {
 		const { env, client, calls, files } = await exportEnv({});
 		const { output } = await client.outputs.create({

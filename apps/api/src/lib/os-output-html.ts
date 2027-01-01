@@ -3,6 +3,8 @@ import type {
 	OsOutputRevision,
 } from "@tedix/api-contract/schemas/os-output-content";
 import { documentTextArea } from "@tedix/api-contract/utils/os-document-look";
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import type { ExportedWorkspaceFile } from "@tedix/api-contract/utils/os-document-html";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { escapeHtml } from "@tedix/chat-transport/escape-html";
 import { renderOutputBody } from "./os-output-html-body";
@@ -19,6 +21,7 @@ export function renderOsOutputHtml(
 		/** Include the title and revision details above a document or sheet. */
 		revisionHeader?: boolean;
 		omitSkippedSlides?: boolean;
+		workspaceFiles?: ReadonlyMap<OsRichTextNode, ExportedWorkspaceFile>;
 	} = {},
 ): string {
 	const { content } = revision;
@@ -27,6 +30,7 @@ export function renderOsOutputHtml(
 		content,
 		organization,
 		options.omitSkippedSlides,
+		options.workspaceFiles,
 	);
 	const fontLinks = renderOutputFontLinks(
 		content,

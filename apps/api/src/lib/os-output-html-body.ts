@@ -1,5 +1,8 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { OsDocumentLook } from "@tedix/api-contract/schemas/os-output-document";
+import type {
+	OsDocumentLook,
+	OsRichTextNode,
+} from "@tedix/api-contract/schemas/os-output-document";
 import type {
 	OsPresentationElement,
 	OsPresentationSlide,
@@ -9,6 +12,7 @@ import type { OsSheetCell } from "@tedix/api-contract/schemas/os-output-workbook
 import { lookFooter } from "@tedix/api-contract/utils/os-document-look";
 import { richTextFromBlocks } from "@tedix/api-contract/utils/os-document";
 import {
+	type ExportedWorkspaceFile,
 	isExportImage,
 	renderRichText,
 	safeCssColor,
@@ -243,10 +247,11 @@ export function renderOutputBody(
 	content: OsOutputContent,
 	organization: PresentationAppearance,
 	omitSkippedSlides = false,
+	workspaceFiles?: ReadonlyMap<OsRichTextNode, ExportedWorkspaceFile>,
 ): string {
 	switch (content.kind) {
 		case "document":
-			return `${renderLetterhead(content.appearance?.look)}<article>${renderRichText((content.richText ?? richTextFromBlocks(content.blocks)).content)}</article>${renderLetterFooter(content.appearance?.look)}`;
+			return `${renderLetterhead(content.appearance?.look)}<article>${renderRichText((content.richText ?? richTextFromBlocks(content.blocks)).content, workspaceFiles)}</article>${renderLetterFooter(content.appearance?.look)}`;
 		case "sheet":
 			return renderWorkbook(content);
 		case "presentation":

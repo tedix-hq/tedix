@@ -69,6 +69,7 @@ export function richTextFromBlocks(
 						attrs: {
 							workspaceId: block.workspaceId,
 							resourceId: block.resourceId,
+							...(block.name ? { name: block.name } : {}),
 						},
 					};
 				case "divider":
@@ -282,9 +283,16 @@ export function blocksFromRichText(
 				break;
 			}
 			case "workspaceFile": {
-				const { workspaceId, resourceId } = node.attrs ?? {};
+				const { workspaceId, resourceId, name } = node.attrs ?? {};
 				if (isWorkspaceFileId(workspaceId) && isWorkspaceFileId(resourceId))
-					blocks.push({ type: "workspaceFile", workspaceId, resourceId });
+					blocks.push({
+						type: "workspaceFile",
+						workspaceId,
+						resourceId,
+						...(typeof name === "string" && name.trim()
+							? { name: name.trim().slice(0, 200) }
+							: {}),
+					});
 				break;
 			}
 			case "horizontalRule":

@@ -40,7 +40,10 @@ export const OsDocumentBlockSchema = z.discriminatedUnion("type", [
 	z
 		.object({ type: z.literal("tableOfContents") })
 		.describe("Lists the document's headings and updates itself"),
-	WorkspaceFileReferenceSchema.extend({ type: z.literal("workspaceFile") }),
+	WorkspaceFileReferenceSchema.extend({
+		type: z.literal("workspaceFile"),
+		name: z.string().trim().min(1).max(200).optional(),
+	}),
 	z.object({ type: z.literal("callout"), text: z.string().max(20_000) }),
 	z.object({
 		type: z.literal("toggle"),

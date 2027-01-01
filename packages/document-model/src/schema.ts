@@ -220,6 +220,11 @@ export const documentExtensions = (
 				parseHTML: (element) => element.dataset.resourceId,
 				renderHTML: (attrs) => ({ "data-resource-id": attrs.resourceId }),
 			},
+			name: {
+				default: null,
+				parseHTML: (element) => element.dataset.fileName,
+				renderHTML: (attrs) => ({ "data-file-name": attrs.name }),
+			},
 		}),
 		parseHTML: () => [{ tag: "div[data-doc-workspace-file]" }],
 		renderHTML: ({ HTMLAttributes }) => [

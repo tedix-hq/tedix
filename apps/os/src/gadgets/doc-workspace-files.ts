@@ -18,15 +18,17 @@ export function mountDocWorkspaceFiles(options: {
 	async function chooseWorkspaceFile() {
 		if (!options.editor?.isEditable) return;
 		try {
-			const resourceId = await bridge.call<string | null>(
-				"doc.pickWorkspaceFile",
-			);
-			if (!resourceId || options.destroyed || !options.editor.isEditable)
-				return;
+			const file = await bridge.call<
+				{ resourceId: string; name: string } | string | null
+			>("doc.pickWorkspaceFile", { includeName: true });
+			if (!file || options.destroyed || !options.editor.isEditable) return;
 			run()
 				.insertContent({
 					type: "workspaceFile",
-					attrs: { workspaceId, resourceId },
+					attrs: {
+						workspaceId,
+						...(typeof file === "string" ? { resourceId: file } : file),
+					},
 				})
 				.run();
 		} catch {
