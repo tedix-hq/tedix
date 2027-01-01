@@ -7,14 +7,14 @@
 
 import { DEFAULT_STANDING_OBJECTIVE_GATE_CONFIG } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, getColumns } from "drizzle-orm";
+import type { GoalMetric } from "@tedix/api-contract/schemas/goal-metric";
+import { and, desc, eq, getColumns, ne, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import type { OrganizationPurposeCharter } from "../schema/organization-purpose";
 import type {
 	ObjectiveRiskLevel,
 	ObjectiveStatus,
 	ObjectiveType,
-	TediObjective,
 } from "../schema/tedi-objectives";
 import {
 	isEmptyGateConfig,
@@ -23,6 +23,8 @@ import {
 } from "./tedi-objective-gates";
 import { organizationPurposeCharters } from "../schema-pg/tables/organizations";
 import { tediObjectives } from "../schema-pg/tables/tedis";
+
+type TediObjective = Omit<typeof tediObjectives.$inferSelect, "linkedDomains">;
 
 // Preserve the existing objective query imports for callers.
 export const readObjectiveGateConfig = readGateConfig;
@@ -88,6 +90,7 @@ export interface UpdateObjectiveParams {
 	gateConfig?: Record<string, JsonValue>;
 	budgetConfig?: Record<string, JsonValue>;
 	progress?: Record<string, JsonValue>;
+	metricWrite?: { expectedRevision: string | null; metric: GoalMetric };
 	updatedAt: string;
 	completedAt?: string;
 }
@@ -252,6 +255,7 @@ export async function updateObjective(
 	if (params.gateConfig !== undefined) set.gateConfig = params.gateConfig;
 	if (params.budgetConfig !== undefined) set.budgetConfig = params.budgetConfig;
 	if (params.progress !== undefined) set.progress = params.progress;
+	if (params.metricWrite) set.metric = params.metricWrite.metric;
 	if (params.completedAt !== undefined) set.completedAt = params.completedAt;
 
 	const results = await db
@@ -261,6 +265,12 @@ export async function updateObjective(
 			and(
 				eq(tediObjectives.id, id),
 				orgId === undefined ? undefined : eq(tediObjectives.orgId, orgId),
+				params.metricWrite
+					? and(
+							ne(tediObjectives.status, "failed"),
+							sql`${tediObjectives.metric} ->> 'revision' IS NOT DISTINCT FROM ${params.metricWrite.expectedRevision}::text`,
+						)
+					: undefined,
 			),
 		)
 		.returning(objectiveColumns());

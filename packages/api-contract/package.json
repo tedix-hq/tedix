@@ -38,6 +38,7 @@
 		"./utils/runner-requirements": "./src/utils/runner-requirements.ts",
 		"./schemas/own-priorities": "./src/schemas/own-priorities.ts",
 		"./schemas/saved-result-counts": "./src/schemas/saved-result-counts.ts",
+		"./schemas/goal-metric": "./src/schemas/goal-metric.ts",
 		"./schemas/d1-retention-archive": "./src/schemas/d1-retention-archive.ts",
 		"./schemas/d1-retention-row-trace": "./src/schemas/d1-retention-row-trace.ts",
 		"./schemas/event-ledger-archive": "./src/schemas/event-ledger-archive.ts",

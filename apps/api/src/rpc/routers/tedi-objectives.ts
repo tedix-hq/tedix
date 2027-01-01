@@ -16,6 +16,11 @@ import {
 	type Objective,
 	tediObjectivesContract,
 } from "@tedix/api-contract/contracts/tedi-objectives";
+import {
+	GOAL_METRIC_READING_LIMIT,
+	type GoalMetric,
+	type GoalMetricChange,
+} from "@tedix/api-contract/schemas/goal-metric";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import { getPurposeCharterById } from "@tedix/db/queries/organization-purpose/charter-revisions";
 import {
@@ -261,6 +266,63 @@ const getByIdProcedure = authOs.getById
 		return assertObjectiveAccess(context, input.id);
 	});
 
+function nextGoalMetric(
+	current: GoalMetric | null,
+	change: GoalMetricChange,
+	now: string,
+): GoalMetric {
+	if ((current?.revision ?? null) !== change.expectedRevision) {
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"The goal measurement changed. Reload before saving.",
+		);
+	}
+	const revision = crypto.randomUUID();
+	if (change.action === "setPlan") {
+		const readings = current?.readings ?? [];
+		if (
+			current &&
+			readings.length &&
+			(current.plan.unit !== change.plan.unit ||
+				readings.some(({ date }) => date < change.plan.baselineDate))
+		) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Keep the reading unit and a baseline date on or before every saved reading.",
+			);
+		}
+		return { revision, plan: change.plan, readings };
+	}
+	if (!current)
+		throw createError(ErrorCodes.BAD_REQUEST, "Set a measurement plan first.");
+	const { reading } = change;
+	if (
+		reading.date < current.plan.baselineDate ||
+		reading.date > now.slice(0, 10)
+	) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Use a reading date between the baseline date and today (UTC).",
+		);
+	}
+	const previous = current.readings.find(({ date }) => date === reading.date);
+	if (!previous && current.readings.length >= GOAL_METRIC_READING_LIMIT) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"The goal has reached its dated reading limit.",
+		);
+	}
+	const readings = current.readings.filter(({ date }) => date !== reading.date);
+	readings.push({
+		...reading,
+		source: current.plan.source,
+		recordedAt: now,
+		origin: "manual",
+	});
+	readings.sort((a, b) => b.date.localeCompare(a.date));
+	return { revision, plan: current.plan, readings };
+}
+
 const updateProcedure = authOs.update
 	.use(AUTHZ.objectiveWrite)
 	.handler(async ({ input, context }) => {
@@ -285,31 +347,54 @@ const updateProcedure = authOs.update
 		}
 
 		const now = new Date().toISOString();
+		const change = input.metricChange;
+		if (change && (existing.status === "failed" || input.status === "failed")) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A retired goal cannot be measured.",
+			);
+		}
+		const metricWrite = change && {
+			expectedRevision: change.expectedRevision,
+			metric: nextGoalMetric(existing.metric ?? null, change, now),
+		};
 		const completedAt =
 			input.status === "completed" || input.status === "failed"
 				? now
 				: undefined;
 
 		const owner = await requestedGoalOwner(context, existing.orgId, input);
-		const updated = await updateObjective(context.db, input.id, {
-			owner,
-			purposeCharterId: input.purposeCharterId,
-			title: input.title,
-			description: input.description,
-			approach: input.approach,
-			successCriteria: input.successCriteria,
-			constraints: input.constraints,
-			status: input.status,
-			riskLevel: input.riskLevel,
-			priority: input.priority,
-			gateConfig: optionalJsonRecord(input.gateConfig),
-			budgetConfig: optionalJsonRecord(input.budgetConfig),
-			progress: optionalJsonRecord(input.progress),
-			updatedAt: now,
-			completedAt,
-		});
+		const updated = await updateObjective(
+			context.db,
+			input.id,
+			{
+				owner,
+				purposeCharterId: input.purposeCharterId,
+				title: input.title,
+				description: input.description,
+				approach: input.approach,
+				successCriteria: input.successCriteria,
+				constraints: input.constraints,
+				status: input.status,
+				riskLevel: input.riskLevel,
+				priority: input.priority,
+				gateConfig: optionalJsonRecord(input.gateConfig),
+				budgetConfig: optionalJsonRecord(input.budgetConfig),
+				progress: optionalJsonRecord(input.progress),
+				metricWrite,
+				updatedAt: now,
+				completedAt,
+			},
+			existing.orgId,
+		);
 
 		if (!updated) {
+			if (metricWrite) {
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"The goal measurement changed. Reload before saving.",
+				);
+			}
 			throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
 		}
 

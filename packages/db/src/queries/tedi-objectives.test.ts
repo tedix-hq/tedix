@@ -189,6 +189,50 @@ describe("tedi objectives", () => {
 		).resolves.toEqual([{ linkedDomains: ["historical"] }]);
 	});
 
+	it("keeps independent progress writes and rejects concurrent measurement overwrites", async () => {
+		const { id, orgId, metric } = await createObjective(db, {
+			...personOwnedGoal,
+			id: "measured-goal",
+		});
+		expect(metric).toBeNull();
+		const updatedAt = "2026-11-09T00:00:00.000Z";
+		const plan = {
+			baseline: 0,
+			baselineDate: "2026-11-02",
+			target: 20,
+			targetDate: "2026-11-30",
+			unit: "orders",
+			source: "https://example.test/orders",
+		};
+		const write = (target: number) =>
+			updateObjective(
+				db,
+				id,
+				{
+					updatedAt,
+					metricWrite: {
+						expectedRevision: null,
+						metric: {
+							revision: crypto.randomUUID(),
+							plan: { ...plan, target },
+							readings: [],
+						},
+					},
+				},
+				orgId,
+			);
+		const winners = (await Promise.all([write(20), write(30)])).filter(Boolean);
+		expect(winners).toHaveLength(1);
+		expect(
+			await updateObjective(
+				db,
+				id,
+				{ updatedAt, progress: { step: 2 } },
+				orgId,
+			),
+		).toMatchObject({ progress: { step: 2 }, metric: winners[0]?.metric });
+	});
+
 	it("queues an audit event only for the winning gate update", async () => {
 		const objective = await createObjective(db, {
 			...assignedObjective,

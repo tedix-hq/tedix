@@ -66,6 +66,7 @@ import { suggestedSheets } from "./create-app-slots";
 import {
 	appStarterFrom,
 	galleryAppStarter,
+	goalCheckInStarter,
 	hostAgentStarter,
 	starterDescription,
 	type AppStarter,
@@ -199,7 +200,7 @@ export function CreateAppDialog({
 	};
 	const sampleSheets = useRef(new Map<string, OsOutput>());
 	const sampleSends = useRef(new Map<string, ReturnType<typeof sendKeys>>());
-	const hostApp = useRef<OsGadget | undefined>(undefined);
+	const localApps = useRef(new Map<string, OsGadget>());
 
 	// A retry reuses the sheet an earlier try made.
 	const sampleSheet = async (
@@ -236,7 +237,7 @@ export function CreateAppDialog({
 		mutationFn: async (chosen: AppStarter) => {
 			if (!chosen.from) {
 				const gadget =
-					hostApp.current ??
+					localApps.current.get(chosen.id) ??
 					(
 						await osApi.osWorkspaces.gadgets.create({
 							workspaceId,
@@ -244,12 +245,13 @@ export function CreateAppDialog({
 							description: chosen.description ?? undefined,
 						})
 					).gadget;
-				hostApp.current = gadget;
+				localApps.current.set(chosen.id, gadget);
 				return (
 					await osApi.osWorkspaces.gadgets.revise({
 						workspaceId,
 						gadgetId: gadget.id,
 						manifest: chosen.app.manifest,
+						files: chosen.app.files,
 						expectedRevision: 0,
 					})
 				).gadget;
@@ -362,6 +364,15 @@ export function CreateAppDialog({
 								onClick={() => create.mutate(hostAgentStarter)}
 							>
 								Add Host agent
+							</Button>
+						</div>
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<Text>{goalCheckInStarter.description}</Text>
+							<Button
+								disabled={pending}
+								onClick={() => create.mutate(goalCheckInStarter)}
+							>
+								Add weekly goal check-in
 							</Button>
 						</div>
 						<WorkDefaultsStarter onClose={onClose} />

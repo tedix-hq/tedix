@@ -143,6 +143,12 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	listProjectGoals(...args: unknown[]) {
 		return this.#call("listProjectGoals", args);
 	}
+	goalMeasurement(...args: unknown[]) {
+		return this.#call("goalMeasurement", args);
+	}
+	updateGoalMeasurement(...args: unknown[]) {
+		return this.#call("updateGoalMeasurement", args);
+	}
 	link(...args: unknown[]) {
 		return this.#call("link", args);
 	}

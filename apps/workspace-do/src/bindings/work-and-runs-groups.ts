@@ -138,6 +138,10 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		setParent: (input: unknown) => workAction("parent.set", input),
 		snooze: (input: unknown) => workAction("item.snooze", input),
 		updateProject: (input: unknown) => workAction("project.update", input),
+		goalMeasurement: (input: unknown) =>
+			workAction("goal.measurement.read", input),
+		updateGoalMeasurement: (input: unknown) =>
+			workAction("goal.measurement.update", input),
 		archiveProject: (input: unknown) => workAction("project.archive", input),
 		restoreProject: (input: unknown) => workAction("project.restore", input),
 		pauseFactory: (input: unknown) => workAction("factory.pause", input),
@@ -395,6 +399,11 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			setParent: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			snooze: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			updateProject: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			goalMeasurement: { riskTier: "read", blastRadius: "none" },
+			updateGoalMeasurement: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",
 			},

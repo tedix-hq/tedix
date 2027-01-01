@@ -11,6 +11,7 @@ import { liveOutput } from "./app-runtime-live-output";
 import { handleDraftCall } from "./app-runtime-output-drafts";
 import { handleCoverageHandoff } from "./app-runtime-coverage";
 import { handleRecommendationReview } from "./app-runtime-recommendation";
+import { handleGoalCheckIn } from "./app-runtime-goal-check-in";
 import {
 	handleDocumentTasks,
 	handleLinkedDocumentTasks,
@@ -154,6 +155,8 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["work.coverageHandoff.send", handleCoverageHandoff],
 	["work.recommendationReview.options", handleRecommendationReview],
 	["work.recommendationReview.send", handleRecommendationReview],
+	["work.goalCheckIn.list", handleGoalCheckIn],
+	["work.goalCheckIn.save", handleGoalCheckIn],
 	["work.documentTasks.list", handleDocumentTasks],
 	["work.documentTasks.create", handleDocumentTasks],
 	["work.documentTasks.readLinked", handleLinkedDocumentTasks],

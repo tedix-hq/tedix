@@ -129,6 +129,41 @@ export function useAppRuntimeBridge({
 								},
 					readPlatformCostMargin: (input) =>
 						osApi.billing.getPlatformCostMargin(input),
+					goalCheckIn: fileOnly
+						? undefined
+						: {
+								list: async (offset) => {
+									const { data, pagination } = await osApi.tediObjectives.list({
+										status: "active",
+										limit: 24,
+										offset,
+									});
+									return {
+										goals: data.map(({ id, title, metric }) => ({
+											id,
+											title,
+											metric,
+										})),
+										previousOffset:
+											offset > 0
+												? Math.max(0, offset - pagination.limit)
+												: null,
+										nextOffset: pagination.hasMore
+											? offset + pagination.limit
+											: null,
+									};
+								},
+								save: appRevisionId
+									? undefined
+									: async (id, metricChange) => {
+											const { title, metric } =
+												await osApi.tediObjectives.update({ id, metricChange });
+											void queryClient.invalidateQueries({
+												queryKey: osQueryKeys.goals(),
+											});
+											return { id, title, metric };
+										},
+							},
 					exportOutput: exportAppRuntimeOutput,
 					replaceOutput: replaceAppRuntimeOutput,
 					patchOutput,

@@ -1,0 +1,1 @@
+ALTER TABLE "tedi_objectives" ADD COLUMN "metric" jsonb;

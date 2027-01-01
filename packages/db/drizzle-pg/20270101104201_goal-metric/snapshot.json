@@ -1,0 +1,37 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "cf6ab1cd-ee32-4f26-b615-7efcdc11c2f4",
+	"prevIds": ["2d9ad17b-ebdc-42c7-b0a6-8e0286043d17"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "tedi_objectives", "metric"],
+			"writes": [
+				"s|col|public.tedi_objectives.metric",
+				"n|col|public.tedi_objectives.metric",
+				"e|col|public.tedi_objectives.metric"
+			],
+			"reads": ["n|tbl|public.tedi_objectives", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_objectives",
+				"name": "metric",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

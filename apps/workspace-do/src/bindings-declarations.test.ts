@@ -744,6 +744,47 @@ test("workspace chat discovers project goals and keeps goal edits behind Work ap
 	expect(workAction).toHaveBeenCalledWith({ type: "project.update", ...edit });
 });
 
+test("only a reachable goal measurement can be updated through workspace chat", async () => {
+	const projectId = "11111111-1111-4111-8111-111111111111";
+	const goalId = "22222222-2222-4222-8222-222222222222";
+	const revision = "33333333-3333-4333-8333-333333333333";
+	const checkWorkAction = mock<WorkspaceRunPort["checkWorkAction"]>(
+		async (action) => {
+			if ("projectId" in action && action.projectId !== projectId)
+				throw new Error("That project is not linked to this workspace");
+		},
+	);
+	const result = { goalId, metric: { revision, readings: [] } };
+	const workAction = mock(async () => result);
+	const deps = { runs: { checkWorkAction } as WorkspaceRunPort, workAction };
+	type Work = ReturnType<typeof buildWorkAndRunsBindings>["work"];
+	const held = setup(deps, "work").env.work as Work;
+	const work = setup(deps).env.work as Work;
+	const metricChange = {
+		action: "recordManualReading",
+		expectedRevision: revision,
+		reading: { date: "2026-12-28", value: 12 },
+	};
+	await expect(work.goalMeasurement({ projectId })).resolves.toEqual(result);
+	workAction.mockClear();
+	await expect(
+		held.updateGoalMeasurement({ projectId, goalId, metricChange }),
+	).rejects.toThrow("Approval required");
+	await expect(
+		work.updateGoalMeasurement({ projectId: goalId, goalId, metricChange }),
+	).rejects.toThrow("not linked");
+	expect(workAction).not.toHaveBeenCalled();
+	await expect(
+		work.updateGoalMeasurement({ projectId, goalId, metricChange }),
+	).resolves.toEqual(result);
+	expect(workAction).toHaveBeenCalledWith({
+		type: "goal.measurement.update",
+		projectId,
+		goalId,
+		metricChange,
+	});
+});
+
 test("invalid app files fail before the binding can ask for approval", async () => {
 	const createApp = mock(unexpectedCall);
 	const data = fakeData({

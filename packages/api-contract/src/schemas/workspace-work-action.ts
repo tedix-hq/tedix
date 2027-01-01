@@ -5,6 +5,7 @@ import {
 	ConfigureCalendarsInputSchema,
 } from "./calendar-coordinator";
 import { CreateFactoryInputSchema } from "./factories";
+import { GoalMetricChangeSchema } from "./goal-metric";
 import { WorkItemRelationTypeSchema } from "./work-item-record";
 import { ImportTasksInputSchema, TASK_IMPORT_BATCH } from "./work-item-import";
 import { WorkFactoryProjectionCursorSchema } from "./work-factory-projections";
@@ -137,6 +138,13 @@ export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
 		projectId: id,
 	}),
 	z.strictObject({ type: z.literal("project.restore"), projectId: id }),
+	z.strictObject({ type: z.literal("goal.measurement.read"), projectId: id }),
+	z.strictObject({
+		type: z.literal("goal.measurement.update"),
+		projectId: id,
+		goalId: id,
+		metricChange: GoalMetricChangeSchema,
+	}),
 	z.strictObject({
 		type: z.literal("factory.pause"),
 		factory: z.string().min(1).max(200),

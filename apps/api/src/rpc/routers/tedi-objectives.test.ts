@@ -208,3 +208,76 @@ it("returns not-found when the objective update matches no row", async () => {
 		message: "Objective not found",
 	});
 });
+
+it("saves manual readings with their original citation after the plan source changes", async () => {
+	let stored = {
+		...goal,
+		metric: undefined as
+			| import("@tedix/api-contract/schemas/goal-metric").GoalMetric
+			| undefined,
+	};
+	mocks.getObjectiveById.mockImplementation(async () => stored);
+	mocks.updateObjective.mockImplementation(
+		async (_db, _id, params) =>
+			(stored = { ...stored, metric: params.metricWrite?.metric }),
+	);
+	const client = objectiveClient("member");
+	const source = "https://example.test/monday-report";
+	const plan = {
+		baseline: 0,
+		baselineDate: "2020-01-01",
+		target: 50,
+		targetDate: "2020-01-20",
+		unit: "orders",
+		source,
+	};
+	await expect(
+		client.update({
+			id: goalId,
+			metricChange: {
+				action: "setPlan",
+				expectedRevision: null,
+				plan: { ...plan, source: "not a URL" },
+			},
+		}),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	const first = await client.update({
+		id: goalId,
+		metricChange: { action: "setPlan", expectedRevision: null, plan },
+	});
+	const record = (date: string, value: number, expectedRevision: string) =>
+		client.update({
+			id: goalId,
+			metricChange: {
+				action: "recordManualReading",
+				expectedRevision,
+				reading: { date, value },
+			},
+		});
+	await expect(
+		record("2019-12-31", 10, first.metric!.revision),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	const measured = await record("2020-01-06", 12, first.metric!.revision);
+	await expect(
+		record("2020-01-13", 15, first.metric!.revision),
+	).rejects.toMatchObject({ code: "CONFLICT" });
+	const amended = await client.update({
+		id: goalId,
+		metricChange: {
+			action: "setPlan",
+			expectedRevision: measured.metric!.revision,
+			plan: { ...plan, source: "https://example.test/revised-report" },
+		},
+	});
+	const updated = await record("2020-01-13", 15, amended.metric!.revision);
+	expect(updated.metric?.readings).toMatchObject([
+		{
+			date: "2020-01-13",
+			value: 15,
+			origin: "manual",
+			source: amended.metric!.plan.source,
+		},
+		{ date: "2020-01-06", value: 12, origin: "manual", source },
+	]);
+	expect(updated.status).toBe("active");
+});

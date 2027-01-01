@@ -14,6 +14,10 @@ import type { CreateWorkInteractionInputSchema } from "@tedix/api-contract/schem
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { output } from "zod";
 import type { LinkedTaskEdit } from "./app-runtime-document-tasks";
+import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
+import type { GoalMetricChange } from "@tedix/api-contract/schemas/goal-metric";
+
+type CheckInGoal = Pick<Objective, "id" | "title" | "metric">;
 
 export interface AppRuntimeContext {
 	workspaceId: string;
@@ -51,6 +55,14 @@ export interface AppRuntimeHostDeps {
 		from: string;
 		to: string;
 	}) => Promise<unknown>;
+	goalCheckIn?: {
+		list: (offset: number) => Promise<{
+			goals: CheckInGoal[];
+			previousOffset: number | null;
+			nextOffset: number | null;
+		}>;
+		save?: (id: string, change: GoalMetricChange) => Promise<CheckInGoal>;
+	};
 	resources: readonly OsWorkspaceResource[];
 	/**
 	 * The workspace's resource rows read again, for a slot the rows above do

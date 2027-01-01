@@ -15,6 +15,10 @@ import * as z from "zod";
 import { baseErrors } from "../errors";
 import { BoundedJsonObjectSchema } from "../schemas/bounded-json";
 import {
+	GoalMetricChangeSchema,
+	GoalMetricSchema,
+} from "../schemas/goal-metric";
+import {
 	JsonValueSchema,
 	PaginationMetaSchema,
 	PaginationSchema,
@@ -182,6 +186,7 @@ export const ObjectiveSchema = z.object({
 	gateConfig: z.record(z.string(), JsonValueSchema).nullable(),
 	budgetConfig: z.record(z.string(), JsonValueSchema).nullable(),
 	progress: z.record(z.string(), JsonValueSchema).nullable(),
+	metric: GoalMetricSchema.nullable().optional(),
 	createdAt: z.string(),
 	updatedAt: z.string().nullable(),
 	completedAt: z.string().nullable(),
@@ -298,6 +303,9 @@ export const tediObjectivesContract = oc
 					gateConfig: GateConfigInputSchema.optional(),
 					budgetConfig: ObjectiveBudgetConfigInputSchema.optional(),
 					progress: BoundedJsonObjectSchema.optional(),
+					metricChange: GoalMetricChangeSchema.optional().describe(
+						"Set a goal's measurement plan or save a dated manual reading. Use the latest metric revision (null for the first plan). A reading on an existing date replaces that day's value.",
+					),
 				}),
 			)
 			.output(ObjectiveSchema),

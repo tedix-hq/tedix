@@ -263,6 +263,53 @@ async function run(
 					: null,
 			};
 		}
+		case "goal.measurement.read":
+		case "goal.measurement.update": {
+			const [{ projectsContractRouter }, { tediObjectivesContractRouter }] =
+				await Promise.all([
+					import("../rpc/routers/projects"),
+					import("../rpc/routers/tedi-objectives"),
+				]);
+			const project = await call(
+				projectsContractRouter.get,
+				{ id: action.projectId },
+				rpc,
+			);
+			const goalId = project.objective?.id;
+			if (!goalId)
+				throw new ORPCError("NOT_FOUND", {
+					message: "This project has no goal.",
+				});
+			if (action.type === "goal.measurement.update" && goalId !== action.goalId)
+				throw new ORPCError("CONFLICT", {
+					message: "The project goal changed. Read it again before saving.",
+				});
+			const goal =
+				action.type === "goal.measurement.read"
+					? await call(
+							tediObjectivesContractRouter.getById,
+							{ id: goalId },
+							rpc,
+						)
+					: await call(
+							tediObjectivesContractRouter.update,
+							{ id: goalId, metricChange: action.metricChange },
+							rpc,
+						);
+			const { metric } = goal;
+			return {
+				goalId: goal.id,
+				title: wrapUntrustedInput(goal.title, "goal_title"),
+				status: goal.status,
+				metric: metric
+					? {
+							...metric,
+							readings: metric.readings.slice(0, 8),
+							readingCount: metric.readings.length,
+						}
+					: null,
+			};
+		}
 		case "project.create":
 		case "factory.create":
 		case "factory.archive":

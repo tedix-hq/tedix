@@ -13,6 +13,11 @@ import {
 	singleAppStarter,
 } from "@tedix/api-contract/utils/os-app-starter";
 import { appStarterSlots } from "@tedix/api-contract/utils/os-app-starter-slots";
+import goalCheckInManifest from "@/runtime-apps/goal-check-in/manifest.json";
+import goalCheckInClient from "@/runtime-apps/goal-check-in/client.js?raw";
+import goalCheckInPace from "@/runtime-apps/goal-check-in/pace.js?raw";
+import goalCheckInServer from "@/runtime-apps/goal-check-in/server.js?raw";
+import goalCheckInReadme from "@/runtime-apps/goal-check-in/README.md?raw";
 
 export type AppStarter = {
 	/** The template's blueprint id, in this organization or in the shared gallery. */
@@ -35,6 +40,23 @@ export const hostAgentStarter: AppStarter = {
 			entry: RUNNER_SUPERVISOR_ENTRY,
 			capabilities: [],
 			config: RunnerSupervisorConfigSchema.parse(undefined),
+		},
+	},
+	slots: [],
+};
+
+export const goalCheckInStarter: AppStarter = {
+	id: "weekly-goal-check-in",
+	name: goalCheckInManifest.config.settings.copy.title,
+	description: goalCheckInManifest.description,
+	app: {
+		name: goalCheckInManifest.config.settings.copy.title,
+		manifest: goalCheckInManifest,
+		files: {
+			"client.js": goalCheckInClient,
+			"pace.js": goalCheckInPace,
+			"server.js": goalCheckInServer,
+			"README.md": goalCheckInReadme,
 		},
 	},
 	slots: [],

@@ -519,6 +519,8 @@ export function stepLabel(
 			listProjects: "Listing projects",
 			listGoals: "Reading area goals",
 			listProjectGoals: "Listing goals that projects can serve",
+			goalMeasurement: "Reading a goal measurement",
+			updateGoalMeasurement: "Saving a goal measurement",
 			startRun: "Starting a run",
 			readRun: "Reading a coding run",
 			sendRunMessage: "Sending a follow-up to the run",

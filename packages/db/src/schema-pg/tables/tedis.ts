@@ -1,4 +1,5 @@
 /** Tedis: identity, runtime, approvals, usage and growth. */
+import type { GoalMetric } from "@tedix/api-contract/schemas/goal-metric";
 import type { tediApprovalExecutionReceipts as d1TediApprovalExecutionReceipts } from "../../schema/approval-simulations";
 import type {
 	ApprovalStatus,
@@ -1038,6 +1039,7 @@ export const tediObjectives = pgTable(
 		progress: jsonb("progress")
 			.$type<NonNullable<(typeof d1TediObjectives.$inferSelect)["progress"]>>()
 			.default({}),
+		metric: jsonb("metric").$type<GoalMetric>(),
 		createdAt: text("created_at").notNull(),
 		updatedAt: text("updated_at"),
 		completedAt: text("completed_at"),
