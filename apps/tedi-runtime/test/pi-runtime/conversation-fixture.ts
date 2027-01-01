@@ -267,6 +267,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 				autoApprove: false,
 				critical: tool === "exec",
 			}),
+			noteRefusedApproval: async () => {},
 			assertChatTurnActive: async () => {
 				if ((await this.stats()).cancelled)
 					throw new Error("fixture authority cancelled");
