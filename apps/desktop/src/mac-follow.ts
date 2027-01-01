@@ -1,4 +1,5 @@
 import { surroundings } from "./mac-follow-around";
+import { lines } from "./mac-follow-lines";
 import { smallTarget } from "./mac-follow-small";
 import { type Course, courseTo, type Glance, type Place } from "./mac-picture";
 import type { Area } from "./mac-show";
@@ -27,6 +28,8 @@ const MAX_SHADE_SHIFT = 48;
 const JOLT = 6;
 /** Pictures in which something may pass in front of it. */
 const COVERED_PICTURES = 2;
+/** Pictures of it going one way before it is known by where it went. */
+const WATCHED_PICTURES = 3;
 /** Speed and its change settle over about this long. */
 const SPEED_MS = 60;
 const PUSH_MS = 55;
@@ -239,6 +242,11 @@ export interface Follow {
 	place(ahead?: number): Place | undefined;
 	/** Where it is at the last picture and how it moves on, if known. */
 	course(): Course | undefined;
+	/**
+	 * It may be another one that looks the same: its line now says something
+	 * else. No place is given then, and nothing should be clicked there.
+	 */
+	doubtful(): boolean;
 	/** Our own windows are in these areas of later pictures from now on. */
 	cover(ours: Area[]): void;
 }
@@ -311,6 +319,20 @@ export function follow(
 	const other = Math.max(10, detail * 0.55);
 	let latest = first;
 	const around = surroundings(picture, home);
+	const line = lines(
+		picture,
+		home,
+		(x, y) =>
+			difference(picture, x - HALF, y - HALF, first, 2, undefined) <= other,
+	);
+	let latestPicture = picture;
+	/** Where it set out on the way it is going now, and for how many pictures. */
+	let way = { ...spot, pictures: 0 };
+	// While it is on its way, how it moves says which one it is.
+	const doubtful = () =>
+		!way.pictures &&
+		!small?.active &&
+		!!line?.rewritten(latestPicture, spot, masked);
 	/** It was seen to go somewhere without its surroundings. */
 	let onItsOwn = false;
 	/** How far the middle of it is from the middle of `latest`. */
@@ -327,6 +349,8 @@ export function follow(
 		return false;
 	};
 	let missing = 0;
+	/** A second long step in a row is a way of moving, not another jump. */
+	let justLeapt = false;
 	let covered = 0;
 	/** Where it was lately, while it kept to one path. */
 	let seen: Seen[] = [{ ...spot, at }];
@@ -348,6 +372,7 @@ export function follow(
 			const passed = Math.max(1, time - before);
 			const firstStep = before === at && passed >= FIRST_SPEED_MS;
 			before = time;
+			latestPicture = now;
 			// Pictures were missed, or nothing moved. Both are looked for.
 			const gap = passed > STILL_MS;
 			const curve = gap ? 0 : (passed * passed) / 2;
@@ -409,9 +434,15 @@ export function follow(
 				const moved = look(onward);
 				if (moved.alike < best.alike) best = moved;
 			}
-			/** Too far to have moved there: it is just there now. */
-			const leapt =
-				!!whole && Math.hypot(whole.x - spot.x, whole.y - spot.y) > REACH / 4;
+			/**
+			 * Too far to have moved there from where it stood: it is just there
+			 * now. One such step says nothing about where it goes next.
+			 */
+			const leapt: boolean =
+				!!best &&
+				!justLeapt &&
+				(!!whole || (!compact && Math.hypot(speed.x, speed.y) * passed < 1)) &&
+				Math.hypot(best.x - spot.x, best.y - spot.y) > REACH / 4;
 			// Under our ring little of it shows, and a button beside it can
 			// look nearly the same. Where all that shows is as it was, it stands
 			// still, unless the very same is somewhere else.
@@ -458,6 +489,7 @@ export function follow(
 				return;
 			}
 			missing = 0;
+			justLeapt = leapt;
 			let found: Spot = best;
 			if (!small?.active) {
 				// Between the points, and back onto the first picture of it when
@@ -539,6 +571,14 @@ export function follow(
 				};
 				push = { x: push.x + off.x * bend, y: push.y + off.y * bend };
 			}
+			// Watched going there, picture by picture: it is still the same one.
+			const step = Math.hypot(found.x - spot.x, found.y - spot.y);
+			if (step < 1 || jolt || leapt || gap) way = { ...found, pictures: 0 };
+			else if (
+				++way.pictures >= WATCHED_PICTURES &&
+				Math.hypot(found.x - way.x, found.y - way.y) > JOLT
+			)
+				line?.read(now, found, masked);
 			spot = found;
 			fitted = hidden ? undefined : course(seen);
 			said.push({ at: time, fitted, plain: { ...spot, speed, push } });
@@ -552,7 +592,11 @@ export function follow(
 			}
 		},
 		course() {
-			if (missing || (!small?.active && (plain || small?.tentative)))
+			if (
+				missing ||
+				(!small?.active && (plain || small?.tentative)) ||
+				doubtful()
+			)
 				return undefined;
 			const here =
 				fitted && seen.at(-1)?.at === before && missed.fitted <= missed.plain
@@ -572,6 +616,7 @@ export function follow(
 				turn: here.turn,
 			};
 		},
+		doubtful,
 		cover(ours) {
 			masked = covering(ours, width, height);
 		},

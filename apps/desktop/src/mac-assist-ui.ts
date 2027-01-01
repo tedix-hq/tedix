@@ -2228,7 +2228,10 @@ async function execute(
 				const now = capturePicture();
 				// The ring around the target is not a change of the screen.
 				keepParts(now, canvas, request.own);
-				const place = guard.check(canvas, now, request.places ?? []);
+				// The same button in another row looks unchanged up close.
+				const place = target?.doubtful()
+					? "changed"
+					: guard.check(canvas, now, request.places ?? []);
 				checked();
 				if (place === "changed") {
 					moving.forget(target);

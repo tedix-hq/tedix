@@ -544,3 +544,64 @@ test("a removed or scrolled list row does not send it to another button", () => 
 		}
 	}
 });
+
+// Rows with one and the same button, each told apart by a name far to its left.
+function named(ids: number[], pitch: number, labelX: number, down = 0): Glance {
+	const light = new Uint8Array(480 * 300).fill(225);
+	const box = (x: number, y: number, w: number, h: number, shade: number) => {
+		for (let row = y; row < y + h; row++)
+			light.fill(shade, row * 480 + x, row * 480 + x + w);
+	};
+	ids.forEach((id, i) => {
+		const y = 46 + pitch * i + down;
+		let seed = (id + 3) * 7919;
+		for (let part = 0; part < 42; part++) {
+			seed = (seed * 48271) % 2147483647;
+			if (seed % 100 < 50)
+				box(
+					labelX + (part % 14) * 3,
+					y - 4 + Math.floor(part / 14) * 3,
+					3,
+					3,
+					40,
+				);
+		}
+		box(303, y - 5, 24, 10, 90);
+		box(309, y - 1, 12, 2, 245);
+	});
+	return { width: 480, height: 300, light };
+}
+const button = (y: number) => ({
+	x: (315 * 1000) / 480,
+	y: (y * 1000) / 300,
+});
+
+test("a row put in above does not leave it on another row's button", () => {
+	const ids = [0, 1, 2, 3, 4, 5];
+	const added = [0, 1, 9, 2, 3, 4, 5];
+	for (const pitch of [12, 20, 34])
+		for (const labelX of [20, 85, 220]) {
+			const one = follow(named(ids, pitch, labelX), button(46 + pitch * 3), 0)!;
+			for (let i = 1; i <= 8; i++) {
+				one.next(named(added, pitch, labelX), i * 66);
+				for (const found of [one.place(), one.place(100)])
+					if (found) expect(found.y).toBeCloseTo(button(46 + pitch * 4).y, -1);
+			}
+		}
+	// A list that is scrolled a little at a time is still followed.
+	const one = follow(named(ids, 20, 85), button(146), 0)!;
+	for (let i = 1; i <= 30; i++) {
+		one.next(named(ids, 20, 85, Math.min(40, i * 3)), i * 66);
+		expect(one.place()).toBeDefined();
+	}
+	expect(one.place()!.y).toBeCloseTo(button(186).y, 0);
+	expect(one.doubtful()).toBe(false);
+});
+
+test("one long step is not taken for a speed it keeps", () => {
+	const scene = (y: number) => table([{ x: 200, y }]);
+	const cup = follow(scene(100), place(200, 100), 0)!;
+	cup.next(scene(100), 66);
+	cup.next(scene(120), 132);
+	expect(cup.place(100)!.y).toBeCloseTo(place(200, 120).y, -1);
+});
