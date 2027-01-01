@@ -373,7 +373,9 @@ func instance(_ element: AXUIElement, _ known: [Reads]) -> [String] {
 }
 var targetRole: String?
 var targetFlags = Set<String>()
-func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement) -> Void = { _ in }) -> String {
+/// `owner`: the app the control must belong to when a click only brings
+/// another app's visible window forward. Otherwise the request's own app.
+func identity(_ request: Request, _ label: inout String?, owner: Int32? = nil, capture: (AXUIElement) -> Void = { _ in }) -> String {
     let keyboard = usesKeys(request)
     let root = AXUIElementCreateApplication(request.pid)
     AXUIElementSetMessagingTimeout(root, 0.3)
@@ -403,7 +405,9 @@ func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement)
     var pid: pid_t = 0
     guard AXUIElementGetPid(hit, &pid) == .success else { fail("Missing target") }
     // A system prompt may cover an approved window without changing the front app.
-    if pid != request.pid {
+    if let owner {
+        guard pid == owner, !keyboard else { fail("Focus changed: control is not in the window to bring forward") }
+    } else if pid != request.pid {
         if keyboard || request.window != nil { fail("Focus changed: control belongs to another app") }
         // Keep cross-app planning possible, but never perform the foreign click.
         if CommandLine.arguments.last != "inspect" { fail("Target app changed") }

@@ -953,7 +953,10 @@ export function createMacAssist(
 		const acts = approval === "log";
 		// Without cards: the app the running task works in. The task may act in
 		// any window of it, and moves on only through its own open-app step.
-		let taskApp: { taskId: string; pid: number } | undefined;
+		/** The app a task without cards works in, and those it has worked in. */
+		let taskApp:
+			| { taskId: string; pid: number; used: Set<number> }
+			| undefined;
 		/** The repeated step that was held back once for a new look. */
 		let held: string | undefined;
 		const autoRoutine = acts,
@@ -1646,7 +1649,11 @@ export function createMacAssist(
 				if (autoRoutine) initial = before;
 				taskApp =
 					acts && command.input.taskId
-						? { taskId: command.input.taskId, pid: before.pid }
+						? {
+								taskId: command.input.taskId,
+								pid: before.pid,
+								used: new Set([before.pid]),
+							}
 						: undefined;
 			}
 			stepWindow = before;
@@ -2511,6 +2518,16 @@ export function createMacAssist(
 						hiding.has(`window:${id}`)
 					)
 						return { message: "This window is hidden or unavailable." };
+					// Without cards a click brings forward only a window of an app
+					// this task has already worked in. A named app is opened by name.
+					if (
+						acts &&
+						!(taskApp?.taskId === taskId && taskApp.used.has(destination.pid))
+					)
+						return {
+							message:
+								"That window belongs to an app this task has not used. Bring it to the front and ask again.",
+						};
 					log(
 						`Control Mac click is on another window: ${destination.pid === pid ? "same app" : "another app"}`,
 					);
@@ -2976,7 +2993,10 @@ export function createMacAssist(
 								last?.taskId === request.taskId &&
 								shortcutName(last.action) === "cmd+c",
 						};
-						if (taskApp?.taskId === request.taskId) taskApp.pid = front.pid;
+						if (taskApp?.taskId === request.taskId) {
+							taskApp.pid = front.pid;
+							taskApp.used.add(front.pid);
+						}
 						last = undefined;
 						delivery.scope = inPicture(front.rect);
 						if (a.action === "open_page")

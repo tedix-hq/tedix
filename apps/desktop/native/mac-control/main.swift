@@ -484,7 +484,9 @@ if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "destination"
           r.pid == app.processIdentifier, r.window == frontWindow(r.pid),
           r.action == "click", r.x == x, r.y == y, r.display == display else { fail("Window changed") }
     var name: String?
-    guard identity(r, &name) == r.target else { fail("Control changed") }
+    // The control under the point must still be the checked one, in the
+    // window that comes forward. This only raises it and never clicks.
+    guard identity(r, &name, owner: pid) == r.target else { fail("Control changed") }
     if frontWindow(pid) != id {
         let application = AXUIElementCreateApplication(pid)
         var value: CFTypeRef?
