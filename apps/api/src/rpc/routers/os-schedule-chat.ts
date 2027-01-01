@@ -1,13 +1,16 @@
 import { ORPCError } from "@orpc/server";
+import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import type {
 	NewChatSchedule,
 	OsChatSchedule,
 	OsChatScheduleChange,
+	OsChatScheduleCost,
 	OsScheduleRow,
 	PersonChatSchedule,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
 import { requireOrgId } from "../org-scope";
+import { callerReceivesBillingFigures } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import {
 	RECENT_SCHEDULE_RUNS,
@@ -191,6 +194,26 @@ export async function updateChatSchedule(
 			throw createError(ErrorCodes.FORBIDDEN, DEMO_SENDING_OFF_MESSAGE);
 	}
 	return runtime.changePersonSchedule(scope, userId, input.id, input.change);
+}
+
+export async function previewChatScheduleCost(
+	context: BaseContext,
+	{
+		workspaceId,
+		conversationId,
+	}: { workspaceId: string; conversationId: string },
+): Promise<OsChatScheduleCost> {
+	const { scope, userId } = await chatScheduleOwner(context, workspaceId);
+	const route = await requireWorkspaceRuntime(
+		context.env,
+	).previewChatScheduleCost(scope, userId, conversationId);
+	if (!route) throw createError(ErrorCodes.NOT_FOUND, "Chat not found");
+	return {
+		route,
+		...(route === "tedix_credits" && callerReceivesBillingFigures(context)
+			? { creditsPerRun: NOMINAL_TURN_CREDITS }
+			: {}),
+	};
 }
 
 export async function createChatSchedule(

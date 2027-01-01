@@ -246,6 +246,7 @@ export interface WorkspaceRpc
 		userId: string,
 	): Promise<WorkspaceChatApproval[]>;
 	createPersonSchedule: WorkspaceRuntimeRpc["createPersonSchedule"];
+	previewChatScheduleCost: WorkspaceRuntimeRpc["previewChatScheduleCost"];
 	listPersonSchedules(
 		scope: WorkspaceScope,
 		userId: string,

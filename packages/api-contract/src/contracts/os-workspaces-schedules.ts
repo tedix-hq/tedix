@@ -13,6 +13,7 @@ import {
 	OsTediScheduleResultSchema,
 	UpdateOsTediScheduleInputSchema,
 	ListOsChatSchedulesInputSchema,
+	OsChatScheduleCostSchema,
 	OsChatScheduleSchema,
 	UpdateOsChatScheduleInputSchema,
 	LinkWorkspaceFactorySkillsInputSchema,
@@ -117,6 +118,17 @@ export const schedulesContract = oc.router({
 		})
 		.input(ListOsChatSchedulesInputSchema)
 		.output(z.strictObject({ items: z.array(OsChatScheduleSchema) })),
+	previewChatCost: oc
+		.route({
+			method: "GET",
+			path: "/schedules/workspaces/{workspaceId}/chat-cost",
+			summary: "Preview the model cost route for a scheduled chat task",
+			description:
+				"Checks the current route without running the task, reserving credits, or changing the schedule. Billing figures require billing access.",
+			mcp: { tool: "preview_chat_schedule_cost", scope: "mcp:apps.read" },
+		})
+		.input(ListOsChatSchedulesInputSchema)
+		.output(OsChatScheduleCostSchema),
 	createChat: oc
 		.route({
 			method: "POST",

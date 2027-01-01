@@ -291,6 +291,17 @@ export class InternalEntrypoint
 	personChatApprovals(scope: WorkspaceScope, userId: string) {
 		return workspaceStub(this.env, scope).personChatApprovals(scope, userId);
 	}
+	previewChatScheduleCost(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId: string,
+	) {
+		return workspaceStub(this.env, scope).previewChatScheduleCost(
+			scope,
+			userId,
+			conversationId,
+		);
+	}
 	createPersonSchedule(
 		scope: WorkspaceScope,
 		userId: string,

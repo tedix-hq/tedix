@@ -4,6 +4,7 @@
  */
 
 import { repeatingScheduleRows } from "./repeating-work";
+import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import {
 	applyChatGroupsChange,
 	type ChatGroup,
@@ -770,6 +771,10 @@ export const workspaceHandlers = {
 					row.conversationId === input.conversationId,
 			)
 			.map(({ workspaceId, conversationId, workspaceName, ...item }) => item),
+	}),
+	"osWorkspaces/schedules/previewChatCost": () => ({
+		route: "tedix_credits",
+		creditsPerRun: NOMINAL_TURN_CREDITS,
 	}),
 	"osWorkspaces/schedules/list": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);

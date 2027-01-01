@@ -77,7 +77,7 @@ export function demoSendingBlock(
 	}
 	if (
 		parts.includes("schedules") &&
-		!["list", "listAll", "listChat"].includes(leaf)
+		!["list", "listAll", "listChat", "previewChatCost"].includes(leaf)
 	) {
 		const dryRun = object(input).dryRun;
 		const isWorkspaceSkillPreview =

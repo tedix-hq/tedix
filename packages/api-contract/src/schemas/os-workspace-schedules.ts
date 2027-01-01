@@ -225,6 +225,26 @@ export const ListOsChatSchedulesInputSchema = z.strictObject({
 	conversationId: z.string().min(1).max(200),
 });
 
+export const ChatScheduleCostRouteSchema = z.enum([
+	"tedix_credits",
+	"organization_provider",
+	"credits_disabled",
+	"local_model",
+	"local_workers_ai",
+	"private_memory",
+	"own_model_unavailable",
+	"model_unavailable",
+	"unknown",
+]);
+export type ChatScheduleCostRoute = z.infer<typeof ChatScheduleCostRouteSchema>;
+
+export const OsChatScheduleCostSchema = z.strictObject({
+	route: ChatScheduleCostRouteSchema,
+	/** A planning estimate, omitted for callers without billing access. */
+	creditsPerRun: z.int().positive().optional(),
+});
+export type OsChatScheduleCost = z.infer<typeof OsChatScheduleCostSchema>;
+
 const OsChatScheduleRunSchema = z.strictObject({
 	turnId: z.string(),
 	startedAt: z.string(),

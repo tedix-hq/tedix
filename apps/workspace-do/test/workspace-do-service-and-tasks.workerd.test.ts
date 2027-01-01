@@ -366,6 +366,21 @@ test.each([
 			}),
 		);
 
+		expect(
+			await ws.previewChatScheduleCost(
+				privateScope,
+				"fictional-user",
+				conversationId,
+			),
+		).toBeNull();
+		expect(
+			await ws.previewChatScheduleCost(privateScope, "u1", "missing-chat"),
+		).toBeNull();
+		expect(
+			await ws.previewChatScheduleCost(privateScope, "u1", conversationId),
+		).not.toBeNull();
+		expect(await ws.listPersonSchedules(privateScope, "u1")).toEqual([]);
+
 		const reminder = {
 			conversationId,
 			kind: "reminder",

@@ -1,6 +1,7 @@
 import { OsTimeZoneSchema } from "@tedix/api-contract/schemas/user-settings";
 import { personTimeZoneKey } from "./chat-schedules";
 import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
+import type { ChatScheduleCostRoute } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	ownModelGoneText,
 	runsOnOwnAi,
@@ -31,7 +32,11 @@ import type {
 	WorkspaceScope,
 } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
-import { defaultWorkspaceModelId } from "./model-catalog";
+import {
+	defaultWorkspaceModelId,
+	usesMemberRunnerForWorkspaceTurn,
+} from "./model-catalog";
+import { localWorkspaceModel } from "./model";
 import type { WorkspaceStorage } from "./runtime";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
@@ -55,7 +60,13 @@ import { newPartResults } from "./workspace-chat-parts";
 import {
 	canReadPrivateMemoryChat,
 	PRIVATE_MEMORY_CHAT,
+	privateMemoryReader,
 } from "./workspace-private-memory";
+import {
+	assertWorkspaceGuestTedi,
+	workspaceSessionAccess,
+	WorkspaceGuestTediDeniedError,
+} from "./session-access";
 
 const automaticReport = (input: TurnRequest) =>
 	Boolean(input.runReport || input.commandReport);
@@ -80,6 +91,7 @@ interface Host {
 		ReturnType<typeof createWorkspaceConversations>,
 		| "assertConversationWritable"
 		| "conversationModel"
+		| "conversationTediId"
 		| "ensureConversation"
 		| "hasConversation"
 	>;
@@ -105,6 +117,7 @@ interface Host {
 	>["configuredModels"];
 	personChatModelRef(): string | undefined;
 	ownChatDefaultRef(): string | null;
+	creditsOff(organizationId: string): Promise<boolean>;
 	localChatModels: ReturnType<
 		typeof createWorkspaceTurnModels
 	>["localChatModels"];
@@ -127,6 +140,86 @@ interface Host {
 }
 
 export function createWorkspaceTurnIntake(host: Host) {
+	function inheritedProviderModel(conversationId: string) {
+		const kept = host.conversations.conversationModel(conversationId);
+		if (
+			kept &&
+			!isOwnComputerModelId(kept.modelId) &&
+			(kept.ownModel || runsOnOwnAi(kept.modelId))
+		)
+			return kept;
+	}
+
+	function ownDefaultModel() {
+		const modelId = host.ownChatDefaultRef()?.replace(/^workers-ai\//, "");
+		return modelId ? { modelId, ownModel: true as const } : undefined;
+	}
+
+	async function previewChatScheduleCost(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId: string,
+	): Promise<ChatScheduleCostRoute | null> {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			host.bindScope(scope);
+			const session = {
+				scope,
+				actorId: userId,
+				actorKind: "user" as const,
+				scopes: null,
+			};
+			const access = await workspaceSessionAccess(host.env, session, true);
+			if (access === "unknown") return "unknown";
+			if (
+				access !== "allowed" ||
+				!host.conversations.hasConversation(scope, conversationId) ||
+				!canReadPrivateMemoryChat(host.store, conversationId, userId)
+			)
+				return null;
+			const tediId = host.conversations.conversationTediId(conversationId);
+			try {
+				await assertWorkspaceGuestTedi(host.env, session, tediId ?? undefined);
+			} catch (error) {
+				if (error instanceof WorkspaceGuestTediDeniedError) return null;
+				throw error;
+			}
+			if (privateMemoryReader(host.store, conversationId))
+				return "private_memory";
+			await host.refreshModelCatalog(scope.organizationId);
+			const models = host.configuredModels();
+			const own = inheritedProviderModel(conversationId) ?? ownDefaultModel();
+			const modelId =
+				own?.modelId ??
+				defaultWorkspaceModelId(
+					models,
+					tediId ? host.personChatModelRef() : undefined,
+				);
+			if (!modelId) return "model_unavailable";
+			const model = models.find(({ id }) => id === modelId);
+			if (own && !(model && runsOnOwnAi(model.id, model)))
+				return "own_model_unavailable";
+			// Scheduled turns have no sender for the personal-runner fallback.
+			if (
+				isOwnComputerModelId(modelId) ||
+				(!own &&
+					usesMemberRunnerForWorkspaceTurn(
+						await host.creditsOff(scope.organizationId),
+						false,
+					))
+			)
+				return "credits_disabled";
+			if (localWorkspaceModel(host.env, modelId)) return "local_model";
+			if (own || model?.payer === "tenant") return "organization_provider";
+			if (
+				modelId.startsWith("@cf/") &&
+				host.env.ENVIRONMENT === "development" &&
+				host.env.TEDIX_LOCAL_WORKERS_AI_ROUTE
+			)
+				return "local_workers_ai";
+			return model?.payer === "tedix" ? "tedix_credits" : "unknown";
+		});
+	}
+
 	async function sendTurn(
 		scope: WorkspaceScope,
 		input: TurnRequest,
@@ -236,15 +329,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 						!input.memberChat &&
 						!input.scheduledTask?.schedule);
 				if (!input.modelId && !input.memberChat && input.conversationId) {
-					const kept = host.conversations.conversationModel(
-						input.conversationId,
-					);
-					if (
-						kept &&
-						!isOwnComputerModelId(kept.modelId) &&
-						(kept.ownModel || runsOnOwnAi(kept.modelId))
-					)
-						input = { ...input, ...kept };
+					const kept = inheritedProviderModel(input.conversationId);
+					if (kept) input = { ...input, ...kept };
 				}
 				// A person's chat with a tedi, or in their own private workspace,
 				// uses the administrator's default for a person's chat, as do reports.
@@ -256,10 +342,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 				const ownDefault =
 					!input.modelId &&
 					(personChat || input.memberChat || input.scheduledTask)
-						? host.ownChatDefaultRef()?.replace(/^workers-ai\//, "")
+						? ownDefaultModel()
 						: undefined;
-				if (ownDefault)
-					input = { ...input, modelId: ownDefault, ownModel: true };
+				if (ownDefault) input = { ...input, ...ownDefault };
 				// A message is refused before it starts, and a task's schedule pauses.
 				// Any other turn starts and fails, so the chat shows why.
 				if (
@@ -622,5 +707,5 @@ export function createWorkspaceTurnIntake(host: Host) {
 		});
 	}
 
-	return { sendTurn, ownPlanMisses };
+	return { sendTurn, ownPlanMisses, previewChatScheduleCost };
 }

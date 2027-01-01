@@ -26,7 +26,22 @@ import type { WorkspaceServices } from "./workspace-do-wiring";
 /** The object's person-chat, schedule and conversation-move RPC methods. */
 export abstract class WorkspaceDoPersonRpc extends WorkspaceDoOutputRpc {
 	protected abstract override readonly svc: OutputRpcServices &
-		Pick<WorkspaceServices, "chatSchedules" | "personChats" | "moves">;
+		Pick<
+			WorkspaceServices,
+			"chatSchedules" | "personChats" | "moves" | "turnIntake"
+		>;
+
+	previewChatScheduleCost(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId: string,
+	) {
+		return this.svc.turnIntake.previewChatScheduleCost(
+			scope,
+			userId,
+			conversationId,
+		);
+	}
 
 	createPersonSchedule(
 		scope: WorkspaceScope,

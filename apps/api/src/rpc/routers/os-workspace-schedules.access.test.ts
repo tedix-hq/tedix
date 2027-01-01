@@ -1,5 +1,6 @@
 import type { CreatePersonalResourceDelegation } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { createRouterClient } from "@orpc/server";
+import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import { apps } from "@tedix/db/schema-pg/tables/access";
 import { appTools } from "@tedix/db/schema-pg/tables/apps";
 import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
@@ -697,6 +698,36 @@ describe("schedule permissions", () => {
 			schedules.runNow({ ...runRequest(workspaceId), needs: "organise" }),
 		).resolves.toMatchObject({ status: "needs_access", resourceId: null });
 		expect(mocks.runtime).not.toHaveBeenCalled();
+	});
+});
+
+it("discloses the task payer without exposing billing figures to a member", async () => {
+	const fixture = await setupWorkspace();
+	const input = {
+		workspaceId: fixture.workspaceId,
+		conversationId: "sample-chat",
+	};
+	const previewChatScheduleCost = vi.fn().mockResolvedValue("tedix_credits");
+	Object.assign(fixture.env, {
+		WORKSPACE_RUNTIME: { previewChatScheduleCost },
+	});
+	const preview = (permissions: string[]) =>
+		member(fixture, OWNER, { permissions }).schedules.previewChatCost(input);
+
+	await expect(preview(["os:read"])).resolves.toEqual({
+		route: "tedix_credits",
+	});
+	await expect(preview(["os:read", "billing:read"])).resolves.toEqual({
+		route: "tedix_credits",
+		creditsPerRun: NOMINAL_TURN_CREDITS,
+	});
+	previewChatScheduleCost.mockResolvedValue("organization_provider");
+	await expect(preview(["os:read", "billing:read"])).resolves.toEqual({
+		route: "organization_provider",
+	});
+	previewChatScheduleCost.mockResolvedValue(null);
+	await expect(preview(["os:read"])).rejects.toMatchObject({
+		code: "NOT_FOUND",
 	});
 });
 

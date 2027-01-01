@@ -29,6 +29,7 @@ import {
 	cancelChatSchedule,
 	createChatSchedule,
 	listChatSchedules,
+	previewChatScheduleCost,
 	updateChatSchedule,
 } from "./os-schedule-chat";
 import { listAllSchedules } from "./os-schedule-inventory";
@@ -225,6 +226,9 @@ export const osWorkspaceScheduleProcedures = {
 	),
 	listChat: readOs.schedules.listChat.handler(({ context, input }) =>
 		listChatSchedules(context, input),
+	),
+	previewChatCost: readOs.schedules.previewChatCost.handler(
+		({ context, input }) => previewChatScheduleCost(context, input),
 	),
 	createChat: authed.schedules.createChat
 		.use(withAuthorization("os:read", "apps:write"))

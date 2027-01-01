@@ -777,6 +777,7 @@ export function wireWorkspaceDo(
 		configuredModels: () => host.configuredModels(),
 		personChatModelRef: () => host.personChatModelRef(),
 		ownChatDefaultRef: turnModels.organizationOwnDefaultRef,
+		creditsOff: turnModels.creditsOff,
 		localChatModels: turnModels.localChatModels,
 		dataPort: dataPorts.dataPort,
 		continuationPrompt: turnPlanning.continuationPrompt,

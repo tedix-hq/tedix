@@ -69,6 +69,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		renameGroupedChat: true,
 		personChatSequence: true,
 		prepareDocumentTransfer: true,
+		previewChatScheduleCost: true,
 		readBrief: true,
 		readChangeRecords: true,
 		readEvents: true,
