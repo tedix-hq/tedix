@@ -156,6 +156,10 @@ const update = authorOs.workspaces.update.handler(
 			// Only the owner changes who can see or owns a private workspace.
 			ownerOnly:
 				input.visibility !== undefined || input.ownerUserId !== undefined,
+			tediOwnerOnlyMessage: (visibility) =>
+				visibility === "org"
+					? "The member who created this workspace can make it private in Workspaces."
+					: "The workspace owner can change its access in Workspaces.",
 		});
 		const visibility = await visibilityPatch(
 			context,

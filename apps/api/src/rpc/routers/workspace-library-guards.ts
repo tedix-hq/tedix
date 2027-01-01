@@ -64,7 +64,7 @@ export function rethrowNameConflict(error: unknown): never {
 export async function requireWorkspace(
 	context: BaseContext,
 	workspaceId: string,
-	options: { ownerOnly?: boolean } = {},
+	options: Parameters<typeof assertOsWorkspaceVisible>[3] = {},
 ) {
 	const organizationId = requireOrgId(context);
 	const workspace = await getOsWorkspace(queryDb(context), {

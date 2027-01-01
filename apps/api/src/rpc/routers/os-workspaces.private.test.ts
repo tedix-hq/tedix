@@ -471,6 +471,12 @@ describe("private OS workspaces", () => {
 		const listedIds = async () =>
 			(await ownerTedi().workspaces.list({})).items.map((row) => row.id);
 		expect(await listedIds()).toContain(workspace.id);
+		await expect(
+			ownerTedi().workspaces.list({ search: "team" }),
+		).resolves.toMatchObject({ items: [{ id: team.id }], truncated: false });
+		await expect(
+			gateway("kai-primary").workspaces.list({ search: "Robin (private)" }),
+		).resolves.toEqual({ items: [], truncated: false });
 		// A direct chat-only grant overrides the tedi's inherited builder access.
 		await grantOsWorkspaceAccess(env.testDb, {
 			organizationId: "org-1",
@@ -488,6 +494,42 @@ describe("private OS workspaces", () => {
 			],
 		});
 		expect(await listedIds()).not.toContain(workspace.id);
+	});
+
+	it("explains who can change access only when the tedi can open the workspace", async () => {
+		const env = await createEnv();
+		const team = await createWorkspace(env, "org");
+		const privateWorkspace = await createWorkspace(env);
+		const tedi = createRouterClient(osWorkspacesContractRouter, {
+			interceptors: [workspaceTestRequest],
+			context: () =>
+				({
+					db: env.testDb,
+					env,
+					organizationId: "org-1",
+					url: new URL(
+						"https://api.tedix.test/rpc/osWorkspaces/workspaces/update",
+					),
+					headers: new Headers({
+						"X-Service-Binding": "true",
+						"X-Tedix-Tedi-Id": "kai-primary",
+						"X-Tedix-Tedi-Scopes": "apps:read apps:write",
+					}),
+				}) as BaseContext,
+		});
+		await expect(
+			tedi.workspaces.update({ workspaceId: team.id, visibility: "private" }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message:
+				"The member who created this workspace can make it private in Workspaces.",
+		});
+		await expect(
+			tedi.workspaces.update({
+				workspaceId: privateWorkspace.id,
+				visibility: "org",
+			}),
+		).rejects.toMatchObject(notFound);
 	});
 
 	it("cannot be reached with an organization API key", async () => {

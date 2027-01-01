@@ -139,16 +139,18 @@ export async function resolveOsWorkspaceOwnerCandidate(
 }
 
 /**
- * Throw NOT_FOUND (never FORBIDDEN: existence is private too). A `build`
- * collaborator of a private workspace sees it like its owner, except for
- * `ownerOnly` actions (archive, delete, changing who owns it).
+ * Hide workspaces the caller cannot open. An owner-only action may explain
+ * the denial to a tedi that already has build access.
  */
 export async function assertOsWorkspaceVisible(
 	context: BaseContext,
 	workspace: Pick<OsWorkspaceRow, "id" | "visibility" | "ownerUserId"> &
 		Partial<OsWorkspaceRow>,
 	message = "OS workspace not found",
-	options: { ownerOnly?: boolean } = {},
+	options: {
+		ownerOnly?: boolean;
+		tediOwnerOnlyMessage?: (visibility: OsWorkspaceRow["visibility"]) => string;
+	} = {},
 ): Promise<void> {
 	if (
 		(context.authType === "tedi" || context.authType === "service-binding") &&
@@ -169,11 +171,14 @@ export async function assertOsWorkspaceVisible(
 		const ownerId = options.ownerOnly
 			? await resolveOsWorkspaceOwnerCandidate(context)
 			: null;
-		if (
-			role === "build" &&
-			(!options.ownerOnly || (ownerId && workspace.ownerUserId === ownerId))
-		)
+		if (role !== "build") throw createError(ErrorCodes.NOT_FOUND, message);
+		if (!options.ownerOnly || (ownerId && workspace.ownerUserId === ownerId))
 			return;
+		if (options.tediOwnerOnlyMessage)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				options.tediOwnerOnlyMessage(workspace.visibility),
+			);
 		throw createError(ErrorCodes.NOT_FOUND, message);
 	}
 	if (workspace.visibility !== "private") return;

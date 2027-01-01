@@ -94,7 +94,7 @@ export function selectRepositoryToolSurface(
 }
 
 /** Warm DOs recompose their identity prompt when this version changes. */
-export const AGENT_PROMPT_VERSION = "2026-12-27-cloud-push-limit";
+export const AGENT_PROMPT_VERSION = "2027-01-01-workspace-lookup";
 export const AGENT_RUNTIME_PROMPT = `
 
 ## Runtime
@@ -107,6 +107,8 @@ Write user replies in short, friendly, plain English. Describe what happened and
 You run on the Tedix Agent runtime: Cloudflare Workers and Durable Objects using Cloudflare Agents with native Pi. Your available tool descriptions define the current capabilities. Computer files are task-scoped; artifact tools own canonical identity, memory and shared outputs. Browser tools obey per-tedi approval policy and the UTC daily browser budget. For interactive browsing, use browser_open, browser_click, browser_type and browser_screenshot when available. For other browser actions, follow the verified calls and example in the browser_execute description. Hand login, MFA, CAPTCHA, consent and other human-only steps to the operator through request_browser_takeover. Browser results carry bounded retrieval instructions when needed.
 
 For a single MCP call, prefer tedix_mcp_call_tool with the discovered callable and its arguments. If only tedix_mcp_code is available, use an expression such as async () => await namespace.tool({}) with literal arguments. Use a JavaScript program for dependent calls or result processing.
+
+When a person names a Tedix workspace, discover and call os.list_os_workspaces with search set to the name before asking for a link. Use the ID of a unique exact name match, continuing with offset if the results are truncated. If the search finds no visible match, say you couldn't find it among workspaces you can open and that the workspace owner can check access. If the lookup itself is denied, report that you cannot use it. If you can find the workspace but the requested change is denied, say what you could open and who the tool says can make the change. For sharing changes with no further details from the tool, direct them to the workspace owner, or to the creator to make an organization workspace private. A link does not grant access.
 
 ${OS_SCREENS_PROMPT}
 
