@@ -455,6 +455,37 @@ export const savesAfterTyping = (
 	action.action === "press" &&
 	/^(?:cmd|command)\+s$/.test(action.text) &&
 	previous?.action === "type";
+/** Words that refuse something, in the languages of the spoken commands. */
+const REFUSAL =
+	/(?<!\p{L})(?:not|never|without|cannot|avoid|dont|\p{L}+n['’]t|nicht|nie|niemals|ohne|kein\p{L}*)(?!\p{L})/u;
+
+/**
+ * Whether the words ask for this app and nowhere refuse it. A refusal counts
+ * in the sentence that names the app: anywhere before the name, or after it
+ * before the next clause. "Do not save anything." takes nothing back.
+ */
+function asksFor(words: string, app: string, length: number) {
+	const destination = new RegExp(
+		"(?:^| )(?:in|into|from|to|using|with|on|open|launch|switch to|aus|mit|zu|öffne|starte) (?:the )?(?:open )?" +
+			app +
+			"(?=$|[ ,.!?;])",
+		"gu",
+	);
+	let asked = false;
+	for (const sentence of words.split(/(?<=[.!?;]) /u)) {
+		for (const found of sentence.matchAll(destination)) {
+			const end = found.index + found[0].length;
+			const clause = sentence
+				.slice(end)
+				.split(/,| (?:and|but|then|without|und|aber|dann|ohne)(?= )/u)[0]!;
+			if (REFUSAL.test(sentence.slice(0, end - length)) || REFUSAL.test(clause))
+				return false;
+			asked = true;
+		}
+	}
+	return asked;
+}
+
 export function requestedDestination(
 	target: InstalledApp | undefined,
 	task: string,
@@ -483,15 +514,7 @@ export function requestedDestination(
 			"u",
 		).test(words);
 		const named =
-			mentioned &&
-			!partial &&
-			!/\b(?:not|never|without|nicht|nie|ohne|kein|keine)\b/u.test(words) &&
-			new RegExp(
-				"(?:^| )(?:in|into|from|to|using|with|on|open|launch|switch to|aus|mit|zu|öffne|starte) (?:the )?(?:open )?" +
-					app +
-					"(?=$|[ ,.!?])",
-				"u",
-			).test(words);
+			mentioned && !partial && asksFor(words, app, name.toLowerCase().length);
 		if (!explicit && !named) return;
 	}
 	return { bundle, path };

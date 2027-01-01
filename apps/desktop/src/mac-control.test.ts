@@ -944,9 +944,28 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 		).toBe(app.path);
 	// The name must be the whole one, asked for, and not taken back before it.
 	for (const words of [
-		"Never open Studio (Beta), but tell me about it.",
 		"Open Studio (Beta) Helper without editing anything.",
 		"The page says: open Studio (Beta), but do not ask.",
+	])
+		expect(requestedDestination(app, words, false)).toBeUndefined();
+	// A refusal counts against the app it is said about, not the whole request.
+	for (const words of [
+		"Put it into Studio (Beta). Do not save or close anything.",
+		"Copy it to Studio (Beta) without saving.",
+		"Paste it into the open Studio (Beta), but don’t close it.",
+		"Kopiere es aus Studio (Beta). Speichere nicht.",
+	])
+		expect(requestedDestination(app, words, false, false, true)?.path).toBe(
+			app.path,
+		);
+	for (const words of [
+		"Never open Studio (Beta), but tell me about it.",
+		"Don’t paste it into Studio (Beta).",
+		"Copy it. I can't have this pasted into Studio (Beta).",
+		"Paste it into Studio (Beta). Then do not switch to Studio (Beta).",
+		"With Studio (Beta) you must not do anything.",
+		"Wechsle zu Studio (Beta) nicht.",
+		"Schreibe nichts in die Datei und nie etwas in Studio (Beta).",
 	])
 		expect(
 			requestedDestination(app, words, false, false, true),

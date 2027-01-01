@@ -2795,6 +2795,41 @@ test("two windows: both values are copied back and forth, also when a switch is 
 	expect(run.status).toContain("Both values are in the note.");
 });
 
+// A constraint in another sentence takes nothing back; a refused app stays shut.
+for (const [task, opens] of [
+	[
+		"Read the reference phrase on the Safari Dispatch slip. Put just that phrase into the empty Check.txt document already open in TextEdit. Do not save or close anything.",
+		true,
+	],
+	[
+		"Copy the reference phrase from Safari to TextEdit. Paste only the phrase into Check.txt. Do not save or close anything.",
+		true,
+	],
+	[
+		"Copy the reference phrase from Safari. Don’t paste it into TextEdit.",
+		false,
+	],
+] as const)
+	test(`two windows: a copy that ${opens ? "names its destination opens" : "refuses its destination does not open"} TextEdit: ${task}`, async () => {
+		const run = await twoWindows({
+			task,
+			plan: opens
+				? [
+						...firstValue,
+						{ app: "TextEdit", action: "done", text: "The phrase is there." },
+					]
+				: firstValue,
+			switches: ["ok"],
+		});
+		expect(run.sent).toEqual(
+			opens ? ["cmd+c", "TextEdit", "cmd+v"] : ["cmd+c"],
+		);
+		expect(run.pasted).toEqual(opens ? ["Ada"] : []);
+		expect(run.status).toContain(
+			opens ? "The phrase is there." : "I only open an app your request names.",
+		);
+	});
+
 for (const [how, back] of [
 	["by name", { action: "open_app", text: "Safari" }],
 	// A part of Safari that TextEdit does not cover.
