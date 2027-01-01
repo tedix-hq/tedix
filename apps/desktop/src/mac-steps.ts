@@ -58,6 +58,19 @@ export function plainStep(a: Action, app: string, hidden = false): string {
 	}
 }
 
+const NO_CHANGE = " (no visible change)";
+
+/**
+ * Marks the latest step after the next picture showed no change, so that it is
+ * not listed as the last one that worked. The step may still have had an effect
+ * that cannot be seen, and it stays listed.
+ */
+export function noVisibleChange(steps: string[]) {
+	const last = steps.at(-1);
+	if (last && !last.endsWith(NO_CHANGE))
+		steps[steps.length - 1] = last + NO_CHANGE;
+}
+
 /** The Mac's own name for the control that was clicked, when it gave one. */
 export function clickedWords(said: string) {
 	return /^(?:Right-c|Double-c|C)licked (?:the|a) (?:[^“.\n]|“[^”\n]*”)*/.exec(
@@ -102,11 +115,21 @@ type Wording = (english: string, german: string) => string;
 
 /** A report keeps its steps in English; they are translated as shown. */
 const stepsShown = (report: MacReport, german: boolean) =>
-	german ? report.steps.map(stepInGerman) : report.steps;
+	german
+		? report.steps.map((step) =>
+				step.endsWith(NO_CHANGE)
+					? stepInGerman(step.slice(0, -NO_CHANGE.length)) +
+						" (keine sichtbare Änderung)"
+					: stepInGerman(step),
+			)
+		: report.steps;
 
 /** The lines under the steps: how long, and the result or why it stopped. */
 function ending(report: MacReport, wording: Wording, german: boolean) {
-	const last = stepsShown(report, german).at(-1);
+	const worked = report.steps.findLastIndex(
+		(step) => !step.endsWith(NO_CHANGE),
+	);
+	const last = stepsShown(report, german)[worked];
 	const outcome = german ? inGerman(report.outcome) : report.outcome;
 	return [
 		wording("Time: ", "Dauer: ") + duration(report.seconds),

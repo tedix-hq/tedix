@@ -46,7 +46,10 @@ function model() {
 		response,
 		cancelled,
 		report,
-		send: (text: string) => controller.enqueue(new TextEncoder().encode(text)),
+		send: (part: string | Uint8Array) =>
+			controller.enqueue(
+				typeof part === "string" ? new TextEncoder().encode(part) : part,
+			),
 		end: () => controller.close(),
 	};
 }
@@ -215,6 +218,59 @@ it("gives out no part of a record that is malformed or not closed, and nothing a
 	expect(records.complete()).toBe(false);
 	records.push(' , "then" : [ ] } ');
 	expect(records.complete()).toBe(true);
+});
+
+it("reads each part of a segmented reply once, and drops follow-ups of a reply that does not add up", async () => {
+	const typed = { ...click, action: "type", text: "Grüße" };
+	const plan = JSON.stringify({ step: typed, then: [key] });
+	const event = (type: string, fields: object) =>
+		`data: ${JSON.stringify({ type, ...fields })}\n\n`;
+	const part = (sequence_number: number, from: number, to?: number) =>
+		event("response.output_text.delta", {
+			sequence_number,
+			delta: plan.slice(from, to),
+		});
+	const cut = plan.indexOf("Gr") + 2;
+	const read = async (wire: string) => {
+		const { response, send, end } = model();
+		const records = macStepRecords(response, true, incomplete);
+		// One byte at a time: lines and letters arrive in pieces.
+		for (const byte of new TextEncoder().encode(wire))
+			send(Uint8Array.of(byte));
+		end();
+		const seen: unknown[] = [];
+		let failed = false;
+		try {
+			for await (const record of records) seen.push(record.step);
+		} catch {
+			failed = true;
+		}
+		return { seen, failed };
+	};
+	// The first part arrives again, also after the part that followed it.
+	const repeated = part(3, 0, cut) + part(3, 0, cut) + part(4, cut);
+	expect(
+		await read(
+			repeated +
+				part(3, 0, cut) +
+				event("response.output_text.done", { text: plan }) +
+				completed,
+		),
+	).toEqual({ seen: [typed, key], failed: false });
+	// The whole text is not what the parts added up to.
+	expect(
+		(
+			await read(
+				repeated +
+					event("response.output_text.done", { text: plan + " " }) +
+					completed,
+			)
+		).failed,
+	).toBe(true);
+	// Nothing after an error counts.
+	expect(
+		await read(part(1, 0, cut) + event("error", {}) + part(2, cut) + completed),
+	).toEqual({ seen: [], failed: true });
 });
 
 it("ends the model call when the records are no longer read, and leaves its hold for the provider's log", async () => {

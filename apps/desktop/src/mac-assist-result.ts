@@ -63,6 +63,13 @@ export function sessionEndReason(result: unknown) {
 	if (/^(Sharing stopped|Stopped ·)/.test(result)) return "stopped";
 	if (/^(Cancelled|Task cancelled|The request was interrupted)/.test(result))
 		return "task cancelled";
+	// Input may have gone out, even where the window changed too.
+	if (
+		/^Could not (confirm the action\.|verify the edit\.)|Check whether the action went through/.test(
+			result,
+		)
+	)
+		return "action unconfirmed";
 	if (
 		/^(Target changed|The foreground app changed|The window changed)/.test(
 			result,
@@ -73,8 +80,6 @@ export function sessionEndReason(result: unknown) {
 	if (result.startsWith("blocked:")) return "task blocked";
 	if (result === noOrganizationOpen) return "no organization open";
 	if (result.startsWith("Sign in")) return "sign-in required";
-	if (result.startsWith("Could not confirm the action."))
-		return "action unconfirmed";
 	if (/Screen Recording|Accessibility|Privacy & Security/.test(result))
 		return "permission or access issue";
 	if (result.startsWith("Screen analysis is busy")) return "model busy";

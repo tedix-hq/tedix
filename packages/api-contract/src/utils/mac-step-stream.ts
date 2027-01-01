@@ -76,7 +76,8 @@ export function closedRecords(framed: boolean) {
  * The records of a plan that the model streams, each given out once it is
  * closed and has the shape of an action. Ends normally only after the model
  * finished a whole plan; anything else throws `incomplete` after the records
- * that were already whole. `incomplete` is told when reading stopped early on
+ * that were already whole. A part of the text that arrives again is read once,
+ * and a whole text that differs from its parts throws too. `incomplete` is told when reading stopped early on
  * endless blanks: the usage of that call never arrives.
  *
  * Reading starts here, inside the request, so that the usage report at the end
@@ -106,6 +107,8 @@ export function macStepRecords(
 		let completed = false;
 		let valid = true;
 		let followUps = 0;
+		let sequence = -1;
+		let text = "";
 		events: for (;;) {
 			const { done, value } = await reader.read();
 			if (done) break;
@@ -115,7 +118,12 @@ export function macStepRecords(
 			for (const line of lines) {
 				const data = /^data:\s*(.*)$/.exec(line.trim())?.[1];
 				if (!data || data === "[DONE]") continue;
-				let event: { type?: unknown; delta?: unknown };
+				let event: {
+					type?: unknown;
+					delta?: unknown;
+					text?: unknown;
+					sequence_number?: unknown;
+				};
 				try {
 					event = JSON.parse(data);
 				} catch {
@@ -128,15 +136,29 @@ export function macStepRecords(
 				}
 				if (
 					event?.type === "response.incomplete" ||
-					event?.type === "response.failed"
+					event?.type === "response.failed" ||
+					event?.type === "error"
 				)
 					break events;
+				// A part was lost or repeated: the follow-ups are not to be trusted.
+				if (
+					event?.type === "response.output_text.done" &&
+					typeof event.text === "string" &&
+					event.text !== text
+				)
+					valid = false;
 				if (
 					!valid ||
 					event?.type !== "response.output_text.delta" ||
 					typeof event.delta !== "string"
 				)
 					continue;
+				// Read twice, a part could type its words twice.
+				if (typeof event.sequence_number === "number") {
+					if (event.sequence_number <= sequence) continue;
+					sequence = event.sequence_number;
+				}
+				text += event.delta;
 				for (const { type, json } of records.push(event.delta)) {
 					let step: unknown;
 					try {
