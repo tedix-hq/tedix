@@ -287,6 +287,7 @@ function OutputDetailActions({
 			outputId: output.id,
 			title: output.title,
 			workspaceId: output.workspaceId,
+			kind: output.kind,
 			canUploadVersion:
 				canArchive &&
 				resources.data?.items.some(

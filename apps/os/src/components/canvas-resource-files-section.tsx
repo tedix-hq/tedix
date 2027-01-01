@@ -97,6 +97,7 @@ export function CanvasResourceFilesSection({
 				outputId={outputId}
 				title={item.output.title}
 				kindLabel={germanCopy("File", "Datei")}
+				kind={item.output.kind}
 				canStartPresentation={
 					canAuthorWorkspace &&
 					item.output.kind === "document" &&

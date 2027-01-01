@@ -95,7 +95,7 @@ export function CanvasDocPanel({
 	/** Opens the Share dialog on this app or file. */
 	onShare?: () => void;
 	/** The file this app is open to edit. */
-	file?: Pick<OutputFile, "outputId" | "title">;
+	file?: Pick<OutputFile, "outputId" | "title" | "kind">;
 	onShowResources: () => void;
 	onWidgetFollowUp?: (message: string) => void;
 }) {

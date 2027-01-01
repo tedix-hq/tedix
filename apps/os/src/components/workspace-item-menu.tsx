@@ -42,7 +42,10 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
 import { toast } from "@/components/kumo/toast";
-import { useOutputFileActions } from "@/components/output-file-actions";
+import {
+	type OutputFile,
+	useOutputFileActions,
+} from "@/components/output-file-actions";
 import { patchWorkspaceOutputs } from "@/components/output-folder-dialog";
 import {
 	MAX_WORKSPACE_ITEM_NAME,
@@ -66,6 +69,7 @@ export {
 export type WorkspaceItemMenuProps = {
 	workspaceId: string;
 	item: WorkspaceMenuItem;
+	outputKind?: OutputFile["kind"];
 	canRename?: boolean;
 	canUploadVersion?: boolean;
 	canStartPresentation?: boolean;
@@ -278,6 +282,7 @@ function ItemMenu({
 	kind,
 	workspaceId,
 	item,
+	outputKind,
 	canRename = true,
 	canUploadVersion,
 	canStartPresentation,
@@ -297,6 +302,7 @@ function ItemMenu({
 			outputId: item.outputId ?? "",
 			title: item.title,
 			workspaceId,
+			kind: outputKind,
 			canUploadVersion,
 			canStartPresentation,
 		},

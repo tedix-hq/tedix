@@ -3,7 +3,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -34,6 +34,10 @@ import { isConflictError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 import { germanCopy } from "@/shared/os-copy-de";
+
+const OutputDocumentComparison = lazy(
+	() => import("@/components/output-document-comparison"),
+);
 
 interface VersionRow {
 	revision: number;
@@ -126,14 +130,19 @@ async function restoreVersion(
 export function OutputVersionHistoryDialog({
 	outputId,
 	title,
+	canCompare = false,
+	startComparing = false,
 	onClose,
 }: {
 	outputId: string;
 	title: string;
+	canCompare?: boolean;
+	startComparing?: boolean;
 	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
 	const [open, setOpen] = useState(true);
+	const [comparing, setComparing] = useState(startComparing);
 	const [viewing, setViewing] = useState<number | null>(null);
 	const [namedOnly, setNamedOnly] = useState(false);
 	// Keep the previewed revision fixed while confirming, even if queries refresh.
@@ -223,19 +232,33 @@ export function OutputVersionHistoryDialog({
 			onOpenChange={(next) => !next && setOpen(false)}
 			onOpenChangeComplete={(next) => !next && onClose()}
 		>
-			<DialogContent size={viewing === null ? "base" : "xl"}>
+			<DialogContent size={viewing !== null || comparing ? "xl" : "base"}>
 				<DialogHeader>
 					<DialogTitle className="wrap-anywhere">
-						{viewing === null
-							? "Version history"
-							: (viewed?.versionName ?? `Version ${viewing}`)}
+						{comparing
+							? "Compare documents"
+							: viewing === null
+								? "Version history"
+								: (viewed?.versionName ?? `Version ${viewing}`)}
 					</DialogTitle>
 					<DialogDescription className="wrap-anywhere">
-						{title}
-						{viewed?.versionName && ` · Version ${viewing}`}
+						{comparing
+							? "Choose an original and a returned copy, or two saved versions. Both sources stay unchanged."
+							: title}
+						{!comparing && viewed?.versionName && ` · Version ${viewing}`}
 					</DialogDescription>
 				</DialogHeader>
-				{viewing === null && canNameVersions !== undefined && (
+				{!comparing && canCompare && viewing === null && (
+					<Button
+						variant="outline"
+						size="sm"
+						className="justify-self-start"
+						onClick={() => setComparing(true)}
+					>
+						Compare documents
+					</Button>
+				)}
+				{!comparing && viewing === null && canNameVersions !== undefined && (
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant="outline"
@@ -263,7 +286,15 @@ export function OutputVersionHistoryDialog({
 						name={viewed.versionName}
 					/>
 				)}
-				{viewing !== null ? (
+				{comparing ? (
+					<Suspense fallback={<ListSkeleton rows={2} rowClassName="h-12" />}>
+						<OutputDocumentComparison
+							outputId={outputId}
+							title={title}
+							onBack={() => setComparing(false)}
+						/>
+					</Suspense>
+				) : viewing !== null ? (
 					<VersionView
 						outputId={outputId}
 						revision={viewing}

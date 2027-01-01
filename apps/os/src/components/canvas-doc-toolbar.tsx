@@ -68,7 +68,7 @@ export function CanvasDocStatusActions({
 	focusMode: boolean;
 	onFocusModeChange: (focused: boolean) => void;
 	onShare?: () => void;
-	file?: Pick<OutputFile, "outputId" | "title">;
+	file?: Pick<OutputFile, "outputId" | "title" | "kind">;
 }) {
 	const {
 		status,
@@ -163,6 +163,7 @@ export function CanvasDocStatusActions({
 							key={file.outputId}
 							outputId={file.outputId}
 							title={file.title}
+							canCompare={file.kind === "document"}
 							onClose={() => setVersionsOpen(false)}
 						/>
 					) : (

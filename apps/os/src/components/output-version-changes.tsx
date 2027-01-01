@@ -1,10 +1,14 @@
 import { Fragment, useMemo, useState } from "react";
-import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content";
+import type {
+	DocumentContent,
+	SheetContent,
+} from "@tedix/api-contract/schemas/os-output-content";
 import { sheetChanges } from "@tedix/api-contract/utils/sheet-changes";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { SheetChangeList } from "@/components/sheet-change-list";
 import {
+	compareDocuments,
 	describeVersionChanges,
 	type DocumentVersionChange,
 } from "@/lib/version-changes";
@@ -44,7 +48,15 @@ function UnchangedBlocks({
 	);
 }
 
-function VersionChangeText({ part }: { part: DocumentVersionChange }) {
+function VersionChangeText({
+	part,
+	removed = "Removed by restoring",
+	added = "Added by restoring",
+}: {
+	part: DocumentVersionChange;
+	removed?: string;
+	added?: string;
+}) {
 	const { inline } = part;
 	if (inline) {
 		const [current = ""] = part.current;
@@ -55,25 +67,25 @@ function VersionChangeText({ part }: { part: DocumentVersionChange }) {
 				{inline.original.map(({ from, to }, index) => {
 					const unchanged = current.slice(cursor, from);
 					cursor = to;
-					const added = inline.modified[index]!;
+					const replacement = inline.modified[index]!;
 					return (
 						<Fragment key={index}>
 							{unchanged}
 							{from < to && (
 								<>
-									<span className="sr-only">Removed by restoring: </span>
+									<span className="sr-only">{removed}: </span>
 									<del className="bg-kumo-danger-tint">
 										{current.slice(from, to)}
 									</del>
 								</>
 							)}
-							{added.from < added.to && (
+							{replacement.from < replacement.to && (
 								<>
-									<span className="sr-only">Added by restoring: </span>
+									<span className="sr-only">{added}: </span>
 									<ins
 										className={`bg-kumo-success-tint ${from < to ? "ml-1" : ""}`}
 									>
-										{earlier.slice(added.from, added.to)}
+										{earlier.slice(replacement.from, replacement.to)}
 									</ins>
 								</>
 							)}
@@ -94,17 +106,79 @@ function VersionChangeText({ part }: { part: DocumentVersionChange }) {
 		<div className="grid gap-1 whitespace-pre-wrap wrap-anywhere">
 			{part.current.map((text, index) => (
 				<p key={index} className="rounded bg-kumo-danger-tint px-2 py-1">
-					<span className="font-medium">− Removed by restoring: </span>
+					<span className="font-medium">− {removed}: </span>
 					<del>{text}</del>
 				</p>
 			))}
 			{part.earlier.map((text, index) => (
 				<p key={index} className="rounded bg-kumo-success-tint px-2 py-1">
-					<span className="font-medium">+ Added by restoring: </span>
+					<span className="font-medium">+ {added}: </span>
 					<ins>{text}</ins>
 				</p>
 			))}
 		</div>
+	);
+}
+
+export function DocumentComparison({
+	original,
+	returned,
+}: {
+	original: DocumentContent;
+	returned: DocumentContent;
+}) {
+	const changes = useMemo(
+		() => compareDocuments(original, returned),
+		[original, returned],
+	);
+	if (changes.kind !== "document")
+		return (
+			<Text as="p" role="body" tone="secondary">
+				{changes.kind === "summary"
+					? changes.sentences.join(" ")
+					: "No differences found."}
+			</Text>
+		);
+	const entries = changes.parts.flatMap<{
+		label: string;
+		part: DocumentVersionChange;
+	}>((part) =>
+		part.cells
+			? part.cells.map((cell) => ({
+					label: `Table ${cell.table}, row ${cell.row}, column ${cell.column}`,
+					part: {
+						...part,
+						current: [cell.before || "(Empty)"],
+						earlier: [cell.after || "(Empty)"],
+						inline: null,
+					},
+				}))
+			: [{ label: "Document text", part }],
+	);
+	return (
+		<section aria-label="Document comparison" className="grid min-w-0 gap-2">
+			<Text as="h3" role="section" weight="semibold">
+				{entries.length} {entries.length === 1 ? "change" : "changes"}
+			</Text>
+			<Text as="p" role="label" tone="secondary">
+				Struck-through text is from the original. Underlined text is from the
+				returned copy.
+			</Text>
+			<ol className="divide-y divide-kumo-hairline">
+				{entries.map(({ label, part }, index) => (
+					<li key={index} className="grid min-w-0 gap-1 py-2 type-tedix-body">
+						<Text as="p" role="label" weight="semibold">
+							{index + 1}. {label}
+						</Text>
+						<VersionChangeText
+							part={part}
+							removed="Original"
+							added="Returned"
+						/>
+					</li>
+				))}
+			</ol>
+		</section>
 	);
 }
 

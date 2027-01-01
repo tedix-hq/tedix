@@ -17,7 +17,10 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Input } from "@/components/kumo/input";
-import { useOutputFileActions } from "@/components/output-file-actions";
+import {
+	type OutputFile,
+	useOutputFileActions,
+} from "@/components/output-file-actions";
 import {
 	MAX_WORKSPACE_ITEM_NAME,
 	useWorkspaceItemActions,
@@ -35,6 +38,7 @@ export function WorkspaceFileCardMenu({
 	outputId,
 	title,
 	kindLabel,
+	kind,
 	canUploadVersion,
 	canStartPresentation,
 	onOpen,
@@ -44,6 +48,7 @@ export function WorkspaceFileCardMenu({
 	outputId: string;
 	title: string;
 	kindLabel: string;
+	kind: OutputFile["kind"];
 	canUploadVersion?: boolean;
 	canStartPresentation?: boolean;
 	onOpen: () => void;
@@ -56,7 +61,14 @@ export function WorkspaceFileCardMenu({
 		outputId,
 	});
 	const file = useOutputFileActions(
-		{ outputId, title, workspaceId, canUploadVersion, canStartPresentation },
+		{
+			outputId,
+			title,
+			workspaceId,
+			kind,
+			canUploadVersion,
+			canStartPresentation,
+		},
 		{ onMoved: onGone },
 	);
 	const [draft, setDraft] = useState<string | null>(null);

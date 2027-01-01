@@ -6,6 +6,7 @@ import {
 	ClockCounterClockwise,
 	Copy,
 	DotsThree,
+	GitDiff,
 	Presentation,
 	UploadSimple,
 } from "@phosphor-icons/react";
@@ -36,6 +37,7 @@ export interface OutputFile {
 	title: string;
 	/** The workspace the file is in; null for a file outside any workspace. */
 	workspaceId: string | null;
+	kind?: OsOutput["kind"];
 	canUploadVersion?: boolean;
 	canStartPresentation?: boolean;
 }
@@ -44,6 +46,7 @@ export interface OutputFileActionEntry {
 	key:
 		| "presentation"
 		| "history"
+		| "compare"
 		| "upload-version"
 		| "duplicate"
 		| "move"
@@ -128,7 +131,9 @@ export function useOutputFileActions(
 				description: fileActionRefusal(error, "upload a new version"),
 			}),
 	});
-	const [open, setOpen] = useState<"history" | "move" | "news" | null>(null);
+	const [open, setOpen] = useState<
+		"history" | "compare" | "move" | "news" | null
+	>(null);
 	const duplicate = useDuplicateOutput(events.onDuplicated);
 	const presentation = file.canStartPresentation
 		? presentationFromDocumentAction(file)
@@ -152,6 +157,16 @@ export function useOutputFileActions(
 				icon: <ClockCounterClockwise size={14} />,
 				onSelect: () => setOpen("history"),
 			},
+			...(file.kind === "document"
+				? [
+						{
+							key: "compare" as const,
+							label: germanCopy("Compare documents", "Dokumente vergleichen"),
+							icon: <GitDiff size={14} />,
+							onSelect: () => setOpen("compare"),
+						},
+					]
+				: []),
 			...(file.canUploadVersion && file.workspaceId
 				? [
 						{
@@ -212,10 +227,12 @@ export function useOutputFileActions(
 						onOpenChange={(visible) => setOpen(visible ? "news" : null)}
 					/>
 				) : null}
-				{open === "history" && (
+				{(open === "history" || open === "compare") && (
 					<OutputVersionHistoryDialog
 						outputId={file.outputId}
 						title={file.title}
+						canCompare={file.kind === "document"}
+						startComparing={open === "compare"}
 						onClose={() => setOpen(null)}
 					/>
 				)}

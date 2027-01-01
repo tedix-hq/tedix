@@ -542,6 +542,9 @@ export function CanvasStagePane({
 						gadgetTabs.map((doc) => {
 							const active = showSelectedGadget && doc.id === selectedDoc?.id;
 							const outputId = editedOutputIds.get(doc.id);
+							const output = outputs.data?.items.find(
+								({ id }) => id === outputId,
+							);
 							return (
 								<CanvasGadgetTab
 									key={`${workspaceId}:${doc.id}`}
@@ -578,10 +581,8 @@ export function CanvasStagePane({
 										outputId
 											? {
 													outputId,
-													title:
-														outputs.data?.items.find(
-															({ id }) => id === outputId,
-														)?.title ?? "This file",
+													title: output?.title ?? "This file",
+													kind: output?.kind,
 												}
 											: undefined
 									}

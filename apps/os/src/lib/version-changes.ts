@@ -26,7 +26,16 @@ export type DocumentVersionChange = {
 	current: string[];
 	earlier: string[];
 	inline: ReturnType<typeof diffWords>;
+	cells?: TableCellChange[];
 	patch: OsOutputContentPatch;
+};
+
+type TableCellChange = {
+	table: number;
+	row: number;
+	column: number;
+	before: string;
+	after: string;
 };
 
 export type VersionChanges =
@@ -86,7 +95,11 @@ function nodeLabel(node: OsRichTextNode): string {
 	return (block && blockLine(block)) || `[${node.type}]`;
 }
 
-function tableCellChanges(current: OsRichTextNode, earlier: OsRichTextNode) {
+function tableCellChanges(
+	current: OsRichTextNode,
+	earlier: OsRichTextNode,
+	table: number,
+) {
 	const [before, after] = [current, earlier].map(
 		(node) => blocksFromRichText({ type: "doc", content: [node] })[0],
 	);
@@ -101,11 +114,48 @@ function tableCellChanges(current: OsRichTextNode, earlier: OsRichTextNode) {
 	}
 	const original: CharSpan[] = [];
 	const modified: CharSpan[] = [];
+	const cells: TableCellChange[] = [];
+	let hasOtherTableChanges =
+		visibleKey({ ...current, content: [] }) !==
+		visibleKey({ ...earlier, content: [] });
 	let currentOffset = 0;
 	let earlierOffset = 0;
 	for (const [rowIndex, row] of currentRows.entries()) {
-		for (const [column, cell] of row.entries()) {
-			const earlierCell = earlierRows[rowIndex]![column]!;
+		const beforeRow = current.content?.[rowIndex];
+		const afterRow = earlier.content?.[rowIndex];
+		if (
+			beforeRow &&
+			afterRow &&
+			visibleKey({ ...beforeRow, content: [] }) !==
+				visibleKey({ ...afterRow, content: [] })
+		)
+			hasOtherTableChanges = true;
+		let column = 1;
+		for (const [index, cell] of row.entries()) {
+			const earlierCell = earlierRows[rowIndex]![index]!;
+			const beforeNode = beforeRow?.content?.[index];
+			const afterNode = afterRow?.content?.[index];
+			const span = Number(beforeNode?.attrs?.colspan ?? 1);
+			if (
+				span !== Number(afterNode?.attrs?.colspan ?? 1) ||
+				Number(beforeNode?.attrs?.rowspan ?? 1) !==
+					Number(afterNode?.attrs?.rowspan ?? 1)
+			)
+				hasOtherTableChanges = true;
+			if (
+				cell !== earlierCell ||
+				(beforeNode &&
+					afterNode &&
+					visibleKey(beforeNode) !== visibleKey(afterNode))
+			) {
+				cells.push({
+					table,
+					row: rowIndex + 1,
+					column,
+					before: cell,
+					after: earlierCell,
+				});
+			}
 			if (cell !== earlierCell) {
 				original.push({ from: currentOffset, to: currentOffset + cell.length });
 				modified.push({
@@ -114,12 +164,16 @@ function tableCellChanges(current: OsRichTextNode, earlier: OsRichTextNode) {
 				});
 			}
 			const separatorLength =
-				column === row.length - 1 ? 1 : tableCellSeparator.length;
+				index === row.length - 1 ? 1 : tableCellSeparator.length;
 			currentOffset += cell.length + separatorLength;
 			earlierOffset += earlierCell.length + separatorLength;
+			column += span;
 		}
 	}
-	return original.length ? { original, modified } : null;
+	return {
+		inline: original.length ? { original, modified } : null,
+		cells: !hasOtherTableChanges && cells.length ? cells : undefined,
+	};
 }
 
 /**
@@ -188,6 +242,7 @@ function comparableDocumentBlocks(content: DocumentContent): OsRichTextNode[] {
 function documentChanges(
 	current: DocumentContent,
 	earlier: DocumentContent,
+	comparison = false,
 ): VersionChanges {
 	const now = comparableDocumentBlocks(current);
 	const then = comparableDocumentBlocks(earlier);
@@ -200,6 +255,10 @@ function documentChanges(
 
 	const parts: DocumentVersionChange[] = [];
 	const context: string[][] = [];
+	let tableCount = 0;
+	const tableNumbers = now.map((node) =>
+		node.type === "table" ? ++tableCount : 0,
+	);
 	let cursor = 0;
 	const addPart = ({ fromA, toA, fromB, toB }: DiffRange) => {
 		if (fromA === toA && fromB === toB) return;
@@ -210,25 +269,31 @@ function documentChanges(
 		const currentLabels = before.map(nodeLabel);
 		const earlierLabels = after.map(nodeLabel);
 		let inline: DocumentVersionChange["inline"] = null;
-		if (
-			before.length === 1 &&
-			after.length === 1 &&
-			currentLabels[0] !== earlierLabels[0]
-		) {
+		let cells: TableCellChange[] | undefined;
+		if (before.length === 1 && after.length === 1) {
 			const [currentBlock] = before;
 			const [earlierBlock] = after;
 			if (
 				currentBlock?.type === "paragraph" &&
-				earlierBlock?.type === "paragraph"
+				earlierBlock?.type === "paragraph" &&
+				currentLabels[0] !== earlierLabels[0]
 			)
 				inline = diffWords(currentLabels[0]!, earlierLabels[0]!);
-			if (currentBlock?.type === "table" && earlierBlock?.type === "table")
-				inline = tableCellChanges(currentBlock, earlierBlock);
+			if (currentBlock?.type === "table" && earlierBlock?.type === "table") {
+				const table = tableCellChanges(
+					currentBlock,
+					earlierBlock,
+					tableNumbers[fromA]!,
+				);
+				inline = table?.inline ?? null;
+				cells = table?.cells;
+			}
 		}
 		parts.push({
 			current: currentLabels,
 			earlier: earlierLabels,
 			inline,
+			...(cells && { cells }),
 			patch: {
 				kind: "document",
 				ops: [
@@ -250,6 +315,13 @@ function documentChanges(
 	for (const { fromA, toA, fromB, toB } of ranges) {
 		const before = now.slice(fromA, toA);
 		const after = then.slice(fromB, toB);
+		if (comparison && (!before.length || !after.length)) {
+			for (let a = fromA; a < toA; a++)
+				addPart({ fromA: a, toA: a + 1, fromB, toB: fromB });
+			for (let b = fromB; b < toB; b++)
+				addPart({ fromA, toA: fromA, fromB: b, toB: b + 1 });
+			continue;
+		}
 		// Adjacent replacements have no unchanged block between them to anchor
 		// a split. Pair by position only when the block types also line up.
 		if (
@@ -288,6 +360,14 @@ function documentChanges(
 	)
 		return { kind: "summary", sentences: ["The document appearance differs."] };
 	return { kind: "none" };
+}
+
+/** Read-only comparison in original-to-returned order. */
+export function compareDocuments(
+	original: DocumentContent,
+	returned: DocumentContent,
+) {
+	return documentChanges(original, returned, true);
 }
 
 const plural = (count: number, one: string, many: string) =>
