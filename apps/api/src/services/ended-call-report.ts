@@ -114,6 +114,15 @@ export async function reportEndedCall(input: {
 					input.routedModel,
 				)
 			: null;
+	const usage = {
+		inputTokens: request.inputTokens,
+		outputTokens: request.outputTokens,
+		cacheReadTokens: Math.min(
+			request.cachedInputTokens ?? 0,
+			request.inputTokens,
+		),
+		cacheWriteTokens: request.cacheWriteTokens ?? 0,
+	};
 	const price = await priceProviderUsage(
 		input.env,
 		{
@@ -122,15 +131,7 @@ export async function reportEndedCall(input: {
 			deploymentScope: routed?.deploymentScope ?? execution.deploymentScope,
 			occurredAt: new Date().toISOString(),
 		},
-		{
-			inputTokens: request.inputTokens,
-			outputTokens: request.outputTokens,
-			cacheReadTokens: Math.min(
-				request.cachedInputTokens ?? 0,
-				request.inputTokens,
-			),
-			cacheWriteTokens: request.cacheWriteTokens ?? 0,
-		},
+		usage,
 	);
 	if (price.costUsd === null) return { reported: false };
 	return (await walletRpc(input.env).wallet(
@@ -139,6 +140,7 @@ export async function reportEndedCall(input: {
 		{
 			holdId: execution.billingReservationId,
 			providerCostMicros: Math.round(price.costUsd * 1_000_000),
+			usage,
 		},
 	)) as WalletReportHoldResult;
 }

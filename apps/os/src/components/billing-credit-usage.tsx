@@ -1,5 +1,4 @@
 import { creditPeriodLabel, formatResetDate } from "@/lib/credit-period";
-import { absoluteTime, formatDateTime, relativeTime } from "@/lib/time";
 import {
 	CREDIT_VALUE_EUR_MICROS,
 	monthlyAllowanceCredits,
@@ -273,13 +272,9 @@ const BILLING_STATUS = {
 export function BillingCreditUsage({
 	overview,
 	onAddCredits,
-	onRefreshEstimates,
-	refreshingEstimates = false,
 }: {
 	overview: BillingOverview;
 	onAddCredits?: AddCredits;
-	onRefreshEstimates?: () => void;
-	refreshingEstimates?: boolean;
 }) {
 	const { account, credits } = overview;
 	const periodEnd =
@@ -442,18 +437,12 @@ export function BillingCreditUsage({
 					<>
 						{" "}
 						This includes an estimate of{" "}
-						{formatCredits(credits.estimatedAiCredits)} for recent AI calls.
-						Your balance may change when the provider confirms the cost.
+						{formatCredits(credits.estimatedAiCredits)} for recent AI calls, and
+						“Available to use now” already leaves it out. Your balance may
+						change when the provider confirms the cost.
 					</>
 				)}
 			</p>
-			{onRefreshEstimates && credits.pendingAiEstimates !== undefined && (
-				<PendingAiEstimates
-					credits={credits}
-					onRefresh={onRefreshEstimates}
-					refreshing={refreshingEstimates}
-				/>
-			)}
 			{account.status === "trial" && account.billingMode === "trial" && (
 				<div className="space-y-1 type-tedix-body">
 					{Date.parse(periodEnd) > Date.now() && (
@@ -489,85 +478,5 @@ export function BillingCreditUsage({
 			<PlanEndedAlert overview={overview} onAddCredits={onAddCredits} />
 			<CreditNoticeAlert overview={overview} onAddCredits={onAddCredits} />
 		</BillingCard>
-	);
-}
-
-function PendingAiEstimates({
-	credits,
-	onRefresh,
-	refreshing,
-}: {
-	credits: BillingOverview["credits"];
-	onRefresh: () => void;
-	refreshing: boolean;
-}) {
-	const pending = credits.pendingAiEstimates;
-	return (
-		<section
-			className="grid gap-2 border-t border-kumo-line pt-3"
-			aria-label="Pending AI estimates"
-		>
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h3 className="type-tedix-label">Pending AI estimates</h3>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={onRefresh}
-					disabled={refreshing}
-				>
-					{refreshing ? "Checking estimates…" : "Refresh estimates"}
-				</Button>
-			</div>
-			<p className="type-tedix-caption text-kumo-subtle">
-				Overview counts credits for the billing period, including estimates from
-				finished calls while their final cost is being confirmed. Details shows
-				recorded usage for the date range you select. An unpriced entry in
-				Details doesn’t tell you whether credits are pending.
-			</p>
-			<div aria-live="polite" className="grid gap-2 type-tedix-body">
-				{!pending ? (
-					<p>
-						Pending estimate details are unavailable. Refresh to check again.
-					</p>
-				) : pending.items.length === 0 ? (
-					<p>No pending AI estimates for this billing period.</p>
-				) : (
-					<>
-						<ul className="grid gap-1">
-							{pending.items.map(
-								({ credits, reportedAt, workItemId }, index) => (
-									<li key={index}>
-										{formatCredits(credits)} estimated · Reported{" "}
-										<time
-											dateTime={reportedAt}
-											title={absoluteTime(reportedAt)}
-										>
-											{relativeTime(reportedAt)}
-										</time>
-										{" · "}
-										{workItemId ? (
-											<Link
-												variant="prose"
-												href={`/work/items/${encodeURIComponent(workItemId)}`}
-											>
-												Work {workItemId.slice(0, 8)}
-											</Link>
-										) : (
-											"No verified Work reference"
-										)}
-									</li>
-								),
-							)}
-						</ul>
-						{pending.hasMore && (
-							<p>
-								Showing the oldest estimates. Credits used includes the full
-								estimate.
-							</p>
-						)}
-					</>
-				)}
-			</div>
-		</section>
 	);
 }

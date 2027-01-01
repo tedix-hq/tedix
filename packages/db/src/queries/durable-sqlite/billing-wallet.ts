@@ -6,6 +6,7 @@
 import {
 	and,
 	asc,
+	desc,
 	eq,
 	gt,
 	isNotNull,
@@ -14,9 +15,14 @@ import {
 	notExists,
 	notInArray,
 	or,
+	type SQL,
 	sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
+import type {
+	WalletCreditRuns,
+	WalletCreditRunsInput,
+} from "@tedix/api-contract/schemas/billing-wallet";
 import type { WalletStoreDb } from "../../wallet-store/store";
 import {
 	walletBudgetAlerts,
@@ -155,34 +161,119 @@ export function pendingWalletCredits(
 	);
 }
 
-/** Oldest positive estimates in the same wallet set counted by Overview. */
-export function listWalletAiEstimates(
+const runId = sql<
+	string | null
+>`json_extract(${walletEvents.holdContext}, '$.runId')`;
+const callSource = sql<
+	string | null
+>`json_extract(${walletEvents.holdContext}, '$.metadata.source')`;
+
+/**
+ * The runs of positive model-call events that match, newest first by `newest`.
+ * SQLite takes the plain columns of a max() query from the row that holds the
+ * maximum, so they describe each run's newest call.
+ */
+function walletRuns<T extends Record<string, SQL.Aliased>>(
 	db: WalletStoreDb,
-	p: { periodStart: string; usageResetThroughMs?: number },
-	limit: number,
+	p: {
+		matching: SQL | undefined;
+		newest: typeof walletEvents.reportedAt | typeof walletEvents.settledAt;
+		userId: string | null;
+		amounts: T;
+		limit: number;
+	},
 ) {
-	return db
+	const newestAt = sql<number>`max(${p.newest})`.mapWith(Number);
+	const rows = db
 		.select({
+			runId: runId.as("run_id"),
+			source: callSource.as("call_source"),
+			tediId: walletEvents.tediId,
+			userId: walletEvents.userId,
+			calls: sql<number>`count(*)`.mapWith(Number).as("calls"),
 			holdId: walletEvents.eventId,
 			idempotencyKey: walletEvents.idempotencyKey,
-			credits: walletEvents.credits,
-			reportedAt: sql<number>`${walletEvents.reportedAt}`.mapWith(Number),
+			ranAt: walletEvents.at,
+			newestAt: newestAt.as("newest_at"),
+			...p.amounts,
 		})
 		.from(walletEvents)
 		.where(
 			and(
-				awaitingSettlement,
-				eq(walletEvents.periodStart, p.periodStart),
+				p.matching,
 				eq(walletEvents.kind, "ai"),
 				gt(walletEvents.credits, 0),
-				p.usageResetThroughMs === undefined
-					? undefined
-					: gt(walletEvents.at, p.usageResetThroughMs),
+				p.userId === null ? undefined : eq(walletEvents.userId, p.userId),
 			),
 		)
-		.orderBy(asc(walletEvents.reportedAt), asc(walletEvents.eventId))
-		.limit(limit)
+		.groupBy(
+			sql`coalesce(${runId}, ${callSource} || strftime(' %Y-%m-%dT%H', ${walletEvents.at} / 1000, 'unixepoch'), ${walletEvents.eventId})`,
+			walletEvents.tediId,
+			walletEvents.userId,
+		)
+		.orderBy(desc(newestAt), asc(walletEvents.eventId))
+		.limit(p.limit + 1)
 		.all();
+	return { rows: rows.slice(0, p.limit), hasMore: rows.length > p.limit };
+}
+
+/** Runs whose estimates Overview counts as used, and runs charged lately. */
+export function listWalletCreditRuns(
+	db: WalletStoreDb,
+	p: WalletCreditRunsInput & { chargedSinceMs: number; limit: number },
+): WalletCreditRuns {
+	const { userId, limit } = p;
+	const pending = walletRuns(db, {
+		matching: and(
+			awaitingSettlement,
+			eq(walletEvents.periodStart, p.periodStart),
+			p.usageResetThroughMs === undefined
+				? undefined
+				: gt(walletEvents.at, p.usageResetThroughMs),
+		),
+		newest: walletEvents.reportedAt,
+		userId,
+		amounts: {
+			estimatedCredits: sql<number>`sum(${walletEvents.credits})`
+				.mapWith(Number)
+				.as("run_estimated"),
+		},
+		limit,
+	});
+	const charged = walletRuns(db, {
+		matching: gt(walletEvents.settledAt, p.chargedSinceMs),
+		newest: walletEvents.settledAt,
+		userId,
+		amounts: {
+			// A call without an estimate leaves the run's estimate unknown.
+			estimatedCredits: sql<
+				number | null
+			>`case when count(${walletEvents.estimatedCredits}) = count(*) then sum(${walletEvents.estimatedCredits}) end`.as(
+				"run_estimated",
+			),
+			chargedCredits: sql<number>`sum(${walletEvents.credits})`
+				.mapWith(Number)
+				.as("run_charged"),
+		},
+		limit,
+	});
+	return {
+		pending: {
+			items: pending.rows.map(({ newestAt, ...run }) => ({
+				...run,
+				reportedAt: newestAt,
+			})),
+			hasMore: pending.hasMore,
+		},
+		charged: {
+			items: charged.rows.map(({ newestAt, ...run }) => ({
+				...run,
+				chargedAt: newestAt,
+			})),
+			hasMore: charged.hasMore,
+			since: p.chargedSinceMs,
+		},
+	};
 }
 
 /** A credit usage reset clears actor spend while keeping the run and its price. */

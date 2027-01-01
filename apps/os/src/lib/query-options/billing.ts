@@ -80,6 +80,10 @@ export const billingUsageResetsQueryOptions = (organizationId?: string) =>
 export const myCreditsQueryOptions = () =>
 	osQuery.billing.getMyCredits.queryOptions({});
 
+/** Runs with estimated credits and recent charges; non-owners get their own. */
+export const creditRunsQueryOptions = () =>
+	osQuery.billing.getCreditRuns.queryOptions({});
+
 /** One tedi's own cap and renewal, for its page. */
 export const tediCreditsQueryOptions = (tediId: string) =>
 	osQuery.billing.getTediCredits.queryOptions({ input: { tediId } });

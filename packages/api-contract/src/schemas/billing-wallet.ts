@@ -87,6 +87,15 @@ export type WalletTurnCreditsResult =
 export interface WalletReportHoldInput {
 	holdId: string;
 	providerCostMicros: number;
+	usage?: WalletReportedUsage;
+}
+
+/** Input includes cache reads and writes. */
+export interface WalletReportedUsage {
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
 }
 
 export interface WalletReportHoldResult {
@@ -96,8 +105,50 @@ export interface WalletReportHoldResult {
 export interface WalletPendingCreditsInput {
 	organizationId: string;
 	periodStart: string;
-	includeEstimateDetails?: boolean;
 	usageResetThroughMs?: number;
+}
+
+export interface WalletCreditRunsInput {
+	periodStart: string;
+	usageResetThroughMs?: number;
+	/** One member's own runs; null reads the whole organization. */
+	userId: string | null;
+}
+
+/** Model calls of one run; calls outside a run share a line per source and hour. */
+export interface WalletCreditRun {
+	runId: string | null;
+	source: string | null;
+	tediId: string | null;
+	userId: string | null;
+	calls: number;
+	/** The newest call's hold, which its admission record names. */
+	holdId: string;
+	idempotencyKey: string | null;
+	/** When that call started. */
+	ranAt: number;
+}
+
+/** Both lists are newest first. */
+export interface WalletCreditRuns {
+	pending: {
+		items: (WalletCreditRun & {
+			estimatedCredits: number;
+			reportedAt: number;
+		})[];
+		hasMore: boolean;
+	};
+	charged: {
+		items: (WalletCreditRun & {
+			/** Null when a call was charged before it reported an estimate. */
+			estimatedCredits: number | null;
+			chargedCredits: number;
+			chargedAt: number;
+		})[];
+		hasMore: boolean;
+		/** The wallet keeps a charge at least since this time. */
+		since: number;
+	};
 }
 
 /** Credits the wallet knows about that the billing records do not show yet. */
@@ -106,15 +157,6 @@ export interface WalletPendingCredits {
 	aiCredits: number;
 	/** Included in aiCredits, awaiting the provider's final cost. */
 	estimatedAiCredits?: number;
-	estimateDetails?: {
-		items: {
-			holdId: string;
-			idempotencyKey: string | null;
-			credits: number;
-			reportedAt: number;
-		}[];
-		hasMore: boolean;
-	};
 	/** Used by ended tool runs, not posted yet. */
 	toolRunCredits: number;
 	/** Set aside for replies and tool runs in progress. */
@@ -173,6 +215,8 @@ export interface WalletRpc {
 			| "hold"
 			| "release"
 			| "report-hold"
+			| "reported-usage"
+			| "credit-runs"
 			| "settle-hold"
 			| "pending-credits"
 			| "budget-spend"
@@ -185,6 +229,8 @@ export interface WalletRpc {
 			| WalletMemberKeyAdmissionInput
 			| { holdId: string }
 			| WalletReportHoldInput
+			| { holdIds: string[] }
+			| WalletCreditRunsInput
 			| WalletPendingCreditsInput
 			| WalletSettleHoldInput
 			| { budgetIds: string[] }

@@ -195,6 +195,7 @@ it("passes Azure replies through and only reduces the hold with both token count
 		expect(mocks.wallet).toHaveBeenCalledExactlyOnceWith("org", "report-hold", {
 			holdId: "issued-reservation",
 			providerCostMicros: 200,
+			usage: expect.objectContaining({ inputTokens: 10, outputTokens: 2 }),
 		}),
 	);
 });
@@ -221,6 +222,7 @@ describe("issued attribution from forced binding to settlement", () => {
 				{
 					holdId: "issued-reservation",
 					providerCostMicros: 200,
+					usage: expect.objectContaining({ inputTokens: 10, outputTokens: 2 }),
 				},
 			);
 			expect(mocks.settle).not.toHaveBeenCalled();

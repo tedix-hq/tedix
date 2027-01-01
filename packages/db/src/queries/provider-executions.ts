@@ -92,6 +92,7 @@ export async function listManagedExecutionWorkReferences(
 			idempotencyKey: attempts.idempotencyKey,
 			holdId: attempts.billingReservationId,
 			workItemId: workItems.id,
+			title: workItems.title,
 		})
 		.from(attempts)
 		.innerJoin(

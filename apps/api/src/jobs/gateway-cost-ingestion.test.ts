@@ -174,8 +174,13 @@ describe("gateway cost and immutable token identity", () => {
 			costBasis: "governed_estimate",
 		});
 	});
-	it("prices a rejected call at zero and a lost stream at its admitted estimate", () => {
-		const estimate = { estimatedInputTokens: 900, estimatedOutputTokens: 6000 };
+	it("prices a rejected call at zero and a lost stream at what the ended call reported", () => {
+		const estimate = {
+			inputTokens: 900,
+			outputTokens: 60,
+			cacheReadTokens: 100,
+			cacheWriteTokens: 0,
+		};
 		const empty = { tokens_in: 0, tokens_out: 0 };
 		expect(
 			pricingUsage(row({ ...empty, success: false }), estimate),
@@ -184,8 +189,8 @@ describe("gateway cost and immutable token identity", () => {
 			note: "provider_rejected_no_usage",
 		});
 		expect(pricingUsage(row(empty), estimate)).toMatchObject({
-			usage: { inputTokens: 900, outputTokens: 6000 },
-			note: "lost_usage_reservation_estimate",
+			usage: estimate,
+			note: "lost_usage_ended_call_report",
 		});
 		// A cache hit never reached the provider; reported usage stays as is.
 		expect(pricingUsage(row({ ...empty, cached: true }), estimate).note).toBe(
@@ -605,7 +610,7 @@ describe("ingestGatewayLogCosts", () => {
 			});
 		const noUsage = { tokens_in: 0, tokens_out: 0, usage_metadata: null };
 		lookupExecutions.mockResolvedValue(
-			["ended", "failed", "crashed", "fresh"].map(call),
+			["ended", "failed", "crashed", "fresh", "reported"].map(call),
 		);
 		lookupRates.mockResolvedValue([
 			{
@@ -659,6 +664,32 @@ describe("ingestGatewayLogCosts", () => {
 		).toMatchObject([
 			{
 				billingReservationId: "reservation-crashed",
+				estimatedCostUsd: 0.000014,
+				dataQuality: "ok",
+			},
+		]);
+
+		// The Gateway lost this usage for good, but the ended call reported it.
+		const wallet = vi.fn(async () => ({
+			"reservation-reported": {
+				inputTokens: 10,
+				outputTokens: 2,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+			},
+		}));
+		Object.assign(coreEnv, { MCP_SERVICE: { wallet } });
+		stubGatewayLogs([log("reported", noUsage)]);
+		expect((await ingest(undefined, true))[0]).toMatchObject({ ingested: 1 });
+		expect(wallet).toHaveBeenCalledExactlyOnceWith("org-1", "reported-usage", {
+			holdIds: ["reservation-reported"],
+		});
+		expect(
+			(await ledger()).filter((row) => row.gatewayLogId === "log-reported"),
+		).toMatchObject([
+			{
+				inputTokens: 10,
+				outputTokens: 2,
 				estimatedCostUsd: 0.000014,
 				dataQuality: "ok",
 			},

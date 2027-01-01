@@ -1,3 +1,4 @@
+import { BillingCreditRunsSchema } from "../schemas/billing-credit-runs";
 import {
 	WeeklyUsageInputSchema,
 	WeeklyUsageSchema,
@@ -328,6 +329,17 @@ export const billingContract = oc
 				mcp: { endpointScope: true, scope: "mcp:apps.read" },
 			})
 			.output(CreditAllowanceSchema),
+
+		getCreditRuns: oc
+			.route({
+				method: "GET",
+				path: "/credit-runs",
+				summary: "Get the runs behind pending and recent credit charges",
+				description:
+					"Runs whose Tedix credits are still an estimate, and runs charged in the last 48 hours with the estimated and the charged credits, newest first. Each names its task, tedi or person and its time. An organization owner gets every run; any other member gets only their own. An estimate that was never recorded is null. Agents and tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
+				mcp: { endpointScope: true, scope: "mcp:apps.read" },
+			})
+			.output(BillingCreditRunsSchema),
 
 		getTediCredits: oc
 			.route({

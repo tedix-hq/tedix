@@ -273,6 +273,7 @@ export const creditUsage = {
 	periodEnd: CREDIT_PERIOD_END,
 	includedCredits: 15_000,
 	usedCredits: 12_600,
+	estimatedAiCredits: 18,
 	remainingIncludedCredits: 2_400,
 	setAsideCredits: 40,
 	topUpCredits: 5_000,

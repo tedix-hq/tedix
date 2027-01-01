@@ -252,7 +252,11 @@ export function organizationModelEnv<
 							typeof db === "object" &&
 							("prepare" in db ||
 								typeof (db as { insert?: unknown }).insert === "function");
+						// A call that holds credits is recorded from its Gateway log, which
+						// names it and its cost. An unpriced row here would take the log's
+						// place, and settlement would set the call aside for good.
 						if (
+							!admittedReservationId &&
 							gatewayId &&
 							usage &&
 							hasInsertClient &&
@@ -278,7 +282,6 @@ export function organizationModelEnv<
 										model,
 										provider: "workers-ai",
 										executionId: admittedExecutionId,
-										billingReservationId: admittedReservationId,
 										sessionType: "kernel",
 										source: surfaceLabel
 											? `ai-gateway-log:${surfaceLabel}`

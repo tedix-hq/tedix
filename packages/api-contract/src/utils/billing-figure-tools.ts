@@ -23,6 +23,7 @@ export function endpointReturnsBillingFigures(endpoint: unknown): boolean {
 /** Reads behind a wider scope than billing, listed after the first release. */
 export const WIDER_SCOPE_FIGURE_TOOLS = [
 	"get_call_costs",
+	"get_credit_runs",
 	"get_my_credits",
 	"get_os_compute_posture",
 	"get_tedi_credits",

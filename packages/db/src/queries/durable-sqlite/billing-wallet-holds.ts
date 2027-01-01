@@ -3,7 +3,8 @@
  * SQLite (`wallet-store/schema.ts`): find, move, report, settle or release it. Every
  * function is synchronous, like the rest of the wallet's queries.
  */
-import { and, eq, isNull } from "drizzle-orm";
+import type { WalletReportedUsage } from "@tedix/api-contract/schemas/billing-wallet";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { WalletStoreDb } from "../../wallet-store/store";
 import { walletEventBudgets, walletEvents } from "../../wallet-store/schema";
 
@@ -80,12 +81,21 @@ export function findWalletHold(db: WalletStoreDb, holdId: string) {
  */
 export function reportWalletHold(
 	db: WalletStoreDb,
-	p: { holdId: string; credits: number; nowMs: number },
+	p: {
+		holdId: string;
+		credits: number;
+		usage?: WalletReportedUsage;
+		nowMs: number;
+	},
 ): boolean {
 	return (
 		db
 			.update(walletEvents)
-			.set({ credits: p.credits, reportedAt: p.nowMs })
+			.set({
+				credits: p.credits,
+				reportedAt: p.nowMs,
+				reportedUsage: p.usage,
+			})
 			.where(
 				and(
 					eq(walletEvents.eventId, p.holdId),
@@ -99,12 +109,39 @@ export function reportWalletHold(
 	);
 }
 
+/** The tokens ended calls reported, by hold id; unknown holds are left out. */
+export function listReportedUsage(
+	db: WalletStoreDb,
+	holdIds: string[],
+): Record<string, WalletReportedUsage> {
+	const rows = db
+		.select({
+			holdId: walletEvents.eventId,
+			usage: walletEvents.reportedUsage,
+		})
+		.from(walletEvents)
+		.where(
+			and(
+				sql`${walletEvents.eventId} IN (SELECT value FROM json_each(${JSON.stringify(holdIds)}))`,
+				isNotNull(walletEvents.reportedUsage),
+			),
+		)
+		.all();
+	return Object.fromEntries(rows.map((row) => [row.holdId, row.usage!]));
+}
+
+/** Charge a hold, keeping what it counted as until now if its call reported. */
 export function settleWalletHold(
 	db: WalletStoreDb,
-	p: { holdId: string; credits: number },
+	p: { holdId: string; credits: number; nowMs: number },
 ): void {
 	db.update(walletEvents)
-		.set({ credits: p.credits, settled: true })
+		.set({
+			credits: p.credits,
+			settled: true,
+			settledAt: p.nowMs,
+			estimatedCredits: sql`case when ${walletEvents.reportedAt} is not null then ${walletEvents.credits} end`,
+		})
 		.where(eq(walletEvents.eventId, p.holdId))
 		.run();
 }

@@ -40,8 +40,31 @@ Three kinds of work use credits from the same monthly balance:
 
 Billing shows how many credits each of these used this month.
 
-AI use is not counted the moment a chat ends. Tedix works out its credits every
-15 minutes, and Billing shows them within about a minute after that.
+### Estimates and final charges
+
+When an AI call ends, Tedix counts an estimate of its credits at once. The
+final cost comes from the provider's record, usually within a few minutes.
+Then the estimate becomes a charge, and your balance changes by the
+difference. This can happen when nothing is running.
+
+**Available to use now** already leaves out every estimate that is still
+waiting.
+
+To see which runs are behind a change, open **Settings → Billing → Usage**, or
+**Billing → Overview**, and look at **What AI runs cost**. Each list shows the
+newest runs first:
+
+- **Estimated, waiting for the final cost**: the credits a run counts as now.
+- **Charged in the last 48 hours**: the estimated and the charged credits, when
+  the run happened and when it was charged. **No estimate recorded** means the
+  call was charged before it reported an estimate.
+
+Each line names the Work Item, tedi, chat reply or background work, and the
+person it ran for when there is one. Organization owners see every run. Everyone
+else sees only their own. Agents cannot read this list.
+
+If the provider's record never gives a cost, Tedix drops the estimate after
+about two days and does not charge it. Tedix never makes up a missing amount.
 
 ## Included allowances for runs and storage
 

@@ -1,4 +1,5 @@
 import { CostDrilldownPanel } from "@/components/cost-drilldown-panel";
+import { CreditRuns } from "@/components/credit-runs";
 import { CloudflarePlatformCosts } from "@/components/cloudflare-platform-costs";
 import { BillingCreditUsage } from "@/components/billing-credit-usage";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
@@ -341,6 +342,7 @@ function AdminBillingBody({
 				{checkoutNotice && <CheckoutNotice state={checkoutNotice} />}
 				<TabsContent value="overview" className="space-y-8">
 					{creditUsage}
+					<CreditRuns />
 					{creditOverview}
 					<Collapsible>
 						<CollapsibleDefaultTrigger>Cost details</CollapsibleDefaultTrigger>

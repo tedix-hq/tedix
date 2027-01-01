@@ -2,6 +2,7 @@ import {
 	WORKERS_AI_STREAMING_STT_MODEL,
 	WORKERS_AI_TTS_MODEL,
 } from "@tedix/voice/provider-models";
+import type { WalletReportedUsage } from "@tedix/api-contract/schemas/billing-wallet";
 import type { AiGatewayLogRow } from "./gateway-log-client";
 
 const WORKERS_AI_STT_MODELS = new Set([
@@ -70,8 +71,8 @@ export function reportsNoTokens(row: AiGatewayLogRow): boolean {
 
 /**
  * A provider stream the Gateway logged as a success with no usage. The client
- * stopped reading before the final usage event (a timeout or abort), so the
- * provider still charged for the work it did.
+ * stopped reading before the final usage event (a timeout or abort), or the
+ * Gateway missed that event; the provider still charged for the work it did.
  */
 export function lostStreamUsage(row: AiGatewayLogRow): boolean {
 	return (
@@ -91,29 +92,23 @@ const NO_USAGE = {
 };
 
 /**
- * Token usage to price a call with. A request the provider rejected with no
- * usage is priced at zero tokens; a stream whose usage was lost is priced at
- * the token estimate admitted for it, the most that call could have used.
+ * Token usage of a call, for its price and its ledger row. A request the
+ * provider rejected with no usage used zero tokens; a stream whose usage the
+ * Gateway lost used what the ended call itself reported, when it did.
  */
 export function pricingUsage(
 	row: AiGatewayLogRow,
-	estimate:
-		| { estimatedInputTokens: number; estimatedOutputTokens: number }
-		| undefined,
+	reported: WalletReportedUsage | undefined,
 ): {
 	usage: ReturnType<typeof normalizeGatewayTokenUsage>;
 	note: string | null;
 } {
 	if (!row.success && reportsNoTokens(row))
 		return { usage: NO_USAGE, note: "provider_rejected_no_usage" };
-	if (lostStreamUsage(row) && estimate)
+	if (lostStreamUsage(row) && reported)
 		return {
-			usage: {
-				...NO_USAGE,
-				inputTokens: estimate.estimatedInputTokens,
-				outputTokens: estimate.estimatedOutputTokens,
-			},
-			note: "lost_usage_reservation_estimate",
+			usage: { ...NO_USAGE, ...reported },
+			note: "lost_usage_ended_call_report",
 		};
 	return { usage: normalizeGatewayTokenUsage(row), note: null };
 }

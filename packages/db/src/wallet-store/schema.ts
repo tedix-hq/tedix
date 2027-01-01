@@ -11,6 +11,7 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import type { WalletReportedUsage } from "@tedix/api-contract/schemas/billing-wallet";
 
 /** One Code Mode run charge or one model-call hold, until 48 h after its flush. */
 export const walletEvents = sqliteTable(
@@ -45,6 +46,13 @@ export const walletEvents = sqliteTable(
 		 * counted as used past the expiry, until the provider's log settles it.
 		 */
 		reportedAt: integer("reported_at"),
+		/** The tokens the ended call reported, for a provider log that lost them. */
+		reportedUsage: text("reported_usage", {
+			mode: "json",
+		}).$type<WalletReportedUsage>(),
+		/** What a reported call counted as until `credits` became its charge. */
+		estimatedCredits: integer("estimated_credits"),
+		settledAt: integer("settled_at"),
 		holdContext: text("hold_context", { mode: "json" }).$type<{
 			runId: string | null;
 			metadata: Record<string, unknown>;
@@ -54,6 +62,7 @@ export const walletEvents = sqliteTable(
 	(table) => [
 		index("wallet_events_pending").on(table.flushedAt, table.at),
 		uniqueIndex("wallet_events_idempotency").on(table.idempotencyKey),
+		index("wallet_events_settled").on(table.settledAt),
 	],
 );
 

@@ -13,9 +13,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	billingOverviewQueryOptions,
+	creditRunsQueryOptions,
 	myCreditsQueryOptions,
 	cloudflareUsageQueryOptions,
 } from "@/lib/query-options/billing";
+import { CreditRuns } from "@/components/credit-runs";
 import { osQuery } from "@/lib/os-query-options";
 import { OsIdentityContext, type OsIdentity } from "@/lib/os-identity-context";
 import * as billingQueries from "@/lib/query-options/billing";
@@ -282,63 +284,70 @@ describe("Usage costs", () => {
 		expect(body.textContent).not.toMatch(/test-model|Tokens|Estimated cost/);
 	});
 
-	it("shows the estimate age, missing Work evidence, and cleared state only to owners", () => {
+	it("names each run with its time and keeps an unrecorded estimate blank", () => {
 		const client = new QueryClient();
-		const { json: billing } = handleLocalRpc(
-			"/api/rpc/billing/getOverview",
-			"POST",
-			{ json: {} },
-		)!.body as { json: BillingOverview };
-		const reportedAt = new Date(Date.now() - 4 * 60_000).toISOString();
-		const pending = {
-			items: [
-				{ credits: 1, reportedAt, workItemId: "work-1234" },
-				{ credits: 2, reportedAt, workItemId: null },
-			],
-			hasMore: false,
+		const run = {
+			runId: "run-1234-5678",
+			kind: "work" as const,
+			title: "Draft the report",
+			workItemId: "work-1234",
+			source: null,
+			tedi: "Juno",
+			person: null,
+			calls: 2,
+			ranAt: "2099-01-01T10:00:00.000Z",
 		};
-		const render = (
-			details: BillingOverview["credits"]["pendingAiEstimates"],
-		) => {
-			client.setQueryData(billingOverviewQueryOptions().queryKey, {
-				...billing,
-				credits: { ...billing.credits, pendingAiEstimates: details },
-			});
-			const html = renderToStaticMarkup(
+		client.setQueryData(creditRunsQueryOptions().queryKey, {
+			scope: "own",
+			pending: {
+				items: [{ ...run, estimatedCredits: 4, reportedAt: run.ranAt }],
+				hasMore: false,
+			},
+			charged: {
+				items: [
+					{
+						...run,
+						estimatedCredits: 2,
+						chargedCredits: 3,
+						chargedAt: "2099-01-01T10:20:00.000Z",
+					},
+					{
+						...run,
+						runId: null,
+						kind: "chat",
+						title: null,
+						workItemId: null,
+						estimatedCredits: null,
+						chargedCredits: 1,
+						chargedAt: "2099-01-01T09:00:00.000Z",
+					},
+				],
+				hasMore: false,
+				since: "2098-12-30T10:20:00.000Z",
+			},
+		});
+		const { body } = new DOMParser().parseFromString(
+			renderToStaticMarkup(
 				<QueryClientProvider client={client}>
-					<ComputePage />
+					<CreditRuns />
 				</QueryClientProvider>,
-			);
-			return new DOMParser().parseFromString(html, "text/html").body;
-		};
-		const previous = { ...authority };
-		try {
-			authority.permissions = ["billing:read", "billing:manage"];
-			authority.role = "owner";
-			const body = render(pending);
-			const estimates = body.querySelector(
-				'[aria-label="Pending AI estimates"]',
-			);
-			expect(estimates?.textContent).toContain(
-				"1 credit estimated · Reported 4m ago",
-			);
-			expect(estimates?.textContent).toContain("No verified Work reference");
-			expect(estimates?.querySelector("a")?.getAttribute("href")).toBe(
-				"/work/items/work-1234",
-			);
-			expect(estimates?.textContent).toContain("An unpriced entry");
-			expect(render(null).textContent).toContain(
-				"Pending estimate details are unavailable",
-			);
-			expect(render({ items: [], hasMore: false }).textContent).toContain(
-				"No pending AI estimates for this billing period.",
-			);
-			authority.role = "admin";
-			expect(render(pending).textContent).not.toContain("Pending AI estimates");
-		} finally {
-			Object.assign(authority, previous);
-			client.clear();
-		}
+			),
+			"text/html",
+		);
+		const rows = [...body.querySelectorAll("li")];
+		expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(
+			"/work/items/work-1234",
+		);
+		expect(rows[0]?.textContent).toContain("4 credits estimated");
+		expect(rows[1]?.textContent).toContain("2 estimated · 3 credits charged");
+		expect(
+			[...rows[1]!.querySelectorAll("time")].map((time) => time.dateTime),
+		).toEqual(["2099-01-01T10:00:00.000Z", "2099-01-01T10:20:00.000Z"]);
+		expect(rows[2]?.textContent).toContain("Chat reply");
+		expect(rows[2]?.textContent).toContain(
+			"1 credit charged · no estimate recorded",
+		);
+		client.clear();
 	});
 
 	it.each([

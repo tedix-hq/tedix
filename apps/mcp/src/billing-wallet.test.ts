@@ -513,7 +513,6 @@ describe("billing wallet", () => {
 			wallet.pendingCredits({
 				organizationId: "org-1",
 				periodStart: snapshot.periodStart,
-				includeEstimateDetails: true,
 			});
 		const setAside = { allowed: false, code: "credits_set_aside" };
 		await Promise.all([hold("ended"), hold("crashed")]);
@@ -524,7 +523,6 @@ describe("billing wallet", () => {
 		expect(pending()).toEqual({
 			aiCredits: 0,
 			estimatedAiCredits: 0,
-			estimateDetails: { items: [], hasMore: false },
 			toolRunCredits: 0,
 			setAsideCredits: 60,
 			replyCredits: null,
@@ -532,7 +530,6 @@ describe("billing wallet", () => {
 
 		// USD 0.054 is 10 credits. A repeated report changes nothing.
 		const cost = { holdId: "hold-ended", providerCostMicros: 54_000 };
-		const reportedAt = Date.now();
 		expect(wallet.reportHold(cost)).toEqual({ reported: true });
 		expect(wallet.reportHold({ ...cost, providerCostMicros: 1 })).toEqual({
 			reported: false,
@@ -540,26 +537,8 @@ describe("billing wallet", () => {
 		expect(pending()).toMatchObject({
 			aiCredits: 10,
 			estimatedAiCredits: 10,
-			estimateDetails: {
-				items: [
-					{
-						holdId: "hold-ended",
-						idempotencyKey: "ended",
-						credits: 10,
-						reportedAt,
-					},
-				],
-				hasMore: false,
-			},
 			setAsideCredits: 30,
 		});
-		expect(
-			wallet.pendingCredits({
-				organizationId: "org-1",
-				periodStart: snapshot.periodEnd,
-				includeEstimateDetails: true,
-			}).estimateDetails,
-		).toEqual({ items: [], hasMore: false });
 		expect(await hold("new", 28)).toMatchObject({ allowed: true });
 		expect(await hold("newer", 1)).toEqual(setAside);
 
@@ -575,7 +554,6 @@ describe("billing wallet", () => {
 		expect(pending()).toMatchObject({
 			aiCredits: 10,
 			estimatedAiCredits: 0,
-			estimateDetails: { items: [], hasMore: false },
 			setAsideCredits: 0,
 		});
 		await wallet.alarm();
@@ -594,6 +572,89 @@ describe("billing wallet", () => {
 		]);
 	});
 
+	it("names the runs behind pending estimates and later charges, newest first, and keeps a member to their own", async () => {
+		// Each member's first call reads the pool.
+		getCreditPoolSnapshot
+			.mockResolvedValueOnce({ ...snapshot, ...left(50) })
+			.mockResolvedValueOnce({ ...snapshot, ...left(50) });
+		const call = async (
+			key: string,
+			runId: string,
+			userId: string,
+			micros: number,
+		) => {
+			await wallet.hold({
+				organizationId: "org-1",
+				holdId: key,
+				idempotencyKey: `key-${key}`,
+				tediId: null,
+				userId,
+				credits: 5,
+				expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+				runId,
+			});
+			wallet.reportHold({ holdId: key, providerCostMicros: micros, usage });
+			vi.setSystemTime(Date.now() + 1_000);
+		};
+		const usage = {
+			inputTokens: 900,
+			outputTokens: 60,
+			cacheReadTokens: 0,
+			cacheWriteTokens: 0,
+		};
+		const runs = (userId: string | null = null) =>
+			wallet.creditRuns({ periodStart: snapshot.periodStart, userId });
+		const ranAt = Date.now();
+		await call("a-1", "run-a", "member-1", 10_800);
+		await call("b-1", "run-b", "member-2", 5_400);
+		await call("a-2", "run-a", "member-1", 5_400);
+		expect(runs().pending).toMatchObject({
+			items: [
+				{
+					runId: "run-a",
+					calls: 2,
+					estimatedCredits: 3,
+					holdId: "a-2",
+					idempotencyKey: "key-a-2",
+					ranAt: ranAt + 2_000,
+				},
+				{ runId: "run-b", userId: "member-2", estimatedCredits: 1 },
+			],
+			hasMore: false,
+		});
+		expect(runs("member-2").pending.items).toMatchObject([{ runId: "run-b" }]);
+		const reported = await wallet.handle(
+			new Request("https://wallet.internal/wallet/reported-usage", {
+				method: "POST",
+				body: JSON.stringify({ holdIds: ["a-1", "unknown"] }),
+			}),
+		);
+		expect(await reported.json()).toEqual({ "a-1": usage });
+
+		// The provider's log charges more than run A's estimate. A call charged
+		// without a report has no estimate to show.
+		await wallet.settleHold({ holdId: "a-1", providerCostMicros: 21_600 });
+		await wallet.settleHold({ holdId: "a-2", providerCostMicros: 5_400 });
+		await holdForWork("unreported");
+		const chargedAt = Date.now() + 1_000;
+		vi.setSystemTime(chargedAt);
+		await wallet.settleHold({
+			holdId: "hold-unreported",
+			providerCostMicros: 5_400,
+		});
+		expect(runs()).toMatchObject({
+			pending: { items: [{ runId: "run-b" }] },
+			charged: {
+				items: [
+					{ runId: null, estimatedCredits: null, chargedCredits: 1, chargedAt },
+					{ runId: "run-a", estimatedCredits: 3, chargedCredits: 5 },
+				],
+				hasMore: false,
+			},
+		});
+		expect(runs("member-2").charged.items).toEqual([]);
+	});
+
 	it("reads only newer wallet usage after a reset and admits calls on the restored balance", async () => {
 		const usageResetThroughMs = Date.now() + 1;
 		const pending = (cutoff?: number) =>
@@ -601,14 +662,12 @@ describe("billing wallet", () => {
 				organizationId: "org-1",
 				periodStart: snapshot.periodStart,
 				usageResetThroughMs: cutoff,
-				includeEstimateDetails: true,
 			});
 		expect(await holdForWork("old")).toMatchObject({ allowed: true });
 		wallet.reportHold({ holdId: "hold-old", providerCostMicros: 10_800 });
 		expect(pending()).toMatchObject({
 			aiCredits: 2,
 			estimatedAiCredits: 2,
-			estimateDetails: { items: [{ holdId: "hold-old", credits: 2 }] },
 		});
 
 		vi.setSystemTime(usageResetThroughMs + 1);
@@ -621,16 +680,11 @@ describe("billing wallet", () => {
 			aiCredits: 0,
 			estimatedAiCredits: 0,
 			setAsideCredits: 0,
-			estimateDetails: { items: [], hasMore: false },
 		});
 		expect(await holdForWork("new")).toMatchObject({ allowed: true });
 		wallet.reportHold({ holdId: "hold-new", providerCostMicros: 5_400 });
 		expect(pending(usageResetThroughMs)).toMatchObject({
 			estimatedAiCredits: 1,
-			estimateDetails: {
-				items: [{ holdId: "hold-new", credits: 1 }],
-				hasMore: false,
-			},
 		});
 		await wallet.settleHold({ holdId: "hold-old", providerCostMicros: 16_200 });
 		await wallet.settleHold({ holdId: "hold-new", providerCostMicros: 5_400 });

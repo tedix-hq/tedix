@@ -18,8 +18,8 @@
  *    governed event-time rates joined through immutable execution evidence.
  *  - A request the provider rejected with no usage costs zero (Azure bills no
  *    4xx; Workers AI reports its own charge). A stream whose usage the Gateway
- *    lost is priced at its admitted token estimate. Rows still without a price
- *    remain held usage evidence.
+ *    lost is priced with the usage the ended call reported to its credit hold.
+ *    Rows still without a price remain held usage evidence.
  */
 
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -38,6 +38,7 @@ import {
 	azureKeyResource,
 	providerKeyId,
 } from "@tedix/api-contract/utils/runner-providers";
+import type { WalletReportedUsage } from "@tedix/api-contract/schemas/billing-wallet";
 import type { DbClient } from "@tedix/db/client";
 import {
 	getGatewayLogIngestionCursor,
@@ -51,11 +52,11 @@ import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
 import { getGatewayCostExecutionsByIds } from "@tedix/db/queries/provider-executions";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing/provider-usage";
-import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservation-reads";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import { adoptSharedSealedLogPartitions } from "../services/shared-sealed-log-partitions";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
+import { boundWalletRpc } from "../lib/wallet-rpc";
 import {
 	callCostAnalyticsEvent,
 	type CallCostAnalyticsEvent,
@@ -97,6 +98,8 @@ const LOST_USAGE_GRACE_MS = 60 * 1000;
 const INITIAL_BACKFILL_MS = 24 * 60 * 60 * 1000;
 
 interface GatewayCostIngestionEnv extends FleetAuthorityEnv {
+	WALLET?: DurableObjectNamespace;
+	MCP_SERVICE?: unknown;
 	TEDIX_BILLING_SETTLEMENT_MODE?: string;
 	EMAIL?: SendEmail;
 	HEALTH_ALERT_EMAIL?: string;
@@ -150,6 +153,42 @@ export interface GatewayIngestionResult {
 	 * visible in `wrangler tail` instead of hiding behind a zero.
 	 */
 	failure: string | null;
+}
+
+/**
+ * The usage ended calls reported to their credit holds, by hold id. A hold
+ * nobody reported, or a wallet that does not answer, leaves the usage unknown.
+ */
+async function readReportedUsage(
+	env: GatewayCostIngestionEnv,
+	calls: { organizationId: string; billingReservationId: string | null }[],
+): Promise<Map<string, WalletReportedUsage>> {
+	const holds = new Map<string, string[]>();
+	for (const { organizationId, billingReservationId } of calls)
+		if (billingReservationId)
+			holds.set(organizationId, [
+				...(holds.get(organizationId) ?? []),
+				billingReservationId,
+			]);
+	const wallet = holds.size ? boundWalletRpc(env) : undefined;
+	if (!wallet) return new Map();
+	const reports = await Promise.all(
+		[...holds].map(([organizationId, holdIds]) =>
+			wallet
+				.wallet(organizationId, "reported-usage", { holdIds })
+				.catch((error: unknown) => {
+					console.warn("[gateway-cost-ingestion] reported usage unavailable", {
+						exception: safeExceptionTopology(error),
+					});
+					return {};
+				}),
+		),
+	);
+	return new Map(
+		reports.flatMap((report) =>
+			Object.entries(report as Record<string, WalletReportedUsage>),
+		),
+	);
 }
 
 async function getCursor(db: DbClient, gatewayId: GatewayId) {
@@ -329,22 +368,15 @@ async function ingestGateway(
 				!searchIds.has(row.id) &&
 				!(recent && recordedIds.has(row.id)),
 		);
-		const reservationEstimates = new Map(
-			(
-				await getBillingReservationTokenEstimates(
-					db,
-					costRows.flatMap((row) => {
-						if (!lostStreamUsage(row)) return [];
-						const id = decodeAiGatewayAttribution(
-							row.metadata?.attribution,
-						)?.executionId;
-						const reservationId = id
-							? executionMap.get(id)?.billingReservationId
-							: null;
-						return reservationId ? [reservationId] : [];
-					}),
-				)
-			).map((estimate) => [estimate.id, estimate]),
+		const reportedUsage = await readReportedUsage(
+			env,
+			costRows.flatMap((row) => {
+				if (!lostStreamUsage(row)) return [];
+				const id = decodeAiGatewayAttribution(
+					row.metadata?.attribution,
+				)?.executionId;
+				return (id && executionMap.get(id)) || [];
+			}),
 		);
 		const unpricedVoiceLogIds = costRows.flatMap((row) =>
 			row.provider === "workers-ai" &&
@@ -426,7 +458,7 @@ async function ingestGateway(
 			const pricing = execution
 				? pricingUsage(
 						row,
-						reservationEstimates.get(execution.billingReservationId ?? ""),
+						reportedUsage.get(execution.billingReservationId ?? ""),
 					)
 				: null;
 			const identity = execution && {
@@ -515,7 +547,13 @@ async function ingestGateway(
 					};
 			}
 			const priced = usagePrice
-				? { ...usagePrice, note: pricing!.note }
+				? {
+						...usagePrice,
+						note: pricing!.note,
+						...(pricing!.note === "lost_usage_ended_call_report" && {
+							usage: pricing!.usage,
+						}),
+					}
 				: {
 						costUsd: null,
 						rateVersionId: null,

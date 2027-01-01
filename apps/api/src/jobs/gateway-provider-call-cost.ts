@@ -29,6 +29,8 @@ export function mapRowToCallCost(
 		reason: string | null;
 		/** Why a priced call needed a usage substitute (see `pricingUsage`). */
 		note?: string | null;
+		/** The tokens it was priced with, when the log itself has none. */
+		usage?: ReturnType<typeof normalizeGatewayTokenUsage>;
 		voiceUsage?: {
 			organizationId: string | null;
 			tediId: string | null;
@@ -113,13 +115,14 @@ export function mapRowToCallCost(
 				? "kernel"
 				: "unattributed";
 
-	const usage = normalizeGatewayTokenUsage(row);
+	const usage = priced.usage ?? normalizeGatewayTokenUsage(row);
 	const inputTokens = usage.inputTokens ?? 0;
 	const outputTokens = usage.outputTokens ?? 0;
 	const cacheReadTokens = usage.cacheReadTokens ?? 0;
 	const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
 	const totalTokens =
-		row.usage_metadata?.total_tokens ?? inputTokens + outputTokens;
+		(priced.usage ? null : row.usage_metadata?.total_tokens) ??
+		inputTokens + outputTokens;
 
 	let estimatedCostUsd: number | null = null;
 	let resolvedRateVersionId = priced.rateVersionId;

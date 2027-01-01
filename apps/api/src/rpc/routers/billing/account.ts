@@ -22,6 +22,9 @@ import {
 import { getActiveBillingPlanByKey } from "@tedix/db/queries/billing/plans";
 import { countActiveBuilderSeats } from "@tedix/db/queries/member-seats";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+import type { WalletCreditRuns } from "@tedix/api-contract/schemas/billing-wallet";
+import { walletRpc } from "../../../lib/wallet-rpc";
+import { nameCreditRuns } from "../../../services/credit-runs";
 import { resolveStripeEnvironment } from "../../../lib/stripe-environment";
 import { adoptSharedSealedLogPartitions } from "../../../services/shared-sealed-log-partitions";
 import {
@@ -141,20 +144,10 @@ export const getOverviewContract = os.getOverview
 			throw baseErrorConstructors.FORBIDDEN({ message: "No organization" });
 		}
 		const now = new Date().toISOString();
-		const subject = context.user?.sub;
-		const [snapshot, shareSealedLogPartitions, member] = await Promise.all([
+		const [snapshot, shareSealedLogPartitions] = await Promise.all([
 			requireCreditPool(context, organizationId, now),
 			adoptSharedSealedLogPartitions(env),
-			subject &&
-			!context.crossTenantOverrideActive &&
-			callerReceivesBillingFigures(context)
-				? getRequestOrganizationMembership(context, organizationId, subject)
-				: null,
 		]);
-		const includeEstimateDetails =
-			member?.status === "active" &&
-			member.kind === "human" &&
-			member.role === "owner";
 		const [
 			credits,
 			workstationCostCoverage,
@@ -162,12 +155,7 @@ export const getOverviewContract = os.getOverview
 			agentPricing,
 			builderCount,
 		] = await Promise.all([
-			readBillingCredits(
-				context,
-				organizationId,
-				snapshot,
-				includeEstimateDetails,
-			),
+			readBillingCredits(context, organizationId, snapshot),
 			getWorkstationCostCoverage(context.db, {
 				organizationId,
 				periodStart: snapshot.periodStart,
@@ -298,6 +286,58 @@ export const getWeeklyUsageContract = os.getWeeklyUsage
 			userId,
 			week: input.week,
 		});
+	});
+
+export const getCreditRunsContract = os.getCreditRuns
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withPrivateBillingFigures)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"An owner reads the organization's runs; every other member only their own",
+			},
+			MY_CREDITS_SCOPE,
+		),
+	)
+	.handler(async ({ context }) => {
+		const organizationId = billingOrganization(context);
+		const userId = memberCreditUserId(context);
+		if (!userId) {
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Only a signed-in member can read credit charges",
+			});
+		}
+		const [snapshot, member] = await Promise.all([
+			requireCreditPool(context, organizationId, new Date().toISOString()),
+			!context.crossTenantOverrideActive &&
+			callerReceivesBillingFigures(context)
+				? getRequestOrganizationMembership(context, organizationId, userId)
+				: null,
+		]);
+		const owner =
+			member?.status === "active" &&
+			member.kind === "human" &&
+			member.role === "owner";
+		const ownOnly = owner ? null : userId;
+		const runs = (await walletRpc(context.env)
+			.wallet(organizationId, "credit-runs", {
+				periodStart: snapshot.periodStart,
+				...(snapshot.usageResetThroughMs != null && {
+					usageResetThroughMs: snapshot.usageResetThroughMs,
+				}),
+				userId: ownOnly,
+			})
+			.catch((error: unknown) => {
+				console.error("[billing] credit runs read failed", {
+					exception: error instanceof Error ? error.name : typeof error,
+				});
+				throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+					message: "Credit charges are unavailable right now",
+				});
+			})) as WalletCreditRuns;
+		return nameCreditRuns(context.db, organizationId, ownOnly, runs);
 	});
 
 export const getTediCreditsContract = os.getTediCredits

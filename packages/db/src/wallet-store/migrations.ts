@@ -11,4 +11,6 @@ export const walletStoreMigrations: Record<string, string> = {
 		"ALTER TABLE `wallet_events` ADD `reported_at` integer;",
 	"20261230112819_tool_run_admission":
 		"ALTER TABLE `wallet_events` ADD `tool_run_micro_credits` integer;--> statement-breakpoint\nALTER TABLE `wallet_events` ADD `tool_run_cap_reset` integer DEFAULT false NOT NULL;",
+	"20270101152403_credit_run_charges":
+		"ALTER TABLE `wallet_events` ADD `reported_usage` text;--> statement-breakpoint\nALTER TABLE `wallet_events` ADD `estimated_credits` integer;--> statement-breakpoint\nALTER TABLE `wallet_events` ADD `settled_at` integer;--> statement-breakpoint\nCREATE INDEX `wallet_events_settled` ON `wallet_events` (`settled_at`);",
 };

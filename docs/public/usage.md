@@ -30,11 +30,13 @@ Without billing access, you see **Overview**, including your own week under
 check how many credits you used this month and when they renew. During a trial
 you see when the trial ends instead, because trial credits do not renew. If
 you have a monthly cap, you also see how many credits you have left. If
-credits are unavailable for your account, the page says so.
+credits are unavailable for your account, the page says so. **What your AI runs
+cost** lists your own recent runs with their estimated and charged credits.
 
 With billing access, you see three tabs:
 
-- **Overview** shows the credits your organization used and has left.
+- **Overview** shows the credits your organization used and has left, and
+  [what AI runs cost](./credits-and-billing.md#estimates-and-final-charges).
 - **Details** shows what the runs cost, in the sections **Summary**,
   **Models**, **Projects**, **Results**, **Providers** and **Limits**.
 - **Budgets** shows spending limits.
@@ -96,8 +98,9 @@ example "Codex 2%" or "Tedix credits 80.3%". Hover over a bar to see its
 values.
 
 **N% of runs unpriced** counts runs with no recorded cost, for example a run
-whose agent did not report the model or its tokens. Choose it to list those
-runs, each with a link to its Work Item.
+whose agent did not report the model or its tokens, or one that used a model
+on your own gateway that has no price. Tedix leaves these blank. Choose it to
+list those runs, each with a link to its Work Item.
 
 ## Models
 

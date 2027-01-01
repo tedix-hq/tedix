@@ -21,6 +21,7 @@ import {
 } from "@/components/kumo/tabs";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { CreditAllowanceApp } from "@/components/credit-allowance-app";
+import { CreditRuns } from "@/components/credit-runs";
 import { UsageBudgets } from "@/components/usage-budgets";
 import { WeeklyUsage } from "@/components/compute/weekly-usage";
 import { useOsFormattingPreferences } from "@/lib/format";
@@ -76,10 +77,6 @@ export function ComputePage({
 	const canReadBudgets =
 		!agent && permissions?.includes("billing:read") === true;
 	const canRead = agent || canReadBudgets;
-	const canReviewEstimates =
-		!agent &&
-		context.data?.authority.role === "owner" &&
-		!context.data.authority.crossTenantOverrideActive;
 	const selectedPanel = navigation?.panel ?? panel;
 	const activePanel =
 		(selectedPanel === "Details" && !canRead) ||
@@ -122,7 +119,7 @@ export function ComputePage({
 					</TabsList>
 				}
 			>
-				<TabsContent value="Overview">
+				<TabsContent value="Overview" className="space-y-8">
 					{!agent && checkingAccess ? (
 						<div role="status" aria-busy="true" aria-label="Loading usage">
 							<ListSkeleton />
@@ -136,7 +133,6 @@ export function ComputePage({
 					) : canRead ? (
 						<OrganizationCreditSummary
 							agent={agent}
-							canReviewEstimates={canReviewEstimates}
 							canManageBilling={
 								permissions?.includes("billing:manage") === true
 							}
@@ -152,7 +148,12 @@ export function ComputePage({
 							</Text>
 						</>
 					)}
-					{!agent && !checkingAccess && !context.isError && <WeeklyUsage />}
+					{!agent && !checkingAccess && !context.isError && (
+						<>
+							<CreditRuns />
+							<WeeklyUsage />
+						</>
+					)}
 				</TabsContent>
 				{activePanel === "Details" && (
 					<TabsContent value="Details">
@@ -178,11 +179,9 @@ export function ComputePage({
 function OrganizationCreditSummary({
 	agent,
 	canManageBilling,
-	canReviewEstimates,
 }: {
 	agent: boolean;
 	canManageBilling: boolean;
-	canReviewEstimates: boolean;
 }) {
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
@@ -208,10 +207,6 @@ function OrganizationCreditSummary({
 	return (
 		<BillingCreditUsage
 			overview={overview.data}
-			onRefreshEstimates={
-				canReviewEstimates ? () => void overview.refetch() : undefined
-			}
-			refreshingEstimates={overview.isFetching}
 			onAddCredits={
 				canManageBilling
 					? (section) => window.location.assign(`/admin/billing?tab=${section}`)

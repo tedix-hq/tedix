@@ -1,30 +1,8 @@
-/** Reads of admitted inference reservations: token estimates, voice holds and freshness. */
+/** Reads of admitted inference reservations: voice holds and freshness. */
 
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { billingUsageReservations } from "../../schema-pg/tables/billing";
-import { pgTextArray } from "../../core-store/pg-sql";
-
-/** Admitted token estimates, for pricing a call whose provider usage was lost. */
-export async function getBillingReservationTokenEstimates(
-	db: DbClient,
-	reservationIds: string[],
-) {
-	if (reservationIds.length === 0) return [];
-	return (
-		db
-			.select({
-				id: billingUsageReservations.id,
-				estimatedInputTokens: billingUsageReservations.estimatedInputTokens,
-				estimatedOutputTokens: billingUsageReservations.estimatedOutputTokens,
-			})
-			.from(billingUsageReservations)
-			// bound-params: callers pass one AI Gateway log page, at most 50 rows.
-			.where(
-				sql`${billingUsageReservations.id} = ANY(${pgTextArray(reservationIds)}::text[])`,
-			)
-	);
-}
 
 export async function getVoiceBillingReservation(
 	db: DbClient,

@@ -270,6 +270,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		metered: false,
 	},
 	"billing/getMyCredits": { endpointScope: true, scope: "mcp:apps.read" },
+	"billing/getCreditRuns": { endpointScope: true, scope: "mcp:apps.read" },
 	"billing/getTediCredits": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getDailyUsage": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getWeeklyUsage": { endpointScope: true, scope: "mcp:apps.read" },

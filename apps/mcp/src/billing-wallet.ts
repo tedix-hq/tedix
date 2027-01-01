@@ -36,7 +36,7 @@ import {
 	findWalletEventCredits,
 	insertMemberKeyAdmission,
 	insertWalletEvent,
-	listWalletAiEstimates,
+	listWalletCreditRuns,
 	pendingWalletCredits,
 	pendingWalletToolRuns,
 	listUndeliveredWalletBudgetAlerts,
@@ -54,6 +54,7 @@ import {
 	deleteUnsettledHold,
 	findWalletEventByIdempotencyKey,
 	findWalletHold,
+	listReportedUsage,
 	moveWalletHold,
 	reportWalletHold,
 	settleWalletHold,
@@ -66,6 +67,8 @@ import {
 import type {
 	WalletBudgetScope,
 	WalletRefusalCode,
+	WalletCreditRuns,
+	WalletCreditRunsInput,
 	WalletHoldInput,
 	WalletHoldResult,
 	WalletMemberKeyAdmissionInput,
@@ -190,6 +193,12 @@ export class BillingWallet {
 			return Response.json(this.release(body as never));
 		if (path === "/wallet/report-hold")
 			return Response.json(this.reportHold(body as never));
+		if (path === "/wallet/reported-usage")
+			return Response.json(
+				listReportedUsage(this.#db, (body as { holdIds: string[] }).holdIds),
+			);
+		if (path === "/wallet/credit-runs")
+			return Response.json(this.creditRuns(body as never));
 		if (path === "/wallet/pending-credits")
 			return Response.json(this.pendingCredits(body as never));
 		if (path === "/wallet/settle-hold")
@@ -547,6 +556,7 @@ export class BillingWallet {
 			reported: reportWalletHold(this.#db, {
 				holdId: input.holdId,
 				credits: aiCreditsForProviderCost(input.providerCostMicros, row.fx),
+				usage: input.usage,
 				nowMs: Date.now(),
 			}),
 		};
@@ -563,18 +573,8 @@ export class BillingWallet {
 			pendingWalletCredits(this.#db, { ...subject, kind, usedOnly: true });
 		const aiCredits = used("ai");
 		const toolRunCredits = used("code_run");
-		const detailLimit = 10;
-		const estimates = input.includeEstimateDetails
-			? listWalletAiEstimates(this.#db, subject, detailLimit + 1)
-			: undefined;
 		return {
 			aiCredits,
-			...(estimates && {
-				estimateDetails: {
-					items: estimates.slice(0, detailLimit),
-					hasMore: estimates.length > detailLimit,
-				},
-			}),
 			estimatedAiCredits: aiCredits
 				? pendingWalletCredits(this.#db, {
 						...subject,
@@ -600,6 +600,15 @@ export class BillingWallet {
 		};
 	}
 
+	/** Runs with pending estimates, and runs charged while their events are kept. */
+	creditRuns(input: WalletCreditRunsInput): WalletCreditRuns {
+		return listWalletCreditRuns(this.#db, {
+			...input,
+			chargedSinceMs: Date.now() - EVENT_RETENTION_MS,
+			limit: 20,
+		});
+	}
+
 	/** Charge a model call's actual provider cost, rounded per call; replays return the first result. */
 	async settleHold(
 		input: WalletSettleHoldInput,
@@ -614,7 +623,11 @@ export class BillingWallet {
 		};
 		if (row.settled) return { found: true, credits: row.credits, ...period };
 		const credits = aiCreditsForProviderCost(input.providerCostMicros, row.fx);
-		settleWalletHold(this.#db, { holdId: input.holdId, credits });
+		settleWalletHold(this.#db, {
+			holdId: input.holdId,
+			credits,
+			nowMs: Date.now(),
+		});
 		await this.#scheduleFlush(Date.now() + SETTLED_FLUSH_DELAY_MS);
 		return { found: true, credits, ...period };
 	}

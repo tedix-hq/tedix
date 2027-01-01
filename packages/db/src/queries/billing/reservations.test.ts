@@ -8,7 +8,6 @@ import {
 import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getBillingReservationFreshness,
-	getBillingReservationTokenEstimates,
 	getVoiceBillingReservation,
 } from "./reservation-reads";
 import {
@@ -100,16 +99,6 @@ describe("on migrated Postgres", () => {
 				reservationId: "hold",
 			}),
 		).resolves.toMatchObject({ metadata: input.metadata });
-		expect(
-			await getBillingReservationTokenEstimates(db, [
-				"hold",
-				"hold",
-				"replay",
-				...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
-			]),
-		).toEqual([
-			{ id: "hold", estimatedInputTokens: 2, estimatedOutputTokens: 3 },
-		]);
 		expect(await getBillingReservationFreshness(db, Date.parse(now))).toEqual({
 			maxCreatedAt: now,
 		});

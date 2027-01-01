@@ -3,6 +3,10 @@
  * procedures.
  */
 
+import type {
+	BillingCreditRuns,
+	CreditRun,
+} from "@tedix/api-contract/schemas/billing-credit-runs";
 import {
 	buildCostDrilldown,
 	type CostPeriod,
@@ -23,6 +27,78 @@ import {
 import { fid, ORG_ID, RpcError, T4, T5, TEDI_JUNO, TEDI_MILES } from "./core";
 import { state } from "./state";
 import { weeklyUsageFixture } from "./weekly-usage";
+import { WORK_ITEMS } from "./work";
+
+/** Two runs still estimated, and three charged since; newest first. */
+function creditRuns(): BillingCreditRuns {
+	const ago = (minutes: number) =>
+		new Date(Date.now() - minutes * 60_000).toISOString();
+	const run = (
+		n: number,
+		ranMinutesAgo: number,
+		named: Partial<CreditRun>,
+	): CreditRun => ({
+		runId: `${n}c41f0e2-7a90-4b6d-8d15-3e9a5f20c7b1`,
+		kind: "work",
+		title: null,
+		workItemId: null,
+		source: null,
+		tedi: null,
+		person: "Maya Chen",
+		calls: 1,
+		ranAt: ago(ranMinutesAgo),
+		...named,
+	});
+	const work = WORK_ITEMS[0]!;
+	const task = { title: work.title, workItemId: work.id };
+	return {
+		scope: "organization",
+		pending: {
+			items: [
+				{
+					...run(1, 4, { ...task, tedi: "Miles", calls: 6 }),
+					estimatedCredits: 14,
+					reportedAt: ago(3),
+				},
+				{
+					...run(2, 9, { kind: "chat" }),
+					estimatedCredits: 4,
+					reportedAt: ago(8),
+				},
+			],
+			hasMore: false,
+		},
+		charged: {
+			items: [
+				{
+					...run(3, 21, { kind: "tedi", tedi: "Juno", person: null, calls: 3 }),
+					estimatedCredits: 9,
+					chargedCredits: 11,
+					chargedAt: ago(12),
+				},
+				{
+					...run(4, 190, { ...task, tedi: "Miles", calls: 12 }),
+					estimatedCredits: 22,
+					chargedCredits: 22,
+					chargedAt: ago(15),
+				},
+				{
+					...run(5, 400, {
+						runId: null,
+						kind: "background",
+						source: "capability-distill",
+						person: null,
+					}),
+					estimatedCredits: null,
+					chargedCredits: 1,
+					chargedAt: ago(380),
+				},
+			],
+			hasMore: false,
+			since: ago(48 * 60),
+		},
+	};
+}
 
 const usageResetGrants: Array<{
 	id: string;
@@ -545,6 +621,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		remainingCredits: 3_760,
 		organizationTooLow: false,
 	}),
+	"billing/getCreditRuns": () => creditRuns(),
 	"billing/getTediCredits": () => ({
 		accountStatus: "active" as const,
 		periodStart: CREDIT_PERIOD_START,
