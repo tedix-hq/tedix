@@ -404,6 +404,8 @@ export function createMacAssist(
 		};
 		/** The middle that widths are centred on, and what was last set from it. */
 		let centred: { middle: number; x: number; width: number } | undefined;
+		/** When the bar or the window behind it was last moved. */
+		let movedAt = 0;
 		const resize = (height: number, width = 400) => {
 			const bounds = window.getBounds();
 			// Rounding each new width from the last one would let the window creep
@@ -422,6 +424,7 @@ export function createMacAssist(
 				width,
 				height,
 			});
+			movedAt = performance.now();
 		};
 		function makePointerRoom(action: Action, reserveHeight = 0) {
 			if (
@@ -1154,7 +1157,9 @@ export function createMacAssist(
 			const signal = controller.signal;
 			if (selected && !teach && !background) {
 				try {
-					await input.activate(selected, signal);
+					await input.activate(selected, signal).finally(() => {
+						movedAt = performance.now();
+					});
 				} catch (error) {
 					// A sibling has focus. The renderer can read the capture but
 					// must refuse a typed request that needs to act.
@@ -1173,13 +1178,19 @@ export function createMacAssist(
 			if (!current || signal.aborted) return false;
 			// The capsule can hold the keyboard while another app stays in front.
 			// Give it up before any input is sent.
-			if (capsule && current.pid !== process.pid && window.isFocused())
+			if (capsule && current.pid !== process.pid && window.isFocused()) {
 				window.blur();
+				movedAt = performance.now();
+			}
 			const target = await opening;
 			// Acting without cards: the request means the window in front now,
 			// not the one remembered when the panel opened. A window chosen in
 			// Settings returned above; cards and teaching keep the exact window.
 			const inFront = acts && !teach;
+			const restore = (...args: Parameters<typeof input.restore>) =>
+				input.restore(...args).finally(() => {
+					movedAt = performance.now();
+				});
 			const usable = (front: { bundle?: string; window: number }) =>
 				!!eligible(front.bundle) &&
 				!hiding.has(`app:${front.bundle}`) &&
@@ -1208,7 +1219,7 @@ export function createMacAssist(
 					latest.pid === prior.pid &&
 					latest.window === prior.window &&
 					usable(latest) &&
-					(await input.restore(
+					(await restore(
 						latest,
 						signal,
 						() =>
@@ -1237,7 +1248,7 @@ export function createMacAssist(
 			// Back to the last task's window: it may have moved since.
 			const returning = !!next && target === lastOutside;
 			if (
-				await input.restore(
+				await restore(
 					target,
 					signal,
 					() =>
@@ -1261,7 +1272,7 @@ export function createMacAssist(
 			const ready = await compact(typed);
 			retryable =
 				!job && typed === true && ready !== true && !controller.signal.aborted;
-			return ready;
+			return { ready, stillMs: performance.now() - movedAt };
 		});
 		// A failed handoff can reopen an editable draft, never a running session.
 		handle("resume", (text) => {

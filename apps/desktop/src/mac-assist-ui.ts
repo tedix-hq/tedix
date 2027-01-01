@@ -130,7 +130,9 @@ declare const macVoice: {
 	listen: (wav: Uint8Array) => Promise<string>;
 
 	resume: (text: string) => Promise<void>;
-	compact: (typed: boolean) => Promise<boolean | "wrongWindow" | "gone">;
+	compact: (
+		typed: boolean,
+	) => Promise<{ ready: boolean | "wrongWindow" | "gone"; stillMs: number }>;
 	focusPrompt: () => Promise<void>;
 	focusCorrection: (open: boolean) => Promise<boolean>;
 	revise: (cb: () => void) => void;
@@ -1487,27 +1489,32 @@ function refuseRoom(
 	);
 }
 
+/** Asks for the small panel, and notes when the answer arrived. */
+const askCompact = async (typed: boolean) => ({
+	...(await macVoice.compact(typed)),
+	at: performance.now(),
+});
 /** Makes the panel small, and waits until the picture shows what was behind. */
 async function makeRoom(
 	draft?: string,
 	/** Already asked for while the screen stream was starting. */
-	early?: Promise<{ ready: boolean | "wrongWindow" | "gone"; at: number }>,
+	early?: ReturnType<typeof askCompact>,
 ) {
-	const made = await early;
-	const ready = made ? made.ready : await macVoice.compact(!!draft);
+	const made = await (early ?? askCompact(!!draft));
+	const { ready } = made;
 	// A selected window still has its own capture. Defer this refusal until
 	// the request needs more than the picture.
 	if (ready === "wrongWindow") return ready;
 	if (ready === "gone") refuseRoom("gone", draft);
 	if (!ready) refuseRoom(false, draft);
 	if (sharedWindow()) return;
-	// The display shows the new size about 140 ms after it was set.
-	const set = made?.at ?? performance.now();
-	const since = set + 200;
+	// The display shows the new size about 140 ms after it was set. The picture
+	// must also be newer than the answer, which came after the window checks.
+	const since = Math.max(made.at - made.stillMs + 200, made.at);
 	await new Promise<void>((resolve) => {
 		const late = setTimeout(
 			resolve,
-			Math.max(0, set + 600 - performance.now()),
+			Math.max(0, made.at + 600 - performance.now()),
 		);
 		const next = (_: number, { captureTime }: VideoFrameCallbackMetadata) => {
 			if (captureTime && captureTime < since)
@@ -2646,11 +2653,7 @@ async function share(task?: string) {
 		// The panel gets out of the way while the stream starts; its answer is
 		// read further down.
 		const early =
-			task && cloud && !Array.isArray(shared)
-				? macVoice
-						.compact(true)
-						.then((ready) => ({ ready, at: performance.now() }))
-				: undefined;
+			task && cloud && !Array.isArray(shared) ? askCompact(true) : undefined;
 		early?.catch(() => {});
 		// A typed task does not wait for a possible macOS alert before its
 		// first picture. Tedix holds back every input until this has answered.
