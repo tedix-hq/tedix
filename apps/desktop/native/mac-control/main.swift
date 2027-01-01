@@ -332,7 +332,17 @@ func frontWindow(_ pid: Int32) -> UInt32? {
         guard let box = entry[kCGWindowBounds as String] as? [String:Any] else { return false }
         return CGRect(dictionaryRepresentation: box as CFDictionary) == frame
     }
-    return matches.count == 1 ? matches[0][kCGWindowNumber as String] as? UInt32 : nil
+    if matches.count <= 1 { return matches.first?[kCGWindowNumber as String] as? UInt32 }
+    // Windows of one app often open at the very same place. The focused one
+    // is then the one with its title, or else the frontmost of them: the
+    // list runs from front to back.
+    var title: CFTypeRef?
+    if AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
+       let name = title as? String {
+        let named = matches.filter { $0[kCGWindowName as String] as? String == name }
+        if named.count == 1 { return named[0][kCGWindowNumber as String] as? UInt32 }
+    }
+    return matches[0][kCGWindowNumber as String] as? UInt32
 }
 // Listen-only takeover adapted from Freefall. Never transmit key values.
 // Globals: the event tap callback is a C function and cannot capture locals.
