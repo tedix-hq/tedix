@@ -1,6 +1,6 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import { safeMacTurnTiming } from "./mac-turn-timing";
-import { stepRisk } from "./mac-risk";
+import { repeatNeedsLook, shortcutName, stepRisk } from "./mac-risk";
 import { controlMacApproval, controlMacKeys } from "./channel";
 import {
 	approvalExpired,
@@ -839,6 +839,8 @@ export function createMacAssist(
 		// Without cards: the app the running task works in. The task may act in
 		// any window of it, and moves on only through its own open-app step.
 		let taskApp: { taskId: string; pid: number } | undefined;
+		/** The repeated step that was held back once for a new look. */
+		let held: string | undefined;
 		const autoRoutine = acts,
 			acrossApps = acts;
 		let startedTask: string | undefined;
@@ -2180,7 +2182,26 @@ export function createMacAssist(
 					: undefined);
 			// The kind of step and of risk only: no name, title or typed text.
 			if (found && acts)
-				log(`Control Mac step would ask: ${action.action} ${found.kind}`);
+				log(
+					`Control Mac step would ask: ${action.action} ${found.kind} ${shortcutName(action)}`.trimEnd(),
+				);
+			// Without cards a second save, send or click is not simply sent: the
+			// planner first looks at a new picture and may say the task is done.
+			if (acts && last?.taskId === taskId) {
+				const again = `${taskId} ${action.action} ${action.text}`;
+				if (
+					held !== again &&
+					repeatNeedsLook(last.action, action, repeated)
+				) {
+					held = again;
+					log(`Control Mac repeat held back: ${action.action}`);
+					return {
+						message: "This would repeat the last step.",
+						stale: true,
+						hint: "Not done: this would do the last step again, and that step was already sent. Look at the new picture. If the last step worked, as when a sheet closed or the title changed, do not repeat it: go on, or say the task is done. Repeat it only if the picture shows it had no effect.",
+					};
+				}
+			}
 			const risk = acts ? undefined : found?.reason;
 			const routine =
 				!risk &&

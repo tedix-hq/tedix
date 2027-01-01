@@ -250,3 +250,27 @@ export function stepRisk(
 				: risk("unnamed-control", "Tedix couldn't tell what this control does.");
 	}
 }
+
+type Sent = { action: string; text?: string };
+const saves = new Set(["cmd+s", "cmd+shift+s", "alt+cmd+shift+s"].map(keys));
+const pressed = (step: Sent) =>
+	step.action === "press" ? keys(step.text ?? "") : undefined;
+/** The keys of a shortcut, for the log. They are never typed text. */
+export const shortcutName = (step: Sent) => pressed(step) ?? "";
+
+/**
+ * Without approval cards nobody catches a step that does the last one again.
+ * Saving twice makes a copy, sending twice sends twice. Such a step is held
+ * back once, so the planner looks at a new picture and can say the task is
+ * done. Moving the cursor, Tab, Escape, scrolling and typing repeat freely.
+ */
+export function repeatNeedsLook(previous: Sent, next: Sent, same: boolean) {
+	const before = pressed(previous),
+		now = pressed(next);
+	if (before !== undefined && now !== undefined) {
+		if (saves.has(before) && saves.has(now)) return true;
+		if (!same) return false;
+		return !moves.test(now) && !["tab", "shift+tab", "escape", "esc", "space"].includes(now);
+	}
+	return same && /click$|^hold$/.test(next.action);
+}

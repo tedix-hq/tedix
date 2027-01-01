@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stepRisk, type StepTarget } from "./mac-risk";
+import { repeatNeedsLook, stepRisk, type StepTarget } from "./mac-risk";
 
 const target = (over: Partial<StepTarget> = {}): StepTarget => ({
 	fingerprint: "hash",
@@ -80,4 +80,18 @@ test("inside an approved task only steps that cannot send, remove, replace or le
 	expect(
 		stepRisk(step("drag"), target({ role: "AXRow", bundle: "com.apple.finder" })),
 	).toBeDefined();
+});
+
+test("without cards a second save, send or click is held back for a new look, moving and typing are not", () => {
+	const press = (text: string) => ({ action: "press", text });
+	expect(repeatNeedsLook(press("cmd+s"), press("Command+S"), true)).toBe(true);
+	// On a saved document this makes a copy.
+	expect(repeatNeedsLook(press("cmd+s"), press("shift+cmd+s"), false)).toBe(true);
+	expect(repeatNeedsLook(press("cmd+return"), press("cmd+return"), true)).toBe(true);
+	expect(repeatNeedsLook({ action: "click" }, { action: "click" }, true)).toBe(true);
+	expect(repeatNeedsLook({ action: "click" }, { action: "click" }, false)).toBe(false);
+	expect(repeatNeedsLook(press("down"), press("down"), true)).toBe(false);
+	expect(repeatNeedsLook(press("tab"), press("tab"), true)).toBe(false);
+	expect(repeatNeedsLook({ action: "type", text: "a" }, { action: "type", text: "a" }, true)).toBe(false);
+	expect(repeatNeedsLook({ action: "scroll" }, { action: "scroll" }, true)).toBe(false);
 });

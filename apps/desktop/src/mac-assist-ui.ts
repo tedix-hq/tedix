@@ -127,6 +127,8 @@ declare const macVoice: {
 				wrongTarget?: boolean;
 				/** The window is the same but no longer as planned. Plan again. */
 				stale?: boolean;
+				/** What the planner is told when a step was held back. */
+				hint?: string;
 		  }
 		| { guide: string; hide: Area[]; place?: Place }
 		| undefined
@@ -1505,7 +1507,7 @@ async function execute(
 					// A sheet or window that is opening needs a moment.
 					await new Promise((resolve) => setTimeout(resolve, 300));
 					if (!current()) break;
-					result = "Not done, the screen changed first.";
+					result = request.hint ?? "Not done, the screen changed first.";
 					continue;
 				}
 				if (!request.wait) return request.message;
