@@ -231,7 +231,9 @@ export function SubscriptionSection({
 													{includedCreditsLabel(option.includedCredits)}
 												</Text>
 												<Text tone="secondary" className="pb-3">
-													Included tool runs work with zero credits.
+													Each plan includes a monthly allowance of tool runs.
+													These use no credits, even when your credit balance is
+													zero.
 												</Text>
 												{reasons.map((reason) => (
 													<Text key={reason} tone="error" className="pb-2">
