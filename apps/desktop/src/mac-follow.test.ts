@@ -504,3 +504,43 @@ test("a callout that goes along with it is not taken for the screen", () => {
 	expect(run(true)).toBe(200);
 	expect(run(false)).not.toBe(200);
 });
+
+// A list on a 1440 by 900 screen: rows with the same button at the right.
+function list(gone?: number, scrolled = 0) {
+	const screen = new Uint8Array(1440 * 900).fill(110);
+	const box = (x: number, y: number, w: number, h: number, shade: number) => {
+		for (let row = y; row < y + h; row++)
+			screen.fill(shade, row * 1440 + x, row * 1440 + x + w);
+	};
+	box(300, 200, 420, 420, 235);
+	const rows = Array.from({ length: 9 }, (_, i) => i).filter((i) => i !== gone);
+	rows.forEach((_, i) => {
+		const y = 230 + i * 45 - scrolled;
+		if (y < 200) return;
+		box(640, y, 60, 24, 70);
+		box(655, y + 10, 30, 4, 240);
+		box(300, y + 35, 420, 1, 190);
+	});
+	const light = new Uint8Array(480 * 300);
+	for (let y = 0; y < 900; y++)
+		for (let x = 0; x < 1440; x++)
+			light[Math.floor(y / 3) * 480 + Math.floor(x / 3)]! +=
+				screen[y * 1440 + x]! / 9;
+	return { width: 480, height: 300, light };
+}
+
+test("a removed or scrolled list row does not send it to another button", () => {
+	for (let row = 2; row < 8; row++) {
+		const asked = {
+			x: (670 * 1000) / 1440,
+			y: ((242 + row * 45) * 1000) / 900,
+		};
+		for (const now of [list(row), list(undefined, 45), list(undefined, 90)]) {
+			const button = follow(list(), asked, 0)!;
+			for (let i = 1; i <= 8; i++) button.next(now, i * 66);
+			// Lost, or still where it was. The next look decides what is there.
+			const found = button.place();
+			if (found) expect(Math.abs(found.y - asked.y)).toBeLessThan(2);
+		}
+	}
+});

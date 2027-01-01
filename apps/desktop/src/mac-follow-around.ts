@@ -176,10 +176,29 @@ export function surroundings(sharp: Glance, home: Spot) {
 		return off(now, at, outer, OFF, hidden) + inside / 4;
 	};
 
+	/**
+	 * Whether the first picture has the same surroundings in another place too,
+	 * as with the rows of a list. A match far off could then be any of them.
+	 */
+	const elsewhere = () => {
+		for (let dy = -FAR; dy < FAR; dy++)
+			for (let dx = -FAR; dx < FAR; dx++) {
+				if (Math.max(Math.abs(dx), Math.abs(dy)) <= MIDDLE) continue;
+				const x = centre.x + dx;
+				const y = centre.y + dy;
+				if (x < 0 || y < 0 || x >= width || y >= height) continue;
+				if (ruledOut(first, x, y, undefined)) continue;
+				if (fits(first, { x, y }, undefined) !== Infinity) return true;
+			}
+		return false;
+	};
+	let repeats: boolean | undefined;
+
 	return {
 		/**
 		 * Where the thing is with all that was around it. Nothing if that is
-		 * nowhere, or in two places. `near` is looked at first.
+		 * nowhere, or in two places. `near` is looked at first, and it is the
+		 * only place looked at when the surroundings repeat.
 		 */
 		find(sharper: Glance, near: Spot, hidden?: Uint8Array): Spot | undefined {
 			const now = seen(sharper);
@@ -203,7 +222,7 @@ export function surroundings(sharp: Glance, home: Spot) {
 			const y = Math.round(near.y);
 			for (let dy = -6; dy <= 6; dy++)
 				for (let dx = -6; dx <= 6; dx++) look(x + dx, y + dy);
-			if (!best)
+			if (!best && !(repeats ??= elsewhere()))
 				for (
 					let row = Math.max(0, y - FAR);
 					row < Math.min(height, y + FAR);
