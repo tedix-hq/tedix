@@ -238,7 +238,7 @@ export function createDesktopMenu({
 				submenu: [
 					newChatItem(openInputBar),
 					...(process.platform === "darwin" && openMacVoice
-						? [{ label: "Talk to your Mac…", click: openMacVoice }]
+						? [{ label: "Control Mac…", click: openMacVoice }]
 						: []),
 					// The message box keeps a large paste in the text on this
 					// shortcut; macOS only pastes for a shortcut in the menu.

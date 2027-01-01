@@ -1,7 +1,9 @@
 import { turnResult } from "./mac-assist-result";
 import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
+import { noOrganizationOpen } from "./mac-assist-result";
 import { macCloud, type MacAccount } from "./mac-cloud";
+import { openMacLive } from "./mac-live";
 import { usesKeys, keyCycle, macInput, screenPlanner } from "./mac-control";
 import { macTaskContext } from "./mac-task-context";
 import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
@@ -577,6 +579,49 @@ test("Cloud distinguishes a request with no response from first-step and follow-
 	} finally {
 		deadline.mockRestore();
 	}
+});
+
+test("a refusal with no organization open names that, and only there", async () => {
+	const session = {
+		fetch: async () =>
+			Response.json(
+				{ json: { code: "FORBIDDEN", message: "Refused" } },
+				{ status: 403 },
+			),
+	} as unknown as Session;
+	const { signal } = new AbortController();
+	const refusal = async (origin: string) => {
+		const cloud = macCloud(() => ({
+			session,
+			page: `${origin}/account/organizations`,
+			email: "member@example.test",
+		}))!;
+		const input = {
+			task: "a",
+			frame: "b",
+			width: 2,
+			height: 1,
+			history: [],
+			teach: false,
+		};
+		const typed = await cloud
+			.plan(input, signal)
+			.catch((error: unknown) => error);
+		const spoken = await openMacLive(
+			cloud.current,
+			{ ended() {}, acting: () => false },
+			signal,
+		).start("v=0", false);
+		return { typed, spoken };
+	};
+	expect(await refusal("https://os.tedix.dev")).toMatchObject({
+		typed: { code: "NO_ORGANIZATION", message: noOrganizationOpen },
+		spoken: { error: noOrganizationOpen },
+	});
+	expect(await refusal("https://alpha.os.tedix.dev")).toMatchObject({
+		typed: { code: "FORBIDDEN" },
+		spoken: { error: "Sign in to Tedix again to use live voice." },
+	});
 });
 
 test("a click aimed at the other named checkbox is rejected before approval", () => {

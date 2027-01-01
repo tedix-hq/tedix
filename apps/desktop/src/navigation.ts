@@ -11,6 +11,10 @@ export function isOsPage(url: string): boolean {
 	return target?.protocol === "https:" && isOsHost(target.host);
 }
 
+/** The Organizations list after sign-in. No organization is open on this host. */
+export const isOrganizationsHost = (url: string): boolean =>
+	URL.parse(url)?.host === "os.tedix.dev";
+
 /** Return to the chat without replaying a file, panel, or sign-in action. */
 export function browserChatDestination(url: string): URL | undefined {
 	const safe = reopenableOsPage(url);

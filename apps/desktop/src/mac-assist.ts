@@ -561,8 +561,7 @@ export function createMacAssist(
 				if (
 					/^window:[1-9]\d*:/.test(target.id) &&
 					target.name &&
-					target.name !== "Control Mac" &&
-					target.name !== "Talk to your Mac"
+					target.name !== "Control Mac"
 				)
 					availableWindows.set(target.id, target.name);
 			}
@@ -1833,9 +1832,12 @@ export function createMacAssist(
 												  error.code === "UNAUTHORIZED"
 												? "Sign in to Tedix and reopen Control Mac."
 												: error instanceof OsCallError &&
-													  error.code === "FORBIDDEN"
-													? "Your workspace did not allow screen analysis."
-													: "Tedix Cloud couldn’t read the screen. Try again."
+													  error.code === "NO_ORGANIZATION"
+													? error.message
+													: error instanceof OsCallError &&
+														  error.code === "FORBIDDEN"
+														? "Your workspace did not allow screen analysis."
+														: "Tedix Cloud couldn’t read the screen. Try again."
 										: "The model could not read the screen or returned an invalid action.",
 						}))));
 			if (signal.aborted) return;

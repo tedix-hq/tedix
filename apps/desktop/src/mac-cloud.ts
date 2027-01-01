@@ -3,7 +3,8 @@ import type {
 	ScreenContext,
 	ScreenRecord,
 } from "@tedix/api-contract/utils/mac-control";
-import { isOsPage } from "./navigation";
+import { noOrganizationOpen } from "./mac-assist-result";
+import { isOrganizationsHost, isOsPage } from "./navigation";
 import { OsCallError, osStream, type OsStreamPhase } from "./os-call";
 
 export type MacAccount =
@@ -52,19 +53,31 @@ export function macCloud(
 					onTimeout,
 				);
 			let records = stream(input);
-			const first = await records.next().catch((error: unknown) => {
-				if (
-					!(timedSteps || verifiedCompletion) ||
-					signal.aborted ||
-					!(error instanceof OsCallError) ||
-					error.code !== "BAD_REQUEST"
-				)
+			const first = await records
+				.next()
+				.catch((error: unknown) => {
+					if (
+						!(timedSteps || verifiedCompletion) ||
+						signal.aborted ||
+						!(error instanceof OsCallError) ||
+						error.code !== "BAD_REQUEST"
+					)
+						throw error;
+					// Older servers reject the capability field before opening a stream.
+					current();
+					records = stream(legacy);
+					return records.next();
+				})
+				.catch((error: unknown) => {
+					// Tedix refuses there because it can't tell which organization to use.
+					if (
+						error instanceof OsCallError &&
+						error.code === "FORBIDDEN" &&
+						isOrganizationsHost(origin)
+					)
+						throw new OsCallError("NO_ORGANIZATION", noOrganizationOpen);
 					throw error;
-				// Older servers reject the capability field before opening a stream.
-				current();
-				records = stream(legacy);
-				return records.next();
-			});
+				});
 			if (first.done || first.value.type !== "step") {
 				await records.return();
 				throw new OsCallError(

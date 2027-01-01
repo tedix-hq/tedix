@@ -53,7 +53,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
 
 ### Control Mac
 
-Open **File → Talk to your Mac** or press Option+Shift+Space
+Open **File → Control Mac** or press Option+Shift+Space
 (Control+Option+Shift+Space in Tedix Nightly, Option+Shift+Command+Space in
 Tedix Local Build, so that two open copies never share a shortcut). Select
 **Start voice** or type a task and choose **Run text**. To share one window

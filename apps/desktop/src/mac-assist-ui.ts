@@ -833,7 +833,7 @@ async function receive(event: LiveEvent) {
 	if (stopped) return;
 	if (event.type === "error") {
 		finish(
-			"Azure reported a voice session error. Reopen Talk to your Mac to try again.",
+			"Azure reported a voice session error. Reopen Control Mac to try again.",
 		);
 		return;
 	}
@@ -1950,7 +1950,7 @@ async function share(task?: string) {
 		for (const stream of streams)
 			for (const track of stream.getTracks())
 				track.addEventListener("ended", () =>
-					finish("Sharing ended. Reopen Talk to your Mac to start again."),
+					finish("Sharing ended. Reopen Control Mac to start again."),
 				);
 		if (cloud || model.value) {
 			const result = await macVoice.connect(null, model.value);

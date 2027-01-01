@@ -9,6 +9,9 @@ export const screenRequestTimedOut =
 export const firstStepTimedOut =
 	"Screen analysis timed out. Check the screen before retrying.";
 
+export const noOrganizationOpen =
+	"No organization is open. Open an organization in Tedix, then reopen Control Mac.";
+
 export const localPlanFailure = {
 	localTimeout:
 		"The local model didn’t finish screen analysis within 60 seconds. Check that the model is loaded and try again.",
@@ -58,6 +61,7 @@ export function sessionEndReason(result: unknown) {
 		return "target changed";
 	if (result.startsWith("done:")) return "task completed";
 	if (result.startsWith("blocked:")) return "task blocked";
+	if (result === noOrganizationOpen) return "no organization open";
 	if (result.startsWith("Sign in")) return "sign-in required";
 	if (result.startsWith("Action failed")) return "action failed";
 	if (/Screen Recording|Accessibility|Privacy & Security/.test(result))

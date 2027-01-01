@@ -4,7 +4,7 @@ import { controlMacApproval, controlMacKeys, desktopName } from "./channel";
 if (location.pathname.endsWith("/mac-launch.html")) {
 	window.addEventListener("DOMContentLoaded", () => {
 		const launch = document.getElementById("launch")!;
-		launch.title = `Talk to your Mac with ${desktopName}`;
+		launch.title = `Control Mac in ${desktopName}`;
 		launch.setAttribute("aria-label", `Control Mac in ${desktopName}`);
 		launch.querySelector("small")!.textContent =
 			desktopName.split(" ")[1] ?? desktopName;

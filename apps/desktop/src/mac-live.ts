@@ -6,6 +6,8 @@
  * is gone the session is over, so the page must close its own connection too.
  */
 import type { Session } from "electron";
+import { noOrganizationOpen } from "./mac-assist-result";
+import { isOrganizationsHost } from "./navigation";
 
 const LIVE_URL = "wss://api.tedix.dev/kernel/voice/live";
 const PING_MS = 15_000;
@@ -81,6 +83,8 @@ export function openMacLive(
 			cache: "no-store",
 			signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
 		});
+		if (response.status === 403 && isOrganizationsHost(origin))
+			throw Error(noOrganizationOpen);
 		if (!response.ok) throw Error("Voice sign-in failed");
 		const body = (await response.json()) as { token?: unknown };
 		if (typeof body.token !== "string") throw Error("Voice sign-in failed");
@@ -107,9 +111,13 @@ export function openMacLive(
 			try {
 				signal.throwIfAborted();
 				bearer = await token();
-			} catch {
-				finish("Sign in to Tedix again to use live voice.");
-				return { error: "Sign in to Tedix again to use live voice." };
+			} catch (error) {
+				const message =
+					error instanceof Error && error.message === noOrganizationOpen
+						? noOrganizationOpen
+						: "Sign in to Tedix again to use live voice.";
+				finish(message);
+				return { error: message };
 			}
 			if (over) return { error: "The live session ended." };
 			return new Promise((resolve) => {
