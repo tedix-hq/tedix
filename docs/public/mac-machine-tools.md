@@ -149,6 +149,13 @@ and then stops and asks you to bring it forward. Where it does not ask before a
 save, a task whose last step is to type into a document and save it ends right
 after the save. If a sheet asks where to save, it looks again first.
 
+Before it types text it read on screen, Control Mac compares it with what the
+source window says. It reads only windows the task already had in front and the
+front window of an app you name. If the text is close to the source but not the
+same, such as a number with one digit too many, it reads again and stops without
+typing if it still differs. If you name another app and the text cannot be found
+there, it types it but does not say the task is done: check it yourself.
+
 When you stop sharing, or a typed task ends, Control Mac lists what the last
 task did: what you asked, each step that went through, how long it took, and the
 result it read on the screen. If the task stopped early, the list says why and

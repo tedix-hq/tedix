@@ -288,6 +288,75 @@ func checkMemoryWindow(_ id: UInt32, _ pid: pid_t, _ frame: CGRect) {
     }
     guard visited > 1, !IsSecureEventInputEnabled(), frontWindow(pid) == id, rect(id) == frame else { fail("Window is private") }
 }
+// What the source windows read, for comparing text before it is typed. The
+// caller keeps it in memory: it is never logged or sent. Only the windows it
+// names are read, and the front window of each app it names. Arguments: the
+// Tedix process, the apps Tedix stays out of, the window typed into, then
+// "window:" and "app:" to read and "no-window:" and "no-app:" to leave out.
+if CommandLine.arguments.count >= 5 && CommandLine.arguments[1] == "window-text" {
+    let args = CommandLine.arguments
+    guard let own = Int32(args[2]), let typed = UInt32(args[4]), AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+          let refused = try? NSRegularExpression(pattern: args[3], options: .caseInsensitive) else { print("[]"); exit(0) }
+    let scope = Set(args.dropFirst(5))
+    // An app whose window this task already had in front is read there, not at
+    // whichever of its windows is in front now.
+    var namedSeen = Set(windows().compactMap { entry -> Int32? in
+        guard let id = entry[kCGWindowNumber as String] as? UInt32, id != typed,
+              scope.contains("window:\(id)") else { return nil }
+        return entry[kCGWindowOwnerPID as String] as? Int32
+    })
+    var sources: [(pid: Int32, frame: CGRect)] = []
+    for entry in windows() {
+        guard let id = entry[kCGWindowNumber as String] as? UInt32,
+              let pid = entry[kCGWindowOwnerPID as String] as? Int32, pid != own,
+              let app = NSRunningApplication(processIdentifier: pid), let bundle = app.bundleIdentifier,
+              refused.firstMatch(in: bundle, range: NSRange(bundle.startIndex..., in: bundle)) == nil
+        else { continue }
+        // The list runs from front to back.
+        let named = scope.contains("app:" + (app.localizedName ?? "")) && namedSeen.insert(pid).inserted
+        guard id != typed, named || scope.contains("window:\(id)"),
+              !scope.contains("no-app:" + bundle), !scope.contains("no-window:\(id)"),
+              let frame = rect(id) else { continue }
+        sources.append((pid, frame))
+    }
+    let deadline = ProcessInfo.processInfo.systemUptime + 0.5
+    var visited = 0, length = 0
+    var texts: [String] = []
+    for source in sources {
+        let application = AXUIElementCreateApplication(source.pid)
+        AXUIElementSetMessagingTimeout(application, 0.1)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
+              let list = value as? [AXUIElement] else { continue }
+        // Two windows at one place can't be told apart, so neither is read.
+        var nodes = list.filter { axFrame($0) == source.frame }
+        guard nodes.count == 1 else { continue }
+        var read: [String] = []
+        while visited < 4000, length < 60000, ProcessInfo.processInfo.systemUptime < deadline,
+              let node = nodes.popLast() {
+            visited += 1
+            let item = Reads(node, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+            let role = item.text(kAXRoleAttribute) ?? ""
+            if item.text(kAXSubroleAttribute) == "AXSecureTextField" || item["AXProtectedContent"] as? Bool == true { continue }
+            let field = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role)
+            if role == kAXStaticTextRole || (field && !secretField(item)) {
+                var content: CFTypeRef?
+                if AXUIElementCopyAttributeValue(node, kAXValueAttribute as CFString, &content) == .success,
+                   let text = content as? String, !text.isEmpty {
+                    let part = String(text.prefix(60000 - length))
+                    read.append(part)
+                    length += part.count
+                }
+            }
+            var children: CFTypeRef?
+            if AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &children) == .success,
+               let children = children as? [AXUIElement] { nodes.append(contentsOf: children.reversed()) }
+        }
+        if !read.isEmpty { texts.append(read.joined(separator: "\n")) }
+    }
+    print(String(data: (try? JSONEncoder().encode(texts)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]")
+    exit(0)
+}
 // A separate capture avoids copying other visible apps from a shared display.
 if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "memory-window" {
     guard #available(macOS 14, *), let id = UInt32(CommandLine.arguments[2]),

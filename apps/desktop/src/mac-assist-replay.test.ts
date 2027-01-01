@@ -341,6 +341,10 @@ const windowAt = (x: number) => {
 let recognizer: PassThrough;
 let inputMonitor: PassThrough;
 let noteInput: ((action: string, text: string) => string | Error) | undefined;
+/** What the Mac reads in the windows on screen. */
+let windowTexts: string[] = [];
+/** The scope of each read of source windows. */
+const textReads: string[][] = [];
 const inputs: {
 	action: string;
 	x: number;
@@ -420,6 +424,8 @@ mock.module("node:child_process", () => ({
 			stdin: {
 				on: noop,
 				end(data: string) {
+					if (mode === "window-text" && textReads.push(args))
+						return reply(null, JSON.stringify(windowTexts));
 					if (mode === "wait-screen-alert") {
 						void (screenAlert ?? Promise.resolve("none")).then((result) =>
 							reply(null, result),
@@ -3069,6 +3075,141 @@ test("two windows: a target found by its place next to another is still known on
 		expect(run.status).toContain("Orchid is open.");
 		// The picture changed, so the check was asked beside the second plan.
 		expect(checks).toEqual([false, false, true]);
+	} finally {
+		cloudPlan = undefined;
+	}
+});
+
+// A value read from a picture can be wrong while the receipt after typing is
+// right. Each case names the source, what the planner wrote and what went out.
+const fromSafari =
+	"Read the reference phrase from Safari into the open TextEdit note.";
+const checked = "done: Text inserted.";
+const unconfirmed = "could not check it against its source";
+for (const [name, source, plans, typed, status] of [
+	[
+		"a correct value",
+		"Cobalt Meadow 481",
+		["Cobalt Meadow 481"],
+		"Cobalt Meadow 481",
+		checked,
+	],
+	[
+		"a real trailing zero",
+		"Lantern 7350",
+		["Lantern 7350"],
+		"Lantern 7350",
+		checked,
+	],
+	[
+		"a misread value read again",
+		"Cobalt Meadow 481",
+		["Cobalt Meadow 4810", "Cobalt Meadow 481"],
+		"Cobalt Meadow 481",
+		checked,
+	],
+	[
+		"a digit added twice",
+		"Cobalt Meadow 481",
+		["Cobalt Meadow 4810", "Cobalt Meadow 4810"],
+		undefined,
+		"Not typed",
+	],
+	[
+		"a wrong letter",
+		"Amber Shore",
+		["Amber Shora", "Amber Shora"],
+		undefined,
+		"Not typed",
+	],
+	[
+		"a value unlike the source",
+		"Cobalt Meadow 481",
+		["Two other words"],
+		"Two other words",
+		unconfirmed,
+	],
+	[
+		"a value whose source can't be read",
+		undefined,
+		["Cobalt Meadow 4810"],
+		"Cobalt Meadow 4810",
+		unconfirmed,
+	],
+] as const)
+	test(`two windows: typing ${name}`, async () => {
+		const planned: string[] = [...plans];
+		windowTexts = source ? [source] : [];
+		textReads.length = 0;
+		noteInput = (action) => (action === "type" ? "Text inserted." : "");
+		cloudPlan = async ({ timeline }) => {
+			const context = (timeline?.entries ?? [])
+				.map((entry) => entry.text ?? "")
+				.join("\n");
+			const opened = context.includes("Brought TextEdit");
+			const text = opened ? planned.shift() : undefined;
+			const action = text ? "type" : opened ? "done" : "open_app";
+			return {
+				step: {
+					action,
+					text: text ?? (opened ? "The phrase is there." : "TextEdit"),
+					x: text ? 51 : 0,
+					y: text ? 24 : 0,
+					x2: 0,
+					y2: 0,
+					routineEdit: true,
+					// The planner's own claim that typing finishes the task.
+					completes: !!text,
+				},
+				then: Promise.resolve([]),
+			};
+		};
+		try {
+			const run = await twoWindows({
+				task: fromSafari,
+				plan: [],
+				switches: ["ok"],
+			});
+			expect(run.sent.filter((sent) => sent !== "TextEdit")).toEqual(
+				typed ? [typed] : [],
+			);
+			expect(run.status).toContain(status);
+			if (status !== checked) expect(run.status).not.toContain("done:");
+			// Only the named source and the window the task came from: never
+			// the window typed into, here 32.
+			expect(textReads[0]!.slice(2)).toEqual(["32", "app:Safari", "window:30"]);
+			expect(log.mock.calls.flat().join("\n")).not.toContain("Meadow");
+		} finally {
+			cloudPlan = undefined;
+			windowTexts = [];
+		}
+	});
+
+test("two windows: composing with no other app named reads no window", async () => {
+	textReads.length = 0;
+	noteInput = (action) => (action === "type" ? "Text inserted." : "");
+	cloudPlan = async () => ({
+		step: {
+			action: "type",
+			text: "Notes for Friday",
+			x: 51,
+			y: 24,
+			x2: 0,
+			y2: 0,
+			routineEdit: true,
+			completes: true,
+		},
+		then: Promise.resolve([]),
+	});
+	try {
+		const run = await twoWindows({
+			task: "Write a title for my Friday notes.",
+			plan: [],
+			switches: [],
+		});
+		expect(run.sent).toEqual(["Notes for Friday"]);
+		expect(run.status).toContain("done: Text inserted.");
+		expect(textReads).toEqual([]);
 	} finally {
 		cloudPlan = undefined;
 	}

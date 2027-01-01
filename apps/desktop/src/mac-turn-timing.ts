@@ -95,6 +95,7 @@ const steps = [
 	"otherDisplay",
 	"targetUnavailable",
 	"wrongControl",
+	"sourceDiffers",
 	"repeatHeld",
 	"goingRound",
 	"coverHeld",

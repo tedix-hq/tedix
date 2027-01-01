@@ -827,6 +827,33 @@ export function macInput(root: string) {
 				// Activation is best-effort. An absent or changed target stays refused.
 			}
 		},
+		/** What only these windows read. Never log or send it. */
+		async windowText(
+			refused: RegExp,
+			typedInto: number,
+			/** "window:" and "app:" to read, "no-window:" and "no-app:" not to. */
+			scope: string[],
+			signal: AbortSignal,
+		): Promise<string[]> {
+			try {
+				return JSON.parse(
+					await run(
+						helper,
+						[
+							"window-text",
+							String(process.pid),
+							refused.source,
+							String(typedInto),
+							...scope,
+						],
+						signal,
+					),
+				);
+			} catch {
+				// Nothing to compare with, and a failure can quote what was read.
+				return [];
+			}
+		},
 		async keyboard(signal: AbortSignal) {
 			return Number(await run(helper, ["keyboard"], signal)) || undefined;
 		},

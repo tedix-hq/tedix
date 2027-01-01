@@ -159,6 +159,10 @@ const MESSAGES: Record<string, string> = {
 		"done: Text eingegeben und Speichern gedrückt.",
 	"done: Saved the summary in Notes.":
 		"done: Zusammenfassung in Notizen gesichert.",
+	"Not typed: what I read differs from the text on screen. Check the source and copy it yourself.":
+		"Nicht eingegeben: Was ich gelesen habe, weicht vom Text auf dem Bildschirm ab. Prüfe die Quelle und kopiere den Text selbst.",
+	"I typed the text but could not check it against its source. Check it before you use it.":
+		"Ich habe den Text eingegeben, konnte ihn aber nicht mit der Quelle abgleichen. Prüfe ihn, bevor du ihn verwendest.",
 	"The pointer was on a different control. I stopped before clicking it.":
 		"Der Zeiger war auf einem anderen Bedienelement. Ich habe vor dem Klick angehalten.",
 	"The model could not say what to do next. Try other words.":

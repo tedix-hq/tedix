@@ -109,6 +109,7 @@ import {
 	type Sequence,
 	type SequenceStep,
 } from "./mac-sequence";
+import { givenByPerson, notChecked, sourceVerdict } from "./mac-source";
 import { macLoops } from "./mac-loop";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { type MacReport, plainStep } from "./mac-steps";
@@ -1309,12 +1310,16 @@ export function createMacAssist(
 		const catalog = installedMacApps();
 		const apps = catalog.then((index) => index.names);
 		let preferred: PreferredApps = {};
+		const refusedApps =
+			/terminal|iterm|password|settings|systempreferences|keychain|scripteditor|warp|ghostty/i;
 		const eligible = (bundle: string | undefined) =>
-			bundle &&
-			bundle !== "-" &&
-			!/terminal|iterm|password|settings|systempreferences|keychain|scripteditor|warp|ghostty/i.test(
-				bundle,
-			);
+			bundle && bundle !== "-" && !refusedApps.test(bundle);
+		/** The task whose text was already sent back to be read again. */
+		let misread: string | undefined;
+		/** The task that moved text no source could confirm. */
+		let unchecked: string | undefined;
+		/** The windows this task had in front: the only ones read as sources. */
+		let fronted: { taskId: string; windows: Set<number> } | undefined;
 		let plan: ReturnType<typeof screenPlanner> | undefined;
 		/** The planner can note text it reads. A local model can't. */
 		let takesNotes = false;
@@ -1444,6 +1449,8 @@ export function createMacAssist(
 			| {
 					/** Planned while macOS could still show its screen alert. */
 					alertPossible: boolean;
+					/** Its text was found in no source. */
+					unverified?: boolean;
 					/** Issued without a card. Only then may "automatic" send it. */
 					automatic: boolean;
 					window: number;
@@ -2500,6 +2507,9 @@ export function createMacAssist(
 								};
 							})));
 			timing.readyAt = sequenceNow();
+			if (fronted?.taskId !== command.input.taskId)
+				fronted = { taskId: command.input.taskId, windows: new Set() };
+			if (before.window) fronted.windows.add(before.window);
 			if (signal.aborted) return;
 			if (observations?.memory !== memory)
 				return ends("foregroundChanged", {
@@ -2535,7 +2545,13 @@ export function createMacAssist(
 					});
 				}
 				decided.step ??= plannerStep(next.message);
-				return { message: next.message };
+				return {
+					message:
+						unchecked === command.input.taskId &&
+						next.message.startsWith("done:")
+							? notChecked
+							: next.message,
+				};
 			}
 			const action = selected
 				? windowAction(next.action, before.rect, display.bounds, background)
@@ -2705,6 +2721,68 @@ export function createMacAssist(
 				});
 			const ticket = randomUUID();
 			const taskId = command.input.taskId;
+			// The receipt after typing only proves what was written, not that it
+			// is what the source says. Compare before anything goes out.
+			let unverified = false;
+			if (
+				action.action === "type" &&
+				!secret &&
+				!action.noteBody &&
+				!givenByPerson(task, action.text)
+			) {
+				// As for opening an app: "from Safari" names it, "notes" does not.
+				const apps = await catalog;
+				const named: string[] = [];
+				for (const app of apps.names.filter(
+					(app) => app !== name && givenByPerson(task, app),
+				))
+					if (
+						requestedDestination(
+							await apps.resolve(app, task),
+							task,
+							false,
+							false,
+							true,
+						)
+					)
+						named.push(app);
+				const earlier = [...(fronted?.windows ?? [])].filter(
+					(id) => id !== target,
+				);
+				// Composing where nothing else was in front reads no window.
+				const sources =
+					named.length || earlier.length
+						? await input.windowText(
+								refusedApps,
+								target,
+								[
+									...named.map((app) => `app:${app}`),
+									...earlier.map((id) => `window:${id}`),
+									...[...hiding.keys()].map((key) => `no-${key}`),
+								],
+								signal,
+							)
+						: [];
+				if (signal.aborted) return;
+				const verdict = sourceVerdict(task, action.text, sources);
+				// A request that names another app asks for its text. Finding no
+				// source for it is no proof.
+				unverified = verdict === "unknown" && named.length > 0;
+				if (verdict === "differs") {
+					log("Control Mac step held back: text differs from the screen");
+					if (misread === taskId)
+						return ends("sourceDiffers", {
+							message:
+								"Not typed: what I read differs from the text on screen. Check the source and copy it yourself.",
+						});
+					misread = taskId;
+					return ends("sourceDiffers", {
+						message: "The text differs from the screen.",
+						stale: true,
+						hint: "Not typed: this text is close to, but not the same as, text the Mac reads in the source window. Read the source again character by character and type exactly what it says. Do not add or drop characters by guess.",
+					});
+				}
+			}
 			const repeated =
 				last?.taskId === taskId && repeatsInput(last.action, action);
 			const displayScope =
@@ -2989,6 +3067,7 @@ export function createMacAssist(
 					});
 			}
 			pending = {
+				unverified,
 				from,
 				alertPossible,
 				destination,
@@ -3019,6 +3098,7 @@ export function createMacAssist(
 						? (remaining ?? command.input.task)
 						: undefined,
 				completion:
+					!unverified &&
 					acts &&
 					watching &&
 					!background &&
@@ -3642,6 +3722,7 @@ export function createMacAssist(
 					(request.automatic || grant.expires > Date.now())
 				)
 					grant.expires = Date.now() + 120000;
+				if (request.unverified) unchecked = request.taskId;
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
 					if (
