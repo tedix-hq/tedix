@@ -68,6 +68,7 @@ import { ForkedFromMarker } from "./workspace-chat-forked-from";
 import { StartSideChatButton } from "./start-side-chat-button";
 import { goalEndText, isSilentGoalClear } from "./workspace-chat-goal";
 import { TurnAttachments } from "./workspace-chat-turn-attachments";
+import { WorkspaceChatChecklistReview } from "./workspace-chat-checklist-review";
 import { TurnPrompt } from "./workspace-chat-turn-prompt";
 import { WorkspaceChatNotice } from "./workspace-chat-notice";
 import { WorkReportHistory } from "./workspace-chat-work-report-history";
@@ -215,6 +216,8 @@ export function TurnView({
 	onStopPart?: (turnId: string) => void;
 	onInspectMemory?: (command: string) => void;
 }) {
+	const checklistFile =
+		turn.attachments?.length === 1 ? turn.attachments[0] : undefined;
 	const stopped = isTurnStopped(turn);
 	const settled = turn.status === "done" || stopped;
 	const hideSteps = finishedStepsSetting.use() === "hidden";
@@ -519,6 +522,20 @@ export function TurnView({
 							<ChatMarkdown content={turn.reply} preserveLineBreaks />
 						)}
 					</div>
+				) : null}
+				{canSaveFiles &&
+				turn.status === "done" &&
+				!foldedReply &&
+				!turn.plainNotice &&
+				(!reviewResult || replyAfterReview) &&
+				turn.reply &&
+				checklistFile &&
+				!checklistFile.chatOnly ? (
+					<WorkspaceChatChecklistReview
+						workspaceId={workspaceId}
+						file={checklistFile}
+						reply={turn.reply}
+					/>
 				) : null}
 				{turn.status === "done" &&
 				!foldedReply &&
