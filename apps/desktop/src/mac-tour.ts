@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
 	app,
@@ -13,6 +13,15 @@ import { log } from "./log";
 
 export function macTour(root: string) {
 	const completed = join(app.getPath("userData"), "control-mac-tour");
+	const checkpoint = `${completed}-permissions`;
+	const pending = () => existsSync(checkpoint);
+	function clearCheckpoint() {
+		try {
+			rmSync(checkpoint, { force: true });
+		} catch {
+			log("Could not clear the Control Mac permissions checkpoint.");
+		}
+	}
 	let finished = false;
 	let current: BrowserWindow | undefined;
 	function show(open: () => void, hasShortcut: boolean) {
@@ -72,6 +81,12 @@ export function macTour(root: string) {
 				}
 				case "control":
 				case "screen": {
+					// System Settings can quit the app before another renderer event.
+					try {
+						writeFileSync(checkpoint, "permissions", { mode: 0o600 });
+					} catch {
+						log("Could not remember the Control Mac permissions page.");
+					}
 					layout(action);
 					const page = action === "control" ? "Accessibility" : "ScreenCapture";
 					void shell
@@ -100,9 +115,11 @@ export function macTour(root: string) {
 						});
 					break;
 				case "close":
+					clearCheckpoint();
 					win.close();
 					break;
 				case "finish":
+					clearCheckpoint();
 					finished = true;
 					try {
 						writeFileSync(completed, "1", { mode: 0o600 });
@@ -117,11 +134,16 @@ export function macTour(root: string) {
 			current = undefined;
 		});
 		win.once("ready-to-show", () => win.show());
-		void win.loadFile(join(root, "mac-tour.html")).catch(() => {
-			if (!win.isDestroyed()) win.destroy();
-		});
+		void win
+			.loadFile(join(root, "mac-tour.html"), {
+				query: pending() ? { page: "permissions" } : undefined,
+			})
+			.catch(() => {
+				if (!win.isDestroyed()) win.destroy();
+			});
 	}
 	return {
+		pending,
 		first: () => !finished && !existsSync(completed),
 		visible: () => !!current,
 		focus: () => current?.show(),

@@ -332,6 +332,8 @@ else {
 				if (!bundledLocalStarting()) void removeOldRuntimes().catch(() => {});
 			}, 60_000);
 		if (localLaunch) openLocalTedix(process.argv);
+		else if (!atLogin && !clicked && macAssist.resumeTour())
+			log("start: resumed Control Mac permissions");
 		else if (first) {
 			log("start: first run; the setup opens first");
 			openSetup();

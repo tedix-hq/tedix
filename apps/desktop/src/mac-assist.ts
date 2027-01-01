@@ -2946,5 +2946,12 @@ export function createMacAssist(
 		void window.loadFile(page).catch(() => close("panel failed to open"));
 	}
 
-	return { install, open, close };
+	function resumeTour() {
+		if (process.platform !== "darwin" || !tour?.pending()) return false;
+		if (tour.visible()) tour.focus();
+		else tour.show(open, hasShortcut);
+		return true;
+	}
+
+	return { install, open, close, resumeTour };
 }

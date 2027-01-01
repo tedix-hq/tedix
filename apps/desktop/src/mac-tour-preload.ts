@@ -13,7 +13,10 @@ window.addEventListener("DOMContentLoaded", () => {
 		skip = button("skip");
 	const helper = document.querySelector("aside")!,
 		main = document.querySelector("main")!;
-	let index = 0;
+	let index =
+		new URLSearchParams(window.location.search).get("page") === "permissions"
+			? 1
+			: 0;
 	let helping: "control" | "screen" | undefined;
 	let granted = false;
 	let timer: number | undefined;

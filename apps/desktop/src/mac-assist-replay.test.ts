@@ -29,6 +29,7 @@ class FakeWindow extends EventEmitter {
 	private url = "";
 	private destroyed = false;
 	webContents = Object.assign(new EventEmitter(), {
+		ipc: new EventEmitter(),
 		mainFrame: {},
 		getURL: () => this.url,
 		isDestroyed: () => this.destroyed,
@@ -49,8 +50,10 @@ class FakeWindow extends EventEmitter {
 	setIgnoreMouseEvents = noop;
 	getBounds = () => this.area;
 	setBounds = (area: typeof bounds) => (this.area = area);
-	async loadFile(file: string) {
-		this.url = pathToFileURL(file).href;
+	async loadFile(file: string, options?: { query?: Record<string, string> }) {
+		const url = pathToFileURL(file);
+		url.search = new URLSearchParams(options?.query).toString();
+		this.url = url.href;
 		panel = this;
 	}
 	async loadURL(url: string) {
@@ -77,6 +80,7 @@ mock.module("electron", () => ({
 		getPreferredSystemLanguages: () => ["en-US"],
 	}),
 	BrowserWindow: FakeWindow,
+	shell: { openExternal: async () => {} },
 	desktopCapturer: {
 		getSources: async () => [
 			{ id: "screen:1:0", display_id: "1" },
@@ -118,6 +122,37 @@ mock.module("electron", () => ({
 	},
 }));
 mock.module("./mac-agent", () => ({ listenForMacTasks: noop }));
+
+test("a new tour restores the permissions page after System Settings quits the app", async () => {
+	profile = await mkdtemp(join(tmpdir(), "mac-tour-reopen-"));
+	const { macTour } = await import("./mac-tour");
+	const act = (action: string) =>
+		panel.webContents.ipc.emit(
+			"tour",
+			{ senderFrame: panel.webContents.mainFrame },
+			action,
+		);
+	try {
+		const fresh = macTour(root);
+		expect(fresh.pending()).toBe(false);
+		fresh.show(noop, true);
+		act("screen");
+		panel.destroy();
+
+		const reopened = macTour(root);
+		expect(reopened.pending()).toBe(true);
+		reopened.show(noop, true);
+		expect(new URL(panel.webContents.getURL()).searchParams.get("page")).toBe(
+			"permissions",
+		);
+		act("finish");
+		const finished = macTour(root);
+		expect(finished.pending()).toBe(false);
+		expect(finished.first()).toBe(false);
+	} finally {
+		await rm(profile, { recursive: true, force: true });
+	}
+});
 const log = mock((_message: string) => {});
 mock.module("./log", () => ({ log }));
 mock.module("./mac-installed-apps", () => ({
