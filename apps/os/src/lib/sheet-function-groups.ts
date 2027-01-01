@@ -45,6 +45,7 @@ export const FUNCTION_GROUPS: Readonly<Record<string, readonly string[]>> = {
 		"TODAY",
 		"NOW",
 		"DATE",
+		"DATEVALUE",
 		"YEAR",
 		"MONTH",
 		"DAY",

@@ -133,6 +133,11 @@ export const FUNCTION_HELP: Record<
 		signature: "DATE(year, month, day)",
 		about: "Makes a date from a year, month, and day.",
 	},
+	DATEVALUE: {
+		signature: "DATEVALUE(date_text)",
+		about:
+			"Turns text like 2028-02-29 into a date you can compare or calculate with.",
+	},
 	YEAR: { signature: "YEAR(date)", about: "Takes the year from a date." },
 	MONTH: { signature: "MONTH(date)", about: "Takes the month from a date." },
 	DAY: {
@@ -196,7 +201,8 @@ export const FUNCTION_HELP: Record<
 	},
 	EDATE: {
 		signature: "EDATE(start_date, months)",
-		about: "Shifts a date by the chosen number of months.",
+		about:
+			"Moves a date by whole months. If the same day is missing, it uses the last day of that month.",
 	},
 };
 
