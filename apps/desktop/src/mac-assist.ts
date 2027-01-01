@@ -1783,6 +1783,10 @@ export function createMacAssist(
 					// A wait never carries automatic control into a new plan.
 					grant = initial = undefined;
 					acting = false;
+					// A sheet or window that is still opening has no frame yet.
+					// Without cards, look again instead of ending the task.
+					if (acts && !background && (!before.window || !before.bounds))
+						return { message: "The window changed.", stale: true };
 					if (!before.window || !before.bounds || background)
 						return {
 							message: "Bring the shared window forward before waiting.",

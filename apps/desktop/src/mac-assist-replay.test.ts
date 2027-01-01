@@ -686,7 +686,7 @@ async function replay(
 			const schedule = globalThis.setTimeout;
 			let expireReview: (() => void) | undefined;
 			replace(globalThis, "setTimeout", (callback: () => void, ms: number) => {
-				if (freeze && ms === 2500) frameTimer = callback;
+				if (freeze && ms === 8000) frameTimer = callback;
 				if (ms === 30_000 && !element("review").hidden) expireReview = callback;
 				return schedule(callback, ms);
 			});

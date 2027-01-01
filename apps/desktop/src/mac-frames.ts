@@ -52,7 +52,9 @@ export function screenFrames() {
 				const before = action?.before && without(action.before, action.own);
 				let last: Glance | undefined;
 				let calmSince = start;
-				const timer = setTimeout(() => end(Error("No fresh frame")), 2500);
+				// A Mac busy with a build or a call can take seconds to send the
+				// next picture. Frames normally arrive well inside this limit.
+				const timer = setTimeout(() => end(Error("No fresh frame")), 8000);
 				function end(error?: Error, unchanged = false) {
 					clearTimeout(timer);
 					notify = cancel = undefined;
