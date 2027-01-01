@@ -382,6 +382,7 @@ document.getElementById("app").append(
 		.team-vote { display: grid; gap: 1rem; max-width: 44rem; margin: auto;
 			padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
 		.team-vote :is(h1, h2, h3, p, ul) { margin: 0; }
+		.team-vote [hidden] { display: none !important; }
 		.team-vote :is(.tv-stack, .tv-lists, fieldset, .tv-field) { display: grid; gap: .6rem; min-width: 0; }
 		.team-vote .tv-lists { gap: 1.25rem; }
 		.team-vote .tv-field { gap: .3rem; }

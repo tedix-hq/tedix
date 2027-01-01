@@ -9,11 +9,12 @@ import {
 	type AppRuntimeTranslateParams,
 	type AppRuntimeTranslationStatus,
 } from "@/lib/app-runtime-protocol";
+import { isGermanOsLocale } from "@/shared/os-copy-de";
 
 /**
  * The host half of Translate for a runtime app: the app frame attaches its
  * message port here, the header button reads `available` and calls `toggle`.
- * The app's language is `settings.locale`, else what the browser's language
+ * The app's language is `settings.locale` (`de` when it ships `translations.de`), else what the browser's language
  * detector finds in the app's text; the target is the viewer's browser
  * language. Nothing is shown where the browser has no on-device translator.
  */
@@ -68,13 +69,19 @@ function isStatus(value: unknown): value is AppRuntimeTranslationStatus {
 	);
 }
 
+const hasGerman = (translations: JsonValue | undefined) =>
+	!!translations && typeof translations === "object" && "de" in translations;
+
 export function useAppRuntimeTranslation(
 	settings: Record<string, JsonValue>,
 ): AppRuntimeTranslation {
+	// An app with its own German text is already in German for a German reader.
 	const locale =
-		typeof settings.locale === "string" && settings.locale
-			? primary(settings.locale)
-			: null;
+		hasGerman(settings.translations) && isGermanOsLocale()
+			? "de"
+			: typeof settings.locale === "string" && settings.locale
+				? primary(settings.locale)
+				: null;
 	const [detected, setDetected] = useState<string | null>(null);
 	const [status, setStatus] = useState<AppRuntimeTranslationStatus>({
 		state: "original",

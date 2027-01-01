@@ -1,7 +1,9 @@
 import { ui } from "tedix:ui";
 
 const { settings, role } = await tedix.call("context");
-const { copy } = settings;
+// The viewer's own language where the settings carry it, else `copy`.
+const language = tedix.format.locale?.()?.split("-")[0];
+const copy = settings.translations?.[language] ?? settings.copy;
 const canClose = role === "owner" || role === "build";
 const el = ui.el;
 const call = (method, input = {}) =>
@@ -54,6 +56,7 @@ document.getElementById("app").append(
 		.quarter-close { display: grid; gap: 1rem; max-width: 68rem; margin: auto;
 			padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
 		.quarter-close :is(h1, h2, h3, p, dl, dd) { margin: 0; }
+		.quarter-close [hidden] { display: none !important; }
 		.quarter-close :is(nav, section, article, .qc-draft, .qc-goals) {
 			display: grid; gap: .75rem; min-width: 0; }
 		.quarter-close nav:empty, .quarter-close > [role="status"]:empty { display: none; }
@@ -226,6 +229,7 @@ function prepare(period) {
 	const fields = el(
 		"fieldset",
 		{ class: "qc-draft" },
+		el("p", { text: copy.help }),
 		name.field,
 		goals,
 		paging,
@@ -237,7 +241,6 @@ function prepare(period) {
 	const form = el("form", {}, fields);
 	content.replaceChildren(
 		el("h2", { text: `${period} · ${copy.draft}` }),
-		el("p", { text: copy.help }),
 		form,
 	);
 
@@ -273,6 +276,11 @@ function prepare(period) {
 				goals.append(goalCard(goal, select));
 			}
 			offset = page.nextOffset;
+			// With no goals there is nothing to name or close; say what to do next.
+			if (!seen.size && offset === null) {
+				form.replaceChildren(el("p", { text: copy.noGoals }));
+				return;
+			}
 			more.hidden = offset === null;
 			paging.textContent = seen.size ? "" : copy.noGoals;
 		} catch {

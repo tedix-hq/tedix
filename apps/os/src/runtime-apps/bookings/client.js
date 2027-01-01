@@ -1,7 +1,9 @@
 import { ui } from "tedix:ui";
 
 const { settings } = await tedix.call("context");
-const { copy } = settings;
+// The viewer's own language where the settings carry it, else `copy`.
+const language = tedix.format.locale?.()?.split("-")[0];
+const copy = settings.translations?.[language] ?? settings.copy;
 const el = ui.el;
 const call = (method, input) =>
 	tedix.call("app.call", { method, args: input ? [input] : [] });
@@ -190,6 +192,8 @@ function thingForm(thing) {
 			status.textContent = copy.errors.failed;
 		});
 		if (saved) {
+			// After the first thing, the next step is booking it.
+			if (!thing && state.things.length === 1) managing = false;
 			thingId = saved.id;
 			renderManage();
 			render();
@@ -345,17 +349,23 @@ function move(to) {
 function render() {
 	if (!state) return;
 	const things = state.things;
+	// With nothing to book, someone who manages starts on the form to add it.
+	if (state.manager && !things.length && !managing) {
+		managing = true;
+		renderManage();
+	}
 	const thing = things.find(({ id }) => id === thingId) ?? things[0];
 	const switched = thing?.id !== thingId;
 	thingId = thing?.id;
 
-	const toggle = state.manager
-		? button(managing ? copy.done : copy.manage, () => {
-				managing = !managing;
-				renderManage();
-				render();
-			})
-		: null;
+	const toggle =
+		state.manager && thing
+			? button(managing ? copy.done : copy.manage, () => {
+					managing = !managing;
+					renderManage();
+					render();
+				})
+			: null;
 	let picker = null;
 	if (thing) {
 		const select = el(

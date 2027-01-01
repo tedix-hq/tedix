@@ -3,7 +3,10 @@
 	"description": "Close a quarter with a saved scorecard of goal targets, final readings and carry-forward decisions.",
 	"capabilities": [],
 	"resourceGrants": [
-		{ "slot": "organization_goals", "operations": ["goals.read"] }
+		{
+			"slot": "organization_goals",
+			"operations": ["goals.read"]
+		}
 	],
 	"config": {
 		"version": 1,
@@ -24,7 +27,7 @@
 				"saveHelp": "Closing saves these numbers and decisions without changing any goals.",
 				"missingRecord": "This quarter has not been closed.",
 				"stillOpen": "You can close this quarter after its last day (UTC).",
-				"noGoals": "There are no goals to include.",
+				"noGoals": "No goals yet. Add one under Work → Planned → Goals, record a reading with Weekly goal check-in, then open the quarter again.",
 				"moreGoals": "More goals",
 				"target": "Target",
 				"actual": "Final actual",
@@ -49,6 +52,48 @@
 				"changed": "A selected goal or reading changed. Open the quarter again to review the latest values.",
 				"alreadyClosed": "This quarter was already closed. Open it again to see the saved scorecard.",
 				"none": "—"
+			},
+			"translations": {
+				"de": {
+					"title": "Quartalsabschluss",
+					"intro": "Halte fest, wie die Ziele des Teams das Quartal beendet haben.",
+					"quarter": "Kalenderquartal (JJJJ-Q1 bis JJJJ-Q4)",
+					"open": "Quartal öffnen",
+					"recent": "Zuletzt abgeschlossene Quartale",
+					"name": "Name der Scorecard",
+					"close": "Quartal abschließen",
+					"closed": "Abgeschlossen · nur lesen",
+					"draft": "Scorecard vorbereiten",
+					"help": "Wähle für jedes Ziel, ob es weiterläuft, um es aufzunehmen. Der Endstand ist der letzte Wochenwert im Quartal. Der Zielwert ist der beim Abschluss gültige.",
+					"saveHelp": "Beim Abschluss werden diese Zahlen und Entscheidungen gespeichert. Die Ziele bleiben unverändert.",
+					"missingRecord": "Dieses Quartal wurde nicht abgeschlossen.",
+					"stillOpen": "Du kannst dieses Quartal nach seinem letzten Tag (UTC) abschließen.",
+					"noGoals": "Noch keine Ziele. Lege eines unter Aufgaben → Geplant → Ziele an, erfasse einen Wert mit dem wöchentlichen Ziel-Check-in und öffne das Quartal erneut.",
+					"moreGoals": "Mehr Ziele",
+					"target": "Zielwert",
+					"actual": "Endstand",
+					"source": "Quelle des Werts öffnen",
+					"result": "Ergebnis",
+					"decision": "Wie weiter",
+					"met": "Erreicht",
+					"missed": "Verfehlt",
+					"carryForward": "Weiterführen",
+					"leaveBehind": "Nicht weiterführen",
+					"exclude": "Nicht aufgenommen",
+					"noTarget": "Kein Messplan",
+					"noReading": "Kein Wert in diesem Quartal",
+					"pending": "Wird geladen …",
+					"saving": "Wird abgeschlossen …",
+					"readError": "Die Scorecard ließ sich nicht öffnen. Versuch es noch einmal.",
+					"listError": "Die letzten Quartale ließen sich nicht laden.",
+					"goalsError": "Die Ziele ließen sich nicht laden. Versuch es noch einmal.",
+					"saveError": "Der Abschluss ließ sich nicht bestätigen. Öffne das Quartal erneut und prüfe.",
+					"sourceError": "Der Quellenlink ließ sich nicht öffnen.",
+					"selectGoals": "Nimm 1 bis 24 Ziele mit Plan, Wert und Entscheidung auf.",
+					"changed": "Ein gewähltes Ziel oder ein Wert hat sich geändert. Öffne das Quartal erneut.",
+					"alreadyClosed": "Dieses Quartal ist schon abgeschlossen. Öffne es erneut, um die Scorecard zu sehen.",
+					"none": "—"
+				}
 			}
 		}
 	},
@@ -57,7 +102,10 @@
 			"name": "recent",
 			"description": "List the 20 most recent closed calendar quarters for this app.",
 			"effect": "read",
-			"input": { "type": "object", "additionalProperties": false }
+			"input": {
+				"type": "object",
+				"additionalProperties": false
+			}
 		},
 		{
 			"name": "read",
@@ -66,7 +114,10 @@
 			"input": {
 				"type": "object",
 				"properties": {
-					"quarter": { "type": "string", "pattern": "^[1-9][0-9]{3}-Q[1-4]$" }
+					"quarter": {
+						"type": "string",
+						"pattern": "^[1-9][0-9]{3}-Q[1-4]$"
+					}
 				},
 				"required": ["quarter"],
 				"additionalProperties": false
@@ -79,8 +130,15 @@
 			"input": {
 				"type": "object",
 				"properties": {
-					"quarter": { "type": "string", "pattern": "^[1-9][0-9]{3}-Q[1-4]$" },
-					"offset": { "type": "integer", "minimum": 0, "maximum": 100000 }
+					"quarter": {
+						"type": "string",
+						"pattern": "^[1-9][0-9]{3}-Q[1-4]$"
+					},
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 100000
+					}
 				},
 				"required": ["quarter"],
 				"additionalProperties": false
@@ -93,8 +151,15 @@
 			"input": {
 				"type": "object",
 				"properties": {
-					"quarter": { "type": "string", "pattern": "^[1-9][0-9]{3}-Q[1-4]$" },
-					"name": { "type": "string", "minLength": 1, "maxLength": 80 },
+					"quarter": {
+						"type": "string",
+						"pattern": "^[1-9][0-9]{3}-Q[1-4]$"
+					},
+					"name": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 80
+					},
 					"decisions": {
 						"type": "array",
 						"minItems": 1,
@@ -102,9 +167,18 @@
 						"items": {
 							"type": "object",
 							"properties": {
-								"id": { "type": "string", "format": "uuid" },
-								"title": { "type": "string", "maxLength": 500 },
-								"revision": { "type": "string", "format": "uuid" },
+								"id": {
+									"type": "string",
+									"format": "uuid"
+								},
+								"title": {
+									"type": "string",
+									"maxLength": 500
+								},
+								"revision": {
+									"type": "string",
+									"format": "uuid"
+								},
 								"decision": {
 									"type": "string",
 									"enum": ["carryForward", "leaveBehind"]

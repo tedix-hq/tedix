@@ -10,7 +10,7 @@
 				"title": "Bookings",
 				"intro": "Book a shared room or piece of equipment.",
 				"thing": "What to book",
-				"noThings": "Nothing to book yet.",
+				"noThings": "Nothing to book yet. Add the first room or piece of equipment below.",
 				"noThingsMember": "Nothing to book yet. Ask a workspace owner to add something.",
 				"manage": "Manage things",
 				"done": "Done",
@@ -63,6 +63,66 @@
 					"limit": "This app is full. Cancel bookings or remove things you no longer need.",
 					"failed": "That didn’t work. Try again."
 				}
+			},
+			"translations": {
+				"de": {
+					"title": "Buchungen",
+					"intro": "Buche einen gemeinsamen Raum oder ein Gerät.",
+					"thing": "Was buchen",
+					"noThings": "Noch nichts zu buchen. Füge unten den ersten Raum oder das erste Gerät hinzu.",
+					"noThingsMember": "Noch nichts zu buchen. Bitte eine Inhaberin oder einen Inhaber des Arbeitsbereichs, etwas hinzuzufügen.",
+					"manage": "Dinge verwalten",
+					"done": "Fertig",
+					"addThing": "Hinzufügen",
+					"name": "Name",
+					"who": "Wer darf buchen",
+					"whoHelp": "Ohne Auswahl darf jede Person mit Zugriff auf die App buchen. Wer die App verwaltet, darf immer buchen.",
+					"save": "Speichern",
+					"remove": "Entfernen",
+					"removeConfirm": "{name} mit allen Buchungen entfernen",
+					"previous": "Zurück",
+					"next": "Weiter",
+					"today": "Heute",
+					"week": "Woche ab {date}",
+					"free": "Frei",
+					"book": "Buchen",
+					"bookTitle": "{name} buchen",
+					"day": "Tag",
+					"from": "Von",
+					"to": "Bis",
+					"repeat": "Wöchentlich wiederholen",
+					"weeks": "Anzahl Wochen",
+					"note": "Wofür (optional)",
+					"timesHelp": "Die Zeiten sind Ortszeit dort, wo das Ding steht.",
+					"notAllowed": "Du siehst die Buchungen, darfst hier aber nicht buchen.",
+					"booked": "Gebucht.",
+					"bookedWeeks": "Für {weeks} Wochen gebucht.",
+					"mine": "Du",
+					"someone": "Jemand",
+					"weekly": "Wöchentlich",
+					"cancel": "Buchung absagen",
+					"cancelOne": "Nur diese absagen",
+					"cancelFollowing": "Diese und spätere Wochen absagen",
+					"keep": "Behalten",
+					"takenOne": "Am {day}, {start}–{end} schon von {name} gebucht. Nichts wurde gebucht.",
+					"takenWeeks": "Schon belegt in der Woche ab {weeks}. Nichts wurde gebucht.",
+					"takenWeek": "{week} ({day}, {start}–{end} von {name})",
+					"loading": "Wird geladen …",
+					"errors": {
+						"denied": "Das darfst du hier nicht.",
+						"notAllowed": "Du darfst das nicht buchen.",
+						"day": "Wähle heute oder einen späteren Tag.",
+						"time": "Die Endzeit muss nach der Startzeit liegen.",
+						"weeks": "Wiederhole 1 bis 26 Wochen.",
+						"note": "Die Notiz darf höchstens 120 Zeichen lang sein.",
+						"name": "Gib einen Namen mit höchstens 80 Zeichen an.",
+						"duplicate": "Den Namen gibt es schon.",
+						"people": "Wähle Personen aus der Liste.",
+						"missing": "Das gibt es nicht mehr. Die Liste wurde neu geladen.",
+						"limit": "Diese App ist voll. Sage Buchungen ab oder entferne Dinge, die du nicht mehr brauchst.",
+						"failed": "Das hat nicht geklappt. Versuch es noch einmal."
+					}
+				}
 			}
 		}
 	},
@@ -74,8 +134,15 @@
 			"input": {
 				"type": "object",
 				"properties": {
-					"from": { "type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\d$" },
-					"days": { "type": "integer", "minimum": 1, "maximum": 31 }
+					"from": {
+						"type": "string",
+						"pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+					},
+					"days": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 31
+					}
 				},
 				"additionalProperties": false
 			}
@@ -87,12 +154,30 @@
 			"input": {
 				"type": "object",
 				"properties": {
-					"thingId": { "type": "string" },
-					"day": { "type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\d$" },
-					"start": { "type": "string", "pattern": "^\\d\\d:\\d\\d$" },
-					"end": { "type": "string", "pattern": "^\\d\\d:\\d\\d$" },
-					"weeks": { "type": "integer", "minimum": 1, "maximum": 26 },
-					"note": { "type": "string", "maxLength": 120 }
+					"thingId": {
+						"type": "string"
+					},
+					"day": {
+						"type": "string",
+						"pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+					},
+					"start": {
+						"type": "string",
+						"pattern": "^\\d\\d:\\d\\d$"
+					},
+					"end": {
+						"type": "string",
+						"pattern": "^\\d\\d:\\d\\d$"
+					},
+					"weeks": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 26
+					},
+					"note": {
+						"type": "string",
+						"maxLength": 120
+					}
 				},
 				"required": ["thingId", "day", "start", "end"],
 				"additionalProperties": false
@@ -105,8 +190,12 @@
 			"input": {
 				"type": "object",
 				"properties": {
-					"id": { "type": "string" },
-					"following": { "type": "boolean" }
+					"id": {
+						"type": "string"
+					},
+					"following": {
+						"type": "boolean"
+					}
 				},
 				"required": ["id"],
 				"additionalProperties": false
