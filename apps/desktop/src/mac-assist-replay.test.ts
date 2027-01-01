@@ -407,6 +407,7 @@ async function until(check: () => boolean, description: string, limit = 2500) {
 async function replay(
 	mode:
 		| "voice"
+		| "liveVoice"
 		| "screenAlert"
 		| "noScreenRecording"
 		| "captureRetry"
@@ -616,7 +617,10 @@ async function replay(
 	};
 	const tick = setInterval(presentFrame, 16);
 	let captureAttempts = 0;
-	const track = Object.assign(new EventTarget(), { stop: mock(noop) });
+	const track = Object.assign(new EventTarget(), {
+		stop: mock(noop),
+		clone: () => ({ applyConstraints: async () => {}, stop: noop }),
+	});
 	const microphone = Object.assign(new EventTarget(), {
 		enabled: true,
 		stop: mock(noop),
@@ -644,6 +648,28 @@ async function replay(
 		disconnect: noop,
 		onaudioprocess: null as ((event: object) => void) | null,
 	};
+	const channel = Object.assign(new EventTarget(), {
+		readyState: "open",
+		send: noop,
+	});
+	if (mode === "liveVoice") {
+		replace(globalThis, "MediaStream", browser.MediaStream);
+		replace(globalThis, "RTCRtpSender", { getCapabilities: () => undefined });
+		replace(
+			globalThis,
+			"RTCPeerConnection",
+			class extends EventTarget {
+				iceGatheringState = "complete";
+				localDescription = { sdp: "offer" };
+				addTransceiver = noop;
+				createDataChannel = () => channel;
+				createOffer = async () => this.localDescription;
+				setLocalDescription = async () => {};
+				setRemoteDescription = async () => {};
+				close = noop;
+			},
+		);
+	}
 	replace(
 		globalThis,
 		"AudioContext",
@@ -725,6 +751,7 @@ async function replay(
 		};
 	const visibleAnswer = "The shared window shows an apple.";
 	const plum = "Choose the plum";
+	const afterApple = "Now choose the plum next to that result";
 	const orange = "Choose the orange";
 	const peach = "Choose the peach";
 	const fig = "Type 7+8=, then confirm";
@@ -745,6 +772,7 @@ async function replay(
 		[pear, 250],
 		[apple, coveredClick ? 500 : 750],
 		[plum, 500],
+		[afterApple, 500],
 		[orange, 450],
 		[peach, 600],
 		[fig, 400],
@@ -991,6 +1019,14 @@ async function replay(
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (mode === "voiceDraft")
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
+		if (mode === "liveVoice") {
+			const voice = Reflect.get(globalThis, "macVoice");
+			const connect = voice.connect;
+			voice.connect = async (offer: string | null, model: string) =>
+				offer
+					? { sdp: "answer" }
+					: { ...(await connect(null, model)), live: true };
+		}
 		await import(`./mac-assist-ui.ts?${run}`);
 		const firstPanel = panel;
 		async function runAgain() {
@@ -1052,6 +1088,7 @@ async function replay(
 		activateFixture(process.pid);
 		if (
 			mode !== "voice" &&
+			mode !== "liveVoice" &&
 			mode !== "voiceDraft" &&
 			mode !== "typedCorrection"
 		) {
@@ -1446,6 +1483,50 @@ async function replay(
 		expect(restored).toEqual([30]);
 		audio();
 
+		if (mode === "liveVoice") {
+			const deliver = (type: string, fields: object) =>
+				channel.dispatchEvent(
+					new MessageEvent("message", {
+						data: JSON.stringify({ type, ...fields }),
+					}),
+				);
+			audio(0.1);
+			for (let i = 0; i < 8; i++) audio();
+			deliver("session.input_transcript.delta", { delta: pear });
+			deliver("session.delegation.created", {
+				delegation: { id: "pear" },
+				offset_ms: 250,
+			});
+			await until(() => plans.length === 1, "live delegated plan");
+
+			deliver("session.input_transcript.delta", {
+				delta: " please",
+				start_ms: 300,
+			});
+			deliver("session.delegation.created", { delegation: { id: "late" } });
+			await Bun.sleep(0);
+			expect(plans[0]?.signal?.aborted).toBe(false);
+
+			audio(0.1);
+			await until(
+				() => plans[0]?.signal?.aborted === true,
+				"new speech interrupts live plan",
+			);
+			expect(element("label").textContent).toContain("I heard more speech");
+			oldPlan.resolve();
+			deliver("session.input_transcript.delta", { delta: apple });
+			deliver("session.output_transcript.delta", { delta: "Which apple?" });
+			await until(
+				() =>
+					element("caption").textContent ===
+					"Live voice didn't send a request to Control Mac. Which apple?",
+				"live voice explains why no action ran",
+			);
+			expect(plans).toHaveLength(1);
+			expect(inputs).toHaveLength(0);
+			return;
+		}
+
 		if (mode === "typedCorrection") {
 			await say(started(1), words("final", 1, apple));
 			await until(
@@ -1560,11 +1641,14 @@ async function replay(
 		await until(() => plans.some(({ task }) => task === pear), "pear plan");
 		expect(calls("planStep")).toBe(1);
 		expect(inputs).toEqual([]);
+		await say(started(1));
+		expect(plans[0]?.signal?.aborted).toBe(false);
 
 		// A correction replaces the in-flight plan. Deliver the old final again
 		// after the new onset, and return the old model response after cancellation.
 		await say(started(2), words("partial", 2, apple), words("final", 1, pear));
 		await until(() => plans[0]?.signal?.aborted === true, "old plan cancelled");
+		expect(element("label").textContent).toContain("I heard more speech");
 		oldPlan.resolve();
 		expect(calls("planStep")).toBe(1);
 		expect(inputs).toEqual([]);
@@ -1590,8 +1674,12 @@ async function replay(
 		// the controller's target recheck can reject the reviewed input.
 		await say(started(3));
 		await Bun.sleep(40);
-		await say(words("final", 3, plum));
+		await say(words("final", 3, afterApple));
 		await until(() => !element("review").hidden, "plum review");
+		expect(element("intent").textContent).toBe(afterApple);
+		expect(plans.at(-1)?.steps.join("\n")).toContain(
+			'{"task":"Choose the apple","result":"done: The apple is selected."}',
+		);
 		frontWindow = 31;
 		activateFixture(process.pid);
 		element("allow").click();
@@ -1606,9 +1694,9 @@ async function replay(
 		// Clicking Allow takes focus after a real switch to a different app.
 		// Seeing Tedix in front is insufficient to restore the reviewed app.
 		activateFixture(42);
-		await say(started(7));
+		await say(started(4));
 		await Bun.sleep(40);
-		await say(words("final", 7, orange));
+		await say(words("final", 4, orange));
 		await until(() => !element("review").hidden, "orange review");
 		activateFixture(43);
 		activateFixture(process.pid);
@@ -1659,7 +1747,7 @@ async function replay(
 		expect(inputs[2]).toMatchObject({ x: 300 });
 
 		// Stop while the planner is returning a proposal.
-		await say(started(4), words("final", 4, peach));
+		await say(started(7), words("final", 7, peach));
 		await until(() => plans.some(({ task }) => task === peach), "peach plan");
 		const beforeStop = calls("planStep");
 		element("stop").click();
@@ -1667,7 +1755,7 @@ async function replay(
 			() => plans.at(-1)?.signal?.aborted === true,
 			"stop cancelled the plan",
 		);
-		await say(words("final", 4, peach));
+		await say(words("final", 7, peach));
 		stoppedPlan.resolve();
 		await Bun.sleep(0);
 		expect(calls("planStep")).toBe(beforeStop);
@@ -1712,6 +1800,8 @@ test(
 	() => replay("voice"),
 	10000,
 );
+test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
+	replay("liveVoice"));
 test("a typed correction keeps completed steps and drops the action awaiting review", () =>
 	replay("typedCorrection"));
 test(

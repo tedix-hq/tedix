@@ -14,7 +14,12 @@ import {
 	typingAdjustment,
 } from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
-import { macTurn, stopsWatching } from "./mac-turns";
+import {
+	macTurn,
+	refersToPriorTurn,
+	spokenWords,
+	stopsWatching,
+} from "./mac-turns";
 import {
 	asksToBeShown,
 	waitForStep,
@@ -274,6 +279,10 @@ function offerJob(id?: string) {
 openJob.onclick = () => shownJob && void macVoice.showJob(shownJob);
 function state(name: "listening" | "thinking" | "acting" | "needs-you") {
 	document.body.dataset.state = name;
+}
+function stateIsWorking() {
+	const current = document.body.dataset.state;
+	return !!current && current !== "listening";
 }
 function clearCaption() {
 	delete caption.dataset.finished;
@@ -821,7 +830,6 @@ macVoice.takeover((v, reason) => {
 	activeFrames?.stop();
 	stopScreenWait?.();
 	nextStep?.();
-	heardRequest = false;
 	decide?.(false);
 	state("needs-you");
 	label.textContent =
@@ -869,15 +877,17 @@ let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
 let revision = 0;
-let heardRequest = false;
 let directWords = "";
+let directReply = "";
+// Only a fresh microphone onset opens another turn after delegation.
+let liveDelegated = false;
 let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
 const delegations = new Map<
 	string,
 	{
 		revision: number;
-		offset: number;
+		spoken: boolean;
 		progress: Promise<string | undefined>;
 	}
 >();
@@ -945,6 +955,9 @@ function finish(message?: string, ready = false) {
 /** The task on the screen, paused as soon as the person speaks. */
 let running: { task: string } | undefined;
 let tasksRun = 0;
+const speechInterruption =
+	"I heard more speech before the previous request finished.";
+const voiceDidNotDelegate = "Live voice didn't send a request to Control Mac. ";
 function interrupt(bySpeech = false) {
 	dismissPause();
 	// Speech may be about something else, and then the task goes on.
@@ -956,7 +969,6 @@ function interrupt(bySpeech = false) {
 	activeFrames?.stop();
 	stopScreenWait?.();
 	nextStep?.();
-	heardRequest = false;
 	decide?.(false);
 	advancing = macVoice.cancelActions().then(
 		() => {},
@@ -970,8 +982,6 @@ function interrupt(bySpeech = false) {
 type LiveEvent = {
 	delta?: string;
 	type: string;
-	offset_ms?: number;
-	start_ms?: number;
 	delegation?: { id: string };
 	delegation_id?: string;
 	event?: {
@@ -998,14 +1008,13 @@ async function receive(event: LiveEvent) {
 	if (event.type === "session.delegation.created" && event.delegation?.id) {
 		const id = event.delegation.id;
 		if (delegations.has(id)) return;
-		const offset = event.offset_ms ?? Infinity;
-		const heard = heardRequest || !!directWords;
+		const spoken = !liveDelegated && !muted && !!spokenWords(directWords);
+		if (spoken) liveDelegated = true;
 		directWords = "";
-		const draft = takeDraft();
-		heardRequest = heard;
+		const draft = spoken ? takeDraft() : undefined;
 		delegations.set(id, {
 			revision,
-			offset,
+			spoken,
 			progress: draft
 				? previous.then(() => speechProgress(draft.sent))
 				: Promise.resolve(undefined),
@@ -1013,26 +1022,29 @@ async function receive(event: LiveEvent) {
 	}
 	if (
 		event.type === "session.input_transcript.delta" &&
-		event.start_ms !== undefined &&
-		[...delegations.values()].some(
-			(task) => task.revision === revision && event.start_ms! > task.offset,
-		)
+		event.delta &&
+		!muted &&
+		!liveDelegated
 	) {
-		directWords = "";
-		void interrupt();
+		if (!directWords && !spokenWords(event.delta)) return;
+		directWords = (directWords + event.delta).slice(0, 2000);
+		caption.textContent = directWords;
+		partialSpeech(directWords);
 	}
 	if (
-		event.type === "session.input_transcript.delta" &&
+		event.type === "session.output_transcript.delta" &&
 		event.delta &&
 		!muted
 	) {
-		heardRequest = true;
-		directWords = (directWords + event.delta).slice(0, 2000);
-		partialSpeech(directWords);
-	}
-	if (event.type === "session.output_transcript.delta" && directWords) {
-		directWords = "";
-		takeDraft();
+		if (directWords) {
+			directWords = "";
+			takeDraft();
+			directReply = voiceDidNotDelegate;
+		}
+		if (!liveDelegated) {
+			directReply = (directReply + event.delta).slice(0, 2000);
+			caption.textContent = directReply;
+		}
 	}
 
 	const item = event.event?.item;
@@ -1051,18 +1063,19 @@ async function receive(event: LiveEvent) {
 	if (correctionEdit) await correctionEdit.promise;
 	await advancing;
 	const progress = await task?.progress;
-	let result = "This action was unavailable or interrupted.";
+	const spoken = task?.spoken;
+	let result = spoken
+		? "The Mac action was interrupted or unavailable."
+		: "No Mac action was taken. I didn't receive a new spoken request.";
 	if (
-		task &&
+		task?.spoken &&
 		task.revision === revision &&
 		!stopped &&
 		!muted &&
-		heardRequest &&
 		(item.name === "control_mac" || item.name === "use_finder")
 	) {
 		try {
-			// One delegation may drive many steps. A retry needs fresh speech.
-			heardRequest = false;
+			task.spoken = false;
 			const input = JSON.parse(item.arguments);
 			if (item.name === "use_finder") {
 				goal = input.action;
@@ -1081,9 +1094,11 @@ async function receive(event: LiveEvent) {
 		}
 	}
 	if (stopped) return;
-	if (!muted && task && task.revision === revision) {
+	if (!muted && task?.revision === revision && (spoken || !liveDelegated)) {
 		label.textContent = result;
 		label.title = result;
+		caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+		state("listening");
 		setTimeout(() => {
 			if (label.textContent === result && !muted && !stopped)
 				label.textContent = "Listening · Screen shared";
@@ -1097,13 +1112,15 @@ async function receive(event: LiveEvent) {
 			output: result,
 		},
 	});
-	send({ type: "response.create" });
+	if (task?.revision === revision && (spoken || !liveDelegated))
+		send({ type: "response.create" });
 }
 
 const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
 let lastTask: { task: string; sent: string[] } | undefined;
+let lastSpokenTask: { task: string; result: string } | undefined;
 /** Asks about the picture. The answer is text, never an action. */
 const lookAt = (question: string, canvas: HTMLCanvasElement) =>
 	macVoice.look({
@@ -1247,14 +1264,21 @@ async function drive(
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 		refuseAction();
 	}
-	return runTask(task, version, timing, speechHistory);
+	return runTask(task, version, timing, { speechHistory, spoken: conversing });
 }
 function runTask(
 	task: string,
 	version: number,
 	timing = macTurnTiming(),
-	speechHistory?: string,
-	correctionSteps?: string[],
+	{
+		speechHistory,
+		correctionSteps,
+		spoken,
+	}: {
+		speechHistory?: string;
+		correctionSteps?: string[];
+		spoken?: boolean;
+	} = {},
 ) {
 	const fromKeyboard = correctionSteps !== undefined;
 	// Wait for the old task's done IPC before starting the replacement.
@@ -1268,6 +1292,16 @@ function runTask(
 		const own = { task };
 		running = own;
 		const sent = correctionSteps ?? (speechHistory ? [speechHistory] : []);
+		const prior =
+			spoken && refersToPriorTurn(task) ? lastSpokenTask : undefined;
+		const context = [
+			prior &&
+				"Previous spoken turn, for resolving references only. Follow only the current request and check the current screen before acting. " +
+					JSON.stringify(prior),
+			speechHistory,
+		]
+			.filter(Boolean)
+			.join("\n");
 		lastTask = { task, sent };
 		const progress = {
 			taskId: crypto.randomUUID(),
@@ -1278,14 +1312,7 @@ function runTask(
 			fromKeyboard,
 		};
 		const firstVersion = version;
-		let result = await execute(
-			task,
-			version,
-			timing,
-			progress,
-			false,
-			speechHistory,
-		);
+		let result = await execute(task, version, timing, progress, false, context);
 		while (
 			!stopped &&
 			(!muted || fromKeyboard) &&
@@ -1306,6 +1333,17 @@ function runTask(
 		void macVoice
 			.timing(timing.report(turnResult(result, stopped, revision !== version)))
 			.catch(() => {});
+		if (
+			spoken &&
+			(timing.hasSent() || (version === revision && result.startsWith("done:")))
+		)
+			lastSpokenTask = {
+				task: task.slice(0, 400),
+				result:
+					version === revision
+						? result.slice(0, 400)
+						: "The request was interrupted after sending input. The result was not confirmed.",
+			};
 		if (version === revision) {
 			answer = result;
 			if (running === own) running = undefined;
@@ -2502,6 +2540,7 @@ async function share(task?: string) {
 				hearMac(false);
 				events = undefined;
 				transcript = reply = "";
+				liveDelegated = false;
 				liveRevision = undefined;
 			};
 			// Live owns transcription while connected. Only a fresh transcript
@@ -2512,23 +2551,16 @@ async function share(task?: string) {
 					return finish("Live voice stopped. Please try again.");
 				if (event.type === "session.input_transcript.delta" && event.delta) {
 					// A film that says "open the mail" is not a request.
-					if (mixed && performance.now() - loudAt > SPOKE_MS) return;
+					if (liveDelegated || (mixed && performance.now() - loudAt > SPOKE_MS))
+						return;
 					if (
 						typeof event.delta !== "string" ||
 						transcript.length + event.delta.length > 2000
 					)
 						return finish("Please start again with a shorter request.");
 					if (!transcript) {
-						// A trailing separator can arrive after delegation. It must
-						// not interrupt the action that is still running.
-						if (
-							liveRevision === revision &&
-							/^[\s.,!?;:…。，！？]+$/u.test(event.delta)
-						)
-							return;
+						if (!spokenWords(event.delta)) return;
 						hearMac(true);
-						if (liveRevision === revision || latestCorrection === revision)
-							started();
 						clearCaption();
 						reply = "";
 					}
@@ -2538,11 +2570,11 @@ async function share(task?: string) {
 					return;
 				}
 				if (event.type === "session.output_transcript.delta" && event.delta) {
+					if (liveRevision === revision) return;
+					if (transcript) reply = voiceDidNotDelegate;
 					transcript = "";
 					void pauseDraft();
 					if (speechDraft) speechDraft.text = "";
-					// Once Desktop owns this turn, keep its progress and verified result visible.
-					if (liveRevision === revision) return;
 					reply = (reply + event.delta).slice(-2000);
 					caption.textContent = reply;
 					return;
@@ -2551,6 +2583,7 @@ async function share(task?: string) {
 				if (event.type !== "session.delegation.created" || !id || seen.has(id))
 					return;
 				seen.add(id);
+				if (liveDelegated) return;
 				const words = transcript.trim();
 				transcript = "";
 				if (!words) {
@@ -2562,6 +2595,7 @@ async function share(task?: string) {
 						});
 					return;
 				}
+				liveDelegated = true;
 				const completed = turn(words);
 				const v = revision;
 				liveRevision = v;
@@ -2595,7 +2629,10 @@ async function share(task?: string) {
 				}
 			};
 			const started = () => {
+				const interrupted =
+					!!running || (remote && liveDelegated && stateIsWorking());
 				if (!remote || liveRevision === revision) transcript = reply = "";
+				liveDelegated = false;
 				if (speechDraft) {
 					speechDraft.active = false;
 					speechDraft.text = speechDraft.tried = "";
@@ -2604,20 +2641,26 @@ async function share(task?: string) {
 				speechRevision = revision;
 				clearCaption();
 				state("listening");
-				label.textContent = cloud ? "Listening" : "Listening locally";
+				label.textContent = interrupted
+					? speechInterruption
+					: cloud
+						? "Listening"
+						: "Listening locally";
 			};
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
-				void runTask(paused.task, version).then((result) => {
-					if (stopped || muted || revision !== version) return;
-					tell(result);
-					state("listening");
-					label.textContent = remote
-						? "Listening · Live"
-						: cloud
-							? "Listening"
-							: "Listening locally";
-				});
+				void runTask(paused.task, version, undefined, { spoken: true }).then(
+					(result) => {
+						if (stopped || muted || revision !== version) return;
+						tell(result);
+						state("listening");
+						label.textContent = remote
+							? "Listening · Live"
+							: cloud
+								? "Listening"
+								: "Listening locally";
+					},
+				);
 			};
 			const turn = async (input: Uint8Array | string) => {
 				const draft = takeDraft();
@@ -2673,6 +2716,7 @@ async function share(task?: string) {
 									),
 									v,
 									timing,
+									{ speechHistory: progress, spoken: true },
 								)
 							: drive(words, v, true, timing, undefined, progress));
 						if (stopped || muted || revision !== v) {
@@ -2701,6 +2745,8 @@ async function share(task?: string) {
 					}
 					state("listening");
 					label.textContent = cloud ? "Listening" : "Listening locally";
+					caption.textContent =
+						"I couldn't make out the request. Please say it again.";
 				} catch {
 					if (!stopped && !muted && revision === v)
 						finish(
@@ -2737,12 +2783,15 @@ async function share(task?: string) {
 			let onDevice = result.onDevice;
 			let generation = 0;
 			let utterance: number | undefined;
+			let lastOnset = -1;
 			speechPending = () => utterance !== undefined || !!transcript;
 			resetSpeech = () => {
 				takeDraft();
 				generation++;
 				transcript = reply = "";
+				liveDelegated = true;
 				utterance = undefined;
+				lastOnset = -1;
 				if (onDevice) void macVoice.pcm(null).catch(() => {});
 			};
 			const frame = (pcm: Uint8Array) => {
@@ -2763,6 +2812,8 @@ async function share(task?: string) {
 								return;
 							}
 							if (event.type === "speech_started") {
+								if (event.utterance <= lastOnset) continue;
+								lastOnset = event.utterance;
 								utterance = event.utterance;
 								started();
 							} else if (
@@ -2803,6 +2854,8 @@ async function share(task?: string) {
 		if (stopped) return;
 		resetSpeech = () => {
 			directWords = "";
+			directReply = "";
+			liveDelegated = true;
 			takeDraft();
 		};
 		cleanup = await listenLocally(
@@ -2810,7 +2863,14 @@ async function share(task?: string) {
 			() => stopped || muted,
 			async () => {},
 			() => {
-				if (running) void interrupt(true);
+				directWords = directReply = "";
+				clearCaption();
+				if (running || liveDelegated) {
+					if (stateIsWorking()) label.textContent = speechInterruption;
+					void interrupt(true);
+					state("listening");
+				}
+				liveDelegated = false;
 			},
 			listenFor,
 			() => false,
@@ -2899,7 +2959,10 @@ correction.addEventListener("keydown", (event) => {
 		]
 			.filter(Boolean)
 			.join("\n");
-		const result = await runTask(task, version, undefined, history, steps);
+		const result = await runTask(task, version, undefined, {
+			speechHistory: history,
+			correctionSteps: steps,
+		});
 		if (correctionEdit) await correctionEdit.promise;
 		if (stopped || latestCorrection !== version) return;
 		if (typedSession) finish(result, true);

@@ -34,6 +34,13 @@ export function macTurn(text: string): MacTurn {
 	return AFTER.test(said) && !keyCommand(text) ? "after" : "replace";
 }
 
+/** The last result can explain a reference without becoming a new request. */
+export function refersToPriorTurn(text: string): boolean {
+	return /\b(?:(?:that|this|the (?:last|previous)) (?:result|answer|number|summary)|(?:that|it) again|(?:das|dieses|das letzte|das vorige) ergebnis|noch einmal)\b/u.test(
+		plain(text),
+	);
+}
+
 const STOP_WATCHING =
 	/^(?:please )?(?:(?:stop|quit|cancel) (?:watching|waiting|looking|the watch)(?: (?:for )?(?:it|that|this))?|(?:hör auf|hör bitte auf|aufhören) zu (?:beobachten|warten|schauen)|nicht mehr (?:beobachten|warten)|beobachten (?:stoppen|beenden))$/;
 
