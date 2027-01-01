@@ -34,13 +34,18 @@ type Away = NonNullable<AwayCoverState["away"]>;
 export function AwayCoverSection() {
 	const client = useQueryClient();
 	const [editing, setEditing] = useState(false);
-	const query = useQuery(osQuery.userSettings.getAwayCover.queryOptions({ input: {} }));
+	const query = useQuery(
+		osQuery.userSettings.getAwayCover.queryOptions({ input: {} }),
+	);
 	const save = useMutation({
 		mutationFn: (
 			away: { from: string; until: string; coverUserId: string } | null,
 		) => osApi.userSettings.setAwayCover({ away }),
 		onSuccess: async (state) => {
-			client.setQueryData(osQuery.userSettings.getAwayCover.queryKey({ input: {} }), state);
+			client.setQueryData(
+				osQuery.userSettings.getAwayCover.queryKey({ input: {} }),
+				state,
+			);
 			await client.invalidateQueries({
 				queryKey: osQuery.workInteractions.key(),
 			});
@@ -92,7 +97,7 @@ export function AwayCoverSection() {
 							You cover for {person.name} through {coverThrough(person.until)}.
 							{person.canAnswer
 								? " Their requests are in Needs you."
-								: " Only an owner or admin can answer them."}
+								: " Only an owner or admin can see and answer their requests, so they stay with that person."}
 						</Text>
 					))}
 					<span className="flex flex-wrap gap-2">

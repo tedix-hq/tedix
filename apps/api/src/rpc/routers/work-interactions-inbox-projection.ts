@@ -57,7 +57,11 @@ async function activeCovers(
 		listCoveredPeriods(context.db, orgId, userId, now),
 		getAwayPeriod(context.db, orgId, userId, now),
 	]);
-	return { covered, mine: period && period.from <= now ? period : null };
+	// A cover who may not answer is shown none of the away person's requests.
+	return {
+		covered: covered.filter((item) => item.cover.canAnswer),
+		mine: period && period.from <= now ? period : null,
+	};
 }
 
 /** Internal projection for an already authorized inbox subject. It grants no actor authority. */
