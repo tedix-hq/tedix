@@ -34,7 +34,7 @@ vi.mock("@/lib/api", () => ({
 			listByOrg: vi.fn(async () => ({ entries: [] })),
 			listWorkflowSchedules: vi.fn(),
 		},
-		workItems: {},
+		workItems: { getById: vi.fn() },
 		osAppRuntime: { listTriggers: vi.fn() },
 		connections: { getConnectionsOverview: vi.fn(async () => ({ rows: [] })) },
 	},

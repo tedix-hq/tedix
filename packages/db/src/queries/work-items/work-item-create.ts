@@ -39,6 +39,7 @@ import {
 	noteWorkItemChange,
 } from "../../core-store/work-change";
 import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
+import { REPEATING_TASK_ACTOR } from "./repeating-task-actor";
 
 export interface CreateWorkItemParams {
 	id: string;
@@ -186,6 +187,14 @@ function buildWorkItemCreation(
 	delete storedMetadata.reviewSkippedByUser;
 	delete storedMetadata.ownerAdoptedDelegation;
 	delete storedMetadata.chatTaskResultOutputId;
+	delete storedMetadata.repeatHandoff;
+	if (
+		createdBy?.type !== REPEATING_TASK_ACTOR.type ||
+		createdBy.id !== REPEATING_TASK_ACTOR.id
+	) {
+		delete storedMetadata.firstAfterHandoff;
+		delete storedMetadata.repeatHandoffFrom;
+	}
 	if (createdBy?.type === "user" && params.reviewPolicy === "none")
 		storedMetadata.reviewSkippedByUser = true;
 	const admissionSpecRevision = crypto.randomUUID();

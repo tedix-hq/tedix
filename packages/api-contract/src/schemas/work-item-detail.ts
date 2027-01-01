@@ -1,4 +1,7 @@
-import { TaskRepeatSchema } from "../utils/task-repeat";
+import {
+	RepeatHandoffPlanSchema,
+	TaskRepeatSchema,
+} from "../utils/task-repeat";
 import * as z from "zod";
 import { isRecord } from "../utils/is-record";
 import { WorkItemIdOrPrefixSchema } from "./work-item-id";
@@ -255,6 +258,13 @@ export const RepeatWorkItemInputSchema = z.object({
 	dueDate: z.iso
 		.date()
 		.describe("The day of the next run, in the rule's time zone."),
+});
+
+export const HandOffRepeatInputSchema = RepeatHandoffPlanSchema.extend({
+	id: z.uuid(),
+	expectedWorkItemVersion: z.number().int().positive(),
+	requestId: z.uuid(),
+	confirmedTargets: z.literal(true),
 });
 
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({

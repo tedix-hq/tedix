@@ -213,6 +213,7 @@ export function SchedulesTable({
 	onChangeJob,
 	onEditJob,
 	onRequestDelete,
+	onHandOff,
 }: {
 	items: OsScheduleRow[];
 	changing: boolean;
@@ -220,6 +221,7 @@ export function SchedulesTable({
 	onChangeJob: (change: ScheduledJobChange) => void;
 	onEditJob: (row: ScheduledJob) => void;
 	onRequestDelete: (row: OsScheduleRow) => void;
+	onHandOff: (row: OsScheduleRow) => void;
 }) {
 	useOsFormattingPreferences();
 	const timeZone =
@@ -336,11 +338,13 @@ export function SchedulesTable({
 							)}
 						</TableCell>
 						<TableCell label="Status">
-							{scheduleStatus(row) === "paused" &&
-							row.enabled &&
-							row.pausedTediName
-								? `Paused with ${row.pausedTediName}`
-								: scheduleStatuses[scheduleStatus(row)]}
+							{row.kind === "task" && row.handoffFirstDue
+								? `Handoff confirmed · first new task ${workDate(row.handoffFirstDue)}`
+								: scheduleStatus(row) === "paused" &&
+									  row.enabled &&
+									  row.pausedTediName
+									? `Paused with ${row.pausedTediName}`
+									: scheduleStatuses[scheduleStatus(row)]}
 						</TableCell>
 						<TableCell>
 							{row.canManage ? (
@@ -364,6 +368,16 @@ export function SchedulesTable({
 												</DropdownMenuLinkItem>
 											</>
 										) : null}
+										{row.kind === "task" && !row.tediId && row.nextRunAt && (
+											<DropdownMenuItem
+												disabled={changing}
+												onClick={() => onHandOff(row)}
+											>
+												{row.handoffFirstDue
+													? "View handoff"
+													: "Carry into a new period"}
+											</DropdownMenuItem>
+										)}
 										{row.kind === "tedi" || row.kind === "chat" ? (
 											scheduleStatus(row) !== "finished" && (
 												<ScheduledJobMenuItems
@@ -381,7 +395,8 @@ export function SchedulesTable({
 												{row.enabled ? "Pause" : "Resume"}
 											</DropdownMenuItem>
 										)}
-										{row.kind === "app" ? null : (
+										{row.kind === "app" ||
+										(row.kind === "task" && row.handoffFirstDue) ? null : (
 											<DropdownMenuItem
 												disabled={changing}
 												onClick={() => onRequestDelete(row)}

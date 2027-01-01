@@ -34,6 +34,7 @@ const EVENT_LABELS: Record<string, string> = {
 	"work.accepted": "Accepted",
 	"work.assigned": "Assignment changed",
 	"work.specification_updated": "Details changed",
+	"work.repeat_handoff_confirmed": "Repeat handoff confirmed",
 	"work.completed": "Completed",
 	"work.archived": "Archived",
 	"work.restored": "Restored from archive",

@@ -4654,6 +4654,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:work.write",
 	},
+	"workItems/handOffRepeat": { hidden: true },
 	"workItems/listRepeatRuns": {
 		tool: "list_repeat_runs",
 		kind: "read",

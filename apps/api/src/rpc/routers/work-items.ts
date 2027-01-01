@@ -172,6 +172,10 @@ export const workItemsContractRouter = workItemsOs.router({
 	repeat: deferred(
 		async () => (await import("./work-items/repeating-task")).repeatProcedure,
 	),
+	handOffRepeat: deferred(
+		async () =>
+			(await import("./work-items/repeating-task")).handOffRepeatProcedure,
+	),
 	listRepeatRuns: deferred(
 		async () =>
 			(await import("./work-items/repeating-task")).listRepeatRunsProcedure,

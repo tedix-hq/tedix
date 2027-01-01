@@ -28,6 +28,7 @@ import {
 	CompleteWorkItemInputSchema,
 	GetWorkItemInputSchema,
 	GetWorkItemResultSchema,
+	HandOffRepeatInputSchema,
 	HandInHumanTaskInputSchema,
 	ListRepeatRunsInputSchema,
 	ListRepeatRunsResultSchema,
@@ -388,6 +389,16 @@ export const workItemsContract = oc
 				},
 			})
 			.input(RepeatWorkItemInputSchema)
+			.output(WorkItemSchema),
+
+		handOffRepeat: oc
+			.route({
+				method: "POST",
+				path: "/{id}/repeat-handoff",
+				summary: "Confirm a new period for a person's repeating task",
+				mcp: { hidden: true },
+			})
+			.input(HandOffRepeatInputSchema)
 			.output(WorkItemSchema),
 
 		listRepeatRuns: oc

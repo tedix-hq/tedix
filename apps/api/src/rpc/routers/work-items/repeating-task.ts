@@ -1,6 +1,8 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	dayIn,
+	repeatHandoff,
+	repeatHandoffDateProblem,
 	repeatStart,
 	resumedRepeatDay,
 	type TaskRepeat,
@@ -14,6 +16,7 @@ import {
 	listRepeatRuns,
 	repeatFinishedTediTask,
 	repeatSeriesOf,
+	saveRepeatHandoff,
 } from "@tedix/db/queries/work-items/repeating-tasks";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
@@ -24,6 +27,7 @@ import {
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { workItemOperatorAuthor } from "./operator-policy";
 import { proposalTedi } from "./proposal-start-helpers";
+import { workItemSpecificationActor } from "./specification-policy";
 import { authOs, factoryOs } from "./work-authorization";
 import {
 	rethrowWorkItemPurposeError,
@@ -31,6 +35,75 @@ import {
 } from "./work-item-errors";
 
 const RUNS_SHOWN = 20;
+
+export const handOffRepeatProcedure = factoryOs.handOffRepeat.handler(
+	async ({ input, context }) => {
+		if (
+			context.authType !== "user" ||
+			context.tediId ||
+			context.ownerHostSessionId ||
+			context.externalAgentPrincipalId ||
+			context.externalAgentSessionId ||
+			context.externalAgentClientRecordId
+		)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"A signed-in person must confirm this handoff.",
+			);
+		const {
+			id,
+			expectedWorkItemVersion,
+			confirmedTargets: _confirmed,
+			...plan
+		} = input;
+		const item = await assertWorkItemAccess(context, id);
+		const actor = await workItemSpecificationActor(context, item, {
+			id,
+			planning: { repeats: plan.repeats },
+		});
+		const saved = repeatHandoff(item.metadata);
+		if (saved?.requestId === plan.requestId) return item;
+		const oldRule = taskRepeat(item.metadata);
+		const oldDue = item.dueDate?.slice(0, 10);
+		if (
+			item.executorType !== "human" ||
+			item.disposition !== "accepted" ||
+			item.handedInAt ||
+			!item.acceptanceContract ||
+			item.acceptanceContract.taskContract ||
+			item.reviewOfWorkItemId ||
+			!oldRule ||
+			!oldDue
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Choose an open repeating task done by a person, with a due date.",
+			);
+		if (saved || item.version !== expectedWorkItemVersion)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"The repeat has changed. Open it again to review the current dates.",
+			);
+		const now = new Date();
+		const problem = repeatHandoffDateProblem(oldRule, oldDue, plan, now);
+		if (problem) throw createError(ErrorCodes.BAD_REQUEST, problem);
+		const updated = await saveRepeatHandoff(
+			context.db,
+			item,
+			plan,
+			actor,
+			now.toISOString(),
+		);
+		if (updated) return updated;
+		const current = await assertWorkItemAccess(context, id);
+		if (repeatHandoff(current.metadata)?.requestId === plan.requestId)
+			return current;
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"The task changed before the handoff was saved. Open it again to review.",
+		);
+	},
+);
 
 export function requireRepeatableTask(
 	repeats: TaskRepeat,

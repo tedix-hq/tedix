@@ -4,12 +4,14 @@ import {
 	dayIn,
 	moveDay,
 	nextRepeatDay,
+	repeatHandoff,
 	taskRepeat,
 	tediRepeat,
 	repeatText,
 } from "@tedix/api-contract/utils/task-repeat";
 import { useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Link } from "@/components/kumo/link";
 import { DetailFact } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { StopRepeatingDialog } from "@/components/stop-repeating-dialog";
@@ -53,16 +55,19 @@ export function WorkItemRepeat({
 	const repeat = taskRepeat(item.metadata);
 	const forPerson = !item.executorType || item.executorType === "human";
 	const byTedi = tediRepeat(item);
-	if (!repeat || (!forPerson && !byTedi)) return null;
+	const handoff = repeatHandoff(item.metadata);
+	const previous = item.metadata?.repeatHandoffFrom;
+	if ((!repeat || (!forPerson && !byTedi)) && typeof previous !== "string")
+		return null;
 	const open =
 		item.disposition === "proposed" || item.disposition === "accepted";
 	const due = item.dueDate?.slice(0, 10);
-	const today = dayIn(repeat.timeZone, new Date());
-	const next = nextRepeatDay(
-		repeat,
-		"cron" in repeat && due && due > today ? due : today,
-	);
-	const skip = () => {
+	const today = repeat && dayIn(repeat.timeZone, new Date());
+	const next =
+		repeat &&
+		today &&
+		nextRepeatDay(repeat, "cron" in repeat && due && due > today ? due : today);
+	const skip = (next: string) => {
 		const start = workStartDay(item.startAt);
 		const days =
 			start && due ? (Date.parse(next) - Date.parse(due)) / 86_400_000 : 0;
@@ -75,17 +80,42 @@ export function WorkItemRepeat({
 		});
 	};
 	return (
-		<DetailFact label="Repeats">
-			{repeatText(repeat)}
+		<DetailFact label={repeat ? "Repeats" : "Repeat history"}>
+			{repeat ? repeatText(repeat) : null}
 			{byTedi?.paused ? " · Paused" : ""}
-			{open && !item.handedInAt && (maySkip || mayEnd) ? (
+			{handoff ? (
+				<Text as="span" className="block">
+					{item.disposition === "completed"
+						? "Old repeat ended. "
+						: "The old repeat ends when this task is finished. "}
+					{item.disposition === "completed" ? (
+						<Link href={`/work/items/${handoff.nextId}`}>
+							First task in the new period
+						</Link>
+					) : (
+						"First task in the new period"
+					)}
+					: {workDate(handoff.firstDue)} · {repeatText(handoff.repeats)} ·{" "}
+					{handoff.repeats.timeZone}.
+				</Text>
+			) : null}
+			{typeof previous === "string" ? (
+				<Text as="span" className="block">
+					Carried forward from the{" "}
+					<Link href={`/work/items/${previous}`}>
+						last task in the old period
+					</Link>
+					.
+				</Text>
+			) : null}
+			{repeat && open && !handoff && !item.handedInAt && (maySkip || mayEnd) ? (
 				<span className="flex flex-wrap gap-2 pt-1">
-					{maySkip && item.disposition === "accepted" ? (
+					{next && maySkip && item.disposition === "accepted" ? (
 						<Button
 							size="sm"
 							variant="outline"
 							disabled={save.isPending}
-							onClick={skip}
+							onClick={() => skip(next)}
 						>
 							Skip to {workDate(next)}
 						</Button>

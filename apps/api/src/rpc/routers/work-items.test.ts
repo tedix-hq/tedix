@@ -1,4 +1,5 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
+import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
 import {
@@ -1652,6 +1653,85 @@ describe("Work Item router collaboration ledgers", () => {
 				repeats: { cron: "0 0 * * *", timeZone: "UTC" },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+
+	it("hands off a human repeat without losing its first new date after an interruption", async () => {
+		const author = clientFor(context("owner"));
+		const db = context("owner").db;
+		const today = dayIn("UTC", new Date());
+		const day = (offset: number) => moveDay(today, offset);
+		const { id } = await author.create({
+			...(await fileable()),
+			title: "Check the weekly report",
+			description: "Use the old source.",
+			dueDate: day(-1),
+			executorReference: { type: "human", id: "human" },
+			repeats: { cron: "0 0 * * *", timeZone: "UTC" },
+		});
+		const accepted = await author.accept({
+			id,
+			acceptanceContract: ACCEPTANCE,
+		});
+		const firstDue = day(4);
+		const weekday = new Date(firstDue).getUTCDay();
+		const request = {
+			id,
+			expectedWorkItemVersion: accepted.version,
+			requestId: crypto.randomUUID(),
+			confirmedTargets: true as const,
+			periodStart: today,
+			firstDue,
+			repeats: { cron: `0 0 * * ${weekday}`, timeZone: "UTC" },
+			description: "Use https://example.test/new-source",
+			doneLooksLike: "Save to https://example.test/new-output",
+		};
+		await expect(
+			author.handOffRepeat({ ...request, periodStart: day(1) }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const saved = await author.handOffRepeat(request);
+		expect(await author.handOffRepeat(request)).toMatchObject({
+			version: saved.version,
+		});
+		const list = () =>
+			listRepeatingTasks(db, { orgId: ORG_ID, limit: 10, offset: 0 });
+		const afterInterruption = new Date(`${day(40)}T12:00:00.000Z`);
+		await continueRepeatingTasks(db, afterInterruption);
+		expect(await list()).toMatchObject([{ id, dueDate: day(-1) }]);
+
+		// End the old task but interrupt before the API's next-copy call.
+		await completeWorkItem(db, {
+			orgId: ORG_ID,
+			workItemId: id,
+			actor: { type: "user", id: "owner-1" },
+			expectedWorkItemVersion: saved.version,
+		});
+		expect(await list()).toEqual([]);
+		expect(await continueRepeatingTasks(db, afterInterruption)).toEqual({
+			moved: 0,
+			filed: 1,
+			failed: 0,
+		});
+		expect(await continueRepeatingTasks(db, afterInterruption)).toEqual({
+			moved: 0,
+			filed: 0,
+			failed: 0,
+		});
+		const opened = await list();
+		expect(opened).toHaveLength(1);
+		expect(opened[0]).toMatchObject({
+			dueDate: firstDue,
+			executorType: "human",
+			description: request.description,
+			acceptanceContract: { doneLooksLike: request.doneLooksLike },
+			metadata: { repeatOf: id, repeats: request.repeats },
+		});
+		expect((await author.getById({ id, view: "item" })).workItem).toMatchObject(
+			{
+				disposition: "completed",
+				description: "Use the old source.",
+				metadata: { repeatHandoff: { nextId: opened[0]!.id } },
+			},
+		);
 	});
 
 	it("has the same tedi do a finished task again, once for each due day", async () => {

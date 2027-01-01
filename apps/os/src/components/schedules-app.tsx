@@ -29,6 +29,7 @@ import { DeleteScheduleDialog } from "./delete-schedule-dialog";
 import { NewTriggerDialog } from "./new-trigger-dialog";
 import { ScheduledJobEditDialog } from "./scheduled-job-edit-dialog";
 import { StopRepeatingDialog } from "./stop-repeating-dialog";
+import { RepeatHandoffDialog } from "./repeat-handoff-dialog";
 import { AddSkillScheduleDialog } from "./skill-schedule-add-dialog";
 import {
 	scheduleKinds,
@@ -58,6 +59,7 @@ export function SchedulesApp() {
 	const [search, setSearch] = useState("");
 	const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
 	const [confirm, setConfirm] = useState<OsScheduleRow | null>(null);
+	const [handoff, setHandoff] = useState<OsScheduleRow | null>(null);
 	const [editing, setEditing] = useState<ScheduledJob | null>(null);
 	const [followRunUntil, setFollowRunUntil] = useState(0);
 	const [creating, setCreating] = useState(false);
@@ -318,6 +320,7 @@ export function SchedulesApp() {
 					items={items}
 					changing={change.isPending}
 					onToggle={(row) => change.mutate({ row })}
+					onHandOff={setHandoff}
 					onChangeJob={(job) => change.mutate({ job })}
 					onEditJob={(row) => {
 						change.reset();
@@ -386,6 +389,7 @@ export function SchedulesApp() {
 					confirm && change.mutate({ row: confirm, remove: true })
 				}
 			/>
+			<RepeatHandoffDialog row={handoff} onClose={() => setHandoff(null)} />
 			<DeleteScheduleDialog
 				schedule={confirm?.kind === "task" ? null : confirm}
 				changing={change.isPending}

@@ -9,7 +9,9 @@ import {
 	dayIn,
 	moveDay,
 	nextRepeatDay,
+	repeatHandoff,
 	repeatStart,
+	type SavedRepeatHandoff,
 	type TaskRepeat,
 	taskRepeat,
 	tediRepeat,
@@ -30,6 +32,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbClient } from "../../client";
 import { anyIds } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
@@ -47,6 +50,7 @@ import { REPEATING_TASK_ACTOR } from "./repeating-task-actor";
 import { acceptWorkItem } from "./work-item-accept";
 import { createWorkItem } from "./work-item-create";
 import { getWorkItemsByIds } from "./work-item-reads";
+import { lifecycleEventInsert } from "./work-item-lifecycle-statements";
 import { updateWorkItemSpecification } from "./work-item-specification";
 
 const DAY_MS = 86_400_000;
@@ -103,7 +107,8 @@ type Copy = {
 	dueDate: string;
 	startAt: string | undefined;
 	executorId: string;
-	/** Only the rule and where the copy comes from; nothing else is carried on. */
+	text?: Pick<SavedRepeatHandoff, "description" | "doneLooksLike">;
+	/** The rule and where the copy comes from; no prior results or approvals. */
 	metadata: NonNullable<WorkItem["metadata"]>;
 	actor: WorkActor;
 	now: Date;
@@ -145,7 +150,7 @@ async function fileCopy(
 				orgId: done.orgId,
 				createdBy: copy.actor,
 				title: done.title,
-				description: done.description ?? undefined,
+				description: copy.text?.description ?? done.description ?? undefined,
 				workKind: done.workKind,
 				riskLevel: done.riskLevel,
 				reviewPolicy: done.reviewPolicy,
@@ -183,7 +188,8 @@ async function fileCopy(
 		workItemId: next.id,
 		acceptanceContract: {
 			version: 1,
-			doneLooksLike: done.acceptanceContract.doneLooksLike,
+			doneLooksLike:
+				copy.text?.doneLooksLike ?? done.acceptanceContract.doneLooksLike,
 		},
 		actor: copy.actor,
 		acceptedAt: createdAt,
@@ -208,18 +214,26 @@ export async function fileNextCopy(
 		return null;
 	const today = dayIn(repeat.timeZone, now);
 	const due = done.dueDate?.slice(0, 10);
+	const handoff =
+		done.executorType === "human" ? repeatHandoff(done.metadata) : undefined;
+	const handoffFrom = handoff ? done.id : done.metadata?.repeatHandoffFrom;
 	// Done early or on time, the next one follows the due day; done late, today.
 	const after = "cron" in repeat && due && due > today ? due : today;
-	const dueDate = nextRepeatDay(repeat, after);
+	const dueDate = handoff?.firstDue ?? nextRepeatDay(repeat, after);
 	return fileCopy(db, done, {
 		id: await nextCopyId(done.id),
 		dueDate,
-		startAt: movedStart(done, dueDate),
+		startAt: handoff ? `${dueDate}T00:00:00.000Z` : movedStart(done, dueDate),
 		executorId: done.executorId ?? "human",
+		text: handoff,
 		metadata: {
-			repeats: repeat,
+			repeats: handoff?.repeats ?? repeat,
 			repeatsSetBy: done.metadata?.repeatsSetBy ?? null,
 			repeatOf: done.id,
+			...(handoff ? { firstAfterHandoff: true } : {}),
+			...(typeof handoffFrom === "string"
+				? { repeatHandoffFrom: handoffFrom }
+				: {}),
 			...(typeof done.metadata?.repeatSeries === "string"
 				? { repeatSeries: done.metadata.repeatSeries }
 				: {}),
@@ -332,6 +346,54 @@ const noLiveRun = (db: DbQueryClient, at: string) =>
 			),
 	);
 
+/** Save the handoff and its audit event together, before the last old task completes. */
+export async function saveRepeatHandoff(
+	db: DbQueryClient,
+	item: WorkItem,
+	plan: Omit<SavedRepeatHandoff, "nextId">,
+	actor: WorkActor,
+	at: string,
+): Promise<WorkItem | undefined> {
+	const nextId = await nextCopyId(item.id);
+	const [rows] = await db.batch([
+		db
+			.update(workItems)
+			.set({
+				metadata: { ...item.metadata, repeatHandoff: { ...plan, nextId } },
+				updatedAt: at,
+				version: item.version + 1,
+			})
+			.where(
+				and(
+					eq(workItems.orgId, item.orgId),
+					eq(workItems.id, item.id),
+					eq(workItems.version, item.version),
+					eq(workItems.disposition, "accepted"),
+					eq(workItems.executorType, "human"),
+					isNull(workItems.handedInAt),
+					noLiveRun(db, at),
+				),
+			)
+			.returning(selectedStoredColumns(workItems, workItemStoredColumns)),
+		lifecycleEventInsert(db, {
+			orgId: item.orgId,
+			workItemId: item.id,
+			disposition: "accepted",
+			expectedVersion: item.version + 1,
+			after: sql`${workItems.metadata} -> 'repeatHandoff' ->> 'requestId' = ${plan.requestId}`,
+			eventType: "work.repeat_handoff_confirmed",
+			actor,
+			occurredAt: at,
+			payload: {
+				nextId,
+				periodStart: plan.periodStart,
+				firstDue: plan.firstDue,
+			},
+		}),
+	]);
+	return rows[0] ? normalizeWorkItemRow(rows[0]) : undefined;
+}
+
 /** Whether a run of this task is under way. */
 export async function hasLiveRun(
 	db: DbQueryClient,
@@ -359,7 +421,13 @@ async function catchUp(
 ): Promise<boolean> {
 	const repeat = taskRepeat(item.metadata);
 	const due = item.dueDate?.slice(0, 10);
-	if (!repeat || !due) return false;
+	if (
+		!repeat ||
+		!due ||
+		repeatHandoff(item.metadata) ||
+		item.metadata?.firstAfterHandoff === true
+	)
+		return false;
 	const current = currentRepeatDay(repeat, due, dayIn(repeat.timeZone, now));
 	if (current === due) return false;
 	await updateWorkItemSpecification(db, {
@@ -386,6 +454,25 @@ export async function continueRepeatingTasks(
 	const counts = { moved: 0, filed: 0, failed: 0 };
 	const at = now.toISOString();
 	const since = new Date(now.getTime() - 2 * DAY_MS).toISOString();
+	const successor = alias(workItems, "handoff_successor");
+	// A point lookup avoids hashing the entire Work table on each sweep.
+	const filedSuccessorOrg = db
+		.select({ orgId: successor.orgId })
+		.from(successor)
+		.where(
+			and(
+				eq(
+					successor.id,
+					sql`${workItems.metadata} -> 'repeatHandoff' ->> 'nextId'`,
+				),
+				ne(successor.disposition, "proposed"),
+			),
+		)
+		.limit(1);
+	const pendingHandoff = and(
+		sql`${workItems.metadata} -> 'repeatHandoff' ->> 'nextId' IS NOT NULL`,
+		sql`(${filedSuccessorOrg}) IS DISTINCT FROM ${workItems.orgId}`,
+	);
 	let afterId: string | undefined;
 	for (;;) {
 		const rows = await db
@@ -404,7 +491,7 @@ export async function continueRepeatingTasks(
 						),
 						and(
 							eq(workItems.disposition, "completed"),
-							gt(workItems.completedAt, since),
+							or(gt(workItems.completedAt, since), pendingHandoff),
 						),
 					),
 					afterId ? gt(workItems.id, afterId) : undefined,

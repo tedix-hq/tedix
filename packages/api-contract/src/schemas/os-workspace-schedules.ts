@@ -192,6 +192,7 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		kind: z.literal("task"),
 		tediId: z.string().optional(),
 		afterDoneDays: z.number().int().optional(),
+		handoffFirstDue: z.iso.date().optional(),
 	}),
 ]);
 export type OsScheduleRow = z.infer<typeof OsScheduleRowSchema>;

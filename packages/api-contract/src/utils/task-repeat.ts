@@ -44,6 +44,46 @@ export const TaskRepeatSchema = z
 	);
 export type TaskRepeat = z.infer<typeof TaskRepeatSchema>;
 
+export const RepeatHandoffPlanSchema = z.strictObject({
+	periodStart: z.iso.date(),
+	firstDue: z.iso.date(),
+	repeats: TaskRepeatSchema,
+	description: z.string().trim().max(10_000),
+	doneLooksLike: z.string().trim().min(1).max(2_000),
+});
+
+const savedRepeatHandoff = RepeatHandoffPlanSchema.extend({
+	requestId: z.uuid(),
+	nextId: z.uuid(),
+});
+export type SavedRepeatHandoff = z.infer<typeof savedRepeatHandoff>;
+
+export function repeatHandoff(
+	metadata: Record<string, unknown> | null | undefined,
+) {
+	return savedRepeatHandoff.safeParse(metadata?.repeatHandoff).data;
+}
+
+export function repeatHandoffDateProblem(
+	oldRule: TaskRepeat,
+	oldDue: string,
+	plan: Pick<SavedRepeatHandoff, "periodStart" | "firstDue" | "repeats">,
+	now: Date,
+): string | undefined {
+	const { periodStart, firstDue, repeats } = plan;
+	if (periodStart <= oldDue)
+		return "The new period must start after the open task’s due date.";
+	if ("cron" in oldRule && nextRepeatDay(oldRule, oldDue) < periodStart)
+		return "Another task is due before the new period. Finish this task and review the handoff from the next one.";
+	if (firstDue < periodStart || firstDue < dayIn(repeats.timeZone, now))
+		return "Choose a first due date in the new period, today or later.";
+	if (
+		"cron" in repeats &&
+		nextRepeatDay(repeats, moveDay(firstDue, -1)) !== firstDue
+	)
+		return "The first due date must match the new repeat days.";
+}
+
 /** The rule on a stored task, or null when it does not repeat. */
 export function taskRepeat(
 	metadata: Record<string, unknown> | null | undefined,

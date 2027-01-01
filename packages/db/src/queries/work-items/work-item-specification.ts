@@ -1,4 +1,5 @@
 import { reopenedPlan } from "./reopened-plan";
+import { repeatHandoff } from "@tedix/api-contract/utils/task-repeat";
 import { isReopenedHold } from "@tedix/api-contract/schemas/work-execution";
 import { workAttempts, workItems } from "../../schema-pg/tables/work";
 import { workInteractions } from "../../schema-pg/tables/work-interactions";
@@ -184,6 +185,23 @@ export async function updateWorkItemSpecification(
 	// back the text it was shown changes nothing.
 	const params = { ...submitted, ...withoutAnswersIn(submitted) };
 	const prior = { ...stored, ...withoutAnswersIn(stored) };
+	if (
+		repeatHandoff(prior.metadata) &&
+		((params.dueDate !== undefined && params.dueDate !== prior.dueDate) ||
+			(params.startAt !== undefined && params.startAt !== prior.startAt) ||
+			params.planning?.repeats !== undefined ||
+			(params.projectId !== undefined &&
+				params.projectId !== prior.projectId) ||
+			(params.workspaceId !== undefined &&
+				params.workspaceId !== prior.workspaceId) ||
+			(params.executorReference !== undefined &&
+				(params.executorReference.type !== prior.executorType ||
+					params.executorReference.id !== prior.executorId)))
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This task’s handoff is confirmed. Finish it to open the first task in the new period.",
+		);
 	const originals = [
 		...keepTaskText(db, { ...stored, id: params.workItemId }, updatedAt),
 		...keepTaskText(

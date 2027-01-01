@@ -2,7 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { appTriggerEnabled } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { humanHandInAssignee } from "@tedix/api-contract/schemas/work-item-detail";
-import { taskRepeat, tediRepeat } from "@tedix/api-contract/utils/task-repeat";
+import {
+	repeatHandoff,
+	taskRepeat,
+	tediRepeat,
+} from "@tedix/api-contract/utils/task-repeat";
 import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
 import {
 	latestStartReceipts,
@@ -202,6 +206,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		if (!repeat) continue;
 		const doer = doers.get(humanHandInAssignee(task) ?? "");
 		const tedi = tediRepeat(task);
+		const handoff = repeatHandoff(task.metadata);
 		const start = starts.get(task.id);
 		const earlier = earlierRuns.get(String(task.metadata?.repeatOf));
 		const item: OsScheduleRow = {
@@ -228,6 +233,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				? { afterDoneDays: repeat.afterDoneDays }
 				: {}),
 			nextRunAt: task.dueDate,
+			...(handoff ? { handoffFirstDue: handoff.firstDue } : {}),
 			canManage:
 				mayEndTasks ||
 				(!!actor?.memberId &&

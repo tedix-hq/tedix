@@ -56,6 +56,7 @@ describe("tool-schema-sync scope coverage", () => {
 	});
 
 	it.each([
+		"workItems/handOffRepeat",
 		"workItems/sendBackHandIn",
 		"dispatcherHealth/restoreRunnerProviders",
 		"dispatcherHealth/importOpenCodeGateways",
