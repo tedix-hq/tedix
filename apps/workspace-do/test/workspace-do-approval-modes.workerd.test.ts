@@ -264,6 +264,8 @@ describe("approval modes and computer access", () => {
 			expect(receipt?.output).toEqual({
 				outputId: expect.any(String),
 				revision: 1,
+				revisionId: expect.any(String),
+				title: "Packing list",
 			});
 			const item = await readTask();
 			expect(item).toMatchObject({
