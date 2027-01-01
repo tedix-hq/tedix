@@ -52,10 +52,33 @@ describe("risk at Work acceptance", () => {
 		expect(workAcceptanceLabels(item).routingRisk).toBe("high");
 	});
 
-	it("recognizes a change requested in the accepted outcome", () => {
-		const item = { ...task, title: "Summarize the sign-in settings" };
-		expect(acceptedWorkRiskLevel(item, "Turn on MFA for the workspace.")).toBe(
+	it.each([
+		[
+			"Summarize the sign-in settings",
+			"MFA must be enabled for administrators.",
+			"low",
+		],
+		[
+			"Update the permissions guide",
+			"Guest permissions must be revoked after checkout.",
+			"low",
+		],
+		[
+			"Summarize the sign-in settings",
+			"Turn on MFA for the workspace.",
 			"high",
-		);
-	});
+		],
+		[
+			"Draft an access guide",
+			"The guide is ready and guest permissions must be revoked.",
+			"high",
+		],
+	] as const)(
+		"uses the requested scope to interpret the outcome of %s",
+		(title, done, risk) => {
+			const item = { ...task, title };
+			expect(acceptedWorkRiskLevel(item, done)).toBe(risk);
+			expect(workAcceptanceLabels(item, done).routingRisk).toBe(risk);
+		},
+	);
 });

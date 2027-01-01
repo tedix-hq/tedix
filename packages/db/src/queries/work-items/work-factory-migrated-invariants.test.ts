@@ -1081,6 +1081,9 @@ describe("Work factory queries on migrated Postgres", () => {
 		expect(afterUpdate.revision).not.toBe(afterCreate.revision);
 	});
 
+	const ssoRequirement =
+		"Single sign-on must be enabled before employees can use their company accounts.";
+
 	it.each([
 		{
 			title:
@@ -1090,6 +1093,21 @@ describe("Work factory queries on migrated Postgres", () => {
 			riskLevel: "low",
 			disposition: "completed",
 			reviewWorkItemId: null,
+		},
+		{
+			title: "Draft one sentence explaining the sign-in prerequisite",
+			description: "Write the sentence only",
+			doneLooksLike: ssoRequirement,
+			riskLevel: "low",
+			disposition: "completed",
+			reviewWorkItemId: null,
+		},
+		{
+			title: "Set up company account sign-in",
+			doneLooksLike: ssoRequirement,
+			riskLevel: "high",
+			disposition: "accepted",
+			reviewWorkItemId: expect.any(String),
 		},
 		...[
 			"We need to revoke the guest’s permissions.",
@@ -1106,6 +1124,7 @@ describe("Work factory queries on migrated Postgres", () => {
 		"routes access Work from acceptance through hand-in: $title",
 		async ({
 			title,
+			description,
 			doneLooksLike,
 			riskLevel,
 			disposition,
@@ -1118,6 +1137,7 @@ describe("Work factory queries on migrated Postgres", () => {
 				id: workItemId,
 				orgId: "org",
 				title,
+				description,
 				projectId: "project",
 				accountableOwnerType: "user",
 				accountableOwnerId: userActor.id,

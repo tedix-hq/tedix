@@ -28,6 +28,8 @@ const documentationSuffix =
 	/^[-\s]+(?:(?:controls?|settings?|polic(?:y|ies)|rules?|configuration)[-\s]+)?(?:docs?|documentation|guides?|handbooks?|instructions?|manuals?|runbooks?|tutorials?|articles?)\b/i;
 const requestPrefix =
 	/^(?:(?:[-*]\s+)|(?:please|(?:can|could|would|will) you|(?:we|I) (?:(?:need|want|would like)(?: you| us)? to|have to|should|must)|(?:we|I)['’]d like (?:you to|to)|let['’]s)\s+)+/i;
+const textRequest =
+	/^(?:draft|explain|describe|summari[sz]e|(?:write|compose|rewrite|translate|proofread)\s+(?:[\w-]+\s+){0,5}(?:sentences?|text|answers?|explanations?|summaries|notes?|guides?|documentation|instructions?|paragraphs?))\b/i;
 
 // Require an access subject and a requested change, as in "access must be revoked".
 const passiveAccessChange = new RegExp(
@@ -46,29 +48,61 @@ const accessChanges = [
 
 // Match requested actions at clause boundaries. Embedded instructions in a
 // guide, such as "explain how to grant and revoke access", are text to write.
-function requestsAccessChange(scope: string) {
-	return scope
+function accessActionClauses(field: string) {
+	return withoutEscalationLists(withoutReadToolNames(field))
 		.split(/\r?\n|[.!?;](?:\s|$)|,\s+(?:and\s+)?then\s+/i)
-		.some((sentence) => {
-			const clauses = /\b(?:how to|steps to|instructions (?:for|to))\b/i.test(
-				sentence,
-			)
+		.flatMap((sentence) =>
+			/\b(?:how to|steps to|instructions (?:for|to))\b/i.test(sentence)
 				? [sentence]
-				: sentence.split(/\s+(?:and(?:\s+then)?|then)\s+/i);
-			return clauses.some((clause) => {
-				const action = clause.trim().replace(requestPrefix, "");
-				return (
-					passiveAccessChange.test(action) ||
-					accessChanges.some((signal) => signal.test(action)) ||
-					accessObjectChanges.some((signal) => {
-						const match = signal.exec(action);
-						return (
-							match && !documentationSuffix.test(action.slice(match[0].length))
-						);
-					})
-				);
-			});
-		});
+				: sentence.split(/\s+(?:and(?:\s+then)?|then)\s+/i),
+		)
+		.map((clause) => clause.trim().replace(requestPrefix, ""))
+		.filter(Boolean);
+}
+
+function matchesAccessObject(
+	action: string,
+	target: "access" | "documentation",
+) {
+	return accessObjectChanges.some((signal) => {
+		const match = signal.exec(action);
+		return (
+			match &&
+			documentationSuffix.test(action.slice(match[0].length)) ===
+				(target === "documentation")
+		);
+	});
+}
+
+function changesAccess(action: string) {
+	return (
+		passiveAccessChange.test(action) ||
+		accessChanges.some((signal) => signal.test(action)) ||
+		matchesAccessObject(action, "access")
+	);
+}
+
+function requestsAccessChange(item: LabelInput, doneLooksLike = "") {
+	const request = [item.title, item.description ?? ""].flatMap(
+		accessActionClauses,
+	);
+	if (request.some(changesAccess)) return true;
+
+	const outcome = accessActionClauses(doneLooksLike);
+	const [firstClause, ...additionalClauses] = outcome;
+	// A text deliverable can open with a sentence stating a requirement.
+	// Still check direct commands and separately stated outcome requirements.
+	const beginsWithDraftText =
+		firstClause &&
+		passiveAccessChange.test(firstClause) &&
+		request.some(
+			(action) =>
+				textRequest.test(action) ||
+				matchesAccessObject(action, "documentation"),
+		);
+	return (beginsWithDraftText ? additionalClauses : outcome).some(
+		changesAccess,
+	);
 }
 
 const highRiskScope = [
@@ -103,7 +137,7 @@ export function acceptedWorkRiskLevel(
 	);
 	return item.workKind === "finance" ||
 		item.workKind === "outbound" ||
-		requestsAccessChange(scope) ||
+		requestsAccessChange(item, doneLooksLike) ||
 		highRiskScope.some((signal) => signal.test(scope))
 		? "high"
 		: item.riskLevel;
@@ -114,17 +148,17 @@ export function workAcceptanceLabels(
 	item: LabelInput,
 	doneLooksLike?: string,
 ): Record<string, JsonValue> {
-	const scopeByField = withoutReadToolNames(
-		[item.title, item.description, doneLooksLike]
-			.map((part) => part?.slice(0, 4000))
-			.join("\n"),
-	);
-	const scope = scopeByField.replaceAll("\n", " ");
+	const title = item.title.slice(0, 4000);
+	const description = item.description?.slice(0, 4000);
+	const outcome = doneLooksLike?.slice(0, 4000);
+	const scope = withoutReadToolNames(
+		[title, description, outcome].join("\n"),
+	).replaceAll("\n", " ");
 	const high =
 		/\b(?:production|live)\s+(?:data|database|records|credentials|customers?|migration|deployment|system)\b|\b(?:deploy(?:ed|ing|ments?|s)?|roll\s*back|credentials?)\b/i.test(
 			scope,
 		) ||
-		requestsAccessChange(withoutEscalationLists(scopeByField)) ||
+		requestsAccessChange({ title, description }, outcome) ||
 		financialChanges.some((signal) => signal.test(scope)) ||
 		item.riskLevel === "high" ||
 		item.riskLevel === "critical";
