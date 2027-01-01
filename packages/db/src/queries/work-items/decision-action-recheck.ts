@@ -203,6 +203,10 @@ export async function decisionActionChangeDetail(
 						)
 					: and(
 							not(runBlockCard),
+							// A repeated Work question must come from the same task.
+							isPersonsQuestion && request.kind === "question"
+								? sameWork
+								: undefined,
 							or(
 								isPersonsQuestion ? undefined : sameWork,
 								eq(workInteractions.subject, request.subject),

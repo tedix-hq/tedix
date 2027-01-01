@@ -703,6 +703,76 @@ describe("Work interaction canonical actor projections", () => {
 		},
 	);
 
+	it("keeps same-subject receipt answers on their own Work Items and rechecks a repeated question", async () => {
+		const { core, owner, target } = await fixture();
+		const otherWorkId = crypto.randomUUID();
+		await core.engine.query(
+			"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES ($1,$2,'Second receipt',$3,'test')",
+			[otherWorkId, ORG_ID, "2026-08-21T00:00:00.000Z"],
+		);
+		const askReceipt = async (
+			workItemId: string,
+			prompt = "What was the purchase date on this receipt?",
+		) => {
+			const { rows } = await core.engine.query<{ count: number }>(
+				"SELECT COUNT(*)::int AS count FROM work_item_comments WHERE org_id=$1 AND work_item_id=$2",
+				[ORG_ID, workItemId],
+			);
+			return ask(owner, {
+				workItemId,
+				subject: "R05: purchase date (fixture stand-in for Jo)",
+				prompt,
+				metadata: {
+					decisionSources: [
+						{
+							kind: "work",
+							id: workItemId,
+							version: 1,
+							commentCount: rows[0]!.count,
+						},
+					],
+				},
+			});
+		};
+		const first = await askReceipt(WORK_ITEM_ID);
+		const second = await askReceipt(otherWorkId);
+		expect(await openIds(target)).toEqual([second.id, first.id]);
+		await target.respond(answer(first, "2026-08-19"));
+		await target.respond(answer(second, "2026-08-20"));
+		for (const [request, workItemId, body] of [
+			[first, WORK_ITEM_ID, "2026-08-19"],
+			[second, otherWorkId, "2026-08-20"],
+		] as const) {
+			expect(await owner.get({ requestId: request.id })).toMatchObject({
+				request: { workItemId },
+				effectiveState: "resolved",
+				responses: { data: [{ body }] },
+			});
+			const notes = await core.engine.query(
+				"SELECT body FROM work_item_comments WHERE org_id=$1 AND work_item_id=$2 AND metadata->>'schema'='tedix.decision-answer.v1'",
+				[ORG_ID, workItemId],
+			);
+			expect(notes.rows).toEqual([{ body: expect.stringContaining(body) }]);
+		}
+
+		const older = await askReceipt(WORK_ITEM_ID);
+		const newer = await askReceipt(
+			WORK_ITEM_ID,
+			"Has the purchase date been corrected?",
+		);
+		expect(newer.id).not.toBe(older.id);
+		await expect(
+			target.respond(answer(older, "2026-08-19")),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining(newer.id),
+			data: { reason: "facts_changed", freshRequestId: expect.any(String) },
+		});
+		expect((await owner.get({ requestId: older.id })).responses.data).toEqual(
+			[],
+		);
+	});
+
 	it("withholds a stale deletion card and refuses Yes after a credit reply arrives", async () => {
 		const { core, owner, target } = await fixture();
 		const tediId = "00000000-0000-4000-8000-000000000003";
