@@ -127,9 +127,11 @@ export function MoveToFolderDialog({
 	const [newFolder, setNewFolder] = useState("");
 	const [pickedIds, setPickedIds] = useState(() => new Set<string>());
 	const [filter, setFilter] = useState("");
-	const query = filter.trim().toLowerCase();
+	const query = filter.trim().normalize("NFC").toLowerCase();
 	const visibleFiles = query
-		? fileOptions.filter(({ title }) => title.toLowerCase().includes(query))
+		? fileOptions.filter(({ title }) =>
+				title.normalize("NFC").toLowerCase().includes(query),
+			)
 		: fileOptions;
 	const files = chooseFiles
 		? fileOptions.filter((file) => pickedIds.has(file.outputId))

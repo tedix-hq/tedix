@@ -140,6 +140,48 @@ export interface UpdateOsOutputPatch {
 }
 
 /**
+ * The path a file gets when a folder that reads the same already holds files.
+ * A Mac can save "ü" as two characters, and a new upload sends one: the file
+ * joins the folder as stored, so no twin appears and no folder is renamed.
+ */
+function folderAsStored(
+	db: TenantStoreDb,
+	organizationId: string,
+	path: string,
+): string {
+	// ASCII has one spelling only.
+	// oxlint-disable-next-line no-control-regex
+	if (/^[\x00-\x7f]*$/.test(path)) return path;
+	const typed = path.split("/");
+	const wanted = typed.map((part) => part.normalize("NFC"));
+	let stored: string[] = [];
+	for (const { folderPath } of db
+		.selectDistinct({ folderPath: osOutputs.folderPath })
+		.from(osOutputs)
+		.where(
+			and(
+				eq(osOutputs.organizationId, organizationId),
+				eq(osOutputs.status, "active"),
+				outputFileNotRemoved(),
+			),
+		)
+		.all()) {
+		const parts = folderPath?.split("/") ?? [];
+		let same = 0;
+		while (
+			same < wanted.length &&
+			parts[same]?.normalize("NFC") === wanted[same]
+		)
+			same++;
+		const exact =
+			parts.slice(0, same).join("/") === typed.slice(0, same).join("/");
+		if (same > stored.length || (same === stored.length && exact))
+			stored = parts.slice(0, same);
+	}
+	return [...stored, ...typed.slice(stored.length)].join("/");
+}
+
+/**
  * Create an output with its revision-1 pointer in one `transactionSync`.
  * `revision.bodyR2Key` is required: bodies stay in R2 on this plane, so the
  * stored `content` is always the empty string.
@@ -154,8 +196,18 @@ export async function createOsOutput(
 			"TENANT_STORE_OUTPUT_BODY_INLINE: revision bodies live in R2; bodyR2Key is required.",
 		);
 	}
+	const row = output.folderPath
+		? {
+				...output,
+				folderPath: folderAsStored(
+					db,
+					output.organizationId,
+					output.folderPath,
+				),
+			}
+		: output;
 	const { outputRow, revisionRow } = db.transaction((tx) => {
-		const outputRows = tx.insert(osOutputs).values(output).returning().all();
+		const outputRows = tx.insert(osOutputs).values(row).returning().all();
 		const revisionRows = tx
 			.insert(osOutputRevisions)
 			.values({ ...revision, content: "" })
@@ -343,7 +395,19 @@ export async function updateOsOutput(
 ): Promise<OsOutputRow | undefined> {
 	const [row] = await db
 		.update(osOutputs)
-		.set({ ...patch, updatedAt: new Date().toISOString() })
+		.set({
+			...patch,
+			...(patch.folderPath
+				? {
+						folderPath: folderAsStored(
+							db,
+							params.organizationId,
+							patch.folderPath,
+						),
+					}
+				: {}),
+			updatedAt: new Date().toISOString(),
+		})
 		.where(
 			and(
 				eq(osOutputs.organizationId, params.organizationId),
@@ -370,7 +434,11 @@ export function setOsOutputsFolder(
 ) {
 	return db
 		.update(osOutputs)
-		.set({ folderPath, updatedAt: new Date().toISOString() })
+		.set({
+			folderPath:
+				folderPath && folderAsStored(db, scope.organizationId, folderPath),
+			updatedAt: new Date().toISOString(),
+		})
 		.where(
 			and(
 				eq(osOutputs.organizationId, scope.organizationId),

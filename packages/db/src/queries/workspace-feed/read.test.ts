@@ -232,6 +232,26 @@ it("finds a sheet by its exact title behind 200 newer ones, except in another pe
 	expect(await list("external_agent", "private")).toEqual([]);
 });
 
+it("finds a file whose stored name holds a split umlaut, without renaming it", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	const stored = "\u00dcbersicht".normalize("NFD");
+	await db
+		.insert(workspaceOutputIndex)
+		.values({ ...indexRow(1, "org:org-1", 1), title: stored });
+	const find = (query: { search?: string; title?: string }) =>
+		listWorkspaceOutputLibrary(
+			db,
+			{ organizationId: "org-1", viewer: { userIds: ["ada"] } },
+			query,
+		);
+	for (const query of [{ search: "\u00fcbers" }, { title: "\u00dcbersicht" }])
+		expect(await find(query)).toMatchObject([{ index: { title: stored } }]);
+});
+
 it("rebuilds a stored-value cell index and searches only the new values", async () => {
 	const { db, engine, close } = await createMigratedPostgres();
 	onTestFinished(close);

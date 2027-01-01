@@ -130,7 +130,7 @@ async function findUploadVersions(
 			item.file.name,
 		);
 		const target = byFolderAndName.get(
-			JSON.stringify([item.folderPath ?? null, filename]),
+			JSON.stringify([item.folderPath?.normalize("NFC") ?? null, filename]),
 		);
 		const own = uploadUnanswered(workspaceId, item.file, item.folderPath);
 		return { ...item, versionOfOutputId: own ? undefined : target?.id };

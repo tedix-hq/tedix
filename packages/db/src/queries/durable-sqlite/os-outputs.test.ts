@@ -81,6 +81,17 @@ async function seedTenant(
 }
 
 describe("workspace object outputs", () => {
+	it("files a new upload into the folder that reads the same, as it is stored", async () => {
+		const { db, sqlite } = tenantDb();
+		const split = "Pl\u00e4ne".normalize("NFD");
+		await seedTenant(db, 1, { folderPath: split });
+		const { output } = await seedTenant(db, 2, {
+			folderPath: "Pl\u00e4ne/Bau",
+		});
+		expect(output.folderPath).toBe(`${split}/Bau`);
+		sqlite.close();
+	});
+
 	it("replays an exact transfer snapshot and rolls back a partial revision import", async () => {
 		const source = tenantDb(),
 			target = tenantDb();
@@ -455,7 +466,7 @@ describe("workspace object outputs", () => {
 			}),
 		).toBe(2);
 		expect(await executeOutputQuery(db, scope, { op: "folders" })).toEqual(
-			[...unaffected, to, `${to}/sub`].sort(),
+			[...unaffected, to, `${to}/sub`].sort((a, b) => a.localeCompare(b)),
 		);
 
 		expect(
@@ -471,7 +482,7 @@ describe("workspace object outputs", () => {
 			]),
 		);
 		expect(await executeOutputQuery(db, scope, { op: "folders" })).toEqual(
-			[...unaffected].sort(),
+			[...unaffected].sort((a, b) => a.localeCompare(b)),
 		);
 		expect(await executeOutputQuery(db, otherScope, { op: "folders" })).toEqual(
 			[from, to],

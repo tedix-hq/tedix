@@ -470,9 +470,12 @@ export async function listWorkspaceOutputLibrary(
 		conditions.push(
 			lt(workspaceOutputIndex.outputCreatedAt, options.createdBefore),
 		);
+	// A name saved from a Mac can hold "ü" as two characters. It is compared in
+	// one form here and stays stored as it was.
+	const fileTitle = sql`normalize(${workspaceOutputIndex.title}, NFC)`;
 	if (options.title !== undefined)
 		conditions.push(
-			sql`btrim(${workspaceOutputIndex.title}, ${TRIMMED_CHARACTERS}) = ${options.title.trim()}`,
+			sql`btrim(${fileTitle}, ${TRIMMED_CHARACTERS}) = ${options.title.trim().normalize("NFC")}`,
 		);
 	const words = searchWords(options.search ?? "");
 	const contextWord = words.reduce(
@@ -556,7 +559,7 @@ export async function listWorkspaceOutputLibrary(
 		: sql<null>`null`;
 	let exact = sql<boolean>`false`;
 	if (search) {
-		const text = sql`(lower(${workspaceOutputIndex.title} || ' ' || case when ${workspaceOutputIndex.outputKind} = 'sheet' then '' else replace(${body}, chr(10), ' ') end))`;
+		const text = sql`(lower(${fileTitle} || ' ' || case when ${workspaceOutputIndex.outputKind} = 'sheet' then '' else replace(${body}, chr(10), ' ') end))`;
 		conditions.push(
 			or(matches(text), sql`${cell} is not null`, needsCellIndex)!,
 		);

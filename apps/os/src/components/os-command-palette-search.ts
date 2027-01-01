@@ -101,28 +101,28 @@ function commandScore(
 ): number {
 	if (tokens.length === 0) return 1;
 	if (command.passage) return 0.5;
+	// Names saved from a Mac can hold "ü" as two characters; typed words never do.
+	const title = command.title.normalize("NFC");
+	const context = (command.searchContext ?? "").normalize("NFC");
+	const description = command.description.normalize("NFC");
 	const score = Math.max(
-		nameScore(command.title, tokens, typed),
-		command.searchName ? nameScore(command.searchName, tokens, typed) : 0,
+		nameScore(title, tokens, typed),
+		command.searchName
+			? nameScore(command.searchName.normalize("NFC"), tokens, typed)
+			: 0,
 	);
-	if (score && !(find && score === 2 && find(command.title)?.exact === false))
+	if (score && !(find && score === 2 && find(title)?.exact === false))
 		return score;
-	const fuzzy = command.fuzzyTitle && fuzzyMatch(command.title, typed);
+	const fuzzy = command.fuzzyTitle && fuzzyMatch(title, typed);
 	if (fuzzy && !find) return 1.5 + Math.atan(fuzzy.score) / Math.PI;
-	const haystack =
-		`${command.title} ${command.description} ${command.searchContext ?? ""}`.toLowerCase();
+	const haystack = `${title} ${description} ${context}`.toLowerCase();
 	if (
 		command.serverMatchExact ??
 		(tokens.every((token) => haystack.includes(token)) &&
 			find?.(haystack)?.exact !== false)
 	)
 		return 1;
-	if (
-		find &&
-		[command.title, command.searchContext ?? "", command.description].some(
-			(text) => find(text),
-		)
-	)
+	if (find && [title, context, description].some((text) => find(text)))
 		return 0.75;
 	if (fuzzy) return 0.5 + Math.atan(fuzzy.score) / Math.PI;
 	return command.serverMatch ? 0.75 : 0;
@@ -175,6 +175,8 @@ export function highlightParts(
 	query: string,
 	fuzzyTitle = false,
 ): { text: string; match: boolean }[] {
+	// The same letters on screen, so a match can be marked.
+	text = text.normalize("NFC");
 	const lower = text.toLowerCase();
 	const tokens = searchWords(query);
 	// Lowercasing can change the length of unusual text; leave that unmarked.

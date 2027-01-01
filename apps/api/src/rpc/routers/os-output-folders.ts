@@ -201,7 +201,7 @@ export const outputsListFolders = readOs.outputs.listFolders.handler(
 				path = path.slice(0, Math.max(0, path.lastIndexOf("/")));
 			}
 		}
-		return { items: [...paths].sort() };
+		return { items: [...paths].sort((a, b) => a.localeCompare(b)) };
 	},
 );
 

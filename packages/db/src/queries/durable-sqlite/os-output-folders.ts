@@ -21,9 +21,9 @@ export function listOsOutputFolders(
 				sql`${osOutputs.folderPath} is not null`,
 			),
 		)
-		.orderBy(osOutputs.folderPath)
 		.all()
-		.flatMap((row) => (row.folderPath ? [row.folderPath] : []));
+		.flatMap((row) => (row.folderPath ? [row.folderPath] : []))
+		.sort((a, b) => a.localeCompare(b));
 }
 
 /**
