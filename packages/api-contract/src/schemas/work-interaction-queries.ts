@@ -189,6 +189,16 @@ export const ListWorkInteractionInboxInputSchema = z.strictObject({
 		.describe("Maximum number of inbox requests per page: 100 (default: 50)."),
 });
 
+export const ListWorkInteractionOutboxInputSchema =
+	ListWorkInteractionInboxInputSchema.extend({
+		recentWithdrawals: z
+			.boolean()
+			.optional()
+			.describe(
+				"Only include requests withdrawn because their task changed or closed in the last seven days, newest withdrawal first. Use the cursor with the same filter.",
+			),
+	});
+
 export const ListWorkInteractionInboxResultSchema = z.strictObject({
 	data: z.array(WorkInteractionInboxRowSchema),
 	nextCursor: WorkInteractionInboxCursorSchema.nullable().describe(

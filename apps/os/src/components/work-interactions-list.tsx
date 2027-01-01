@@ -9,8 +9,9 @@ import {
 	interactionContextLabel,
 	interactionSubject,
 } from "@/lib/work-interaction-display";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
+import { Button } from "@/components/kumo/button";
 import { DataTable, type TableColumn } from "@/components/kumo/data-table";
 import {
 	PageSection,
@@ -25,6 +26,7 @@ import { sentenceCase } from "@/lib/format";
 import { germanCopy } from "@/shared/os-copy-de";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
 import {
+	recentWorkWithdrawalsQueryOptions,
 	workInteractionsQueryOptions,
 	workUrgentInteractionsQueryOptions,
 } from "@/lib/query-options/work-operations";
@@ -54,9 +56,6 @@ import {
 	PageControls,
 } from "./work-operations-shared";
 
-/** How long Open still tells the person who asked that a question closed. */
-const WITHDRAWN_SHOWN_MS = 7 * 86_400_000;
-
 export function WorkInteractionsList({
 	search,
 	paging,
@@ -79,20 +78,15 @@ export function WorkInteractionsList({
 	// A question Tedix withdrew leaves Open at once; its sender still has to see why.
 	const showWithdrawn =
 		listView === "outbox" && search.state === "open" && !paging.hasPrevious;
-	const withdrawnQuery = useQuery({
-		...workInteractionsQueryOptions(undefined, "outbox", ["expired"]),
+	const withdrawnQuery = useInfiniteQuery({
+		...recentWorkWithdrawalsQueryOptions(),
 		enabled: showWithdrawn,
-		meta: LIVE_QUERY_META,
 	});
 	const withdrawnRows = showWithdrawn
-		? (withdrawnQuery.data?.data ?? []).filter((row) => {
-				const withdrawal = questionWithdrawal(row.request.metadata);
-				return (
-					withdrawal &&
-					Date.now() - Date.parse(withdrawal.at) < WITHDRAWN_SHOWN_MS
-				);
-			})
+		? (withdrawnQuery.data?.pages.flatMap((page) => page.data) ?? [])
 		: [];
+	const hasWithdrawals =
+		showWithdrawn && (withdrawnRows.length > 0 || withdrawnQuery.hasNextPage);
 	const queueRows = query.data?.data ?? [];
 	const closedIds = new Set(
 		queueRows
@@ -306,7 +300,9 @@ export function WorkInteractionsList({
 						onRetry={() => query.refetch()}
 						retrying={query.isFetching}
 					/>
-				) : visibleRows.length === 0 && withdrawnRows.length === 0 ? (
+				) : visibleRows.length === 0 &&
+				  !hasWithdrawals &&
+				  (!showWithdrawn || withdrawnQuery.isSuccess) ? (
 					<WorkEmpty
 						title={
 							listView === "inbox"
@@ -349,17 +345,6 @@ export function WorkInteractionsList({
 								{requestTable(expiredRows, "Expired requests")}
 							</>
 						)}
-						{withdrawnRows.length > 0 && (
-							<>
-								<Text as="h3" role="section">
-									{germanCopy(
-										"Withdrawn in the last 7 days",
-										"In den letzten 7 Tagen zurückgezogen",
-									)}
-								</Text>
-								{requestTable(withdrawnRows, "Withdrawn requests")}
-							</>
-						)}
 					</>
 				)}
 				{query.data?.hasMore ? (
@@ -383,6 +368,57 @@ export function WorkInteractionsList({
 						onNext={() => undefined}
 					/>
 				) : null}
+				{showWithdrawn && withdrawnQuery.isPending && !query.isPending && (
+					<WorkListSkeleton />
+				)}
+				{showWithdrawn && withdrawnQuery.isError && !withdrawnQuery.data && (
+					<WorkReadFailure
+						title={germanCopy(
+							"Withdrawn requests unavailable",
+							"Zurückgezogene Anfragen nicht verfügbar",
+						)}
+						error={withdrawnQuery.error}
+						onRetry={() => withdrawnQuery.refetch()}
+						retrying={withdrawnQuery.isFetching}
+					/>
+				)}
+				{hasWithdrawals && (
+					<>
+						<Text as="h3" role="section">
+							{germanCopy(
+								"Withdrawn in the last 7 days",
+								"In den letzten 7 Tagen zurückgezogen",
+							)}
+						</Text>
+						{withdrawnRows.length > 0 &&
+							requestTable(withdrawnRows, "Withdrawn requests")}
+						{withdrawnQuery.hasNextPage && (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={withdrawnQuery.isFetching}
+								onClick={() =>
+									void withdrawnQuery.fetchNextPage({ cancelRefetch: false })
+								}
+							>
+								{withdrawnQuery.isFetchingNextPage
+									? germanCopy(
+											"Loading older withdrawals…",
+											"Ältere Rücknahmen werden geladen…",
+										)
+									: withdrawnQuery.isFetchNextPageError
+										? germanCopy(
+												"Retry loading older withdrawals",
+												"Ältere Rücknahmen erneut laden",
+											)
+										: germanCopy(
+												"Show older withdrawals",
+												"Ältere Rücknahmen anzeigen",
+											)}
+							</Button>
+						)}
+					</>
+				)}
 			</PageSection>
 		</>
 	);

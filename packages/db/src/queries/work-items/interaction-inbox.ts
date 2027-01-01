@@ -12,6 +12,7 @@ import {
 	and,
 	desc,
 	eq,
+	gt,
 	inArray,
 	isNull,
 	or,
@@ -50,6 +51,7 @@ import { type InteractionActor } from "@tedix/db/queries/work-items/interaction-
 import { type WorkInteractionAttentionRow } from "@tedix/db/queries/work-items/interaction-attention";
 import { staleLaneFailureDecision } from "./lane-failure-decisions";
 import { staleLaneReminder } from "@tedix/db/queries/work-items/interaction-expiry";
+import { hasQuestionWithdrawalNotice } from "./outdated-questions";
 
 export type WorkInteractionUrgency = "now" | "later";
 export async function listWorkInteractionInbox(
@@ -80,6 +82,7 @@ export async function listWorkInteractionInbox(
 		 * two values partition the inbox exactly.
 		 */
 		urgency?: WorkInteractionUrgency;
+		withdrawnSince?: string;
 		cursor?: { at: string; id: string };
 		limit?: number;
 		observedAt: string;
@@ -96,6 +99,9 @@ export async function listWorkInteractionInbox(
 	const limit = Math.min(p.limit ?? 50, 200);
 	const urgency = sql`CASE WHEN ${jsonRead(workInteractions.metadata, ["notification", "state"])}='immediate' THEN 'now' WHEN ${workInteractionAttention.kind}='fyi' THEN 'later' ELSE COALESCE(${jsonRead(workInteractions.metadata, ["triage", "urgency"])},'later') END`;
 	const resolution = alias(workInteractionResponses, "resolution");
+	const orderAt = p.withdrawnSince
+		? workInteractions.expiredAt
+		: workInteractions.createdAt;
 	// Select the page before evaluating related decision history for each result.
 	const inboxPage = db.$with("work_interaction_inbox_page").as(
 		db
@@ -209,12 +215,19 @@ export async function listWorkInteractionInbox(
 						: p.urgency === "later"
 							? sql`${urgency}<>'now'`
 							: undefined,
+					p.withdrawnSince
+						? and(
+								eq(workInteractions.status, "expired"),
+								gt(workInteractions.expiredAt, p.withdrawnSince),
+								hasQuestionWithdrawalNotice(db, p.orgId),
+							)
+						: undefined,
 					p.cursor
-						? sql`(${workInteractions.createdAt}<${p.cursor.at} OR (${workInteractions.createdAt}=${p.cursor.at} AND ${workInteractions.id}<${p.cursor.id}))`
+						? sql`(${orderAt}<${p.cursor.at} OR (${orderAt}=${p.cursor.at} AND ${workInteractions.id}<${p.cursor.id}))`
 						: undefined,
 				),
 			)
-			.orderBy(desc(workInteractions.createdAt), desc(workInteractions.id))
+			.orderBy(desc(orderAt), desc(workInteractions.id))
 			.limit(limit + 1),
 	);
 	const rows = await db
@@ -322,16 +335,19 @@ export async function listWorkInteractionInbox(
 				eq(workInteractionDeliveries.responseId, resolution.id),
 			),
 		)
-		.orderBy(desc(workInteractions.createdAt), desc(workInteractions.id));
+		.orderBy(desc(orderAt), desc(workInteractions.id));
 	const hasMore = rows.length > limit;
 	const data = rows.slice(0, limit);
 	const last = data.at(-1);
+	const lastAt = p.withdrawnSince
+		? last?.request.expiredAt
+		: last?.request.createdAt;
 	return {
 		data,
 		hasMore,
 		nextCursor:
-			hasMore && last
-				? { at: last.request.createdAt, id: last.request.id }
+			hasMore && last && lastAt != null
+				? { at: lastAt, id: last.request.id }
 				: null,
 		observedAt: p.observedAt,
 	};

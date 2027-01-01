@@ -111,6 +111,35 @@ export async function tryWithdrawOutdatedQuestions(
 
 export type QuestionWithdrawal = { cause: WithdrawalCause; at: string };
 
+const withdrawalRequestId = jsonRead(workItemComments.metadata, ["requestId"]);
+const withdrawalCause = jsonRead(workItemComments.metadata, ["cause"]);
+
+function withdrawalNotes(orgId: string) {
+	return and(
+		eq(workItemComments.orgId, orgId),
+		eq(workItemComments.authorType, "system"),
+		sql`${jsonRead(workItemComments.metadata, ["source"])} IN ('question-withdrawn','interaction-expiry')`,
+	);
+}
+
+/** The two withdrawals shown in Open have a note written when the request expires. */
+export function hasQuestionWithdrawalNotice(db: DbQueryClient, orgId: string) {
+	// Seek by Work and time for each candidate instead of joining all Work notes.
+	return sql`(${db
+		.select({ id: workItemComments.id })
+		.from(workItemComments)
+		.where(
+			and(
+				withdrawalNotes(orgId),
+				eq(workItemComments.workItemId, workInteractions.workItemId),
+				eq(withdrawalRequestId, workInteractions.id),
+				eq(workItemComments.createdAt, workInteractions.expiredAt),
+				sql`${withdrawalCause} IN ('changed_sources','work_closed')`,
+			),
+		)
+		.limit(1)}) IS NOT NULL`;
+}
+
 /** Why and when Tedix closed these unanswered questions, from the Work's notes. */
 export async function listQuestionWithdrawals(
 	db: DbQueryClient,
@@ -125,28 +154,22 @@ export async function listQuestionWithdrawals(
 		(request) => request.workItemId && request.status === "expired",
 	);
 	if (!closed.length) return new Map();
-	const requestId = jsonRead(workItemComments.metadata, ["requestId"]);
 	const rows = await db
 		.select({
-			requestId: sql<string>`${requestId}`.as("request_id"),
-			cause:
-				sql<WithdrawalCause>`${jsonRead(workItemComments.metadata, ["cause"])}`.as(
-					"cause",
-				),
+			requestId: sql<string>`${withdrawalRequestId}`.as("request_id"),
+			cause: sql<WithdrawalCause>`${withdrawalCause}`.as("cause"),
 			at: workItemComments.createdAt,
 		})
 		.from(workItemComments)
 		.where(
 			and(
-				eq(workItemComments.orgId, orgId),
+				withdrawalNotes(orgId),
 				anyIds(workItemComments.workItemId, [
 					...new Set(closed.map((request) => request.workItemId!)),
 				]),
-				eq(workItemComments.authorType, "system"),
-				sql`${jsonRead(workItemComments.metadata, ["source"])} IN ('question-withdrawn','interaction-expiry')`,
-				sql`${jsonRead(workItemComments.metadata, ["cause"])} IS NOT NULL`,
+				sql`${withdrawalCause} IS NOT NULL`,
 				anyIds(
-					requestId,
+					withdrawalRequestId,
 					closed.map((request) => request.id),
 				),
 			),

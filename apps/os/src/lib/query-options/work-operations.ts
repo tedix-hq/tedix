@@ -70,6 +70,19 @@ export const workNeedsYouInteractionsQueryOptions = () =>
 		meta: LIVE_QUERY_META,
 	});
 
+export const recentWorkWithdrawalsQueryOptions = () =>
+	osQuery.workInteractions.listOutbox.infiniteOptions({
+		input: (cursor: { at: string; id: string } | undefined) => ({
+			limit: WORK_INTERACTIONS_LIMIT,
+			states: ["expired"],
+			recentWithdrawals: true,
+			cursor,
+		}),
+		initialPageParam: undefined,
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
+		meta: LIVE_QUERY_META,
+	});
+
 export const connectionAccessInboxQueryOptions = () =>
 	osQuery.workInteractions.listInbox.infiniteOptions({
 		input: (cursor: { at: string; id: string } | undefined) => ({

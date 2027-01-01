@@ -22,6 +22,7 @@ import { requireOwnerAdminWorkReader } from "./work-items/access-guards";
 
 const subjectMax =
 	WorkInteractionInboxRowSchema.shape.request.shape.subject.maxLength!;
+const RECENT_WITHDRAWAL_MS = 7 * 86_400_000;
 
 /** Keep the page readable when a stored ledger row cannot be projected. */
 async function ledgerRows(
@@ -83,7 +84,8 @@ export const listOutboxProcedure = readOs.listOutbox.handler(
 		const caller = await verifiedActiveWorkActor(context, orgId);
 		// A cited task can change without an edit, for example when it is accepted.
 		await tryWithdrawOutdatedQuestions(context.db, { orgId, creator: caller });
-		const observedAt = new Date().toISOString();
+		const now = Date.now();
+		const observedAt = new Date(now).toISOString();
 		const page = await listWorkInteractionInbox(context.db, {
 			orgId,
 			states: input.states,
@@ -93,6 +95,9 @@ export const listOutboxProcedure = readOs.listOutbox.handler(
 			projectId: input.projectId,
 			creatorType: caller.type,
 			creatorId: caller.id,
+			withdrawnSince: input.recentWithdrawals
+				? new Date(now - RECENT_WITHDRAWAL_MS).toISOString()
+				: undefined,
 			cursor: input.cursor,
 			limit: input.limit,
 			observedAt,

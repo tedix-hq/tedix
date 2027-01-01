@@ -445,6 +445,40 @@ it.each(["an edit", "a change without an edit"])(
 		const open = { states: ["open" as const], workItemId: WORK };
 		expect((await asker.listOutbox(open)).data).toHaveLength(1);
 
+		const pastWork = crypto.randomUUID();
+		const olderWithdrawals = [crypto.randomUUID(), crypto.randomUUID()]
+			.sort()
+			.reverse();
+		const oldWithdrawal = crypto.randomUUID();
+		const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+		await engine.query(
+			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES ($1,$2,'Past requests',$3,'test')",
+			[pastWork, ORG, createdAt],
+		);
+		await engine.query(
+			`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+			 SELECT md5('ordinary expiry' || n)::uuid::text,$1,$2,'question','Expired request','Any news?','user','asker','user','person',$3
+			 FROM generate_series(1,50) n
+			 UNION ALL
+			 SELECT id,$1,$2,'question','Withdrawn request','Any news?','user','asker','user','person',$3
+			 FROM unnest($4::text[]) AS withdrawals(id)`,
+			[ORG, pastWork, now, [...olderWithdrawals, oldWithdrawal]],
+		);
+		await engine.query(
+			`UPDATE work_interactions SET status='expired',version=version+1,resolution_fence=id,
+				expired_at=CASE WHEN id=$3 THEN created_at ELSE $4 END
+			 WHERE org_id=$1 AND work_item_id=$2`,
+			[ORG, pastWork, oldWithdrawal, yesterday],
+		);
+		await engine.query(
+			`INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,metadata,created_at)
+			 SELECT id,org_id,work_item_id,'system','The task was completed.',
+				jsonb_build_object('source','interaction-expiry','requestId',id,'cause','work_closed'),expired_at
+			 FROM work_interactions WHERE org_id=$1 AND id=ANY($2::text[])`,
+			[ORG, [...olderWithdrawals, oldWithdrawal]],
+		);
+
 		if (change === "an edit") {
 			await updateWorkItemSpecification(db, {
 				orgId: ORG,
@@ -463,14 +497,37 @@ it.each(["an edit", "a change without an edit"])(
 
 		expect((await asker.listOutbox(open)).data).toEqual([]);
 		const withdrawal = { cause: "changed_sources", at: expect.any(String) };
-		expect((await asker.listOutbox({ states: ["expired"] })).data).toEqual([
+		const recent = { recentWithdrawals: true, limit: 1 };
+		const first = await asker.listOutbox(recent);
+		expect(first.data).toEqual([
 			expect.objectContaining({
 				effectiveState: "expired",
 				request: expect.objectContaining({
+					id: ASK,
 					metadata: expect.objectContaining({ withdrawal }),
 				}),
 			}),
 		]);
+		expect(first.nextCursor).toEqual({ at: expect.any(String), id: ASK });
+		const second = await asker.listOutbox({
+			...recent,
+			cursor: first.nextCursor!,
+		});
+		expect(second.data.map((row) => row.request.id)).toEqual([
+			olderWithdrawals[0],
+		]);
+		expect(second.nextCursor).toEqual({
+			at: yesterday,
+			id: olderWithdrawals[0],
+		});
+		const last = await asker.listOutbox({
+			...recent,
+			cursor: second.nextCursor!,
+		});
+		expect(last.data.map((row) => row.request.id)).toEqual([
+			olderWithdrawals[1],
+		]);
+		expect(last.nextCursor).toBeNull();
 		expect(
 			(await asker.get({ requestId: ASK })).request.metadata,
 		).toMatchObject({ withdrawal });

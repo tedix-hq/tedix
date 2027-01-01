@@ -57,6 +57,7 @@ import {
 	ListWorkInteractionCliInboxResultSchema,
 	ListWorkInteractionInboxInputSchema,
 	ListWorkInteractionInboxResultSchema,
+	ListWorkInteractionOutboxInputSchema,
 } from "../schemas/work-interaction-queries";
 
 export const workInteractionsContract = oc
@@ -354,7 +355,7 @@ export const workInteractionsContract = oc
 				description:
 					"List requests you sent from your Work outbox. Use a returned request.id with get_work_interaction.",
 			})
-			.input(ListWorkInteractionInboxInputSchema)
+			.input(ListWorkInteractionOutboxInputSchema)
 			.output(ListWorkInteractionInboxResultSchema),
 		listAudit: oc
 			.route({
