@@ -29,7 +29,7 @@ const HELP = `Usage: bun apps/desktop/scripts/test-mac.ts <command>
   shot <name> <file.png> save its screen, ${WIDTH} pixels wide
   click <name> <x> <y>   click at a point of the last screenshot
   type <name> <text>     type US-keyboard text where the cursor is
-  key <name> <key>       press one key: enter, tab, esc, bsp, up, down
+  key <name> <key>       press a key or chord: enter, tab, ctrl-meta-shift-space
   delete <name>          stop and delete it
 Each Mac deletes itself after ${HOURS} hours.`;
 
@@ -191,7 +191,8 @@ function type(name: string, text: string | undefined): void {
 
 function key(name: string, pressed: string | undefined): void {
 	const dir = owned(name);
-	if (!pressed || !/^[a-z0-9]+$/.test(pressed)) fail("Name one key.");
+	if (!pressed || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(pressed))
+		fail("Name a key or a hyphen-separated chord, like ctrl-meta-shift-space.");
 	vnc(dir, ["key", pressed]);
 }
 

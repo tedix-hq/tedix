@@ -421,6 +421,10 @@ For a nightly or an older version, use that release's DMG link and app name.
 For steps without an account, choose **Try on this Mac**.
 
 - Take a screenshot after every step. A click or a typed letter can be missed.
+- Join the keys of a shortcut with hyphens. Use `meta` for the Option key on
+  the test Mac's VNC keyboard. To open Control Mac in Tedix Nightly with
+  Control+Option+Shift+Space, run
+  `bun apps/desktop/scripts/test-mac.ts key <name> ctrl-meta-shift-space`.
 - Shortcuts with the Command key do not arrive. Use the menus.
 - macOS runs two virtual Macs at a time. If both are taken, wait; never stop
   one you did not create. Delete yours when you finish. It deletes itself
