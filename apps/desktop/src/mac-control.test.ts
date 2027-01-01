@@ -1505,6 +1505,13 @@ test.skipIf(process.platform !== "darwin")(
 					"Guest list: Maren Oak, Lisbon",
 				);
 			}
+			const afterSeparator = typedResult("Guest list: ", 11, " ");
+			expect(afterSeparator).toBe("Guest list: ");
+			for (const value of ["Robin Lake", "Maren Oak, Lisbon"]) {
+				expect(typedResult(afterSeparator, afterSeparator.length, value)).toBe(
+					`Guest list: ${value}`,
+				);
+			}
 			expect(typedResult("Guest list: later", 11, " Maren Oak, Lisbon")).toBe(
 				"Guest list: Maren Oak, Lisbon later",
 			);

@@ -174,10 +174,10 @@ func typedText(_ text: String, into field: AXUIElement, exact: Bool = false, mov
     guard var range = selection(),
           range.location >= 0, range.length >= 0, range.location <= whole.length - range.length
     else { return String(result) }
-    // Continue after the existing separator at the end of this line.
+    // Use an existing end-of-line separator for this text or the next step.
     if moveCaret, range.length == 0, range.location < whole.length,
        whole.character(at: range.location) == 0x20,
-       result.drop(while: { $0 == " " }).first?.isWhitespace == false,
+       !result.isEmpty, result.drop(while: { $0 == " " }).first?.isWhitespace != true,
        !result.contains(where: \.isNewline) {
         var start = 0, end = 0
         whole.getLineStart(&start, end: nil, contentsEnd: &end, for: range)

@@ -152,7 +152,8 @@ case "typed", "typed-exact", "typed-result", "typed-exact-result":
         let before = controls[1]![kAXValueAttribute] as! String
         var range = CFRange()
         AXValueGetValue(controls[1]![kAXSelectedTextRangeAttribute] as! AXValue, .cfRange, &range)
-        print(TextInsertion(before, replacing: NSRange(location: range.location, length: range.length), with: text)!.expected)
+        let selection = NSRange(location: range.location, length: range.length)
+        print(text.isEmpty ? before : TextInsertion(before, replacing: selection, with: text)!.expected)
     } else {
         print("[" + text + "]")
     }
