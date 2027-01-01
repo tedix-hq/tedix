@@ -891,6 +891,27 @@ let directWords = "";
 let directReply = "";
 // Only a fresh microphone onset opens another turn after delegation.
 let liveDelegated = false;
+// A loud microphone frame is only a candidate correction. Keep the current
+// task alive until the recognizer supplies words, even before a final result.
+let pendingOnset: (() => void) | undefined;
+function onSpeech(start: () => void) {
+	return () => {
+		if (running || (liveDelegated && stateIsWorking()))
+			pendingOnset = () => start();
+		else {
+			pendingOnset = undefined;
+			start();
+		}
+	};
+}
+function confirmOnset(text: string) {
+	if (!pendingOnset) return true;
+	if (!spokenWords(text)) return false;
+	const start = pendingOnset;
+	pendingOnset = undefined;
+	start();
+	return true;
+}
 let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
 const delegations = new Map<
@@ -1000,6 +1021,7 @@ function speechEnded() {
 	}, 5000);
 }
 function interrupt(source: string, bySpeech = false) {
+	pendingOnset = undefined;
 	if (running || stateIsWorking()) traceEvent(source);
 	if (source === "speech-onset") beginSpeech();
 	else if (source !== "draft-revision") clearDelegationTimer();
@@ -1071,6 +1093,7 @@ async function receive(event: LiveEvent) {
 		event.type === "session.input_transcript.delta" &&
 		event.delta &&
 		!muted &&
+		confirmOnset(event.delta) &&
 		!liveDelegated
 	) {
 		if (!directWords && !spokenWords(event.delta)) return;
@@ -2605,13 +2628,13 @@ async function share(task?: string) {
 					return finish("Live voice stopped. Please try again.");
 				if (event.type === "session.input_transcript.delta" && event.delta) {
 					// A film that says "open the mail" is not a request.
-					if (liveDelegated || (mixed && performance.now() - loudAt > SPOKE_MS))
-						return;
+					if (mixed && performance.now() - loudAt > SPOKE_MS) return;
 					if (
 						typeof event.delta !== "string" ||
 						transcript.length + event.delta.length > 2000
 					)
 						return finish("Please start again with a shorter request.");
+					if (!confirmOnset(event.delta) || liveDelegated) return;
 					if (!transcript) {
 						if (!spokenWords(event.delta)) return;
 						hearMac(true);
@@ -2686,7 +2709,7 @@ async function share(task?: string) {
 						error instanceof Error ? error.message : "Live voice unavailable.";
 				}
 			};
-			const started = () => {
+			const started = onSpeech(() => {
 				const interrupted =
 					!!running || (remote && liveDelegated && stateIsWorking());
 				if (!remote || liveRevision === revision) transcript = reply = "";
@@ -2704,7 +2727,7 @@ async function share(task?: string) {
 					: cloud
 						? "Listening"
 						: "Listening locally";
-			};
+			});
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
 				void runTask(paused.task, version, undefined, { spoken: true }).then(
@@ -2816,6 +2839,25 @@ async function share(task?: string) {
 			};
 			const localTurn = async (input: string | Uint8Array) => {
 				if (remote) return speechEnded();
+				if (pendingOnset) {
+					const onset = pendingOnset;
+					if (typeof input !== "string") {
+						try {
+							input = await macVoice.listen(input);
+						} catch {
+							if (!stopped && !muted && pendingOnset === onset)
+								finish("Could not transcribe speech.");
+							return;
+						}
+					}
+					if (
+						stopped ||
+						muted ||
+						pendingOnset !== onset ||
+						!confirmOnset(input)
+					)
+						return;
+				}
 				const completed = turn(input);
 				const v = speechRevision;
 				const response = await completed;
@@ -2844,6 +2886,7 @@ async function share(task?: string) {
 			let lastOnset = -1;
 			speechPending = () => utterance !== undefined || !!transcript;
 			resetSpeech = () => {
+				pendingOnset = undefined;
 				takeDraft();
 				generation++;
 				transcript = reply = "";
@@ -2877,7 +2920,8 @@ async function share(task?: string) {
 							} else if (
 								event.type === "partial" &&
 								event.utterance === utterance &&
-								revision === speechRevision
+								revision === speechRevision &&
+								confirmOnset(event.text)
 							) {
 								caption.textContent = event.text;
 								partialSpeech(event.text, result.apps);
@@ -2911,6 +2955,7 @@ async function share(task?: string) {
 		await openPeer(microphone, screen, receive);
 		if (stopped) return;
 		resetSpeech = () => {
+			pendingOnset = undefined;
 			directWords = "";
 			directReply = "";
 			liveDelegated = true;
@@ -2920,7 +2965,7 @@ async function share(task?: string) {
 			microphone,
 			() => stopped || muted,
 			async () => speechEnded(),
-			() => {
+			onSpeech(() => {
 				beginSpeech();
 				directWords = directReply = "";
 				clearCaption();
@@ -2930,7 +2975,7 @@ async function share(task?: string) {
 					state("listening");
 				}
 				liveDelegated = false;
-			},
+			}),
 			listenFor,
 			() => false,
 		);

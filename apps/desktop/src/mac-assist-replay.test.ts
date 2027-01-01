@@ -1601,13 +1601,16 @@ async function replay(
 			expect(plans[0]?.signal?.aborted).toBe(false);
 
 			audio(0.1);
+			deliver("session.input_transcript.delta", { delta: "..." });
+			await Bun.sleep(0);
+			expect(plans[0]?.signal?.aborted).toBe(false);
+			deliver("session.input_transcript.delta", { delta: apple });
 			await until(
 				() => plans[0]?.signal?.aborted === true,
 				"new speech interrupts live plan",
 			);
 			expect(element("label").textContent).toContain("I heard more speech");
 			oldPlan.resolve();
-			deliver("session.input_transcript.delta", { delta: apple });
 			deliver("session.output_transcript.delta", { delta: "Which apple?" });
 			await until(
 				() =>
@@ -1750,7 +1753,9 @@ async function replay(
 
 		// A correction replaces the in-flight plan. Deliver the old final again
 		// after the new onset, and return the old model response after cancellation.
-		await say(started(2), words("partial", 2, apple), words("final", 1, pear));
+		await say(started(2), words("partial", 2, "..."));
+		expect(plans[0]?.signal?.aborted).toBe(false);
+		await say(words("partial", 2, apple), words("final", 1, pear));
 		await until(() => plans[0]?.signal?.aborted === true, "old plan cancelled");
 		expect(element("label").textContent).toContain("I heard more speech");
 		oldPlan.resolve();
