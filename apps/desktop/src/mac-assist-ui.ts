@@ -99,7 +99,7 @@ declare const macVoice: {
 	listen: (wav: Uint8Array) => Promise<string>;
 
 	resume: (text: string) => Promise<void>;
-	compact: (typed: boolean) => Promise<boolean | "wrongWindow">;
+	compact: (typed: boolean) => Promise<boolean | "wrongWindow" | "gone">;
 	focusPrompt: () => Promise<void>;
 	height: (pixels: number) => void;
 	planStep: (
@@ -775,14 +775,16 @@ async function continuePaused(manual: boolean) {
 	const wait = pauseWait;
 	if (!wait) return;
 	const rev = revision;
-	if (
-		(await macVoice.continueTask(rev, manual)) &&
-		rev === revision &&
-		wait === pauseWait
-	) {
+	const resumed = await macVoice.continueTask(rev, manual);
+	if (rev !== revision || wait !== pauseWait) return;
+	if (resumed) {
 		continueButton.hidden = true;
 		wait.resolve(true);
-	}
+	} else if (manual)
+		label.textContent = wording(
+			"Still paused · Bring the task's window to the front, then select Continue.",
+			"Weiter pausiert · Hole das Fenster der Aufgabe nach vorne und wähle „Fortsetzen“.",
+		);
 }
 continueButton.onclick = () => void continuePaused(true);
 macVoice.takeover((v, reason) => {
@@ -1273,7 +1275,17 @@ function runTask(
 	});
 	return previous;
 }
-function refuseRoom(ready: false | "wrongWindow", draft?: string): never {
+function refuseRoom(
+	ready: false | "wrongWindow" | "gone",
+	draft?: string,
+): never {
+	if (ready === "gone")
+		throw Error(
+			wording(
+				"The window from your last request is closed. Bring the one you mean to the front and ask again.",
+				"Das Fenster deiner letzten Anfrage ist geschlossen. Hole das gewünschte Fenster nach vorne und frag noch einmal.",
+			),
+		);
 	if (draft && !agent && !stopped) {
 		const resume = document.getElementById("resume")!;
 		resume.hidden = false;
@@ -1304,6 +1316,7 @@ async function makeRoom(draft?: string) {
 	// A selected window still has its own capture. Defer this refusal until
 	// the request needs more than the picture.
 	if (ready === "wrongWindow") return ready;
+	if (ready === "gone") refuseRoom("gone", draft);
 	if (!ready) refuseRoom(false, draft);
 	if (sharedWindow()) return;
 	// The display shows the new size about 140 ms after it was set.
@@ -1772,8 +1785,14 @@ async function execute(
 				if (!current() || end.type === "stopped") break;
 				if (end.type === "time")
 					return "I stopped waiting after 30 seconds without a change.";
-				if (end.type === "focus")
-					return "I stopped waiting because the active window changed.";
+				if (end.type === "focus") {
+					// Without cards the task belongs to its app: look again. The
+					// next plan ends the task if another app is in front.
+					if (!macVoice.acts || staleProposals++ >= 4)
+						return "I stopped waiting because the active window changed.";
+					result = "Not done, the window changed while waiting.";
+					continue;
+				}
 				if (end.type !== "changed")
 					return "I stopped waiting because the shared picture changed size or disappeared.";
 				wakeFrame = end.frame;

@@ -684,6 +684,8 @@ export function macInput(root: string) {
 			target: Front,
 			signal: AbortSignal,
 			stillReviewed: () => boolean,
+			/** Between two requests the window may have moved or changed size. */
+			anyPlace = false,
 		) {
 			if (
 				!target.window ||
@@ -700,14 +702,16 @@ export function macInput(root: string) {
 						String(process.pid),
 						String(target.pid),
 						String(target.window),
-						target.bounds,
+						anyPlace ? "any" : target.bounds,
 					],
 					signal,
 				);
 				for (let i = 0; i < 10 && !signal.aborted && stillReviewed(); i++) {
 					const front = await this.snapshot(signal, 0, false);
 					if (
-						sameMacWindow(target, front) &&
+						(anyPlace
+							? front.pid === target.pid && front.window === target.window
+							: sameMacWindow(target, front)) &&
 						!signal.aborted &&
 						stillReviewed()
 					)

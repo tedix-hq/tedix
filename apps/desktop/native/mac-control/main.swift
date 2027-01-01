@@ -434,7 +434,9 @@ if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "restore" {
           let pid = Int32(args[3]), pid != own,
           let id = UInt32(args[4]), id != 0, AXIsProcessTrusted(),
           let owner = NSRunningApplication(processIdentifier: pid),
-          frontWindow(pid) == id, let frame = rect(id), windowBounds(frame) == args[5],
+          frontWindow(pid) == id, let frame = rect(id),
+          // "any": a person may move or resize the window between two requests.
+          args[5] == "any" || windowBounds(frame) == args[5],
           NSWorkspace.shared.frontmostApplication?.processIdentifier == own,
           owner.activate(options: [.activateIgnoringOtherApps]) else { fail("Window changed") }
     exit(0)

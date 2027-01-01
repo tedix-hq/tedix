@@ -8,6 +8,8 @@ export function macTakeover(
 	let manual = false;
 	let still = false;
 	let generation = 0;
+	/** Clicks, keys and scrolling only. Moving the pointer does not count. */
+	let pressed = 0;
 	function clear() {
 		clearTimeout(quiet);
 		clearTimeout(expiry);
@@ -20,6 +22,7 @@ export function macTakeover(
 		const first = !expiry;
 		if (first) expiry = setTimeout(() => notify("expired"), 60_000);
 		generation++;
+		if (!move) pressed++;
 		clearTimeout(quiet);
 		still = false;
 		const changed = !move && !manual;
@@ -37,9 +40,11 @@ export function macTakeover(
 		active: () => !!expiry,
 		async resume(explicit: boolean, check: () => Promise<boolean>) {
 			if (!expiry || (!explicit && (manual || !still))) return false;
-			const at = generation;
+			// The pointer is on its way from Continue back to the work, so
+			// only a click, key or scroll cancels a Continue the person pressed.
+			const at = explicit ? pressed : generation;
 			const safe = await check();
-			if (generation !== at) return false;
+			if ((explicit ? pressed : generation) !== at) return false;
 			if (!safe) {
 				input(false);
 				return false;

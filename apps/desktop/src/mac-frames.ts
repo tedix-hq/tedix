@@ -91,11 +91,18 @@ export function screenFrames() {
 				const timer = setTimeout(() => end(Error("No fresh frame")), 8000);
 				function end(error?: Error, unchanged = false) {
 					clearTimeout(timer);
+					clearTimeout(still);
 					notify = cancel = undefined;
 					if (error) reject(error);
 					else resolve(unchanged);
 				}
 				cancel = () => end(Error("Interrupted"));
+				// A screen that does not change sends no new picture, as while a
+				// task is paused. The last one is then still what is there.
+				const still =
+					!action && newest > -Infinity
+						? setTimeout(() => end(), 1000)
+						: undefined;
 				notify = (picture, at) => {
 					if (at < start) return;
 					if (!action) return end();

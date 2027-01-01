@@ -798,7 +798,9 @@ export function createMacAssist(
 			const most = compacted ? 264 : Math.min(600, area.height - 16);
 			resize(Math.min(most, Math.max(60, Math.ceil(pixels))));
 		});
-		async function compact(typed: unknown): Promise<boolean | "wrongWindow"> {
+		async function compact(
+			typed: unknown,
+		): Promise<boolean | "wrongWindow" | "gone"> {
 			guiding = false;
 			clearInk();
 			clearMarkers();
@@ -831,20 +833,28 @@ export function createMacAssist(
 			if (current.pid !== process.pid) return true;
 			const target = await opening;
 			const focus = focusRevision;
-			return (
-				!!target &&
-				observedPid === process.pid &&
-				Boolean(
-					await input.restore(
-						target,
-						signal,
-						() =>
-							target.pid === externalPid &&
-							focusRevision === focus &&
-							noOtherTedixWindowFocused(),
-					),
+			if (!target || observedPid !== process.pid) return false;
+			// Back to the last task's window: it may have moved since.
+			const returning = !!next && target === lastOutside;
+			if (
+				await input.restore(
+					target,
+					signal,
+					() =>
+						target.pid === externalPid &&
+						focusRevision === focus &&
+						noOtherTedixWindowFocused(),
+					returning,
 				)
-			);
+			)
+				return true;
+			if (!returning || signal.aborted) return false;
+			const still = await input
+				.snapshot(signal, target.window, false)
+				.catch(() => undefined);
+			return still?.window === target.window && still.pid === target.pid
+				? false
+				: "gone";
 		}
 		let retryable = false;
 		handle("compact", async (typed) => {
@@ -1098,6 +1108,15 @@ export function createMacAssist(
 				front = await input
 					.snapshot(signal, 0, false, true)
 					.catch(() => undefined);
+				// Pressing Continue can leave Tedix itself in front. Go back to
+				// the window the task was in, then look again.
+				const back = stepWindow ?? startWindow ?? lastOutside;
+				if (request.manual === true && front?.pid === process.pid && back) {
+					await input.restore(back, signal, () => true, true);
+					front = await input
+						.snapshot(signal, 0, false, true)
+						.catch(() => undefined);
+				}
 				if (
 					!front?.window ||
 					!eligible(front.bundle) ||
@@ -1419,12 +1438,23 @@ export function createMacAssist(
 			job?.progress("observing");
 			const continuingWait = Boolean(screenWait);
 			const checkFocus = !show && !background;
-			const before = continuingWait
+			const waited = screenWait;
+			let before = continuingWait
 				? await waitFront(command.input.taskId, signal)
 				: await input
 						.snapshot(signal, selected, true, checkFocus)
 						.catch(() => undefined);
 			if (signal.aborted) return;
+			// A wait sends nothing. Without cards, a window of the same app
+			// that opened or changed size while waiting, such as a save sheet,
+			// is planned from a new picture. Another app in front ends it.
+			if (acts && waited && !before && Date.now() < waited.deadline) {
+				const front = await input
+					.snapshot(signal, selected, true, checkFocus)
+					.catch(() => undefined);
+				if (signal.aborted) return;
+				if (front?.pid === waited.front.pid) before = front;
+			}
 			if (before?.window && before.pid !== process.pid) lastOutside = before;
 			if (resumedWindow) {
 				const expected = resumedWindow;
