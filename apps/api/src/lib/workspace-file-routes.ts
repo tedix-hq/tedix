@@ -1,4 +1,5 @@
 import {
+	TASK_FILE_READ_ACTION,
 	WorkspaceChatFileLocationSchema,
 	workspaceFileReadAction,
 	workspaceFileKey,
@@ -10,6 +11,7 @@ import {
 	getFile,
 	readAgentRunWorkspaceFile,
 } from "../rpc/routers/os-workspace-files";
+import { getTaskFileProcedure } from "../rpc/routers/work-items/task-files";
 import { readWorkspaceFileManifest } from "./workspace-file-manifest";
 import {
 	verifyWorkspaceFileSignature,
@@ -20,6 +22,7 @@ import {
 } from "./workspace-files";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 
 /** Up to the size an evidence preview carries inline (see WorkEvidencePreviewSchema). */
 const IMAGE_PREVIEW_BYTES = 512 * 1024;
@@ -119,11 +122,19 @@ export async function uploadWorkspaceFilePart(
 			"This upload has expired or is no longer available. Request a new upload URL.",
 			{ status: 410 },
 		);
-	const workspace = await getOsWorkspace(coreQueryDb(env), {
-		organizationId: org,
-		workspaceId,
-	});
-	if (!workspace || workspace.status !== "active")
+	if (manifest.taskFile) {
+		if (!(await getWorkItemById(coreQueryDb(env), workspaceId, org)))
+			return new Response("The task for this upload is unavailable.", {
+				status: 404,
+			});
+	} else if (
+		(
+			await getOsWorkspace(coreQueryDb(env), {
+				organizationId: org,
+				workspaceId,
+			})
+		)?.status !== "active"
+	)
 		return new Response(
 			"The workspace for this upload is unavailable. Check workspace access and request a new upload URL.",
 			{ status: 404 },
@@ -184,6 +195,7 @@ export async function serveWorkspaceFile(
 	try {
 		const { organizationId: org, workspaceId, resourceId } = params;
 		const url = new URL(request.url);
+		const task = url.searchParams.has("task");
 		const conversationId = url.searchParams.get("conversation");
 		const seq = url.searchParams.get("seq");
 		const chat =
@@ -198,7 +210,7 @@ export async function serveWorkspaceFile(
 		if (
 			!(await verifyWorkspaceFileSignature(
 				env.SECRETS_MASTER_KEY,
-				workspaceFileReadAction(chat?.data),
+				task ? TASK_FILE_READ_ACTION : workspaceFileReadAction(chat?.data),
 				org,
 				workspaceId,
 				resourceId,
@@ -206,10 +218,18 @@ export async function serveWorkspaceFile(
 			))
 		)
 			return new Response("Invalid or expired file URL", { status: 403 });
-		// The ordinary API auth middleware rechecks membership, tenant host and private-workspace visibility on EVERY range/read.
-		const file = await createRouterClient(getFile, {
-			context: createContext(request, env),
-		})({ workspaceId, resourceId, ...(chat?.data ? { chat: chat.data } : {}) });
+		// The ordinary API auth middleware rechecks membership, tenant host and task or private-workspace visibility on EVERY range/read.
+		const context = createContext(request, env);
+		const file = task
+			? await createRouterClient(getTaskFileProcedure, { context })({
+					workItemId: workspaceId,
+					fileId: resourceId,
+				})
+			: await createRouterClient(getFile, { context })({
+					workspaceId,
+					resourceId,
+					...(chat?.data ? { chat: chat.data } : {}),
+				});
 		if (new URL(file.url, request.url).pathname !== `/api${url.pathname}`)
 			return new Response("Not found", { status: 404 });
 		return streamWorkspaceFile(request, env, {

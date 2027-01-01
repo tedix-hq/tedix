@@ -237,6 +237,12 @@ export function organizationR2Inventory(
 				prefix: `orgs/${organizationId}/tedis/`,
 			},
 			{
+				// Files on tasks belong to no workspace, so no workspace deletes them.
+				kind: "r2-prefix",
+				binding: "SKILL_ARTIFACTS",
+				prefix: `workspace-files/${encodeURIComponent(organizationId)}/`,
+			},
+			{
 				kind: "r2-prefix",
 				binding: "TEDI_R2_BUCKET",
 				prefix: `home-tool-results/${organizationId}/`,

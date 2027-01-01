@@ -2,6 +2,7 @@
  * Local fixture handlers: Work item, interaction and attention procedures.
  */
 
+import { localTaskFile, localTaskFileSources } from "./files";
 import * as z from "zod";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
 import {
@@ -144,6 +145,7 @@ export function addLocalTaskComment(
 		body: string;
 		idempotencyKey?: string;
 		metadata?: WorkItemComment["metadata"];
+		fileIds?: string[];
 	},
 	viewerId: string,
 ): WorkItemComment {
@@ -165,7 +167,14 @@ export function addLocalTaskComment(
 		authorType: "user",
 		authorId: viewerId,
 		body: input.body,
-		metadata: input.metadata ?? null,
+		metadata: input.fileIds?.length
+			? {
+					...input.metadata,
+					taskFiles: input.fileIds.map((fileId) =>
+						localTaskFile({ workItemId, fileId }),
+					),
+				}
+			: (input.metadata ?? null),
 		createdAt: new Date().toISOString(),
 	};
 	comments.set(key, comment);
@@ -857,8 +866,13 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		};
 	},
 	// Work item detail: the record and its project brief; the ledgers are empty.
-	"workItems/listWorkItemSources": (input: Pagination) => ({
-		...paginate([], input),
+	"workItems/listWorkItemSources": (
+		input: Pagination & { workItemId?: string },
+	) => ({
+		...paginate(
+			input.workItemId ? localTaskFileSources(input.workItemId) : [],
+			input,
+		),
 		freshness: {
 			byState: {},
 			total: 0,

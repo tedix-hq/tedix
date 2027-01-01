@@ -4391,6 +4391,26 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	},
 	"workItems/listRelations": { scope: "mcp:work.read" },
 	"workItems/listActivity": { nameScopes: { list_activity: "mcp:work" } },
+	"workItems/requestTaskFileUpload": {
+		tool: "request_work_item_file_upload",
+		kind: "write",
+		scope: "mcp:work.write",
+	},
+	"workItems/confirmTaskFileUpload": {
+		tool: "confirm_work_item_file_upload",
+		kind: "write",
+		scope: "mcp:work.write",
+	},
+	"workItems/getTaskFile": {
+		tool: "get_work_item_file",
+		kind: "read",
+		scope: "mcp:work.read",
+	},
+	"workItems/removeTaskFile": {
+		tool: "remove_work_item_file",
+		kind: "destructive",
+		scope: "mcp:work.write",
+	},
 	"workItems/getAgentScorecard": {
 		tool: "get_agent_scorecard",
 		scope: "mcp:work.read",

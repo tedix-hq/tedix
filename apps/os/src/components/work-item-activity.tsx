@@ -6,6 +6,7 @@ import {
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { osQuery } from "@/lib/os-query-options";
+import { commentTaskFiles } from "@tedix/api-contract/schemas/task-files";
 import type { WorkItemCommentPageSchema } from "@tedix/api-contract/schemas/work-item-comments";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { WorkExecutorSchema } from "@tedix/api-contract/schemas/work-execution";
@@ -29,6 +30,7 @@ import { workActorReference } from "@/lib/work-actor";
 import { lookingAtTab } from "@/lib/workspace-unread";
 import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "./detail-unavailable";
+import { TaskFileList } from "./task-files";
 import { WorkActorAvatar } from "./work-actor-avatar";
 import { commentEditedAt, WorkItemCommentBody } from "./work-item-comment-body";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
@@ -219,6 +221,10 @@ export function WorkItemActivity({
 													comments={[]}
 													content={plainDispatchNote(comment.body)}
 													interactive={false}
+												/>
+												<TaskFileList
+													itemId={item.id}
+													files={commentTaskFiles(comment.metadata)}
 												/>
 											</WorkItemCommentBody>
 										</div>

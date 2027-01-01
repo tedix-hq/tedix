@@ -1,3 +1,4 @@
+import { commentTaskFiles } from "@tedix/api-contract/schemas/task-files";
 import { workExecutorReference } from "@tedix/api-contract/schemas/work-execution";
 import { SHARED_QUESTION_DECISION_PREFIX } from "@tedix/api-contract/utils/work-interaction-text";
 import { getMembersByAnyUserId } from "@tedix/db/queries/member-reads";
@@ -27,6 +28,7 @@ import {
 	wakeMentionedTedi,
 } from "./comment-helpers";
 import { workItemStewardActor } from "./steward-policy";
+import { deleteCommentTaskFiles, requireTaskFiles } from "./task-files";
 import { authOs } from "./work-authorization";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
 
@@ -66,6 +68,11 @@ export const addCommentProcedure = authOs.addComment.handler(
 			const existing = await getWorkItemCommentById(context.db, commentId);
 			if (existing) return existing;
 		}
+		const taskFiles = await requireTaskFiles(
+			context,
+			workItem,
+			input.fileIds ?? [],
+		);
 		try {
 			const author = await verifiedWorkItemCommentAuthor(
 				context,
@@ -168,6 +175,7 @@ export const addCommentProcedure = authOs.addComment.handler(
 			];
 			const metadata = { ...author.metadata };
 			delete metadata.mentionedTediIds;
+			delete metadata.taskFiles;
 			const params = {
 				id: commentId,
 				workItemId: input.id,
@@ -184,6 +192,7 @@ export const addCommentProcedure = authOs.addComment.handler(
 					...(mentionedTedis.length
 						? { mentionedTediIds: mentionedTedis.map((tedi) => tedi.id) }
 						: {}),
+					...(taskFiles.length ? { taskFiles } : {}),
 				}),
 				createdAt: new Date().toISOString(),
 			};
@@ -244,6 +253,10 @@ export const deleteCommentProcedure = authOs.deleteComment.handler(
 		);
 		if (!author.authorId)
 			throw createError(ErrorCodes.FORBIDDEN, "Comment author is unknown");
+		const comment = await getWorkItemCommentById(context.db, input.commentId, {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+		});
 		const deleted = await deleteWorkItemComment(context.db, {
 			orgId: workItem.orgId,
 			workItemId: workItem.id,
@@ -256,6 +269,11 @@ export const deleteCommentProcedure = authOs.deleteComment.handler(
 				ErrorCodes.NOT_FOUND,
 				"Comment not found, or it is not yours to delete",
 			);
+		await deleteCommentTaskFiles(
+			context,
+			workItem,
+			commentTaskFiles(comment?.metadata),
+		);
 		return { deleted: true as const };
 	},
 );

@@ -1,4 +1,5 @@
 import { germanCopy } from "@/shared/os-copy-de";
+import { TASK_FILE_PROVIDER } from "@tedix/api-contract/schemas/task-files";
 import {
 	type QueryKey,
 	type UseQueryOptions,
@@ -201,6 +202,8 @@ export function WorkItemSources({
 		}),
 	);
 	const list = rows.flatMap((source) => {
+		// Uploaded files have a section of their own.
+		if (source.provider === TASK_FILE_PROVIDER) return [];
 		const removable =
 			source.projectId === null &&
 			source.kind === "page" &&

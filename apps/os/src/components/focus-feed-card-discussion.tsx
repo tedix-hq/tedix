@@ -1,3 +1,4 @@
+import { commentTaskFiles } from "@tedix/api-contract/schemas/task-files";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
@@ -7,6 +8,7 @@ import {
 	WorkActorAvatar,
 	WorkActorDirectoryContext,
 } from "./work-actor-avatar";
+import { TaskFileList } from "./task-files";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { ListSkeleton } from "./list-skeleton";
 import { LoadError } from "./kumo/alert";
@@ -132,6 +134,10 @@ export function FeedCardDiscussion({
 										<Text as="p" className="whitespace-pre-wrap break-words">
 											{reply.body}
 										</Text>
+										<TaskFileList
+											itemId={itemId}
+											files={commentTaskFiles(reply.metadata)}
+										/>
 									</div>
 								</div>
 							);

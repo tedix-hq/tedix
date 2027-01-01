@@ -207,6 +207,12 @@ type UploadOptions = UploadConnection & {
 	versionOfOutputId?: string;
 };
 
+type FileToSend = { filename: string; mimeType: string; size: number };
+type UploadTicket = Pick<
+	Awaited<ReturnType<typeof osApi.osWorkspaces.resources.requestFileUpload>>,
+	"resourceId" | "partSize" | "parts"
+>;
+
 /** Why this file can never be uploaded, however often someone tries. */
 export function uploadProblem(file: File): string | undefined {
 	const shortcut = googleShortcutProblem(file.name);
@@ -222,14 +228,24 @@ export function uploadProblem(file: File): string | undefined {
  * same upload, so the file is saved once.
  */
 async function sendFile<T>(
+	/** The workspace or task that gets the file. */
 	workspaceId: string,
 	file: File,
 	options: UploadOptions,
 	/** What else makes this save differ, such as the folder it goes to. */
 	saveAs: unknown,
 	confirm: (sent: SentUpload) => Promise<T>,
+	request: (file: FileToSend) => Promise<UploadTicket> = (metadata) =>
+		osApi.osWorkspaces.resources.requestFileUpload({
+			workspaceId,
+			...metadata,
+			...(options.chatOnly ? { chatOnly: options.chatOnly } : {}),
+			...(options.versionOfOutputId
+				? { versionOfOutputId: options.versionOfOutputId }
+				: {}),
+		}),
 ): Promise<T> {
-	const { signal, onProgress, chatOnly, versionOfOutputId } = options;
+	const { signal, onProgress } = options;
 	signal?.throwIfAborted();
 	const problem = uploadProblem(file);
 	if (problem) throw new Error(problem);
@@ -264,13 +280,10 @@ async function sendFile<T>(
 	const attempt = async () => {
 		const upload = await resumeOnReconnect(
 			() =>
-				osApi.osWorkspaces.resources.requestFileUpload({
-					workspaceId,
+				request({
 					filename: file.name,
 					mimeType: file.type || "application/octet-stream",
 					size: file.size,
-					...(chatOnly ? { chatOnly } : {}),
-					...(versionOfOutputId ? { versionOfOutputId } : {}),
 				}),
 			connection,
 		);
@@ -369,5 +382,32 @@ export async function uploadWorkspaceChatFile(
 				workspaceId,
 				...sent,
 			}),
+	);
+}
+
+/** Add a file to a task. Whoever can open the task can open it. */
+export async function uploadTaskFile(
+	workItemId: string,
+	file: File,
+	onProgress?: (percent: number) => void,
+	options?: UploadConnection,
+) {
+	return sendFile(
+		workItemId,
+		file,
+		{ ...options, onProgress },
+		"task",
+		({ resourceId, parts }) =>
+			osApi.workItems.confirmTaskFileUpload({
+				workItemId,
+				fileId: resourceId,
+				parts,
+			}),
+		async (metadata) => {
+			const { fileId, ...upload } = await osApi.workItems.requestTaskFileUpload(
+				{ workItemId, ...metadata },
+			);
+			return { resourceId: fileId, ...upload };
+		},
 	);
 }

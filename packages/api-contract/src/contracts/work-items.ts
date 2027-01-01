@@ -58,6 +58,7 @@ import {
 } from "../schemas/work-item-list-input";
 import { ListWorkItemsResultSchema } from "../schemas/work-item-list-result";
 import { WorkItemRelationSchema } from "../schemas/work-item-graph";
+import { TASK_FILE_LIMIT } from "../schemas/task-files";
 import {
 	DelegationAutonomyFeedbackInputSchema,
 	DelegationAutonomyFeedbackResultSchema,
@@ -73,6 +74,7 @@ import * as z from "zod";
 import { workItemCliProcedures } from "@tedix/api-contract/contracts/work-items-cli";
 import { workItemCasesProcedures } from "@tedix/api-contract/contracts/work-items-cases";
 import { workItemImportProcedures } from "@tedix/api-contract/contracts/work-items-import";
+import { workItemFileProcedures } from "@tedix/api-contract/contracts/work-items-files";
 import { workItemGraphProcedures } from "@tedix/api-contract/contracts/work-items-graph";
 import { workItemAdmissionProcedures } from "@tedix/api-contract/contracts/work-items-admission";
 import { workItemTriageProcedures } from "@tedix/api-contract/contracts/work-items-triage";
@@ -235,6 +237,7 @@ export const workItemsContract = oc
 			),
 
 		...workItemGraphProcedures,
+		...workItemFileProcedures,
 
 		...workItemReportingProcedures,
 
@@ -466,6 +469,13 @@ export const workItemsContract = oc
 							.optional()
 							.describe(
 								"Picker selections, ordered by start. Offsets are UTF-16 indices into body, with end exclusive. Use userId for a person or tediId for a tedi. Only text outside these ranges is matched by name.",
+							),
+						fileIds: z
+							.array(z.uuid())
+							.max(TASK_FILE_LIMIT)
+							.optional()
+							.describe(
+								"Files already added to this task with confirmTaskFileUpload, shown with this comment.",
 							),
 						observation: z
 							.object({

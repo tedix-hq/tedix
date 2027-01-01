@@ -197,8 +197,11 @@ export const WorkspaceFilePartSchema = z.object({
 
 export const WorkspaceFileManifestSchema = WorkspaceFileMetadataSchema.extend({
 	organizationId: z.string().min(1),
+	/** The workspace that holds the file; for a task file, its Work Item. */
 	workspaceId: z.uuid(),
 	resourceId: z.uuid(),
+	/** Held by a task, so access to the task decides who can open it. */
+	taskFile: z.literal(true).optional(),
 	uploadId: z.string().min(1).optional(),
 	uploadedEtag: z.string().min(1).optional(),
 	createdByKind: z.enum(["user", "tedi", "external_agent", "service"]),
@@ -229,6 +232,8 @@ export type WorkspaceChatFileInput = z.infer<
 	typeof WorkspaceChatFileInputSchema
 >;
 export type WorkspaceFilePart = z.infer<typeof WorkspaceFilePartSchema>;
+/** What a link to a file on a task is signed for. */
+export const TASK_FILE_READ_ACTION = "read:task";
 export function workspaceFileReadAction(chat?: WorkspaceChatFileLocation) {
 	return chat ? `read:chat:${chat.conversationId}:${chat.seq}` : "read";
 }

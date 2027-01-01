@@ -18,6 +18,8 @@ import {
 	insertChatMention,
 	workspaceChatCommand,
 } from "@/components/workspace-chat-command-menu";
+import { TaskFilePicker } from "@/components/task-file-picker";
+import type { PickedTaskFiles } from "@/lib/use-picked-task-files";
 import { usePickableTedis } from "@/lib/use-tedi-names";
 import { useChatMentionPeople } from "@/lib/use-chat-mention-people";
 import { getChatDraftItem, setChatDraftItem } from "@/lib/chat-draft-storage";
@@ -90,6 +92,7 @@ export function CommentComposer({
 	refocus = true,
 	onCancel,
 	mentionPeople,
+	files,
 }: {
 	/** Where an unsent comment is kept. */
 	draftKey: string;
@@ -108,6 +111,8 @@ export function CommentComposer({
 		email?: string;
 		preferred?: boolean;
 	}[];
+	/** Lets the comment carry photos and files; `post` uploads them. */
+	files?: PickedTaskFiles;
 }) {
 	const [draft, setDraft] = useState(() => readDraft(draftKey));
 	const { body, mentions } = draft;
@@ -192,6 +197,7 @@ export function CommentComposer({
 		}
 	};
 	const fieldId = useId();
+	const filesOnly = !body.trim() && !!files?.picked.length;
 	const comment = useMutation({
 		mutationFn: post,
 		onSuccess: () => {
@@ -217,7 +223,19 @@ export function CommentComposer({
 				event.preventDefault();
 				const withoutLeadingSpace = body.trimStart();
 				const text = withoutLeadingSpace.trimEnd();
-				if (!text || comment.isPending) return;
+				if (comment.isPending) return;
+				if (filesOnly) {
+					// Lists and agents read the text, so it names the files.
+					comment.mutate({
+						text: files.picked
+							.map(({ file }) => file.name)
+							.join(", ")
+							.slice(0, 10_000),
+						pickedMentions: [],
+					});
+					return;
+				}
+				if (!text) return;
 				const trimOffset = body.length - withoutLeadingSpace.length;
 				comment.mutate({
 					text,
@@ -278,6 +296,18 @@ export function CommentComposer({
 					setDismissed(false);
 					setIndex(0);
 				}}
+				onPaste={(event) => {
+					const pasted = Array.from(event.clipboardData.files);
+					// Copied table cells carry a picture of themselves beside the text.
+					if (
+						!files ||
+						!pasted.length ||
+						event.clipboardData.getData("text/plain")
+					)
+						return;
+					event.preventDefault();
+					files.add(pasted);
+				}}
 				maxLength={10000}
 				disabled={comment.isPending}
 				className={cn(
@@ -298,13 +328,16 @@ export function CommentComposer({
 					<span className="block">Your draft is saved here.</span>
 				</p>
 			) : null}
+			{files && !reply ? (
+				<TaskFilePicker files={files} disabled={comment.isPending} />
+			) : null}
 			<div className="flex items-center gap-2">
 				<Button
 					data-comment-submit=""
 					className={reply ? "size-11 shrink-0 rounded-full p-0" : undefined}
 					loading={comment.isPending}
 					type="submit"
-					disabled={!body.trim() || comment.isPending}
+					disabled={(!body.trim() && !filesOnly) || comment.isPending}
 				>
 					{reply ? (
 						<>
@@ -329,6 +362,13 @@ export function CommentComposer({
 					</Button>
 				) : null}
 			</div>
+			{files && reply ? (
+				<TaskFilePicker
+					files={files}
+					disabled={comment.isPending}
+					className="col-span-full"
+				/>
+			) : null}
 		</form>
 	);
 }

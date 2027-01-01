@@ -164,7 +164,7 @@ function DownloadedFrom({ source }: { source: WorkspaceFileSource }) {
 	);
 }
 
-function FilePreviewContent({
+export function FilePreviewContent({
 	workspaceId,
 	resourceId,
 	file,

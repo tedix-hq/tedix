@@ -44,6 +44,8 @@ import {
 	taskTediLabel,
 	useTaskTedis,
 } from "@/components/task-tedi-choice";
+import { TaskFilePicker } from "@/components/task-file-picker";
+import { usePickedTaskFiles } from "@/lib/use-picked-task-files";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { chosenRepeat, NO_REPEAT } from "@/lib/task-repeat-words";
 import {
@@ -246,6 +248,7 @@ export function NewTaskDialog({
 	const listCount = docRows?.length ?? lines.length;
 	const bulk = !!docRows || list !== undefined;
 	const [description, setDescription] = useState(initialDescription);
+	const files = usePickedTaskFiles();
 	const [dueDate, setDueDate] = useState("");
 	const [repeat, setRepeat] = useState(NO_REPEAT);
 	const repeats = assignedToTedi || bulk ? null : chosenRepeat(repeat, dueDate);
@@ -398,7 +401,9 @@ export function NewTaskDialog({
 						relationType: "references",
 					})
 					.catch(() => undefined);
-			return created;
+			// The task is saved by now, so a file that fails does not undo it.
+			const { failed } = await files.uploadTo(created.id);
+			return { ...created, failedFiles: failed };
 		},
 		onSuccess: (result) => {
 			void queryClient.invalidateQueries({ queryKey: osQuery.workItems.key() });
@@ -406,6 +411,19 @@ export function NewTaskDialog({
 			if (workspace && projectId) rememberProject(workspace.id, projectId);
 			if (!("accepted" in result)) {
 				const open = () => void navigate({ href: `/work/items/${result.id}` });
+				if (result.failedFiles.length)
+					toast.error(
+						germanCopy(
+							`The task was created without ${result.failedFiles.join(", ")}`,
+							`Die Aufgabe wurde ohne ${result.failedFiles.join(", ")} erstellt`,
+						),
+						{
+							description: germanCopy(
+								"Open the task and add it again under Photos and files.",
+								"Öffne die Aufgabe und füge die Datei unter „Fotos und Dateien“ erneut hinzu.",
+							),
+						},
+					);
 				if (openTask) open();
 				else {
 					const id = `task:${result.id}`;
@@ -648,6 +666,7 @@ export function NewTaskDialog({
 											const text = event.clipboardData.getData("text/plain");
 											if (
 												sourceDocumentId ||
+												files.picked.length ||
 												title ||
 												listLines(text).length < 2
 											)
@@ -709,6 +728,9 @@ export function NewTaskDialog({
 									)}
 									value={description}
 								/>
+								{list === undefined ? (
+									<TaskFilePicker files={files} disabled={create.isPending} />
+								) : null}
 								{sourceDocumentId ? (
 									<Text role="caption" tone="secondary">
 										{germanCopy(

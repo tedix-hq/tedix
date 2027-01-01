@@ -50,6 +50,7 @@ import { WorkRecordedOutcome } from "./work-item-attempts";
 import { WorkItemDescription } from "./work-item-description";
 import { WorkItemEscalatedReviewDecision } from "./work-item-escalated-review";
 import { WorkItemRulesSection } from "./work-item-rules-section";
+import { TaskFilesSection } from "./task-files";
 import { WorkItemSources } from "./work-item-sources";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { WorkItemSpecificationEditor } from "./work-item-specification-editor";
@@ -475,6 +476,7 @@ export function WorkItemOverview({
 					<WorkItemDescription item={item} comments={checklistUpdates} />
 				</PageSection>
 			) : null}
+			<TaskFilesSection key={`files:${item.id}`} itemId={item.id} />
 			{item.disposition !== "completed" &&
 				item.disposition !== "cancelled" &&
 				!(resultOutputId && item.handedInAt) && (

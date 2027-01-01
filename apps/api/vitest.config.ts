@@ -245,6 +245,7 @@ const postgresTests = [
 	"src/rpc/routers/work-items/owner-host-acceptance.test.ts",
 	"src/rpc/routers/work-items/parent-relations.test.ts",
 	"src/rpc/routers/work-items/specification-policy.test.ts",
+	"src/rpc/routers/work-items/task-files.test.ts",
 	"src/rpc/routers/work-items/wait.test.ts",
 	"src/rpc/routers/work-outbound.test.ts",
 	"src/rpc/routers/workspace-unread.test.ts",

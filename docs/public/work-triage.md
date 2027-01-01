@@ -220,6 +220,19 @@ page tells you so when you save. When its answer arrives, the task stays open
 and says **This answer is for the earlier task text.** Choose **Start again**
 to have the new text done.
 
+### Add photos and files to a task
+
+Choose **Add photos or files** when you create a task, or later under **Photos
+and files** on the task's page. The button under a comment adds them to that
+comment. On a phone, you can choose from your photos or take a new one. You can
+add up to 20 files at a time, each up to 200 MB. If you paste a list to create
+several tasks, add the files to each task afterwards.
+
+Select a photo or file to see it larger or download it. Everyone who can open
+the task can open its files; nobody else can, even with a copied link. You can
+delete files you added, and owners and admins can delete any. Deleting a
+comment also deletes the files you posted with it.
+
 ### Ask someone about a task
 
 Open the task's **Activity** and choose **Ask someone**. Pick the person, say why

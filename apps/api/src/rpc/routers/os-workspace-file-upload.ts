@@ -63,6 +63,7 @@ export async function createWorkspaceFileUpload(
 		| "chatOnly"
 		| "source"
 		| "versionOfOutputId"
+		| "taskFile"
 	>,
 ) {
 	if (input.versionOfOutputId) {

@@ -1,3 +1,4 @@
+import { TASK_FILE_PROVIDER } from "@tedix/api-contract/schemas/task-files";
 import { and, eq, inArray, isNull, lt, ne } from "drizzle-orm";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
@@ -30,6 +31,33 @@ export async function removeWorkItemSource(
 				isNull(workItemSources.projectId),
 				eq(workItemSources.kind, "page"),
 				eq(workItemSources.externalId, workItemSources.externalUrl),
+				ne(workItemSources.state, "tombstoned"),
+			),
+		)
+		.returning({ id: workItemSources.id });
+	if (removed) noteWorkItemChange(input.orgId, input.workItemId);
+	return Boolean(removed);
+}
+
+/** Take an uploaded file off its task. */
+export async function removeTaskFileSource(
+	db: DbQueryClient,
+	input: { orgId: string; workItemId: string; fileId: string; now: string },
+): Promise<boolean> {
+	const [removed] = await db
+		.update(workItemSources)
+		.set({
+			state: "tombstoned",
+			tombstonedAt: input.now,
+			updatedAt: input.now,
+		})
+		.where(
+			and(
+				eq(workItemSources.orgId, input.orgId),
+				eq(workItemSources.workItemId, input.workItemId),
+				isNull(workItemSources.projectId),
+				eq(workItemSources.provider, TASK_FILE_PROVIDER),
+				eq(workItemSources.externalId, input.fileId),
 				ne(workItemSources.state, "tombstoned"),
 			),
 		)

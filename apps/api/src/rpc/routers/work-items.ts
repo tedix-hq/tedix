@@ -23,6 +23,7 @@ const pools = fromModule(() => import("./work-items/work-resource-pools"));
 const imports = fromModule(() => import("./work-items/task-import"));
 const triage = fromModule(() => import("./work-items/triage"));
 const comments = fromModule(() => import("./work-items/lifecycle-marketing"));
+const files = fromModule(() => import("./work-items/task-files"));
 const settlement = fromModule(
 	() => import("./work-items/attempt-heartbeat-settle"),
 );
@@ -177,6 +178,10 @@ export const workItemsContractRouter = workItemsOs.router({
 			(await import("./work-items/delegated-closeout"))
 				.closeoutDelegatedProcedure,
 	),
+	requestTaskFileUpload: files("requestTaskFileUploadProcedure"),
+	confirmTaskFileUpload: files("confirmTaskFileUploadProcedure"),
+	getTaskFile: files("getTaskFileProcedure"),
+	removeTaskFile: files("removeTaskFileProcedure"),
 	addComment: comments("addCommentProcedure"),
 	editComment: comments("editCommentProcedure"),
 	deleteComment: comments("deleteCommentProcedure"),

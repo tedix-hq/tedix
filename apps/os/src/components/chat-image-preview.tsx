@@ -74,16 +74,18 @@ export function ChatImagePreview({
 	);
 }
 
-function ChatPreviewImage({
+export function ChatPreviewImage({
 	title,
 	size,
 	fileUrl,
 	refresh,
+	className = "workspace-chat-image-preview",
 }: {
 	title: string;
 	size: "chip" | "message";
 	fileUrl: string;
 	refresh: () => void;
+	className?: string;
 }) {
 	// A loaded image doesn't need a new signature, even if another reader
 	// refreshes the shared file query.
@@ -95,7 +97,7 @@ function ChatPreviewImage({
 	return (
 		<img
 			alt={title}
-			className="workspace-chat-image-preview"
+			className={className}
 			data-size={size}
 			data-testid="chat-image-preview"
 			src={imageRenditionUrl(url, size === "chip" ? 96 : 640)}

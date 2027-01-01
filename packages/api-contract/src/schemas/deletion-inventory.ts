@@ -37,7 +37,12 @@ const DeletionInventoryTargetSchema = z.discriminatedUnion("kind", [
 	}),
 	z.object({
 		kind: z.literal("r2-prefix"),
-		binding: z.enum(["R2_BUCKET", "TEDI_R2_BUCKET", "TEDI_STORAGE"]),
+		binding: z.enum([
+			"R2_BUCKET",
+			"SKILL_ARTIFACTS",
+			"TEDI_R2_BUCKET",
+			"TEDI_STORAGE",
+		]),
 		prefix: z.string(),
 		tediId: z.string().optional(),
 	}),
