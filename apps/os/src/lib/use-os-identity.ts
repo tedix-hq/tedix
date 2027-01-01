@@ -23,6 +23,8 @@ function useBrokerIdentity(): OsIdentity {
 	const profile = useQuery(userProfileQueryOptions());
 	if (!profile.data) return brokerIdentity;
 	return {
+		// The signed-in account; the profile has no such field.
+		subject: brokerIdentity.subject,
 		name: profile.data.name ?? brokerIdentity.name,
 		email: profile.data.email,
 		avatarUrl: profile.data.avatarUrl,
