@@ -378,22 +378,30 @@ describe("Home delegation evidence lifecycle", () => {
 		},
 	);
 
-	it("marks a run stopped for lack of credits so the task offers Try again", async () => {
-		await dispose({
-			childRunStatus: "failed",
-			delegationError:
-				"Inference blocked by billing policy: monthly_credit_limit_reached — 3 credits left",
-		});
-		const settled = mocks.settleWorkItemAttempt.mock.calls.at(-1)?.[1];
-		expect(
-			isWorkCreditStop({
-				executorType: "tedi",
-				runtimeState: "failed",
-				summary: settled?.summary,
-			}),
-		).toBe(true);
-		expect(settled?.summary).not.toContain("3 credits left");
-	});
+	it.each(["monthly_credit_limit_reached", "credits_set_aside"])(
+		"keeps a task open for restart after %s and records the stop without billing figures",
+		async (code) => {
+			await expect(
+				dispose({
+					childRunStatus: "failed",
+					delegationError: `Inference blocked by billing policy: ${code} — 3 credits left`,
+				}),
+			).resolves.toMatchObject({
+				workItemDisposition: "accepted",
+				retryable: true,
+			});
+			const settled = mocks.settleWorkItemAttempt.mock.calls.at(-1)?.[1];
+			expect(settled?.summary).toContain(`(${code})`);
+			expect(
+				isWorkCreditStop({
+					executorType: "tedi",
+					runtimeState: "failed",
+					summary: settled?.summary,
+				}),
+			).toBe(true);
+			expect(settled?.summary).not.toContain("3 credits left");
+		},
+	);
 
 	it.each(["failed", "needs_follow_up"] as const)(
 		"settles a declared %s without treating local refs as task success",

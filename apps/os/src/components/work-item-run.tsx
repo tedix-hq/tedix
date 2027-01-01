@@ -1,7 +1,10 @@
 import { LIVE_QUERY_META } from "@/lib/live-meta";
+import {
+	readCreditStop,
+	taskCreditStopGuidance,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import {
-	CREDIT_STOP_MARKER,
 	isWorkCreditStop,
 	WORK_CREDIT_STOP_REASON,
 } from "@tedix/api-contract/utils/work-credit-stop";
@@ -325,12 +328,17 @@ export const WorkRunEntryRow = memo(function WorkRunEntryRow({
 			step.kind === "file_change";
 		const ended =
 			step.kind === "finished" && step.text.match(/^Agent run ended: (\S+)$/);
+		const creditStop =
+			step.kind === "error" || step.kind === "finished"
+				? readCreditStop(step.text)
+				: null;
 		const text = ended
 			? `The agent reported ${ended[1]}. See the run header for the final outcome.`
-			: (step.kind === "error" || step.kind === "finished") &&
-				  step.text.includes(CREDIT_STOP_MARKER)
+			: creditStop?.code === "monthly_credit_limit_reached"
 				? WORK_CREDIT_STOP_REASON
-				: workRunResultText(step.text);
+				: creditStop
+					? taskCreditStopGuidance(creditStop.code)
+					: workRunResultText(step.text);
 		return (
 			<li
 				className={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 ${step.kind === "error" ? "border-l-2 border-kumo-danger bg-kumo-danger-tint" : step.kind === "message" || step.kind === "question" ? "bg-kumo-tint/50" : ""}`}

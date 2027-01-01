@@ -1404,6 +1404,104 @@ it.each(["member", "admin"])(
 	},
 );
 
+it("shows a saved set-aside credit stop and starts the same task again", async () => {
+	const itemId = "44444444-4444-4444-8444-444444444444";
+	api.reads["userSettings.getContext"] = {
+		organization: { id: "org" },
+		authority: {
+			role: "admin",
+			permissions: ["billing:manage", "tedis:update"],
+		},
+	};
+	api.reads["workItems.getById"] = {
+		workItem: {
+			id: itemId,
+			title: "Review the draft",
+			disposition: "accepted",
+			workKind: "other",
+			priority: "normal",
+			createdAt: "2026-12-27T00:00:00Z",
+			version: 1,
+			requiredCapabilities: [],
+			requiredAuthorities: [],
+			executorType: "tedi",
+			executorId: "assigned",
+			metadata: {},
+		},
+		comments: [],
+	};
+	api.reads["workItems.getReadiness"] = { ready: true, reasons: [] };
+	api.reads["externalAgentIdentity.listPrincipals"] = [];
+	api.reads["workItems.getProposalVerdict"] = null;
+	api.reads["workItems.matchRules"] = { rules: [] };
+	const summary =
+		"Failed: delegation_failed\n\nCredits unavailable (credits_set_aside).";
+	api.reads["workItems.listAttempts"] = {
+		data: [
+			{
+				id: "run",
+				attemptNumber: 1,
+				executorType: "tedi",
+				executorId: "assigned",
+				runtimeState: "failed",
+				outcome: "failed",
+				summary,
+			},
+		],
+		nextCursor: null,
+	};
+	api.reads["workItems.listAttemptSteps"] = {
+		attemptId: "run",
+		live: false,
+		steps: [
+			{
+				seq: 0,
+				kind: "error",
+				at: Date.parse("2026-12-27T00:01:00Z"),
+				text: summary,
+			},
+		],
+		messages: [],
+	};
+	const runs = await mount(<WorkItemPage itemId={itemId} tab="runs" />);
+	try {
+		expect(runs.host.textContent).toContain(
+			"credits were set aside for other runs",
+		);
+		expect(runs.host.textContent).not.toMatch(
+			/delegation_failed|credits_set_aside/,
+		);
+	} finally {
+		await runs.unmount();
+	}
+	api.reads["kernelRuntime.retryDelegation"] = {
+		run: {
+			status: "queued",
+			childRunId: "next-child",
+			metadata: { childRunLatestEventKind: "run.started" },
+		},
+		childRunId: "next-child",
+		retryCount: 1,
+	};
+	const overview = await mount(<WorkItemPage itemId={itemId} tab="overview" />);
+	try {
+		const status = overview.host.querySelector('[aria-label="Task status"]')!;
+		expect(status.textContent).toContain(
+			"credits were set aside for other runs",
+		);
+		expect(status.textContent).not.toMatch(
+			/delegation_failed|credits_set_aside|Trial credits/,
+		);
+		await overview.submit("Start again");
+		expect(mutations("kernelRuntime.retryDelegation")).toEqual([
+			{ workItemId: itemId },
+		]);
+		expect(status.textContent).toContain("Task restarted");
+	} finally {
+		await overview.unmount();
+	}
+});
+
 it("keeps the latest run and next step when the Runs ledger pages back in time", async () => {
 	const itemId = "44444444-4444-4444-8444-444444444444";
 	const at = "2026-12-01T00:00:00Z";

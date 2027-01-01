@@ -342,7 +342,7 @@ export function billingPolicyDenialDetail(errorMessage: string): string {
 export function readCreditStop(message: string | null | undefined) {
 	if (!message) return null;
 	const marker =
-		/(?:\bInference blocked by billing policy: (monthly_credit_limit_reached|tedi_monthly_credit_cap_reached|member_monthly_credit_cap_reached)\b(?: — )?|\((monthly_credit_limit_reached|tedi_monthly_credit_cap_reached|member_monthly_credit_cap_reached)\))/.exec(
+		/(?:\bInference blocked by billing policy: (monthly_credit_limit_reached|credits_set_aside|tedi_monthly_credit_cap_reached|member_monthly_credit_cap_reached)\b(?: — )?|\((monthly_credit_limit_reached|credits_set_aside|tedi_monthly_credit_cap_reached|member_monthly_credit_cap_reached)\))/.exec(
 			message,
 		);
 	const code = RuntimeEntitlementDenialCodeSchema.safeParse(
@@ -359,6 +359,8 @@ export function readCreditStop(message: string | null | undefined) {
 /** Safe to show in shared task comments and chat without billing figures. */
 export function taskCreditStopGuidance(code: RuntimeEntitlementDenialCode) {
 	switch (code) {
+		case "credits_set_aside":
+			return "This task stopped because credits were set aside for other runs. Unused credits are released when those runs finish. Start again when enough credits are available.";
 		case "member_monthly_credit_cap_reached":
 			return "This task needs more credits than are left under the requesting member's monthly cap. Ask an organization owner or admin to raise the cap or grant extra credits in Billing > Limits.";
 		case "tedi_monthly_credit_cap_reached":

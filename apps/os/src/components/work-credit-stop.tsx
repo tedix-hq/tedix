@@ -38,20 +38,25 @@ export function WorkCreditStop({
 }) {
 	const { data: context } = useOsOperationalContext();
 	const canManage = canManageCredits(context?.authority);
+	const setAside = code === "credits_set_aside";
 	const cap = monthlyCreditCapPath(code);
 	const childId = typeof childRunId === "string" ? childRunId : "";
 	const evidence = useQuery({
 		...homeChildRunActivityQueryOptions(tediId ?? "", childId),
-		enabled: Boolean(canManage && tediId && childId),
+		enabled: Boolean(!setAside && canManage && tediId && childId),
 		retry: false,
 	}).data?.evidence;
 	const overview = useQuery({
 		...billingOverviewQueryOptions(),
-		enabled: canManage && !cap,
+		enabled: !setAside && canManage && !cap,
 	});
 	const allowance = useQuery({
 		...myCreditsQueryOptions(),
-		enabled: !cap && !canManage && context?.panelAccess?.myCredits === true,
+		enabled:
+			!setAside &&
+			!cap &&
+			!canManage &&
+			context?.panelAccess?.myCredits === true,
 	});
 	const status = canManage
 		? overview.data?.account?.status
@@ -73,26 +78,38 @@ export function WorkCreditStop({
 		(trial ? "Trial credits do not renew." : "");
 	const capQuote =
 		canManage && /^This needs at least [\d,]+ credits?\./.exec(detail)?.[0];
-	const links = cap
-		? [
-				canManage
-					? { label: "Open monthly credit caps", href: cap }
-					: { label: "See who can help", href: "/team?tab=members&role=owner" },
-			]
-		: outOfCreditsLinks({ canManage, trial, forTask: true });
+	const links = setAside
+		? []
+		: cap
+			? [
+					canManage
+						? { label: "Open monthly credit caps", href: cap }
+						: {
+								label: "See who can help",
+								href: "/team?tab=members&role=owner",
+							},
+				]
+			: outOfCreditsLinks({ canManage, trial, forTask: true });
 	return (
 		<span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 			<Text as="span">
-				{cap
-					? [capQuote, taskCreditStopGuidance(code)].filter(Boolean).join(" ")
-					: outOfCreditsText(detail, canManage, "task")}
+				{setAside
+					? taskCreditStopGuidance(code)
+					: cap
+						? [capQuote, taskCreditStopGuidance(code)].filter(Boolean).join(" ")
+						: outOfCreditsText(detail, canManage, "task")}
 			</Text>
 			{links.map(({ label, href }) => (
 				<Link key={href} href={href}>
 					{label}
 				</Link>
 			))}
-			{retryItemId && <WorkDispatchRetry retryItemId={retryItemId} />}
+			{retryItemId && (
+				<WorkDispatchRetry
+					retryItemId={retryItemId}
+					retryLabel={setAside ? "Start again" : "Try again"}
+				/>
+			)}
 		</span>
 	);
 }
