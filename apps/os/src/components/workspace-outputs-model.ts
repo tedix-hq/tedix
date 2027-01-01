@@ -123,49 +123,73 @@ export function workspaceOutputsTree(
 	return root;
 }
 
-/** Files a person can see and range-select: none inside a closed folder. */
-export function visibleWorkspaceOutputs(
-	tree: ReturnType<typeof workspaceOutputsTree>,
-	collapsed: ReadonlySet<string>,
-): WorkspaceOutputsPanelItem[] {
-	const walk = (folder: WorkspaceOutputsFolder): WorkspaceOutputsPanelItem[] =>
-		collapsed.has(folder.path)
-			? []
-			: [...folder.items, ...folder.folders.flatMap(walk)];
-	return [...tree.items, ...tree.folders.flatMap(walk)];
+export const WORKSPACE_FILES_PAGE_SIZE = 25;
+
+export function workspaceFilesPage(
+	items: readonly WorkspaceOutputsPanelItem[],
+	requestedPage: number,
+) {
+	const last = Math.max(
+		0,
+		Math.ceil(items.length / WORKSPACE_FILES_PAGE_SIZE) - 1,
+	);
+	const page = Math.min(requestedPage, last);
+	const start = page * WORKSPACE_FILES_PAGE_SIZE;
+	return {
+		page,
+		last,
+		start,
+		items: items.slice(start, start + WORKSPACE_FILES_PAGE_SIZE),
+	};
 }
 
-const collapsedFoldersKey = (workspaceId: string) =>
-	`tedix-os:workspace-folders-collapsed:${workspaceId}`;
+/** Files in the same order as the visible rows, for range and bulk selection. */
+export function visibleWorkspaceOutputs(
+	tree: ReturnType<typeof workspaceOutputsTree>,
+	open: ReadonlySet<string>,
+	pageItems: (
+		items: WorkspaceOutputsPanelItem[],
+		path: string,
+	) => WorkspaceOutputsPanelItem[],
+): WorkspaceOutputsPanelItem[] {
+	const walk = (folder: WorkspaceOutputsFolder): WorkspaceOutputsPanelItem[] =>
+		open.has(folder.path)
+			? [
+					...folder.folders.flatMap(walk),
+					...pageItems(folder.items, folder.path),
+				]
+			: [];
+	return [...tree.folders.flatMap(walk), ...pageItems(tree.items, "")];
+}
 
-export function restoreCollapsedFolders(
+const openFoldersKey = (workspaceId: string) =>
+	`tedix-os:workspace-folders-open:${workspaceId}`;
+
+export function restoreOpenFolders(
 	storage: Pick<Storage, "getItem"> | null,
 	workspaceId: string,
 ): Set<string> {
 	try {
 		const stored = JSON.parse(
-			storage?.getItem(collapsedFoldersKey(workspaceId)) ?? "[]",
+			storage?.getItem(openFoldersKey(workspaceId)) ?? "[]",
 		);
 		if (Array.isArray(stored))
 			return new Set(stored.filter((path) => typeof path === "string"));
 	} catch {
-		// Storage can be unavailable or hold an old value; start with all open.
+		// Storage can be unavailable. Start with folders closed.
 	}
 	return new Set();
 }
 
-export function persistCollapsedFolders(
+export function persistOpenFolders(
 	storage: Pick<Storage, "setItem"> | null,
 	workspaceId: string,
-	collapsed: ReadonlySet<string>,
+	open: ReadonlySet<string>,
 ) {
 	try {
-		storage?.setItem(
-			collapsedFoldersKey(workspaceId),
-			JSON.stringify([...collapsed]),
-		);
+		storage?.setItem(openFoldersKey(workspaceId), JSON.stringify([...open]));
 	} catch {
-		// Remembering closed folders is a convenience; the tree still works.
+		// Remembering open folders is a convenience.
 	}
 }
 

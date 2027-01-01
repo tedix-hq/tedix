@@ -89,6 +89,10 @@
 	scrollbar-width: thin;
 }
 
+.workspace-outputs-body:has(.workspace-outputs-search) {
+	scroll-padding-block-start: 48px;
+}
+
 .workspace-outputs-selection {
 	position: sticky;
 	z-index: 2;

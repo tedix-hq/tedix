@@ -1,6 +1,6 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
-import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
+import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { shareStatus } from "@/components/share-status";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -12,15 +12,19 @@ import { OS_COPY } from "@/shared/os-copy";
 import {
 	browserStorage,
 	isWorkspaceOutputsItemSelected,
-	persistCollapsedFolders,
-	restoreCollapsedFolders,
+	persistOpenFolders,
+	restoreOpenFolders,
 	visibleWorkspaceOutputs,
 	workspaceOutputsTree,
+	workspaceFilesPage,
+	WORKSPACE_FILES_PAGE_SIZE,
 	type WorkspaceOutputsFolder,
 	type WorkspaceOutputsPanelItem,
 } from "@/components/workspace-outputs-model";
 import {
 	Books,
+	CaretLeft,
+	CaretRight,
 	Kanban,
 	PushPin,
 	Robot,
@@ -213,37 +217,27 @@ export function WorkspaceOutputsList({
 	/** After "Select" in a file's menu, a plain press adds or removes files. */
 	const [selecting, setSelecting] = useState(false);
 	const anchor = useRef<string | null>(null);
-	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
-		workspaceId
-			? restoreCollapsedFolders(browserStorage(), workspaceId)
-			: new Set(),
+	const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(() =>
+		workspaceId ? restoreOpenFolders(browserStorage(), workspaceId) : new Set(),
 	);
-	const setFolderOpen = (path: string, open: boolean) =>
-		setCollapsed((current) => {
-			const next = new Set(current);
-			if (open) next.delete(path);
-			else next.add(path);
-			if (workspaceId)
-				persistCollapsedFolders(browserStorage(), workspaceId, next);
-			return next;
-		});
+	const setFolderOpen = (path: string, open: boolean) => {
+		const next = new Set(openFolders);
+		if (open) next.add(path);
+		else next.delete(path);
+		setOpenFolders(next);
+		if (workspaceId) persistOpenFolders(browserStorage(), workspaceId, next);
+	};
+	const [pages, setPages] = useState<ReadonlyMap<string, number>>(new Map());
+	const [searchPage, setSearchPage] = useState(0);
 	const [query, setQuery] = useState("");
-	useEffect(() => {
-		if (!requestedFolder) return;
-		setQuery("");
-		anchor.current = null;
-		setSelecting(false);
-		setSelection(new Set());
-		setCollapsed(
-			(current) =>
-				new Set(
-					[...current].filter(
-						(path) => !isInOutputFolder(requestedFolder, path),
-					),
-				),
-		);
-	}, [requestedFolder]);
-	const scrollToFolder = useCallback((row: HTMLLIElement | null) => {
+	const revealedFile = useRef<string | undefined>(undefined);
+	const scrollToRow = useCallback((row: HTMLLIElement | null) => {
+		if (row)
+			requestAnimationFrame(() => {
+				if (row.isConnected) row.scrollIntoView({ block: "nearest" });
+			});
+	}, []);
+	const scrollToLinkedFolder = useCallback((row: HTMLLIElement | null) => {
 		if (row)
 			requestAnimationFrame(() => {
 				if (row.isConnected) row.scrollIntoView({ block: "start" });
@@ -254,10 +248,11 @@ export function WorkspaceOutputsList({
 		? query.normalize("NFC").toLocaleLowerCase().split(/\s+/).filter(Boolean)
 		: [];
 	const search = words.join(" ");
+	const folderTree = useMemo(() => workspaceOutputsTree(items), [items]);
 	const tree = useMemo(() => {
 		// The rail is too narrow for folders; the icon list stays flat.
-		if (railed) return { items: [...items], folders: [] };
-		if (!search) return workspaceOutputsTree(items);
+		if (railed || !workspaceId) return { items: [...items], folders: [] };
+		if (!search) return folderTree;
 		// Found files stand together, whatever folder is closed.
 		return {
 			items: items.filter((item) => {
@@ -268,19 +263,83 @@ export function WorkspaceOutputsList({
 			}),
 			folders: [],
 		};
-	}, [items, railed, search]);
+	}, [items, railed, search, folderTree, workspaceId]);
+	const pageFor = useCallback(
+		(rows: WorkspaceOutputsPanelItem[], path: string) =>
+			workspaceFilesPage(rows, search ? searchPage : (pages.get(path) ?? 0)),
+		[search, searchPage, pages],
+	);
 	const orderedItems = useMemo(
-		() => visibleWorkspaceOutputs(tree, collapsed),
-		[tree, collapsed],
+		() =>
+			railed
+				? tree.items
+				: visibleWorkspaceOutputs(
+						tree,
+						openFolders,
+						(rows, path) => pageFor(rows, path).items,
+					),
+		[tree, openFolders, pageFor, railed],
 	);
 	const folders = useMemo(() => {
 		const walk = (folder: WorkspaceOutputsFolder): string[] => [
 			folder.path,
 			...folder.folders.flatMap(walk),
 		];
-		return workspaceOutputsTree(items).folders.flatMap(walk);
-	}, [items]);
-	const selectedItems = items.filter((item) => selection.has(item.key));
+		return folderTree.folders.flatMap(walk);
+	}, [folderTree]);
+	const activeItem = items.find((item) =>
+		isWorkspaceOutputsItemSelected(item, selectedDoc),
+	);
+	const activeKey = activeItem?.key;
+	const activePath = activeItem?.folderPath ?? "";
+	const activePage = activeItem
+		? Math.floor(
+				items
+					.filter((item) => (item.folderPath ?? "") === activePath)
+					.indexOf(activeItem) / WORKSPACE_FILES_PAGE_SIZE,
+			)
+		: 0;
+	const revealFolder = useCallback((path: string) => {
+		setOpenFolders((current) => {
+			const next = new Set(current);
+			let folder = "";
+			for (const part of path.split("/")) {
+				folder = folder ? `${folder}/${part}` : part;
+				next.add(folder);
+			}
+			return next;
+		});
+	}, []);
+	useEffect(() => {
+		if (!requestedFolder) return;
+		setQuery("");
+		setSearchPage(0);
+		anchor.current = null;
+		setSelecting(false);
+		setSelection(new Set());
+		revealFolder(requestedFolder);
+	}, [requestedFolder, revealFolder]);
+	useEffect(() => {
+		if (requestedFolder || revealedFile.current === activeKey) return;
+		revealedFile.current = activeKey;
+		if (!activeKey) return;
+		if (activePath) revealFolder(activePath);
+		setPages((current) => new Map(current).set(activePath, activePage));
+	}, [requestedFolder, activeKey, activePath, activePage, revealFolder]);
+	const selectedItems = orderedItems.filter((item) => selection.has(item.key));
+	const visibleKeys = useMemo(
+		() => new Set(orderedItems.map((item) => item.key)),
+		[orderedItems],
+	);
+	useEffect(() => {
+		if (railed) return;
+		setSelection((current) => {
+			const next = new Set([...current].filter((key) => visibleKeys.has(key)));
+			return next.size === current.size ? current : next;
+		});
+		if (anchor.current && !visibleKeys.has(anchor.current))
+			anchor.current = null;
+	}, [visibleKeys, railed]);
 	const [copySelection, setCopySelection] = useState<
 		{ outputIds: string[] } | { folderPath: string }
 	>();
@@ -297,6 +356,7 @@ export function WorkspaceOutputsList({
 		if (!hasSelection) setSelecting(false);
 	}, [hasSelection]);
 	const openRow = (item: WorkspaceOutputsPanelItem) => {
+		if (!railed) revealedFile.current = item.key;
 		setSelection(new Set());
 		anchor.current = item.key;
 		onSelect(item.doc);
@@ -475,6 +535,7 @@ export function WorkspaceOutputsList({
 		return (
 			<li
 				key={item.key}
+				ref={selected && !requestedFolder && !search ? scrollToRow : undefined}
 				style={{ "--workspace-outputs-depth": depth } as CSSProperties}
 				draggable={Boolean(workspaceId && !railed && item.outputId)}
 				{...dragProps(item, checked)}
@@ -526,6 +587,62 @@ export function WorkspaceOutputsList({
 				: [],
 		),
 	);
+	const renderFiles = (
+		rows: WorkspaceOutputsPanelItem[],
+		path: string,
+		depth: number,
+	) => {
+		if (railed) return rows.map((item) => renderItem(item, depth));
+		const page = pageFor(rows, path);
+		const label = path
+			? outputFolderName(path)
+			: search
+				? germanCopy("Search results", "Suchergebnisse")
+				: germanCopy("Files outside folders", "Dateien außerhalb von Ordnern");
+		const changePage = (next: number) => {
+			if (search) setSearchPage(next);
+			else setPages((current) => new Map(current).set(path, next));
+		};
+		return (
+			<>
+				{page.last > 0 && (
+					<li style={{ "--workspace-outputs-depth": depth } as CSSProperties}>
+						<div
+							role="group"
+							aria-label={label}
+							className="flex items-center gap-1"
+						>
+							<Button
+								aria-label={germanCopy("Previous files", "Vorherige Dateien")}
+								size="icon-sm"
+								className="coarse:min-h-11 coarse:min-w-11"
+								variant="ghost"
+								disabled={page.page === 0}
+								onClick={() => changePage(page.page - 1)}
+							>
+								<CaretLeft size={14} />
+							</Button>
+							<span className="type-tedix-caption" aria-live="polite">
+								{page.start + 1}–{page.start + page.items.length} /{" "}
+								{rows.length}
+							</span>
+							<Button
+								aria-label={germanCopy("Next files", "Nächste Dateien")}
+								size="icon-sm"
+								className="coarse:min-h-11 coarse:min-w-11"
+								variant="ghost"
+								disabled={page.page === page.last}
+								onClick={() => changePage(page.page + 1)}
+							>
+								<CaretRight size={14} />
+							</Button>
+						</div>
+					</li>
+				)}
+				{page.items.map((item) => renderItem(item, depth))}
+			</>
+		);
+	};
 	const renderFolder = (
 		folder: WorkspaceOutputsFolder,
 		depth: number,
@@ -533,7 +650,7 @@ export function WorkspaceOutputsList({
 		<li
 			key={`folder:${folder.path}`}
 			aria-label={`Folder ${folder.path}`}
-			ref={folder.path === requestedFolder ? scrollToFolder : undefined}
+			ref={folder.path === requestedFolder ? scrollToLinkedFolder : undefined}
 		>
 			<WorkspaceFolderRow
 				workspaceId={workspaceId!}
@@ -541,7 +658,7 @@ export function WorkspaceOutputsList({
 				count={folder.count}
 				depth={depth}
 				shared={sharedFolders.has(folder.path)}
-				open={!collapsed.has(folder.path)}
+				open={openFolders.has(folder.path)}
 				onOpenChange={(open) => setFolderOpen(folder.path, open)}
 				dropProps={dropOn(folder.path)}
 				dropActive={dropTarget === folder.path}
@@ -552,8 +669,12 @@ export function WorkspaceOutputsList({
 				}
 			>
 				<ul className="workspace-outputs-list" role="group">
-					{folder.items.map((item) => renderItem(item, depth + 1))}
-					{folder.folders.map((child) => renderFolder(child, depth + 1))}
+					{openFolders.has(folder.path) && (
+						<>
+							{folder.folders.map((child) => renderFolder(child, depth + 1))}
+							{renderFiles(folder.items, folder.path, depth + 1)}
+						</>
+					)}
 				</ul>
 			</WorkspaceFolderRow>
 		</li>
@@ -565,8 +686,8 @@ export function WorkspaceOutputsList({
 			data-drop-active={dropTarget === "" || undefined}
 			{...(hasMenus ? dropOn(null) : {})}
 		>
-			{tree.items.map((item) => renderItem(item, 0))}
 			{workspaceId && tree.folders.map((folder) => renderFolder(folder, 0))}
+			{renderFiles(tree.items, "", 0)}
 		</ul>
 	);
 	return (
@@ -579,6 +700,7 @@ export function WorkspaceOutputsList({
 					value={query}
 					onChange={(event) => {
 						setQuery(event.target.value);
+						setSearchPage(0);
 						// Nothing out of sight stays selected.
 						clearSelection();
 					}}
