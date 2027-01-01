@@ -13,7 +13,7 @@ export type WorkspaceSource = Pick<
 	| "metadata"
 	| "updatedAt"
 > &
-	Partial<Pick<OsWorkspaceResource, "personalOwnerUserId">>;
+	Partial<Pick<OsWorkspaceResource, "personalOwnerUserId" | "providerAccess">>;
 
 /** A skill-linked app row (`tedix`/`connection`), named after its app. */
 export function isAppConnectionSource(

@@ -11,6 +11,7 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 import { WorkspacePersonalAccess } from "./workspace-personal-access";
+import { WorkspaceStandingAccess } from "./workspace-standing-access";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	isAppConnectionSource,
@@ -176,6 +177,14 @@ export function WorkspaceSourceCards({
 											<WorkspacePersonalAccess
 												workspaceId={workspaceId}
 												resource={source}
+											/>
+										) : null}
+										{source.connectionScope === "tenant" &&
+										source.resourceType === "account" &&
+										source.providerAccess?.canWrite !== false ? (
+											<WorkspaceStandingAccess
+												workspaceId={workspaceId}
+												resourceId={source.id}
 											/>
 										) : null}
 										{health ? (
