@@ -3,6 +3,7 @@ import {
 	DecisionEffectSchema,
 	ProtectedEffectSchema,
 } from "./decision-effects";
+import { SavedOutputDecisionSourceSchema } from "./os-recommendation-review";
 import { CardReviewSourceSchema } from "./os-card-review";
 import routingPolicy from "../assets/deck-routing.v1.json";
 
@@ -17,6 +18,16 @@ export const DecisionKindSchema = z.enum([
 ]);
 
 /** Versions observed by the author, compared with canonical tenant state on each read. */
+const DecisionOutputSourceSchema = SavedOutputDecisionSourceSchema.extend({
+	slide: z
+		.number()
+		.int()
+		.positive()
+		.optional()
+		.describe(
+			"One-based slide in the cited revision, when the decision concerns a particular slide.",
+		),
+});
 const DecisionSourceSchema = z.discriminatedUnion("kind", [
 	z.strictObject({
 		kind: z.literal("work"),
@@ -32,20 +43,7 @@ const DecisionSourceSchema = z.discriminatedUnion("kind", [
 		lastMessageAt: z.string(),
 		messageCount: z.number().int().nonnegative(),
 	}),
-	z.strictObject({
-		kind: z.literal("output"),
-		id: z.uuid(),
-		revisionId: z.uuid(),
-		title: z.string().trim().min(1).max(200).optional(),
-		slide: z
-			.number()
-			.int()
-			.positive()
-			.optional()
-			.describe(
-				"One-based slide in the cited revision, when the decision concerns a particular slide.",
-			),
-	}),
+	DecisionOutputSourceSchema,
 ]);
 export type DecisionSource = z.infer<typeof DecisionSourceSchema>;
 export const DecisionSourcesSchema = z

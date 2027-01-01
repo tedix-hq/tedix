@@ -10,6 +10,10 @@
  */
 
 import { readFileSync } from "node:fs";
+import {
+	RecommendationAnswerSchema,
+	RecommendationReviewSchema,
+} from "@tedix/api-contract/schemas/os-recommendation-review";
 import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { sheetContent } from "./local-output-content";
@@ -589,10 +593,12 @@ export function applyDemoPack(
 		};
 	});
 	type Request = (typeof requests)[number];
-	const coverageRows = new Map<string, Request>();
+	const createdRequests = new Map<string, Request>();
 	const find = (id: string): Request => {
-		const row = requests.find((item) => item.request.id === id);
-		if (!row) throw new Error("Sample card not found");
+		const row =
+			createdRequests.get(id) ??
+			requests.find((item) => item.request.id === id);
+		if (!row) throw new RpcError("NOT_FOUND", "Sample request not found");
 		return row;
 	};
 	const responses = new Map<string, Row>();
@@ -639,18 +645,18 @@ export function applyDemoPack(
 		workItem: null,
 		responseCount: row.responseCount,
 	});
-	const isCoverage = (row: Request) => coverageRows.has(String(row.request.id));
+	const isCreatedRequest = (row: Request) =>
+		createdRequests.has(String(row.request.id));
 	const viewerId = (samplePerson?: string) => samplePerson ?? "dev-operator";
 	const canRead = (row: Request, samplePerson?: string) =>
-		isCoverage(row)
+		isCreatedRequest(row)
 			? [row.request.creatorId, row.request.requestedFromId].includes(
 					viewerId(samplePerson),
 				)
 			: !samplePerson;
 	const openRequest = (id: string, samplePerson?: string) => {
-		const row =
-			coverageRows.get(id) ?? requests.find((item) => item.request.id === id);
-		if (!row || !canRead(row, samplePerson))
+		const row = find(id);
+		if (!canRead(row, samplePerson))
 			throw new RpcError("NOT_FOUND", "Sample request not found");
 		return row;
 	};
@@ -670,15 +676,32 @@ export function applyDemoPack(
 		const packet = CoverageHandoffSchema.safeParse(
 			value?.metadata?.coverageHandoff,
 		).data;
+		const review = RecommendationReviewSchema.safeParse(value?.metadata).data;
+		const reviewSources = review?.decisionSources.map((source) => {
+			const output = list(state, "outputs").find(
+				(file) =>
+					file.id === source.id &&
+					file.workspaceId === review.recommendationWorkspaceId &&
+					file.currentRevisionId === source.revisionId,
+			);
+			if (!output)
+				throw new RpcError("BAD_REQUEST", "Choose current saved versions");
+			return { ...source, title: String(output.title), fileKind: output.kind };
+		});
+		const coverage = packet && value.kind === "coordination";
+		const recommendation =
+			review &&
+			value.kind === "question" &&
+			reviewSources?.[0]?.fileKind === "document" &&
+			reviewSources[1]?.fileKind === "sheet";
 		if (
-			!packet ||
-			value.kind !== "coordination" ||
+			(!coverage && !recommendation) ||
 			value.requestedFrom?.type !== "user" ||
 			!ctx.projects.some(({ id }) => id === value.projectId)
 		)
 			throw new RpcError(
 				"BAD_REQUEST",
-				"Choose a sample project and valid coverage links",
+				"Choose a sample project and valid source versions",
 			);
 		const creator = members.find(
 			({ userId }) => userId === viewerId(samplePerson),
@@ -696,8 +719,9 @@ export function applyDemoPack(
 				"FORBIDDEN",
 				"Choose a different active sample teammate",
 			);
-		const old = coverageRows.get(packet.id);
-		if (old) {
+		const id = packet?.id ?? crypto.randomUUID();
+		const old = createdRequests.get(id);
+		if (packet && old) {
 			const oldPacket = CoverageHandoffSchema.parse(
 				metadataOf(old).coverageHandoff,
 			);
@@ -718,12 +742,12 @@ export function applyDemoPack(
 		const row: Request = {
 			...requests[0]!,
 			request: {
-				id: packet.id,
+				id,
 				orgId,
 				workItemId: null,
 				caseId: null,
 				projectId: value.projectId,
-				kind: "coordination",
+				kind: value.kind,
 				subject: value.subject,
 				prompt: value.prompt,
 				requestedFromType: "user",
@@ -737,14 +761,21 @@ export function applyDemoPack(
 				expiresAt: null,
 				resolvedAt: null,
 				version: 1,
-				metadata: { coverageHandoff: packet },
+				metadata: packet
+					? { coverageHandoff: packet }
+					: {
+							...review,
+							decisionSources: reviewSources?.map(
+								({ fileKind: _kind, ...source }) => source,
+							),
+						},
 			},
 			effectiveState: "open",
 			canRespond: true,
 			responseCount: 0,
 			askedBy: String(creator.name),
 		};
-		coverageRows.set(packet.id, row);
+		createdRequests.set(id, row);
 		return row.request;
 	};
 
@@ -777,10 +808,10 @@ export function applyDemoPack(
 		_guest,
 		samplePerson,
 	) => ({
-		data: [...coverageRows.values(), ...requests]
+		data: [...createdRequests.values(), ...requests]
 			.filter(
 				(row) =>
-					(isCoverage(row)
+					(isCreatedRequest(row)
 						? row.request.requestedFromId === viewerId(samplePerson)
 						: !samplePerson) &&
 					visibleInInbox(row) &&
@@ -794,16 +825,18 @@ export function applyDemoPack(
 		observedAt: stamp(),
 	});
 	h["workInteractions/listOutbox"] = (
-		input: { states?: string[] },
+		input: { states?: string[]; projectId?: string; kinds?: string[] },
 		_origin,
 		_guest,
 		samplePerson,
 	) => ({
 		...empty(),
-		data: [...coverageRows.values()]
+		data: [...createdRequests.values()]
 			.filter(
 				(row) =>
 					row.request.creatorId === viewerId(samplePerson) &&
+					(!input?.projectId || input.projectId === row.request.projectId) &&
+					(!input?.kinds || input.kinds.includes(String(row.request.kind))) &&
 					(!input?.states || input.states.includes(row.effectiveState)),
 			)
 			.map((row) => ({ ...view(row), canRespond: false })),
@@ -821,7 +854,7 @@ export function applyDemoPack(
 			effectiveState: row.effectiveState,
 			canRespond:
 				row.canRespond &&
-				(!isCoverage(row) ||
+				(!isCreatedRequest(row) ||
 					row.request.requestedFromId === viewerId(samplePerson)),
 			canCancel: false,
 			latestDraft: null,
@@ -847,15 +880,20 @@ export function applyDemoPack(
 	) => {
 		const row = openRequest(input.requestId, samplePerson);
 		if (
-			isCoverage(row) &&
+			isCreatedRequest(row) &&
 			(!row.canRespond ||
 				row.request.requestedFromId !== viewerId(samplePerson) ||
-				input.responseKind !== "coordination_update" ||
-				!input.resolvesRequest)
+				!input.resolvesRequest ||
+				(metadataOf(row).coverageHandoff !== undefined
+					? input.responseKind !== "coordination_update"
+					: input.responseKind !== "answer" ||
+						!input.body.trim() ||
+						!RecommendationAnswerSchema.safeParse(input.metadata?.cardAction)
+							.success))
 		)
 			throw new RpcError(
 				"FORBIDDEN",
-				"Only the sample recipient can acknowledge this handoff",
+				"Only the sample recipient can respond with a valid answer",
 			);
 		if (
 			input.expectedRequestVersion !== undefined &&
@@ -896,14 +934,26 @@ export function applyDemoPack(
 		score: row.rank,
 		interaction: view(row),
 	});
-	h["attention/listDeckCards"] = () => {
-		const cards = requests
-			.filter((row) => row.canRespond && visibleInInbox(row))
+	h["attention/listDeckCards"] = (_input, _origin, _guest, samplePerson) => {
+		const cards = [...createdRequests.values(), ...requests]
+			.filter(
+				(row) =>
+					row.canRespond &&
+					visibleInInbox(row) &&
+					(isCreatedRequest(row)
+						? row.request.kind === "question" &&
+							row.request.requestedFromId === viewerId(samplePerson)
+						: !samplePerson),
+			)
 			.map(deckCard);
 		return { cards, count: cards.length, complete: true, observedAt: stamp() };
 	};
-	h["attention/getDeckCard"] = ({ cardId }: { cardId: string }) =>
-		deckCard(find(cardId));
+	h["attention/getDeckCard"] = (
+		{ cardId }: { cardId: string },
+		_origin,
+		_guest,
+		samplePerson,
+	) => deckCard(openRequest(cardId, samplePerson));
 
 	// Card text edits keep a revision trail, as the product does.
 	const revisions = new Map<string, Row[]>();

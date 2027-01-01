@@ -54,6 +54,7 @@ function stewardMayDecide(
 	const decision = DecisionEnvelopeSchema.safeParse(m.decisionDeck).data;
 	return !(
 		m.approvalOperation !== undefined ||
+		m.recommendationWorkspaceId !== undefined ||
 		Boolean(m.localImport) ||
 		decision?.protectedEffects.includes("consent") ||
 		credentialCard(`${request.subject} ${request.prompt}`, m)

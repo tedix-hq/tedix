@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { RecommendationAnswerSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
 import type { WorkInteractionResponseSchema } from "@tedix/api-contract/schemas/work-interactions";
 import type * as z from "zod";
 import {
@@ -64,10 +65,20 @@ export function DecisionCardOutcome({
 					: taskHandoffLabels
 				)[response.body === "Yes." ? "start" : "never"]
 			: undefined;
+	const recommendationAnswer =
+		request.metadata?.recommendationWorkspaceId !== undefined
+			? RecommendationAnswerSchema.safeParse(response.metadata.cardAction).data
+			: undefined;
 	return (
 		<div role="status" data-decision-outcome className="grid min-w-0 gap-1">
 			<p>
-				<strong>{outcome.label}</strong>
+				<strong>
+					{recommendationAnswer
+						? recommendationAnswer === "yes"
+							? "Yes"
+							: "No"
+						: outcome.label}
+				</strong>
 			</p>
 			{option && option.label !== response.body && <p>{option.label}</p>}
 			<p className="whitespace-pre-wrap break-words">

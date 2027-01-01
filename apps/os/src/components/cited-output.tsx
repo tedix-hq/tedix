@@ -52,7 +52,11 @@ export function CitedOutput(props: Citation) {
 					<Revision {...props} />
 				</Surface>
 			)}
-			<Button variant="ghost" onClick={() => setOpen(true)}>
+			<Button
+				variant="ghost"
+				className="max-w-full whitespace-normal break-words text-left"
+				onClick={() => setOpen(true)}
+			>
 				<FileText aria-hidden="true" />
 				{label}
 			</Button>

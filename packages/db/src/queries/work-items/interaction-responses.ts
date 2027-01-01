@@ -11,6 +11,7 @@ import {
 	workInteractions,
 } from "../../schema-pg/tables/work-interactions";
 /** Record answers to Work interaction requests. */
+import { RecommendationAnswerSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { answersAsTarget } from "./approval-actors";
 import { outboundInteractionOverlays } from "./outbound-overlays";
@@ -115,6 +116,22 @@ export async function respondToWorkInteraction(
 			"Interaction is no longer respondable",
 		);
 	noteWorkItemChange(p.orgId, request.workItemId);
+	if (request.metadata.recommendationWorkspaceId !== undefined) {
+		if (p.responder.type !== "user" || p.responder.id !== request.targetId)
+			throw new WorkControlError(
+				"INVALID_PRINCIPAL",
+				"Only the named reviewer can answer.",
+			);
+		if (
+			!p.resolvesRequest ||
+			!p.body.trim() ||
+			!RecommendationAnswerSchema.safeParse(p.metadata?.cardAction).success
+		)
+			throw new WorkControlError(
+				"INVALID_TRANSITION",
+				"Choose Yes or No and add a reason.",
+			);
+	}
 	if (!(await answersAsTarget(db, p.orgId, request, p.responder)))
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",

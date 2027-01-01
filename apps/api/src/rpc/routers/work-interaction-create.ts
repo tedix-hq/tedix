@@ -1,5 +1,6 @@
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
 import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
+import { RecommendationReviewSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/approval-actors";
 import { preferredApprovalDelegate } from "@tedix/db/queries/work-items/approval-delegates";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
@@ -43,6 +44,40 @@ export const createProcedure = writeOs.create.handler(
 		const orgId = requireOrgId(context);
 		const actor = await verifiedActiveWorkActor(context, orgId);
 		const creationMetadata = validateCreationMetadata(input);
+		const review = RecommendationReviewSchema.safeParse(creationMetadata).data;
+		if (review) {
+			const { requireOutput } = await import("./workspace-guards");
+			const [recommendation, comparison] = await Promise.all(
+				review.decisionSources.map(({ id }) =>
+					requireOutput(
+						context,
+						id,
+						"outputs.read",
+						review.recommendationWorkspaceId,
+					),
+				),
+			);
+			if (actor.type === "user" && actor.id === input.requestedFrom.id)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose a different person to review the recommendation.",
+				);
+			if (recommendation?.kind !== "document" || comparison?.kind !== "sheet")
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose a saved recommendation document and comparison sheet.",
+				);
+			creationMetadata.decisionSources = [
+				{
+					...review.decisionSources[0],
+					title: recommendation.title.trim().slice(0, 200) || "Recommendation",
+				},
+				{
+					...review.decisionSources[1],
+					title: comparison.title.trim().slice(0, 200) || "Comparison",
+				},
+			];
+		}
 		const capturedWithoutTriage =
 			input.metadata?.schema === "tedix.decision-capture.v1" &&
 			(input.metadata.triage as { status?: string } | undefined)?.status !==
@@ -75,7 +110,8 @@ export const createProcedure = writeOs.create.handler(
 				: null;
 		const ownerRequired =
 			input.requestedFrom.type === "user" &&
-			(requiresOwnerApproval(work) ||
+			(Boolean(review) ||
+				requiresOwnerApproval(work) ||
 				reservedDataOrApproval(decisionText) ||
 				humanOnlyAskReasons(decisionText).length > 0);
 		if (ownerRequired) creationMetadata.protected = true;
@@ -306,7 +342,9 @@ export const createProcedure = writeOs.create.handler(
 				if (!sources.current && !sources.reviewable)
 					throw createError(
 						ErrorCodes.UNPROCESSABLE_CONTENT,
-						refusedQuestionMessage(sources.cause),
+						review && sources.cause === "changed_sources"
+							? "A saved file changed. Re-select both versions and send the request again."
+							: refusedQuestionMessage(sources.cause),
 					);
 			}
 			const created = await createWorkInteraction(context.db, {

@@ -1,4 +1,5 @@
 import { AgentDecisions } from "./agent-decisions";
+import { RecommendationReviews } from "./recommendation-reviews";
 import { ArrowLeft, ArrowRight } from "@phosphor-icons/react";
 import { recordDeckChoice } from "./deck-learning-events";
 import type { DeckBandFilter } from "@/components/deck-priority-bands";
@@ -307,6 +308,14 @@ function DecisionDeckContent({
 					contextQuestion === selectedViewKey && (
 						<CardContextFeedback key={selected.id} cardId={selected.id} />
 					)}
+				{workspaceId && profile.data?.id && (
+					<RecommendationReviews
+						key={workspaceId}
+						workspaceId={workspaceId}
+						projectId={config.projectId}
+						viewerId={profile.data.id}
+					/>
+				)}
 				<DecisionDeckFilters
 					deck={deck}
 					config={config}

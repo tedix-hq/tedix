@@ -315,6 +315,7 @@
 		"./contracts/os-gadget-state": "./src/contracts/os-gadget-state.ts",
 		"./schemas/os-gadget-state": "./src/schemas/os-gadget-state.ts",
 		"./schemas/os-decision-deck": "./src/schemas/os-decision-deck.ts",
+		"./schemas/os-recommendation-review": "./src/schemas/os-recommendation-review.ts",
 		"./schemas/os-row-review": "./src/schemas/os-row-review.ts",
 		"./schemas/decision-card-presentation": "./src/schemas/decision-card-presentation.ts",
 		"./schemas/os-card-review": "./src/schemas/os-card-review.ts",

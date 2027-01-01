@@ -44,12 +44,15 @@ import {
 } from "@/components/decision-card-question";
 import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-proposals";
 import { Button } from "@/components/kumo/button";
+import { WorkReadFailure } from "./work-surface-primitives";
 import type { DecisionCardFeedback } from "@/components/decision-card-types";
 import { WorkDecisionCard } from "@/components/work-decision-card";
 import { latestDraftOf } from "@/components/work-interaction-draft";
 import { setUnsavedAnswer } from "@/lib/unsaved-answers";
 import { rowReviewSpec } from "@tedix/api-contract/utils/row-review";
 import { WorkRowReviewCard } from "@/components/work-row-review-card";
+import { RecommendationReviewAnswer } from "./recommendation-review-answer";
+import { RecommendationReviewSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
 import { CoverageHandoffSchema } from "@tedix/api-contract/schemas/coverage-handoff";
 import { Badge } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
@@ -122,6 +125,61 @@ export function WorkInteractionDecisionContent({
 			response={resolvingResponseOf(detail)}
 		/>
 	);
+	const recommendation = RecommendationReviewSchema.safeParse(
+		request.metadata,
+	).data;
+	if (recommendation)
+		return (
+			<CardFaceContext.Provider value={null}>
+				{readNotice}
+				<WorkDecisionCard
+					kind="decision"
+					title={request.subject}
+					pageTitle={pageTitle}
+					askedBy={askedBy ?? preview?.askedBy ?? OS_COPY.feed.actors.user}
+					actor={interactionActorReference(request, preview?.creatorHarness)}
+					at={request.requestedAt}
+					faceContent={
+						<div className="grid min-w-0 gap-3">
+							<p className="whitespace-pre-wrap break-words">
+								{request.prompt}
+							</p>
+							<DecisionOutputSources sources={recommendation.decisionSources} />
+							{outcome}
+							{!closed && canRespond && (
+								<RecommendationReviewAnswer
+									key={request.id}
+									pending={responsePending}
+									error={responseError}
+									onDecision={onDecision}
+								/>
+							)}
+							{!closed && !canRespond && <p>Waiting for the named reviewer.</p>}
+							{!closed && canCancel && (
+								<Button
+									variant="ghost"
+									className="w-fit"
+									disabled={cancelPending}
+									onClick={onCancel}
+								>
+									Cancel request
+								</Button>
+							)}
+							{cancelError && (
+								<WorkReadFailure
+									title="Request could not be cancelled"
+									error={cancelError}
+								/>
+							)}
+						</div>
+					}
+					disabled
+					onDecision={onDecision}
+					onNext={onNext}
+					onPrevious={onPrevious}
+				/>
+			</CardFaceContext.Provider>
+		);
 	const coverage =
 		request.kind === "coordination"
 			? CoverageHandoffSchema.safeParse(request.metadata.coverageHandoff).data

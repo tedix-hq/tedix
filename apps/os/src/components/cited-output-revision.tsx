@@ -4,11 +4,13 @@ import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
 import { slideDeckLogo } from "@tedix/api-contract/utils/presentation-style";
 import { Button } from "./kumo/button";
+import { Link } from "./kumo/link";
 import { OutputContentView } from "./output-content";
 import { ReadOnlySlide } from "./output-slide-element";
 import { useOutputContentWithImages } from "@/lib/use-output-assets";
 import { osQuery } from "@/lib/os-query-options";
 import { isAuthorizationError, isNotFoundError } from "@/lib/orpc-error";
+import { sheetSourceHref } from "@/lib/sheet-source-link";
 
 function PreviewBody({
 	outputId,
@@ -90,11 +92,16 @@ export function CitedOutputRevision({
 	if (query.isError || !revision?.content)
 		return <p role="status">This version is unavailable.</p>;
 	return (
-		<PreviewBody
-			key={revision.id}
-			outputId={outputId}
-			content={revision.content}
-			slide={slide}
-		/>
+		<div className="grid min-w-0 gap-2">
+			<Link href={sheetSourceHref({ outputId, revision: revision.revision })}>
+				Open file version {revision.revision}
+			</Link>
+			<PreviewBody
+				key={revision.id}
+				outputId={outputId}
+				content={revision.content}
+				slide={slide}
+			/>
+		</div>
 	);
 }

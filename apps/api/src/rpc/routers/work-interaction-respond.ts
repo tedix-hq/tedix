@@ -208,6 +208,16 @@ export async function saveInteractionResponse(
 				actor,
 				responder,
 			});
+		const workspaceId = initialRequest?.metadata.recommendationWorkspaceId;
+		if (typeof workspaceId === "string") {
+			if (actor.type !== "user" || actor.id !== initialRequest?.targetId)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only the named reviewer can answer.",
+				);
+			const { requireWorkspace } = await import("./workspace-guards");
+			await requireWorkspace(context, workspaceId);
+		}
 		let metadata: typeof input.metadata = {
 			...(approvingUserId
 				? { ...input.metadata, actor: { type: actor.type, id: actor.id } }

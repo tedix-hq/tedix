@@ -3,6 +3,8 @@ import { readWorkspaceDiagnostics } from "./workspace-diagnostics";
 import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import { createRouterClient } from "@orpc/server";
 import { withCoreStore } from "@tedix/db/core-store/scope";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
+import { saveNewOutput } from "../../services/workspace-output-revisions";
 import { guestChatResourceId } from "@tedix/api-contract/schemas/os-guest-chat";
 import { createOsShareLink } from "@tedix/db/queries/os-shares";
 import { createKnowledgeEntry } from "@tedix/db/queries/cognitive/knowledge-entries";
@@ -584,6 +586,112 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await openIds(target)).toEqual([]);
 		const created = await ask(owner, deletionCard);
 		expect(await openIds(target)).toEqual([created.id]);
+	});
+
+	it("records only the named reviewer's reasoned decision on the two current saved versions", async () => {
+		const { core, context, owner } = await fixture();
+		workspaceOutputFixture(core.db);
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
+			ENVIRONMENT: "test",
+		} as CloudflareEnv;
+		const workspaceId = crypto.randomUUID();
+		const author = {
+			organizationId: ORG_ID,
+			createdByKind: "user",
+			createdById: "owner-sub",
+		} as const;
+		await createOsWorkspace(core.db, {
+			...author,
+			id: workspaceId,
+			name: "Supplier review",
+		});
+		const decisionSources = [];
+		for (const content of [
+			{
+				kind: "document",
+				blocks: [
+					{ type: "paragraph", text: "Alder can deliver in five days." },
+				],
+			},
+			{ kind: "sheet", columns: ["Supplier"], rows: [["Alder"]] },
+		] as const) {
+			const id = crypto.randomUUID();
+			const revisionId = crypto.randomUUID();
+			await withCoreStore(env, () =>
+				saveNewOutput(
+					core.db,
+					{
+						...author,
+						id,
+						workspaceId,
+						kind: content.kind,
+						title: `Supplier ${content.kind}`,
+						currentRevisionId: revisionId,
+					},
+					{
+						...author,
+						id: revisionId,
+						outputId: id,
+						revision: 1,
+						content: JSON.stringify(content),
+					},
+				),
+			);
+			decisionSources.push({ kind: "output", id, revisionId });
+		}
+		const as = (name: "owner" | "target") =>
+			createRouterClient(workInteractionsContractRouter, {
+				context: {
+					...context,
+					env,
+					authType: "user",
+					headers: new Headers(),
+					userId: `${name}-id`,
+					userRole: name === "owner" ? "owner" : "admin",
+					user: { sub: `${name}-sub`, roles: [], permissions: [] },
+				} as unknown as BaseContext,
+			});
+		const request = await withCoreStore(env, () =>
+			ask(as("owner"), {
+				subject: "Should we buy from Alder Supply?",
+				metadata: { recommendationWorkspaceId: workspaceId, decisionSources },
+			}),
+		);
+		expect(request.metadata.decisionSources).toEqual([
+			{ ...decisionSources[0], title: "Supplier document" },
+			{ ...decisionSources[1], title: "Supplier sheet" },
+		]);
+		const reply = {
+			...answer(request, "The delivery fits the schedule."),
+			metadata: { cardAction: "yes" },
+		};
+		await expect(
+			withCoreStore(env, () => as("owner").respond(reply)),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			withCoreStore(env, () =>
+				as("target").respond({ ...reply, metadata: {} }),
+			),
+		).rejects.toThrow("Choose Yes or No and add a reason");
+		const { response } = await withCoreStore(env, () =>
+			as("target").respond(reply),
+		);
+		expect(response).toMatchObject({
+			respondedById: "target-id",
+			body: reply.body,
+			metadata: { cardAction: "yes" },
+			resolvesRequest: true,
+		});
+		expect(Number.isFinite(Date.parse(response.respondedAt))).toBe(true);
+		await expect(owner.get({ requestId: request.id })).resolves.toMatchObject({
+			effectiveState: "resolved",
+			request: {
+				metadata: { decisionSources: request.metadata.decisionSources },
+			},
+			responses: { data: [expect.objectContaining({ id: response.id })] },
+		});
 	});
 
 	it("shows the Work held by an open question and its active dependency edges", async () => {

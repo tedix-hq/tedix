@@ -43,10 +43,15 @@ export function questionWithdrawal(
 		case "changed_sources":
 			return {
 				at: withdrawal.at,
-				line: germanCopy(
-					"The task changed after this was asked, so it can no longer be answered. Ask again if you still need an answer.",
-					"Die Aufgabe wurde nach dieser Frage geändert. Sie kann nicht mehr beantwortet werden. Frage erneut, wenn du noch eine Antwort brauchst.",
-				),
+				line:
+					typeof metadata === "object" &&
+					metadata !== null &&
+					"recommendationWorkspaceId" in metadata
+						? "A saved file changed before anyone answered. Ask for a decision on the new versions."
+						: germanCopy(
+								"The task changed after this was asked, so it can no longer be answered. Ask again if you still need an answer.",
+								"Die Aufgabe wurde nach dieser Frage geändert. Sie kann nicht mehr beantwortet werden. Frage erneut, wenn du noch eine Antwort brauchst.",
+							),
 			};
 		case "work_closed":
 			return {

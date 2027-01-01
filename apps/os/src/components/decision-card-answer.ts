@@ -33,6 +33,18 @@ export function decisionAnswerInput({
 	feedback: DecisionCardFeedback;
 	shownAt: number;
 }) {
+	if (request.metadata.recommendationWorkspaceId !== undefined)
+		return {
+			requestId,
+			expectedRequestVersion: request.version,
+			responseKind: "answer" as const,
+			body: feedback.body.trim(),
+			resolvesRequest: true,
+			metadata: {
+				cardAction: feedback.action,
+				decisionChoice: feedback.action === "yes" ? "approve" : "reject",
+			},
+		};
 	if (request.kind === "coordination" && feedback.action === "received")
 		return {
 			requestId,

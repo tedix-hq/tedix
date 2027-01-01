@@ -7,6 +7,7 @@ import { WORK_INTERACTION_PROMPT_MAX } from "../utils/work-interaction-text";
 import { CARD_SECRET_MESSAGE, containsCardSecret } from "../utils/card-secrets";
 import { BoundedJsonObjectSchema } from "./bounded-json";
 import { CoverageHandoffSchema } from "./coverage-handoff";
+import { RecommendationReviewSchema } from "./os-recommendation-review";
 import { DECISION_CAPTURE_SCHEMA } from "./work-interaction-decisions";
 import { CredentialWorkActorTypeSchema } from "./work-item-fields";
 
@@ -328,11 +329,24 @@ export const CreateWorkInteractionInputSchema = z
 			),
 		metadata: metadataSchema
 			.describe(
-				`${metadataSchema.description} For a holiday handoff, set kind to coordination, scope it to a project, address one user, and supply only metadata.coverageHandoff: {id: UUID (reuse on retry), from: YYYY-MM-DD, through: YYYY-MM-DD, items: [{kind: task|schedule|draft|chat, title, path: relative OS path, status: ready|needs_access|needs_decision|needs_access_and_decision}]}. This shares references only.`,
+				`${metadataSchema.description} For a recommendation review, send a question to one named user with only metadata.recommendationWorkspaceId and two decisionSources of kind output, in recommendation document then comparison sheet order. Pin their current saved revisions from that workspace. In Decisions, the named user records Yes or No with a reason. For a holiday handoff, set kind to coordination, scope it to a project, address one user, and supply only metadata.coverageHandoff: {id: UUID (reuse on retry), from: YYYY-MM-DD, through: YYYY-MM-DD, items: [{kind: task|schedule|draft|chat, title, path: relative OS path, status: ready|needs_access|needs_decision|needs_access_and_decision}]}. This shares references only.`,
 			)
 			.default({}),
 	})
 	.superRefine((value, context) => {
+		if (
+			value.metadata.recommendationWorkspaceId !== undefined &&
+			(!RecommendationReviewSchema.safeParse(value.metadata).success ||
+				value.kind !== "question" ||
+				value.requestedFrom.type !== "user" ||
+				Object.keys(value.metadata).length !== 2)
+		)
+			context.addIssue({
+				code: "custom",
+				message:
+					"A recommendation review needs one person and two distinct saved files from the same workspace.",
+				path: ["metadata", "recommendationWorkspaceId"],
+			});
 		if (value.metadata.coverageHandoff !== undefined) {
 			const packet = CoverageHandoffSchema.safeParse(
 				value.metadata.coverageHandoff,
