@@ -280,7 +280,11 @@ export async function completeWorkItem(
 		orgId: params.orgId,
 		workItemId: params.workItemId,
 		disposition: "completed",
-		expectedVersion: item.version + 1,
+		expectedVersion: (params.expectedWorkItemVersion ?? item.version) + 1,
+		after: eq(storeWorkItems.completedAt, completedAt),
+		// Two requests can see the same starting version and use the same
+		// timestamp. Only the CAS winner gets to record the completion.
+		eventId: `${params.orgId}:${params.workItemId}:completed:v${(params.expectedWorkItemVersion ?? item.version) + 1}`,
 		eventType: "work.completed",
 		actor: params.actor,
 		occurredAt: completedAt,
@@ -291,7 +295,7 @@ export async function completeWorkItem(
 				? { verification: { method: "approval", evidenceRefs: [] } }
 				: settlementVerification(undefined)),
 		},
-	});
+	}).onConflictDoNothing({ target: storeWorkEvents.id });
 	const comment = params.closingComment;
 	const [completedRows] = await db.batch([
 		completeMutation,

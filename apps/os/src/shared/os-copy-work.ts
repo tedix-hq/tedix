@@ -163,6 +163,12 @@ export const WORK_COPY = {
 		get completing() {
 			return germanCopy("Marking complete…", "Wird abgeschlossen …");
 		},
+		get completeQueued() {
+			return germanCopy(
+				"Completion saved on this device. Waiting to finish online. You can close this tab and reopen the task later.",
+				"Der Abschluss wurde auf diesem Gerät gespeichert und wartet auf eine Verbindung. Du kannst diesen Tab schließen und die Aufgabe später erneut öffnen.",
+			);
+		},
 		get completeWaiting() {
 			return germanCopy(
 				"No connection. This task is still open. Keep Tedix open to finish it when you're back online.",

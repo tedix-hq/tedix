@@ -19,7 +19,7 @@ import {
 	workItemDetailQueryOptions,
 } from "@/lib/query-options/work-detail";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { workItemPrimaryAction } from "./work-item-primary-action";
+import { useWorkItemPrimaryAction } from "./work-item-primary-action";
 import { workOwnerName } from "@/lib/work-display";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { OS_COPY } from "@/shared/os-copy";
@@ -210,15 +210,13 @@ export function DocumentRowTask({
 	});
 	const role = useOsOperationalContext().data?.authority?.role;
 	const task = detail.isSuccess ? detail.data.workItem : undefined;
-	const primaryAction =
-		detail.isSuccess && attempts.isSuccess
-			? workItemPrimaryAction(
-					detail.data,
-					attempts.data.data[0],
-					true,
-					role === "owner" || role === "admin",
-				).primaryAction
-			: null;
+	const { primaryAction } = useWorkItemPrimaryAction(
+		detail.data,
+		attempts.data?.data[0],
+		attempts.isSuccess,
+		role === "owner" || role === "admin",
+		open,
+	);
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && onClose()}>
 			<DialogContent>
@@ -242,7 +240,7 @@ export function DocumentRowTask({
 						<Link href={`/work/items/${task.id}`} variant="record">
 							{germanCopy("Open in Work", "In Arbeit öffnen")}
 						</Link>
-						{primaryAction}
+						{attempts.isSuccess && primaryAction}
 					</DialogFooter>
 				)}
 			</DialogContent>

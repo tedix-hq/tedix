@@ -5,6 +5,10 @@ import { recordObservedLearningInteraction } from "../../../services/learning-in
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification-closeout";
 import { completeCheckedWork } from "@tedix/db/queries/work-items/landed-work-close";
+import {
+	awaitsHumanTaskOperator,
+	workCompletionNeedsCheckNote,
+} from "@tedix/api-contract/schemas/work-item-detail";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
@@ -116,12 +120,18 @@ export const completeProcedure = factoryOs.complete.handler(
 				rethrowWorkItemWriteError(error);
 			}
 		}
+		const plain =
+			"plainCompletion" in input ? input.plainCompletion : undefined;
 		const request =
+			"nativeStewardCloseout" in input &&
 			input.nativeStewardCloseout !== undefined
 				? normalizeNativeStewardCloseoutInput({
 						nativeStewardCloseout: input.nativeStewardCloseout,
 					})
-				: { id: input.id, nativeStewardCloseout: undefined };
+				: {
+						id: plain?.workItemId ?? input.id,
+						nativeStewardCloseout: undefined,
+					};
 		const native = request.nativeStewardCloseout
 			? await prepareNativeStewardCloseout(context, {
 					id: request.id,
@@ -131,18 +141,44 @@ export const completeProcedure = factoryOs.complete.handler(
 		const workItem =
 			native?.item ?? (await assertWorkItemAccess(context, request.id));
 		if (native?.completed) return workItem;
-		const implementation = native
-			? null
-			: await verifiedImplementationCloseout(context, workItem);
+		if (plain) {
+			const actor = await verifiedActiveWorkActor(context, workItem.orgId);
+			if (
+				workItem.orgId !== plain.orgId ||
+				actor.type !== "user" ||
+				actor.id !== plain.accountId
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"This completion was saved by a different account.",
+				);
+			if (
+				workItem.disposition !== "completed" &&
+				(workItem.version !== plain.expectedVersion ||
+					workItem.handedInAt ||
+					awaitsHumanTaskOperator(workItem) ||
+					workCompletionNeedsCheckNote(workItem))
+			)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"The task changed. Review it before marking it complete.",
+				);
+		}
+		const implementation =
+			native || plain
+				? null
+				: await verifiedImplementationCloseout(context, workItem);
 		const actor =
 			implementation?.actor ??
 			(await workItemStewardActor(context, workItem, "completion"));
+		if (plain && workItem.disposition === "completed") return workItem;
 		try {
 			const completed = await completeWorkItem(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				actor,
 				expectedWorkItemVersion:
+					plain?.expectedVersion ??
 					request.nativeStewardCloseout?.expectedWorkItemVersion ??
 					workItem.version,
 				nativeStewardCloseout: native?.fence ?? undefined,

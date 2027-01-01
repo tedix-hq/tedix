@@ -82,12 +82,24 @@ export const CompleteWorkItemInputSchema = z.union([
 		nativeStewardCloseout: z.never().optional(),
 		note: z.string().trim().min(1).max(4000).optional(),
 		expectedHandInVersion: z.never().optional(),
+		plainCompletion: z.never().optional(),
 	}),
 	z.object({
 		id: z.uuid(),
 		nativeStewardCloseout: z.never().optional(),
 		note: z.never().optional(),
 		expectedHandInVersion: z.number().int().positive(),
+		plainCompletion: z.never().optional(),
+	}),
+	z.strictObject({
+		// Older API versions must reject this request instead of stripping its fence.
+		id: z.literal("plain-completion"),
+		plainCompletion: z.strictObject({
+			workItemId: z.uuid(),
+			accountId: z.string().min(1).max(300),
+			orgId: z.uuid(),
+			expectedVersion: z.number().int().positive(),
+		}),
 	}),
 	NativeStewardCloseoutInputSchema,
 ]);

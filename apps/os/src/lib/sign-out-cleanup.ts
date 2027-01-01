@@ -3,6 +3,7 @@ import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { clearAppRuntimeCodeStore } from "./app-runtime-code-store";
 import { clearChatDrafts } from "./chat-draft-storage";
 import { saveOpenFiles } from "./open-frames";
+import { clearWorkCompletions } from "./work-completion-storage";
 import { clearWorkRunDrafts } from "./work-run-drafts";
 
 /** App files and unsent messages on this device. */
@@ -10,6 +11,7 @@ export function forgetSignedInDeviceData() {
 	void clearAppRuntimeCodeStore();
 	clearChatDrafts();
 	clearWorkRunDrafts();
+	clearWorkCompletions();
 }
 
 let warned = false;

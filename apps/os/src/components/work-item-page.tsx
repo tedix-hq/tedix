@@ -50,7 +50,7 @@ import { WorkItemRelations } from "./work-item-relations";
 import { WorkItemRuns } from "./work-item-runs";
 import { dispositionVariant, WorkItemAcceptance } from "./work-item-status";
 import { useCancelTask } from "./use-cancel-task";
-import { workItemPrimaryAction } from "./work-item-primary-action";
+import { useWorkItemPrimaryAction } from "./work-item-primary-action";
 import { useWorkItemWebMcpTools } from "./work-item-webmcp-tools";
 import {
 	PageControls,
@@ -188,6 +188,13 @@ export function WorkItemPage({
 		},
 	});
 
+	const mayDecide = operatorRole === "owner" || operatorRole === "admin";
+	const { primaryAction, earlierAnswer } = useWorkItemPrimaryAction(
+		workDetail,
+		latestAttempt,
+		latestAttempts.isSuccess,
+		mayDecide,
+	);
 	// Ledger failures must not prevent the task itself from appearing.
 	if (detail.isPending) return <WorkItemPending />;
 	if (detail.isError || !workDetail || !item)
@@ -204,13 +211,6 @@ export function WorkItemPage({
 		);
 
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
-	const mayDecide = operatorRole === "owner" || operatorRole === "admin";
-	const { primaryAction, earlierAnswer } = workItemPrimaryAction(
-		workDetail,
-		latestAttempt,
-		latestAttempts.isSuccess,
-		mayDecide,
-	);
 	const canCancel =
 		mayDecide &&
 		item.disposition === "accepted" &&

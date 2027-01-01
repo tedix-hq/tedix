@@ -1,7 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { Textarea } from "@/components/kumo/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { type GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
+import type { GetWorkItemResult } from "@tedix/api-contract/schemas/work-item-detail";
 import { type WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	useIsMutating,
@@ -17,6 +17,7 @@ import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { OS_COPY } from "@/shared/os-copy";
 import { germanCopy } from "@/shared/os-copy-de";
 import { focusWhenDropped } from "@/lib/focus-when-dropped";
+import { showCompletedWork } from "@/lib/use-work-completion";
 import { WORK_CHECK_STATE_LABEL, workCheckState } from "@/lib/work-check-state";
 import { formatCardTextDates } from "@/lib/format";
 import { plainWorkText } from "@/lib/work-detail";
@@ -734,11 +735,15 @@ export function WorkItemCompletion({
 	handInVersion,
 	requiresNote,
 	earlierAnswer,
+	queue,
+	disabled,
 }: {
 	itemId: string;
 	handInVersion?: number;
 	requiresNote: boolean;
 	earlierAnswer?: boolean;
+	queue?: () => void;
+	disabled?: boolean;
 }) {
 	const approval = handInVersion !== undefined;
 	const label = earlierAnswer
@@ -748,6 +753,7 @@ export function WorkItemCompletion({
 			: OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
+	const [queueError, setQueueError] = useState<unknown>(null);
 	const client = useQueryClient();
 	const complete = useMutation({
 		mutationFn: () =>
@@ -758,27 +764,16 @@ export function WorkItemCompletion({
 			),
 		onSuccess: (workItem) => {
 			setOpen(false);
-			client.setQueryData<GetWorkItemResult>(
-				workItemDetailQueryOptions(itemId).queryKey,
-				(current) =>
-					current && current.workItem.version <= workItem.version
-						? { ...current, workItem, canComplete: false }
-						: current,
-			);
-			// The button that opened this dialog leaves with the open task.
-			focusWhenDropped();
-			toast.success(OS_COPY.work.completeSaved);
-			return client.invalidateQueries({
-				queryKey: osQuery.workItems.key(),
-			});
+			return showCompletedWork(client, workItem);
 		},
 	});
 	return (
 		<div className="flex flex-wrap gap-2">
 			<Button
-				disabled={complete.isPending}
+				disabled={disabled || complete.isPending}
 				onClick={() => {
 					complete.reset();
+					setQueueError(null);
 					setOpen(true);
 				}}
 			>
@@ -788,7 +783,7 @@ export function WorkItemCompletion({
 				<WorkHandInSendBack
 					itemId={itemId}
 					version={handInVersion}
-					disabled={complete.isPending}
+					disabled={disabled || complete.isPending}
 				/>
 			)}
 			<ConfirmDialog
@@ -826,9 +821,23 @@ export function WorkItemCompletion({
 				pendingLabel={OS_COPY.work.completing}
 				cancelLabel={germanCopy("Cancel", "Abbrechen")}
 				isPending={complete.isPending}
-				error={complete.error && workStatusDetail(errorMessage(complete.error))}
-				confirmDisabled={requiresNote && !note.trim()}
-				onConfirm={() => complete.mutate()}
+				error={
+					queueError ??
+					(complete.error && workStatusDetail(errorMessage(complete.error)))
+				}
+				confirmDisabled={disabled || (requiresNote && !note.trim())}
+				onConfirm={() => {
+					if (!queue) {
+						complete.mutate();
+						return;
+					}
+					try {
+						queue();
+						setOpen(false);
+					} catch (error) {
+						setQueueError(error);
+					}
+				}}
 			>
 				{complete.isPaused ? (
 					<Text as="p" role="label" tone="secondary" aria-live="polite">

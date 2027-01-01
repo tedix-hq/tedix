@@ -41,17 +41,17 @@ const grant = {
 	userIds: ["member"],
 	actions: ["acceptance", "completion", "cancellation"],
 };
-async function fixture() {
+async function fixture(orgId = "org") {
 	const core = await migratedCoreFixture();
 	const sql = core.engine;
-	await sql.exec(`INSERT INTO organizations(id,name,slug) VALUES('org','Org','org');
-		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','org','P','Project','{}','2026-10-19');
-		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m','org','member','member@example.test','member','active');
+	await sql.exec(`INSERT INTO organizations(id,name,slug) VALUES('${orgId}','Org','org');
+		INSERT INTO projects(id,org_id,key,name,metadata,created_at) VALUES('project','${orgId}','P','Project','{}','2026-10-19');
+		INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES('m','${orgId}','member','member@example.test','member','active');
 		${signInIdentities({ member: "subject" })}`);
 	const db = core.db;
 	const item = await createWorkItem(db, {
 		id,
-		orgId: "org",
+		orgId,
 		title: "Routine task",
 		projectId: "project",
 		accountableOwnerType: "user",
@@ -62,7 +62,7 @@ async function fixture() {
 	const context = {
 		db,
 		env: {},
-		organizationId: "org",
+		organizationId: orgId,
 		authType: "user",
 		user: { sub: "subject", permissions: ["tedis:update"] },
 		headers: new Headers(),
@@ -203,6 +203,46 @@ describe("project member Work operators", () => {
 		);
 		await sql.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
+	});
+	it("replays a plain completion for its authorized account and revision only", async () => {
+		const orgId = "22222222-2222-4222-8222-222222222222";
+		const { context, item, sql, setGrant } = await fixture(orgId);
+		await setGrant();
+		await sql.exec(
+			"UPDATE work_items SET disposition='accepted', accepted_at='2026-10-19'",
+		);
+		const finish = (expectedVersion: number, accountId = "member") =>
+			call(completeProcedure, context, {
+				id: "plain-completion",
+				plainCompletion: { workItemId: id, accountId, orgId, expectedVersion },
+			});
+		await expect(finish(item.version, "someone-else")).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await sql.exec(
+			"UPDATE work_items SET version=version+1, handed_in_at='2026-10-20', review_policy='approval', reviewer_type='user', reviewer_id='member'",
+		);
+		for (const version of [item.version, item.version + 1])
+			await expect(finish(version)).rejects.toMatchObject({ code: "CONFLICT" });
+
+		await sql.exec(
+			"UPDATE work_items SET version=version+1, handed_in_at=NULL, review_policy='none'",
+		);
+		const version = item.version + 2;
+		await Promise.allSettled([finish(version), finish(version)]);
+		const done = await finish(version);
+		expect(done).toMatchObject({
+			id,
+			disposition: "completed",
+			version: version + 1,
+		});
+		expect(
+			(
+				await sql.query(
+					"SELECT id FROM work_events WHERE event_type='work.completed'",
+				)
+			).rows,
+		).toHaveLength(1);
 	});
 	it("reopens only an accepted cancellation, for an admin, once, without changing its review or starting a run", async () => {
 		const { context, sql, setRole } = await fixture();

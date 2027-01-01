@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright";
+import { ORG_ID } from "../dev/local-fixtures/core";
 import { startEditorTabs } from "./doc-editor-tabs";
 
 const rows = ["Pack labels", "Check lids", "Count boxes", "Count boxes"];
@@ -33,6 +34,7 @@ for (const width of [1440, 375]) {
 		const taskRows = () =>
 			tasks.map(({ id, title, owner }, index) => ({
 				id,
+				orgId: ORG_ID,
 				title,
 				disposition: index === 0 ? disposition : "proposed",
 				version: 1,
@@ -42,6 +44,14 @@ for (const width of [1440, 375]) {
 			}));
 		async function wireWork(page: Page, actor: "Maya" | "Alex" | "Viewer") {
 			await page.setViewportSize({ width, height: 800 });
+			await page.route("**/api/rpc/userProfile/getMine", async (route) => {
+				const response = await route.fetch();
+				const { json } = await response.json();
+				await route.fulfill({
+					response,
+					json: { json: { ...json, id: actor } },
+				});
+			});
 			if (actor === "Viewer") {
 				await page.route(
 					/\/api\/rpc\/(osCollaborators\/open|osWorkspaces\/workspaces\/openItem)$/,
@@ -93,7 +103,15 @@ for (const width of [1440, 375]) {
 			await page.route("**/api/rpc/workItems/complete", async (route) => {
 				assert.equal(actor, "Maya");
 				assert.equal(disposition, "accepted");
-				assert.equal(route.request().postDataJSON()?.json?.id, tasks[0].id);
+				assert.deepEqual(
+					route.request().postDataJSON()?.json?.plainCompletion,
+					{
+						workItemId: tasks[0].id,
+						orgId: ORG_ID,
+						accountId: actor,
+						expectedVersion: 1,
+					},
+				);
 				completions++;
 				disposition = "completed";
 				await route.fulfill({ json: { json: taskRows()[0] } });

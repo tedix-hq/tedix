@@ -13497,6 +13497,9 @@
 							},
 							"expectedHandInVersion": {
 								"not": {}
+							},
+							"plainCompletion": {
+								"not": {}
 							}
 						},
 						"required": ["id"]
@@ -13519,9 +13522,55 @@
 								"type": "integer",
 								"exclusiveMinimum": 0,
 								"maximum": 9007199254740991
+							},
+							"plainCompletion": {
+								"not": {}
 							}
 						},
 						"required": ["id", "expectedHandInVersion"]
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"const": "plain-completion"
+							},
+							"plainCompletion": {
+								"type": "object",
+								"properties": {
+									"workItemId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"accountId": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 300
+									},
+									"orgId": {
+										"type": "string",
+										"format": "uuid",
+										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+									},
+									"expectedVersion": {
+										"type": "integer",
+										"exclusiveMinimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"workItemId",
+									"accountId",
+									"orgId",
+									"expectedVersion"
+								],
+								"additionalProperties": false
+							}
+						},
+						"required": ["id", "plainCompletion"],
+						"additionalProperties": false
 					},
 					{
 						"type": "object",
