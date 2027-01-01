@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { firstVisibleChange } from "./mac-frames";
 import { macTurnTiming, safeMacTurnTiming } from "./mac-turn-timing";
 
 test("an interrupted turn retains relative stage timings without admitting diagnostic payloads", () => {
@@ -12,7 +13,8 @@ test("an interrupted turn retains relative stage timings without admitting diagn
 	reviewed();
 	const report = turn.report("interrupted");
 
-	expect(safeMacTurnTiming({ ...report, request: "private" })).toEqual({
+	const safe = safeMacTurnTiming({ ...report, request: "private" });
+	expect(safe).toMatchObject({
 		result: "interrupted",
 		totalMs: 205,
 		samples: [
@@ -20,6 +22,7 @@ test("an interrupted turn retains relative stage timings without admitting diagn
 			["review", 170, 35],
 		],
 	});
+	expect(safe).not.toHaveProperty("request");
 	expect(safeMacTurnTiming({ ...report, result: "private" })).toBeUndefined();
 	expect(
 		safeMacTurnTiming({ ...report, samples: [["private", 0, 1]] }),
@@ -27,4 +30,66 @@ test("an interrupted turn retains relative stage timings without admitting diagn
 	expect(
 		safeMacTurnTiming({ ...report, samples: [["plan", 0, 206, "private"]] }),
 	).toBeUndefined();
+});
+
+test("a discarded plan and a scoped first effect are timed separately from checks and waiting", () => {
+	let now = 1000;
+	const turn = macTurnTiming(() => now);
+	const first = turn.plan();
+	now = 1100;
+	const discard = first({
+		readyAt: performance.timeOrigin + 1090,
+		freshnessMs: 10,
+		completionMs: 0,
+	});
+	const freshness = turn.stage("freshness");
+	now = 1140;
+	freshness();
+	discard();
+	const retry = turn.plan();
+	now = 1160;
+	retry({ freshnessMs: 0, completionMs: 0 });
+
+	const dispatch = turn.stage("dispatch");
+	now = 1190;
+	dispatch();
+	expect(turn.sent(1170, 20)).toBe(true);
+	const picture = (...light: number[]) => ({
+		width: 4,
+		height: 1,
+		light: Uint8Array.from(light),
+	});
+	const check = firstVisibleChange(
+		1170,
+		{
+			before: picture(0, 0, 0, 0),
+			own: [{ x: 750, y: 0, width: 250, height: 1000 }],
+		},
+		{ x: 250, y: 0, width: 750, height: 1000 },
+		turn.effect,
+	);
+	// The earlier change becomes part of the baseline. Then only a
+	// change inside the task window and outside Control Mac counts.
+	expect(check(picture(0, 255, 0, 0), 1169)).toBe(false);
+	expect(check(picture(255, 255, 0, 255), 1175)).toBe(false);
+	expect(check(picture(255, 255, 255, 255), 1180)).toBe(true);
+
+	const waiting = turn.stage("frameWait");
+	now = 1200;
+	waiting();
+	const completion = turn.plan();
+	now = 1250;
+	completion({ freshnessMs: 0, completionMs: 35 });
+	expect(safeMacTurnTiming(turn.report("reportedDone"))).toMatchObject({
+		firstPlanMs: 90,
+		firstSentMs: 170,
+		firstEffectMs: 180,
+		planningMs: 125,
+		freshnessMs: 50,
+		discardedPlanMs: 90,
+		discardedPlans: 1,
+		sendingMs: 20,
+		frameWaitMs: 10,
+		completionCheckMs: 35,
+	});
 });

@@ -1,5 +1,10 @@
 import { openMacLive, type MacLive } from "./mac-live";
-import { safeMacTurnTiming } from "./mac-turn-timing";
+import {
+	macTurnTimingPrefix,
+	safeMacTurnTiming,
+	type MacPlanTiming,
+} from "./mac-turn-timing";
+import type { MacDelivery } from "./mac-frames";
 import { repeatNeedsLook, shortcutName, stepRisk } from "./mac-risk";
 import { controlMacApproval, controlMacKeys } from "./channel";
 import {
@@ -475,7 +480,7 @@ export function createMacAssist(
 		}
 		handle("timing", (value) => {
 			const timing = safeMacTurnTiming(value);
-			if (timing) log(`Control Mac turn timing: ${JSON.stringify(timing)}`);
+			if (timing) log(macTurnTimingPrefix + JSON.stringify(timing));
 		});
 		handle("minimize", () => window.minimize());
 		// Where the picture differed, as numbers only: step, compared size and its
@@ -1347,6 +1352,11 @@ export function createMacAssist(
 			Boolean(await waitFront(taskId, actionController.signal)),
 		);
 		handle("planStep", async (value) => {
+			const timing: MacPlanTiming = { freshnessMs: 0, completionMs: 0 };
+			const request = await planStep(value, timing);
+			return { request, timing };
+		});
+		async function planStep(value: unknown, timing: MacPlanTiming) {
 			const command = value as {
 				input: {
 					taskId: string;
@@ -2019,6 +2029,7 @@ export function createMacAssist(
 								show,
 								memory,
 								stepwise,
+								(ms) => (timing.completionMs += ms),
 							).catch((error: unknown) => ({
 								action: undefined,
 								routineEdit: false,
@@ -2043,6 +2054,7 @@ export function createMacAssist(
 															: "Tedix Cloud couldn’t read the screen. Try again."
 											: "The model could not read the screen or returned an invalid action.",
 							}))));
+			timing.readyAt = sequenceNow();
 			if (signal.aborted) return;
 			if (observations?.memory !== memory)
 				return { message: "The foreground app changed. Ask again." };
@@ -2096,6 +2108,7 @@ export function createMacAssist(
 					message:
 						"The window in front is on another display. Click into one on the shared display first.",
 				};
+			const checkingWindow = performance.now();
 			const {
 				pid,
 				name,
@@ -2109,6 +2122,7 @@ export function createMacAssist(
 				true,
 				checkFocus,
 			);
+			timing.freshnessMs += performance.now() - checkingWindow;
 			if (selected && target !== selected)
 				return {
 					message: "Bring the shared window to the front before continuing.",
@@ -2544,7 +2558,7 @@ export function createMacAssist(
 						? inPicture(before.rect)
 						: undefined,
 			};
-		});
+		}
 		// The page saw something else where this action would click.
 		handle("drop", (value) => {
 			const { ticket, expired } = value as {
@@ -2559,6 +2573,14 @@ export function createMacAssist(
 			if (expired === true) log("Control Mac review timed out");
 		});
 		handle("approve", async (value) => {
+			let delivery: MacDelivery | undefined;
+			const outcome = await approve(value, (sent) => (delivery = sent));
+			return { outcome, delivery };
+		});
+		async function approve(
+			value: unknown,
+			sent: (delivery: MacDelivery) => void,
+		) {
 			const { ticket, decision, place } = value as {
 				ticket: string;
 				decision: "automatic" | "once" | "task";
@@ -2704,6 +2726,15 @@ export function createMacAssist(
 					if (!scope?.display || !watching || place || operation.aborted)
 						return "Moved. Check the latest screen.";
 					delivering = true;
+					const delivery: MacDelivery = {
+						sentAt: sequenceNow(),
+						sendingMs: 0,
+						scope: request.destination?.rect.width
+							? inPicture(request.destination.rect)
+							: a.action === "open_page" && current?.rect.width
+								? inPicture(current.rect)
+								: null,
+					};
 					if (request.destination && a.action === "open_app") {
 						await input.activate(request.destination.window, operation);
 					} else if (request.destination) {
@@ -2719,9 +2750,11 @@ export function createMacAssist(
 							operation,
 							a.action === "open_page" ? request.launch.bundle : undefined,
 						);
-						if (request.localCommand && !request.partial)
-							return "done: Requested " + request.localCommand + ".";
 					}
+					delivery.sendingMs = sequenceNow() - delivery.sentAt;
+					sent(delivery);
+					if (!request.destination && request.localCommand && !request.partial)
+						return "done: Requested " + request.localCommand + ".";
 					for (
 						let n = 0;
 						n < 12 && !operation.aborted && grant === scope;
@@ -2759,6 +2792,7 @@ export function createMacAssist(
 						};
 						if (taskApp?.taskId === request.taskId) taskApp.pid = front.pid;
 						last = undefined;
+						delivery.scope = inPicture(front.rect);
 						if (a.action === "open_page")
 							return "Action sent. Check the newly opened page.";
 						if (
@@ -2781,6 +2815,7 @@ export function createMacAssist(
 				delivering = true;
 				log("Control Mac dispatch: " + a.action);
 				const helperStarted = performance.now();
+				const sentAt = performance.timeOrigin + helperStarted;
 				const said = await input
 					.perform(
 						a,
@@ -2803,6 +2838,17 @@ export function createMacAssist(
 							})}`,
 						);
 					});
+				sent({
+					sentAt,
+					sendingMs: performance.now() - helperStarted,
+					scope: selected
+						? undefined
+						: a.action !== "open_app" &&
+							  current?.rect.width &&
+							  current.rect.height
+							? inPicture(current.rect)
+							: null,
+				});
 				if (
 					request.resume &&
 					!operation.aborted &&
@@ -2909,7 +2955,7 @@ export function createMacAssist(
 				delivering = false;
 				reviewing = undefined;
 			}
-		});
+		}
 		const models = new Map<string, LocalScreenModel>();
 		const preferences = join(
 			app.getPath("userData"),

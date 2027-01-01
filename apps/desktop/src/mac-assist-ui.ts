@@ -1,5 +1,11 @@
-import { macTurnTiming } from "./mac-turn-timing";
-import { latestPictures, screenFrames, type Reaction } from "./mac-frames";
+import { macTurnTiming, type MacPlanTiming } from "./mac-turn-timing";
+import {
+	firstVisibleChange,
+	latestPictures,
+	screenFrames,
+	type MacDelivery,
+	type Reaction,
+} from "./mac-frames";
 import {
 	approvalDeclined,
 	frameTimedOut,
@@ -99,47 +105,49 @@ declare const macVoice: {
 	planStep: (
 		input: unknown,
 		revision: number,
-	) => Promise<
-		| {
-				ticket: string;
-				description: string;
-				automatic: boolean;
-				reviewReason?: string;
-				/** Whether the card can approve the whole task or this step only. */
-				offer?: "task" | "once";
-				/** The same as the step before. */
-				repeated: boolean;
-				cycleMs?: number;
-				app?: string;
-				places?: Place[];
-				/** Where Control Mac itself is in the picture by now. */
-				own: Area[];
-				/** Where the pointer was and is. It is not part of the screen. */
-				pointers?: Area[];
-				/**
-				 * The reviewed window in a picture of the whole display. Other
-				 * windows and the menu bar change on their own.
-				 */
-				scope?: Area;
-		  }
-		| {
-				message: string;
-				wait?: { region: Area; deadline: number };
-				wrongTarget?: boolean;
-				/** The window is the same but no longer as planned. Plan again. */
-				stale?: boolean;
-				/** What the planner is told when a step was held back. */
-				hint?: string;
-		  }
-		| { guide: string; hide: Area[]; place?: Place }
-		| undefined
-	>;
+	) => Promise<{
+		timing: MacPlanTiming;
+		request:
+			| {
+					ticket: string;
+					description: string;
+					automatic: boolean;
+					reviewReason?: string;
+					/** Whether the card can approve the whole task or this step only. */
+					offer?: "task" | "once";
+					/** The same as the step before. */
+					repeated: boolean;
+					cycleMs?: number;
+					app?: string;
+					places?: Place[];
+					/** Where Control Mac itself is in the picture by now. */
+					own: Area[];
+					/** Where the pointer was and is. It is not part of the screen. */
+					pointers?: Area[];
+					/**
+					 * The reviewed window in a picture of the whole display. Other
+					 * windows and the menu bar change on their own.
+					 */
+					scope?: Area;
+			  }
+			| {
+					message: string;
+					wait?: { region: Area; deadline: number };
+					wrongTarget?: boolean;
+					/** The window is the same but no longer as planned. Plan again. */
+					stale?: boolean;
+					/** What the planner is told when a step was held back. */
+					hint?: string;
+			  }
+			| { guide: string; hide: Area[]; place?: Place }
+			| undefined;
+	}>;
 	waitFocus: (taskId: string) => Promise<boolean>;
 	approve: (
 		ticket: string,
 		decision: "automatic" | "once" | "task",
 		place?: Heading,
-	) => Promise<string>;
+	) => Promise<{ outcome: string; delivery?: MacDelivery }>;
 	drop: (ticket: string, expired?: boolean) => Promise<void>;
 	handoff: (text: string) => Promise<JobNews | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
@@ -1343,6 +1351,7 @@ type SpeechDraft = {
 	tried: string;
 	active: boolean;
 	sent: string[];
+	timing: ReturnType<typeof macTurnTiming>;
 };
 let speechDraft: SpeechDraft | undefined;
 function pauseDraft() {
@@ -1377,6 +1386,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		tried: "",
 		active: false,
 		sent: [],
+		timing: macTurnTiming(),
 	});
 	if (text !== draft.text) pauseDraft();
 	draft.text = text;
@@ -1413,7 +1423,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		const result = await execute(
 			text,
 			version,
-			macTurnTiming(),
+			draft.timing,
 			{ taskId: crypto.randomUUID(), turns: 0, lastDelivery: "" },
 			false,
 			undefined,
@@ -1446,6 +1456,7 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 	const small = () => glance(monitor, 0, 480);
 	const pictures: { picture: Glance; at: number }[] = [];
 	const followed = new Set<Follow>();
+	let effect: ReturnType<typeof firstVisibleChange> | undefined;
 	let frame = 0;
 	let newest = 0;
 	const next: VideoFrameRequestCallback = (now, meta) => {
@@ -1453,6 +1464,7 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		const picture = small();
 		if (!picture) return;
 		const at = (newest = meta.captureTime ?? now);
+		if (effect?.(picture, at)) effect = undefined;
 		frames.observe(picture, meta.captureTime ?? meta.presentationTime);
 		pictures.push({ picture, at });
 		// Longer than any plan takes on a moving screen.
@@ -1461,6 +1473,21 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 	};
 	frame = monitor.requestVideoFrameCallback(next);
 	return {
+		watchEffect(
+			sentAt: number,
+			from: number,
+			reaction: Reaction,
+			scope: Area | undefined,
+			seen: (at: number) => void,
+		) {
+			const check = firstVisibleChange(sentAt, reaction, scope, seen);
+			for (const { picture, at } of pictures)
+				if (at >= from && check(picture, at)) return;
+			effect = check;
+		},
+		stopEffect() {
+			effect = undefined;
+		},
 		/** A plan starts from this picture. */
 		planned() {
 			const picture = small();
@@ -1531,7 +1558,8 @@ async function execute(
 		let acted: Reaction | undefined;
 		let wakeFrame: ReturnType<typeof captureTimedPicture> | undefined;
 		moving = motion(frames);
-		if (resuming) await frames.after(performance.now());
+		if (resuming)
+			await frames.after(performance.now()).finally(timing.stage("frameWait"));
 		let staleProposals = 0;
 		let result: string | undefined = resuming
 			? progress.lastDelivery
@@ -1567,8 +1595,8 @@ async function execute(
 			const encoded = timing.stage("encode");
 			const frame = canvas.toDataURL("image/jpeg", 0.88);
 			encoded();
-			const planned = timing.stage("plan");
-			const request = await macVoice
+			const planned = timing.plan();
+			const { request, timing: planTiming } = await macVoice
 				.planStep(
 					{
 						turn: progress.turns++,
@@ -1595,7 +1623,11 @@ async function execute(
 					},
 					version,
 				)
-				.finally(planned);
+				.catch((error) => {
+					planned();
+					throw error;
+				});
+			const discardPlan = planned(planTiming);
 			result = undefined;
 			pointing?.abort();
 			if (!current()) break;
@@ -1686,15 +1718,19 @@ async function execute(
 							? "The pointer was on a different control. I stopped before clicking it."
 							: "The model could not say what to do next. Try other words.";
 					result = "Not done, " + request.message.slice(9);
+					discardPlan();
 					continue;
 				}
 				if (request.stale) {
 					if (staleProposals++ >= 4)
 						return "The screen keeps changing. Ask again when it is still.";
 					// A sheet or window that is opening needs a moment.
-					await new Promise((resolve) => setTimeout(resolve, 300));
+					await new Promise((resolve) => setTimeout(resolve, 300)).finally(
+						timing.stage("freshness"),
+					);
 					if (!current()) break;
 					result = request.hint ?? "Not done, the screen changed first.";
+					discardPlan();
 					continue;
 				}
 				if (!request.wait) return request.message;
@@ -1731,7 +1767,7 @@ async function execute(
 					},
 					deadline,
 					signal: over.signal,
-				});
+				}).finally(timing.stage("frameWait"));
 				stopScreenWait = undefined;
 				if (!current() || end.type === "stopped") break;
 				if (end.type === "time")
@@ -1752,6 +1788,7 @@ async function execute(
 				if (refused++)
 					return `I am stuck at this step: ${what}. What should I do instead?`;
 				result = `Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`;
+				discardPlan();
 				continue;
 			}
 			// The picture was taken before the model answered. Review only a
@@ -1824,6 +1861,7 @@ async function execute(
 					if (staleProposals >= 4)
 						return "The screen keeps changing. Ask again when it is still.";
 					if (staleProposals++) {
+						const settled = timing.stage("freshness");
 						const width = picturePixels(canvas, request.scope).width;
 						const view = () =>
 							picturePixels(capturePicture(), request.scope).data;
@@ -1838,9 +1876,11 @@ async function execute(
 								break;
 							last = later;
 						}
+						settled();
 						if (!current()) break;
 					}
 					result = "Not done, the screen changed first: " + request.description;
+					discardPlan();
 					continue;
 				}
 				staleProposals = 0;
@@ -1876,7 +1916,9 @@ async function execute(
 						request.offer,
 					).finally(timing.stage("review"));
 			if (decision && current() && !frames.isFresh(performance.now()))
-				await frames.after(performance.now());
+				await frames
+					.after(performance.now())
+					.finally(timing.stage("freshness"));
 			const heading = moving.heading(target);
 			const aim = heading && headingTo(heading, Date.now() + CLICK_MS);
 			const moved =
@@ -1884,14 +1926,17 @@ async function execute(
 					? heading
 					: undefined;
 			if (decision && current() && !moved) {
+				const checked = timing.stage("freshness");
 				const now = capturePicture();
 				// The ring around the target is not a change of the screen.
 				keepParts(now, canvas, request.own);
 				const place = guard.check(canvas, now, request.places ?? []);
+				checked();
 				if (place === "changed") {
 					moving.forget(target);
 					await macVoice.drop(request.ticket);
 					result = "Not done, the screen changed first: " + request.description;
+					discardPlan();
 					continue;
 				}
 				// Like a video. The person decides whether the click still fits.
@@ -1915,16 +1960,22 @@ async function execute(
 					).finally(timing.stage("review"));
 					if (decision && current()) {
 						if (!frames.isFresh(performance.now()))
-							await frames.after(performance.now());
+							await frames
+								.after(performance.now())
+								.finally(timing.stage("freshness"));
 						if (!current()) break;
+						const checked = timing.stage("freshness");
 						const reviewed = capturePicture();
 						keepParts(reviewed, now, request.own);
-						if (guard.check(now, reviewed, request.places ?? []) !== "same") {
+						const place = guard.check(now, reviewed, request.places ?? []);
+						checked();
+						if (place !== "same") {
 							moving.forget(target);
 							await macVoice.drop(request.ticket);
 							result =
 								"Not done, the screen changed during review: " +
 								request.description;
+							discardPlan();
 							continue;
 						}
 					}
@@ -1941,6 +1992,8 @@ async function execute(
 			}
 			if (!current()) break;
 			const seen = glance(monitor, 0, 480);
+			const observingFrom = performance.now();
+			moving.stopEffect();
 			const unwatch = request.cycleMs
 				? frames.watchCycle(
 						performance.now(),
@@ -1954,18 +2007,33 @@ async function execute(
 					)
 				: undefined;
 			const dispatched = timing.stage("dispatch");
-			const outcome = await macVoice
+			const { outcome, delivery } = await macVoice
 				.approve(request.ticket, decision, moved)
 				.finally(() => {
 					dispatched();
 					unwatch?.();
 				});
+			if (delivery) {
+				const sentAt = delivery.sentAt - performance.timeOrigin;
+				if (timing.sent(sentAt, delivery.sendingMs) && delivery.scope !== null)
+					moving.watchEffect(
+						sentAt,
+						observingFrom,
+						{
+							before: seen,
+							own: [...request.own, ...(request.pointers ?? [])],
+						},
+						delivery.scope,
+						timing.effect,
+					);
+			}
 			if (partial && outcome.startsWith("Action sent."))
 				partial.push(request.description + "\n" + outcome);
 			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
 				result = "Not done, the target moved first: " + request.description;
+				discardPlan();
 				continue;
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
@@ -2418,7 +2486,7 @@ async function share(task?: string) {
 			const turn = async (input: Uint8Array | string) => {
 				const draft = takeDraft();
 				const v = speechRevision;
-				const timing = macTurnTiming();
+				const timing = draft?.timing ?? macTurnTiming();
 				await advancing;
 				if (draft) await previous;
 				if (stopped || muted || revision !== v) return;

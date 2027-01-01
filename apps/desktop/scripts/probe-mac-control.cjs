@@ -194,18 +194,24 @@ async function check(
 			if (plans.length === initial + 1) {
 				if (!running) await held;
 				return {
-					ticket: "stale",
-					description: "Choose a pear",
-					automatic: true,
-					own: [{ x: 480, y: 480, width: 40, height: 40 }],
+					timing: { freshnessMs: 0, completionMs: 0 },
+					request: {
+						ticket: "stale",
+						description: "Choose a pear",
+						automatic: true,
+						own: [{ x: 480, y: 480, width: 40, height: 40 }],
+					},
 				};
 			}
-			return { message: "done: Checked" };
+			return {
+				timing: { freshnessMs: 0, completionMs: 0 },
+				request: { message: "done: Checked" },
+			};
 		},
 		approve: async (_, { ticket }) => {
 			approved.push(ticket);
 			if (running) await held;
-			return "Action sent";
+			return { outcome: "Action sent" };
 		},
 		"cancel-actions": () => cancelled.push(Date.now()),
 	};

@@ -3,6 +3,40 @@ import { without, type Area } from "./mac-show";
 
 export type Reaction = { own: Area[]; before?: Glance };
 
+export type MacDelivery = {
+	sentAt: number;
+	sendingMs: number;
+	/** Undefined for a shared window; null when its bounds aren't known. */
+	scope?: Area | null;
+};
+
+/** Observe the existing stream, without waiting for the picture to settle. */
+export function firstVisibleChange(
+	sentAt: number,
+	{ before, own }: Reaction,
+	scope: Area | undefined,
+	seen: (at: number) => void,
+) {
+	const mask = (picture: Glance) =>
+		own.length ? without(picture, own) : picture;
+	let baseline = before && mask(before);
+	return (picture: Glance, at: number) => {
+		if (at <= sentAt) {
+			baseline = mask(picture);
+			return false;
+		}
+		if (
+			!baseline ||
+			baseline.width !== picture.width ||
+			baseline.height !== picture.height ||
+			!changedPoints(baseline, mask(picture), scope)
+		)
+			return false;
+		seen(at);
+		return true;
+	};
+}
+
 /** One consumer of the same stream used to track moving targets. */
 export function screenFrames() {
 	let newest = -Infinity;

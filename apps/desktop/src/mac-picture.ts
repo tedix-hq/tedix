@@ -22,10 +22,16 @@ export function changedPoints(a: Glance, b: Glance, region?: Area): number {
 	let changed = 0;
 	if (region) {
 		const { width, height } = a;
-		const left = Math.floor((region.x * width) / 1000);
-		const right = Math.ceil(((region.x + region.width) * width) / 1000);
-		const top = Math.floor((region.y * height) / 1000);
-		const bottom = Math.ceil(((region.y + region.height) * height) / 1000);
+		const left = Math.max(0, Math.floor((region.x * width) / 1000));
+		const right = Math.min(
+			width,
+			Math.ceil(((region.x + region.width) * width) / 1000),
+		);
+		const top = Math.max(0, Math.floor((region.y * height) / 1000));
+		const bottom = Math.min(
+			height,
+			Math.ceil(((region.y + region.height) * height) / 1000),
+		);
 		for (let y = top; y < bottom; y++) {
 			for (let i = y * width + left; i < y * width + right; i++) {
 				if (Math.abs(a.light[i]! - b.light[i]!) >= DIFFERENT) changed++;

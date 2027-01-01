@@ -96,15 +96,17 @@ async function run() {
 			if (name.endsWith(":pcm"))
 				for (const event of response)
 					if (event.type === "final") log({ transcript: event.text });
-			if (/:(listen|planStep|approve)$/.test(name))
+			if (/:(listen|planStep|approve)$/.test(name)) {
+				const decision = response?.request ?? response?.outcome ?? response;
 				log({
 					name,
 					result:
-						typeof response === "string"
-							? response
-							: (response?.message ?? response?.description),
-					automatic: response?.automatic,
+						typeof decision === "string"
+							? decision
+							: (decision?.message ?? decision?.description),
+					automatic: decision?.automatic,
 				});
+			}
 			return response;
 		});
 	const control = createMacAssist(__dirname);

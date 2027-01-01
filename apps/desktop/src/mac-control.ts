@@ -893,6 +893,7 @@ export function screenPlanner(
 		memory?: MacTaskContext,
 		/** Also ask for the few steps that may follow without another look. */
 		sequence = false,
+		completionTime?: (ms: number) => void,
 	): Promise<ScreenPlan> => {
 		const {
 			task,
@@ -966,7 +967,7 @@ export function screenPlanner(
 			timing?: unknown;
 			then?: unknown[];
 		};
-		async function infer(
+		async function requestStep(
 			context: ScreenContext,
 		): Promise<Reply | { message: string }> {
 			if ("cloud" in backend) {
@@ -1176,6 +1177,14 @@ export function screenPlanner(
 					};
 				}
 			}
+		}
+		function infer(context: ScreenContext) {
+			if (!completionTime || !context.timeline?.checking)
+				return requestStep(context);
+			const start = performance.now();
+			return requestStep(context).finally(() =>
+				completionTime(performance.now() - start),
+			);
 		}
 		let reply = await infer(context);
 		let recallUsed = false;
