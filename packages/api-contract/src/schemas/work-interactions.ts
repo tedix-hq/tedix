@@ -91,7 +91,7 @@ export const SnoozeWorkInteractionInputSchema = z.strictObject({
 	requestId: z.uuid(),
 	expectedVersion: z.number().int().positive(),
 	until: z.iso
-		.datetime()
+		.datetime({ offset: true })
 		.describe(
 			"Wake time chosen by the addressed person; must be in the future.",
 		),

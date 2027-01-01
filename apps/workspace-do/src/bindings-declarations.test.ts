@@ -6,6 +6,7 @@ import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
 import { HOLDS } from "@tedix/api-contract/utils/approval-holds";
+import { SnoozeWorkInteractionInputSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { actionClass } from "./approval-modes";
 import { BINDING_DECLARATIONS } from "./binding-declarations";
 import { buildWorkspaceBindings, type BindingDeps } from "./bindings";
@@ -813,6 +814,26 @@ test("a teammate question without a second person is refused before approval", a
 		"Approval required",
 	);
 	expect(workAction).not.toHaveBeenCalled();
+});
+
+test("a request snooze takes an offset time and names a refusal instead of an unknown outcome", async () => {
+	const input = {
+		requestId: "11111111-1111-4111-8111-111111111111",
+		expectedVersion: 1,
+		until: "2027-01-02T09:00:00+02:00",
+	};
+	// The chat accepts offset times, so the API it calls has to as well.
+	expect(SnoozeWorkInteractionInputSchema.safeParse(input).success).toBe(true);
+	const workAction = mock(async () => ({
+		notApplied: "The card changed or is not addressed to you",
+	}));
+	const deps = {
+		runs: { checkWorkAction: async () => {} } as unknown as WorkspaceRunPort,
+		workAction,
+	};
+	type Work = ReturnType<typeof buildWorkAndRunsBindings>["work"];
+	const work = setup(deps).env.work as Work;
+	await expect(work.snoozeRequest(input)).rejects.toThrow("not addressed");
 });
 
 test("invalid app files fail before the binding can ask for approval", async () => {

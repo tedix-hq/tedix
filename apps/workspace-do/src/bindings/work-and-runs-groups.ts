@@ -109,7 +109,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		await runPort().checkWorkAction(action);
 		const result = await deps.workAction(action);
 		if (
-			type === "skill.run" &&
+			(type === "skill.run" || type === "request.snooze") &&
 			result &&
 			typeof result === "object" &&
 			"notApplied" in result &&

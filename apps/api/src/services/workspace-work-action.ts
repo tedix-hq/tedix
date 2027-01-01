@@ -233,15 +233,32 @@ async function run(
 		case "request.snooze": {
 			const { workInteractionsContractRouter } =
 				await import("../rpc/routers/work-interactions");
-			await call(
-				workInteractionsContractRouter.snooze,
-				{
-					requestId: action.requestId,
-					expectedVersion: action.expectedVersion,
-					until: action.until,
-				},
-				rpc,
-			);
+			try {
+				await call(
+					workInteractionsContractRouter.snooze,
+					{
+						requestId: action.requestId,
+						expectedVersion: action.expectedVersion,
+						until: action.until,
+					},
+					rpc,
+				);
+			} catch (error) {
+				// A client error means the one write never ran. Its class does not
+				// survive the call back to the chat, so return it as a value.
+				if (
+					error instanceof ORPCError &&
+					[
+						"BAD_REQUEST",
+						"FORBIDDEN",
+						"NOT_FOUND",
+						"CONFLICT",
+						"UNPROCESSABLE_CONTENT",
+					].includes(error.code)
+				)
+					return { notApplied: error.message };
+				throw error;
+			}
 			return { requestId: action.requestId, snoozedUntil: action.until };
 		}
 		case "project.listGoals": {
