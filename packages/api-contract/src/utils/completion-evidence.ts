@@ -203,6 +203,9 @@ function inferStatus(
 	// arbitrary `available`/`unavailable` string as success would hide provider
 	// partials and make unsafe retries look terminal.
 	if (isWorkEvidencePreviewResult(operation, record)) return "succeeded";
+	// This tool returns "removed" after revoking the invitations.
+	if (operation === "remove_person_from_share" && record.status === "removed")
+		return "succeeded";
 	if (
 		record.terminal === true &&
 		typeof record.exitCode === "number" &&

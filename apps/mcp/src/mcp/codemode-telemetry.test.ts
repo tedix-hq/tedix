@@ -250,6 +250,63 @@ describe("Code Mode execution guards", () => {
 		expect(response._meta?.[APPLIED_HIGH_RISK_WRITE]).toBe(true);
 	});
 
+	it.each([
+		{
+			result: {
+				status: "removed",
+				name: "Kai Berg",
+				email: "kai.berg@example.test",
+				stillOpensThrough: [],
+			},
+			applied: true,
+		},
+		{
+			result: {
+				status: "which_person",
+				people: [
+					{ name: "Kai Berg", email: "kai.berg@example.test" },
+					{ name: "Kai Holm", email: "kai.holm@example.test" },
+				],
+			},
+			applied: false,
+		},
+	])(
+		"records the guest-access write only for removal ($result.status)",
+		async ({ result, applied }) => {
+			executeToolMock.mockResolvedValueOnce({
+				content: [],
+				structuredContent: result,
+				_meta: {},
+			});
+			const ctx = makeServerCtx([
+				tool({
+					toolId: "test__remove_person_from_share",
+					config: {
+						transport: "rpc",
+						endpoint: "osShares/shares/people/remove",
+						_aggregateNamespace: "test",
+					},
+					writeCapability: "destructive",
+				}),
+			]);
+			ctx.callerIdentity!.scopes = ["mcp:apps.admin"];
+			const call = await registerCode(ctx);
+			const response = await call({
+				invocation: {
+					callable: "test.remove_person_from_share",
+					args: {
+						resourceType: "output",
+						resourceId: "5f39457d-b15e-4e26-98ed-5610f480bec3",
+						person: result.status === "removed" ? "Berg" : "Kai",
+					},
+				},
+			});
+			expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+			expect(executeToolMock).toHaveBeenCalledTimes(1);
+			expect(response._meta?.[APPLIED_HIGH_RISK_WRITE]).toBe(applied);
+		},
+	);
+
 	it("stops queued identical writes after the first non-retryable conflict", async () => {
 		executeToolMock.mockResolvedValue({
 			content: [{ type: "text", text: "CONFLICT: STALE_ATTEMPT" }],
