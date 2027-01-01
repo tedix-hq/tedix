@@ -103,3 +103,39 @@ it("marks only the edited block after a first save of imported Markdown", () => 
 		changes.kind === "document" && changes.parts.map((part) => part.current),
 	).toEqual([["Bread at 8."]]);
 });
+
+it("highlights a table amount without including the editor's trailing blank paragraph in the restore", () => {
+	const document = (amount: string) =>
+		({
+			kind: "document",
+			blocks: [],
+			richText: markdownDocument(
+				`Schedule A: fees\n\n| Service | Amount |\n|---|---|\n| Monthly service | €900 |\n| Setup fee | €${amount} |\n| Delivery | Included |`,
+			),
+		}) satisfies OsOutputContent;
+	const current = document("1,850");
+	current.richText.content.push({ type: "paragraph" });
+	const earlier = document("1,250");
+	const changes = describeVersionChanges(current, earlier);
+	expect(changes.kind).toBe("document");
+	if (changes.kind !== "document") return;
+	expect(changes.parts).toHaveLength(1);
+	const [part] = changes.parts;
+	expect(
+		part?.inline?.original.map(({ from, to }) =>
+			part.current[0]?.slice(from, to),
+		),
+	).toEqual(["€1,850"]);
+	expect(
+		part?.inline?.modified.map(({ from, to }) =>
+			part.earlier[0]?.slice(from, to),
+		),
+	).toEqual(["€1,250"]);
+	expect(part?.patch.ops).toEqual([
+		{
+			op: "splice",
+			path: ["richText", "content"],
+			hunks: [{ at: 1, remove: 1, insert: [earlier.richText.content[1]] }],
+		},
+	]);
+});

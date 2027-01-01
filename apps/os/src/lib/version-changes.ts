@@ -15,6 +15,7 @@ import {
 import { documentSchema } from "@tedix/document-model/schema";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import {
+	type CharSpan,
 	type DiffRange,
 	diffTokens,
 	diffWords,
@@ -33,6 +34,8 @@ export type VersionChanges =
 	| { kind: "sheet"; changes: SheetChange[] }
 	| { kind: "summary"; sentences: string[] }
 	| { kind: "none" };
+
+const tableCellSeparator = " | ";
 
 /** A readable description for a top-level document block. */
 function blockLine(block: OsDocumentBlock): string {
@@ -59,7 +62,7 @@ function blockLine(block: OsDocumentBlock): string {
 			return `${block.summary}\n${block.text}`;
 		case "table":
 			return [block.headers, ...block.rows]
-				.map((row) => row.join(" | "))
+				.map((row) => row.join(tableCellSeparator))
 				.join("\n");
 		case "divider":
 			return "―――";
@@ -81,6 +84,42 @@ function nodeLabel(node: OsRichTextNode): string {
 		);
 	const block = blocksFromRichText({ type: "doc", content: [node] })[0];
 	return (block && blockLine(block)) || `[${node.type}]`;
+}
+
+function tableCellChanges(current: OsRichTextNode, earlier: OsRichTextNode) {
+	const [before, after] = [current, earlier].map(
+		(node) => blocksFromRichText({ type: "doc", content: [node] })[0],
+	);
+	if (before?.type !== "table" || after?.type !== "table") return null;
+	const currentRows = [before.headers, ...before.rows];
+	const earlierRows = [after.headers, ...after.rows];
+	if (
+		currentRows.length !== earlierRows.length ||
+		currentRows.some((row, index) => row.length !== earlierRows[index]!.length)
+	) {
+		return null;
+	}
+	const original: CharSpan[] = [];
+	const modified: CharSpan[] = [];
+	let currentOffset = 0;
+	let earlierOffset = 0;
+	for (const [rowIndex, row] of currentRows.entries()) {
+		for (const [column, cell] of row.entries()) {
+			const earlierCell = earlierRows[rowIndex]![column]!;
+			if (cell !== earlierCell) {
+				original.push({ from: currentOffset, to: currentOffset + cell.length });
+				modified.push({
+					from: earlierOffset,
+					to: earlierOffset + earlierCell.length,
+				});
+			}
+			const separatorLength =
+				column === row.length - 1 ? 1 : tableCellSeparator.length;
+			currentOffset += cell.length + separatorLength;
+			earlierOffset += earlierCell.length + separatorLength;
+		}
+	}
+	return original.length ? { original, modified } : null;
 }
 
 /**
@@ -131,12 +170,27 @@ function paragraphMatch(
 	return match;
 }
 
+function comparableDocumentBlocks(content: DocumentContent): OsRichTextNode[] {
+	const blocks = content.richText.content;
+	const last = blocks.at(-1);
+	// The editor adds a blank paragraph after a final table so typing can
+	// continue below it. Leave that paragraph in place when restoring the table.
+	if (
+		blocks.at(-2)?.type === "table" &&
+		last?.type === "paragraph" &&
+		visibleKey(last) === visibleKey({ type: "paragraph" })
+	) {
+		return blocks.slice(0, -1);
+	}
+	return blocks;
+}
+
 function documentChanges(
 	current: DocumentContent,
 	earlier: DocumentContent,
 ): VersionChanges {
-	const now = current.richText.content;
-	const then = earlier.richText.content;
+	const now = comparableDocumentBlocks(current);
+	const then = comparableDocumentBlocks(earlier);
 	const ranges = diffTokens(now.map(visibleKey), then.map(visibleKey));
 	if (!ranges)
 		return {
@@ -155,18 +209,26 @@ function documentChanges(
 		const after = then.slice(fromB, toB);
 		const currentLabels = before.map(nodeLabel);
 		const earlierLabels = after.map(nodeLabel);
-		const paragraph =
+		let inline: DocumentVersionChange["inline"] = null;
+		if (
 			before.length === 1 &&
 			after.length === 1 &&
-			before[0]?.type === "paragraph" &&
-			after[0]?.type === "paragraph";
+			currentLabels[0] !== earlierLabels[0]
+		) {
+			const [currentBlock] = before;
+			const [earlierBlock] = after;
+			if (
+				currentBlock?.type === "paragraph" &&
+				earlierBlock?.type === "paragraph"
+			)
+				inline = diffWords(currentLabels[0]!, earlierLabels[0]!);
+			if (currentBlock?.type === "table" && earlierBlock?.type === "table")
+				inline = tableCellChanges(currentBlock, earlierBlock);
+		}
 		parts.push({
 			current: currentLabels,
 			earlier: earlierLabels,
-			inline:
-				paragraph && currentLabels[0] !== earlierLabels[0]
-					? diffWords(currentLabels[0]!, earlierLabels[0]!)
-					: null,
+			inline,
 			patch: {
 				kind: "document",
 				ops: [
