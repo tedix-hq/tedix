@@ -1,6 +1,7 @@
 import { ListSkeleton } from "@/components/list-skeleton";
 import type { PortfolioBucket } from "@tedix/api-contract/schemas/organization-portfolio";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
@@ -34,6 +35,8 @@ import { useDocumentTitle } from "@/lib/use-document-title";
 import { FactoryScoreboard } from "@/components/work-portfolio-factories";
 import { GoalsOverview } from "@/components/work-portfolio-goals";
 import { ProjectStatusGroup } from "@/components/work-portfolio-project-list";
+import { CreateProjectButton } from "@/components/work-home-project-picker";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import {
 	filterProjects,
 	groupProjectsByStatus,
@@ -69,6 +72,8 @@ export function PortfolioApp({
 	lead?: "goals" | "projects";
 }) {
 	const projectsLead = lead === "projects";
+	const canCreateProject = useCanManageTedis();
+	const navigate = useNavigate();
 	useDocumentTitle(
 		projectsLead ? "Projects · Work" : `${OS_COPY.work.objectives} · Work`,
 	);
@@ -168,17 +173,29 @@ export function PortfolioApp({
 							: "Every goal in this organization and the work serving it."}
 					</SectionDescription>
 				</SectionHeading>
-				{isOwner ? (
+				{(isOwner || (projectsLead && canCreateProject)) && (
 					<SectionActions>
-						<Link
-							variant="section"
-							href="/admin/organization#organization-portfolio"
-							className={PHONE_INLINE_LINK}
-						>
-							Edit sections
-						</Link>
+						{isOwner && (
+							<Link
+								variant="section"
+								href="/admin/organization#organization-portfolio"
+								className={PHONE_INLINE_LINK}
+							>
+								Edit sections
+							</Link>
+						)}
+						{projectsLead && canCreateProject && (
+							<CreateProjectButton
+								onCreated={(projectId) => {
+									void navigate({
+										to: "/work/projects/$projectId",
+										params: { projectId },
+									});
+								}}
+							/>
+						)}
 					</SectionActions>
-				) : null}
+				)}
 			</SectionHeader>
 			{!projectsLead && goalsOverview}
 			{!projectsLead && (
@@ -203,7 +220,7 @@ export function PortfolioApp({
 			) : entries.length === 0 ? (
 				<WorkEmpty
 					title="No projects yet"
-					description="A project groups related tasks. Ask a tedi to start one."
+					description="A project groups related tasks."
 				/>
 			) : (
 				<div className="grid gap-6">

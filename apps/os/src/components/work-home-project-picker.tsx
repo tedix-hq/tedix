@@ -2,8 +2,18 @@ import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "./kumo/button";
 import { Checkbox } from "./kumo/checkbox";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "./kumo/dialog";
 import { Empty } from "./kumo/empty";
 import { Input } from "./kumo/input";
+import { Label } from "./kumo/label";
 import { Skeleton } from "./kumo/skeleton";
 import { Text } from "./kumo/text";
 import { WorkReadFailure } from "./work-surface-primitives";
@@ -69,58 +79,78 @@ export async function createNamedProject(
 	return project;
 }
 
-function CreateProjectEmpty() {
+export function CreateProjectButton({
+	onCreated,
+}: {
+	onCreated?: (projectId: string) => void;
+}) {
 	const queryClient = useQueryClient();
 	const [creating, setCreating] = useState(false);
 	const [name, setName] = useState("");
 	const [sends] = useState(sendKeys);
 	const create = useMutation({
 		mutationFn: (value: string) => createNamedProject(value, sends),
-		onSuccess: async () => {
+		onSuccess: async (project) => {
 			setName("");
 			setCreating(false);
 			await queryClient.invalidateQueries({ queryKey: osQueryKeys.projects() });
+			onCreated?.(project.id);
 		},
 	});
 	const trimmed = name.trim();
 	return (
-		<Empty
-			appearance="quiet"
-			title="No projects yet"
-			description="Create a project to follow its activity here."
+		<Dialog
+			open={creating}
+			onOpenChange={(open) => {
+				if (!open && create.isPending) return;
+				setCreating(open);
+				if (!open) {
+					setName("");
+					create.reset();
+				}
+			}}
 		>
-			{creating ? (
+			<DialogTrigger render={<Button size="sm">New project</Button>} />
+			<DialogContent size="sm" showCloseButton={!create.isPending}>
+				<DialogHeader>
+					<DialogTitle>New project</DialogTitle>
+					<DialogDescription>
+						Group related tasks and follow their progress.
+					</DialogDescription>
+				</DialogHeader>
 				<form
-					className="flex w-full flex-wrap items-center justify-center gap-2"
+					className="grid gap-3"
 					onSubmit={(event) => {
 						event.preventDefault();
 						if (trimmed && !create.isPending) create.mutate(trimmed);
 					}}
 				>
-					<Input
-						aria-label="Project name"
-						placeholder="Project name"
-						maxLength={200}
-						value={name}
-						onChange={(event) => setName(event.target.value)}
-					/>
-					<Button
-						type="submit"
-						size="sm"
-						disabled={!trimmed || create.isPending}
-					>
-						{create.isPending ? "Creating…" : "Create"}
-					</Button>
+					<Label>
+						Project name
+						<Input
+							maxLength={200}
+							value={name}
+							disabled={create.isPending}
+							onChange={(event) => setName(event.target.value)}
+						/>
+					</Label>
+					{create.isError && (
+						<Text role="body" tone="error" as="p" aria-live="polite">
+							Could not create the project. Try again.
+						</Text>
+					)}
+					<DialogFooter>
+						<Button
+							type="submit"
+							disabled={!trimmed}
+							loading={create.isPending}
+						>
+							Create project
+						</Button>
+					</DialogFooter>
 				</form>
-			) : (
-				<Button size="sm" onClick={() => setCreating(true)}>
-					Create project
-				</Button>
-			)}
-			{create.isError && (
-				<Text role="body">Could not create the project. Try again.</Text>
-			)}
-		</Empty>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -148,7 +178,13 @@ export function WorkHomeProjectPicker({
 				/>
 			)}
 			{available.data && available.data.data.length === 0 && offset === 0 && (
-				<CreateProjectEmpty />
+				<Empty
+					appearance="quiet"
+					title="No projects yet"
+					description="Create a project to follow its activity here."
+				>
+					<CreateProjectButton />
+				</Empty>
 			)}
 			{available.data?.data.map((project) => (
 				<Checkbox
