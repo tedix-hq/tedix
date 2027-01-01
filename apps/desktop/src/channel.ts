@@ -22,29 +22,24 @@ export const newChatKeys = {
 
 /**
  * Each copy has its own Control Mac keys. With the same keys in two open
- * copies, one press would open, stop or approve in both.
+ * copies, one press would open or stop Control Mac in both.
  */
 const keys = {
-	stable: { modifiers: "Alt+Shift", symbols: "⌥⇧", words: "Option–Shift" },
+	stable: { modifiers: "Alt+Shift", symbols: "⌥⇧" },
 	nightly: {
 		modifiers: "Control+Alt+Shift",
 		symbols: "⌃⌥⇧",
-		words: "Control–Option–Shift",
 	},
 	local: {
 		modifiers: "Alt+Shift+Command",
 		symbols: "⌥⇧⌘",
-		words: "Option–Shift–Command",
 	},
 }[desktopChannel];
 export const controlMacKeys = {
 	/** Opens Control Mac, and stops a running session. */
 	open: `${keys.modifiers}+Space`,
-	approve: `${keys.modifiers}+Return`,
 	/** As on the keys: ⌥⇧. */
 	symbols: keys.symbols,
-	/** As spoken and in running text: Option–Shift. */
-	words: keys.words,
 };
 /**
  * Whether Control Mac asks before it acts ("ask": one approval per task and a

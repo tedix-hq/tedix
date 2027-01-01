@@ -61,7 +61,6 @@ const proc = Bun.spawnSync(
 		`__TEDIX_DESKTOP_T3_CONFIG__=${configExpr}`,
 		"src/main.ts",
 		"src/preload.ts",
-		"src/mac-voice-preload.ts",
 		"src/mac-assist-preload.ts",
 		"src/mac-tour-preload.ts",
 		"src/browser-passkeys-preload.ts",
@@ -80,19 +79,3 @@ const proc = Bun.spawnSync(
 	{ cwd: appRoot, stdout: "inherit", stderr: "inherit" },
 );
 if (proc.exitCode !== 0) process.exit(proc.exitCode);
-if (
-	process.platform === "darwin" &&
-	process.env.TEDIX_AZURE_MAC_VOICE === "1"
-) {
-	const input = Bun.spawnSync(
-		[
-			"xcrun",
-			"swiftc",
-			"scripts/mac-voice-input.swift",
-			"-o",
-			"out/mac-voice-input",
-		],
-		{ cwd: appRoot, stdout: "inherit", stderr: "inherit" },
-	);
-	process.exit(input.exitCode);
-}
