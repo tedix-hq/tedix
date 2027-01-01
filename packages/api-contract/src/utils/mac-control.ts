@@ -50,7 +50,7 @@ export function recallAction<T>(step: T, offered: boolean): T {
 /** What may follow an action without another look at the screen. */
 export const followUpActions = ["click", "type", "press", "drag"] as const;
 /** At most this many follow-ups count. The Mac drops the rest. */
-export const FOLLOW_UPS = 3;
+export const FOLLOW_UPS = 7;
 export const MAX_SEQUENCE_OFFSET_MS = 8000;
 export const MAX_ACTION_LATENESS_MS = 50;
 export type StepTiming = { offsetMs: number; expiryMs: number };

@@ -132,7 +132,7 @@ test("only one independent plain drag can follow another", () => {
 test("follow-ups stay short and end at anything but a plain click, text or key", () => {
 	const click = act("click", "7", 100, 100);
 	const four = [click, click, click, click];
-	expect(followUps(click.action, four)).toHaveLength(3);
+	expect(followUps(click.action, [...four, ...four])).toHaveLength(7);
 	expect(followUps(act("scroll").action, four)).toEqual([]);
 	expect(followUps(act("click", "cmd", 5, 5).action, four)).toEqual([]);
 	expect(
