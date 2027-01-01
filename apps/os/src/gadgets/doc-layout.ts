@@ -38,6 +38,9 @@ const featureCss = `
 @media(pointer:coarse){.doc-picture-bar button{min-width:44px;height:44px}}
 .tiptap [data-resize-container]:has(img[style*="center"]){justify-content:center}.tiptap [data-resize-container]:has(img[style*="right"]){justify-content:flex-end}
 .tiptap .doc-caption{font-size:.875em;color:var(--mut)}
+@media(pointer:coarse){
+	.tiptap[contenteditable=true] li[data-checked]>label{display:grid;justify-items:center;align-items:start;flex:0 0 32px;min-height:32px;cursor:pointer}
+}
 [data-doc-workspace-file]{display:grid;place-items:center;height:clamp(180px,40vw,300px);margin:12px 0;border:1px solid var(--line);border-radius:8px;color:var(--mut)}
 .doc-page{transition:max-width .32s var(--ease)}
 .doc-page[data-typeface=sans] .tiptap{font-family:var(--tedix-font,system-ui,sans-serif);font-size:16px;line-height:1.65}
