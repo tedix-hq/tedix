@@ -20,6 +20,7 @@ import type {
 	WorkspaceChatLedgerEvent,
 	WorkspaceChatServerMessage,
 } from "../src/lib/workspace-chat-protocol";
+import { analyzeSurvey, surveyPrompt } from "./mock-survey";
 
 const PORT = Number(process.env.WORKSPACE_MOCK_PORT ?? 8793);
 /** Milliseconds between streamed tokens; `0` for a burst. */
@@ -202,6 +203,7 @@ function reply(text: string): string {
 
 async function runTurn(
 	ws: Workspace,
+	workspaceId: string,
 	conversationId: string,
 	turnId: string,
 	text: string,
@@ -239,7 +241,14 @@ async function runTurn(
 		});
 		const next = unread().shift();
 		if (next)
-			void runTurn(ws, conversationId, next.messageId, next.text, authorId);
+			void runTurn(
+				ws,
+				workspaceId,
+				conversationId,
+				next.messageId,
+				next.text,
+				authorId,
+			);
 	};
 	emit(ws, {
 		type: "turn.started",
@@ -249,7 +258,19 @@ async function runTurn(
 		authorId,
 		authorKind: "person",
 	});
-	for (const [index, step] of planSteps(text).entries()) {
+	const survey = surveyPrompt.test(text);
+	const steps = survey
+		? [
+				{
+					label: "Reading the saved survey Sheet",
+					kind: "read" as const,
+					ms: 0,
+					summary: "Local survey exercise",
+				},
+			]
+		: planSteps(text);
+	let surveyReply: string | undefined;
+	for (const [index, step] of steps.entries()) {
 		if (ws.cancelled.has(turnId)) return void finish("cancelled");
 		const stepId = `${turnId}-s${index + 1}`;
 		emit(ws, {
@@ -260,21 +281,34 @@ async function runTurn(
 			label: step.label,
 			kind: step.kind,
 		});
-		await sleep(step.ms);
+		const stepStarted = Date.now();
+		let readFailed = false;
+		if (survey) {
+			try {
+				surveyReply = await analyzeSurvey(workspaceId, text);
+			} catch {
+				readFailed = true;
+				surveyReply =
+					"I couldn’t read the saved survey Sheet. Use an active Sheet in this local workspace with Score, Team and Comment in row 1 of the active tab.";
+			}
+		} else {
+			await sleep(step.ms);
+		}
+		if (ws.cancelled.has(turnId)) return void finish("cancelled");
 		emit(ws, {
 			type: "step.finished",
 			conversationId,
 			turnId,
 			stepId,
-			status: "ok",
-			summary: step.summary,
-			durationMs: step.ms,
+			status: readFailed ? "error" : "ok",
+			summary: readFailed ? "Sheet unavailable" : step.summary,
+			durationMs: Date.now() - stepStarted,
 		});
 		// The turn reads what was sent meanwhile before its next step.
 		for (const message of unread().splice(0))
 			queuedEvent("message.read", message);
 	}
-	const approvalTitle = needsApproval(text);
+	const approvalTitle = survey ? null : needsApproval(text);
 	if (approvalTitle) {
 		const stepId = `${turnId}-approval`;
 		const approvalId = `${turnId}-a1`;
@@ -339,7 +373,7 @@ async function runTurn(
 			return void finish("done");
 		}
 	}
-	const missing = missingAccount(text);
+	const missing = survey ? null : missingAccount(text);
 	if (missing)
 		emit(ws, {
 			type: "connection.requested",
@@ -349,9 +383,12 @@ async function runTurn(
 			...missing,
 		});
 	const messageId = `${turnId}-m1`;
-	const full = reply(text);
+	const full = surveyReply ?? reply(text);
+	const chunks = survey
+		? full.match(/[^\n]*\n|[^\n]+$/g)
+		: full.match(/\S+\s*|\n/g);
 	let sent = "";
-	for (const token of full.match(/\S+\s*|\n/g) ?? []) {
+	for (const token of chunks ?? []) {
 		if (ws.cancelled.has(turnId)) return void finish("cancelled");
 		sent += token;
 		emit(ws, {
@@ -369,11 +406,13 @@ async function runTurn(
 		turnId,
 		messageId,
 		text: sent,
-		usage: {
-			inputTokens: 2_480,
-			outputTokens: 96,
-			cachedInputTokens: 1_900,
-		},
+		usage: survey
+			? undefined
+			: {
+					inputTokens: 2_480,
+					outputTokens: 96,
+					cachedInputTokens: 1_900,
+				},
 		model: "mock",
 	});
 	finish("done");
@@ -477,7 +516,14 @@ function handle(socket: Socket, raw: string | Buffer): void {
 				turnId,
 				conversationId,
 			});
-			void runTurn(ws, conversationId, turnId, message.text, "person:local");
+			void runTurn(
+				ws,
+				socket.data.workspaceId,
+				conversationId,
+				turnId,
+				message.text,
+				"person:local",
+			);
 			return;
 		}
 		case "decide_approval":
@@ -553,8 +599,9 @@ function recentTurns(
 	return events.filter((event) => event.seq >= cut.seq);
 }
 
-Bun.serve<Socket["data"]>({
+const server = Bun.serve<Socket["data"]>({
 	port: PORT,
+	hostname: "localhost",
 	fetch(request, server) {
 		const url = new URL(request.url);
 		// `/chat` is the browser path; `/subscribe` is what the OS Worker forwards.
@@ -614,5 +661,5 @@ Bun.serve<Socket["data"]>({
 });
 
 console.log(
-	`mock workspace object on http://localhost:${PORT} (ws /workspace/{id}/chat, token gap ${TOKEN_GAP_MS} ms)`,
+	`mock workspace object on http://localhost:${server.port} (ws /workspace/{id}/chat, token gap ${TOKEN_GAP_MS} ms)`,
 );
