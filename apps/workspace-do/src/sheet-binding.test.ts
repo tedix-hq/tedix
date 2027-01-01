@@ -213,6 +213,78 @@ describe("Sheet binding", () => {
 			}),
 		).toContain("delete 4 rows");
 	});
+	test("filters and clears the first data row under column labels", async () => {
+		const { binding } = fixture();
+		const outputId = "sheet";
+		const content = {
+			kind: "sheet",
+			columns: ["Date", "Status", "Amount", "Name"],
+			rows: [
+				["2026-12-31", "Paid", 99, "Oak"],
+				...["Ash", "Elm", "Fir", "Pine", "Yew", "Birch"].map((name) => [
+					"2027-02-01",
+					"Unpaid",
+					20,
+					name,
+				]),
+			],
+		};
+		const before = await binding.replace({
+			outputId,
+			expectedRevision: 1,
+			content,
+		});
+		expect((await binding.read({ outputId })).columnHeaders).toEqual(
+			content.columns,
+		);
+		const filter = {
+			row: -1,
+			endRow: 6,
+			columns: [],
+			criteria: { 1: ["s:Unpaid"] },
+		};
+		const unpaid = await binding.filter({
+			outputId,
+			expectedRevision: before.revision,
+			filter,
+		});
+		if (unpaid.content?.kind !== "sheet" || before.content?.kind !== "sheet")
+			throw new Error("Expected sheet");
+		expect(filteredRows(unpaid.content.workbook.sheets[0]!)).toEqual(
+			new Set([0]),
+		);
+		const paid = await binding.filter({
+			outputId,
+			expectedRevision: unpaid.revision,
+			filter: {
+				...filter,
+				criteria: { 1: ["s:Paid"] },
+				conditions: { 0: { kind: "dateBefore", day: "2027-02-01" } },
+			},
+		});
+		if (paid.content?.kind !== "sheet") throw new Error("Expected sheet");
+		expect(sheetDiff(unpaid.content, paid.content).changes).toEqual([
+			{
+				kind: "filter",
+				rules: [
+					{ kind: "values", column: "Status", values: ["Paid"] },
+					{ kind: "dateBefore", column: "Date", day: "2027-02-01" },
+				],
+				was: [{ kind: "values", column: "Status", values: ["Unpaid"] }],
+				keepsRows: true,
+			},
+		]);
+		expect([...filteredRows(paid.content.workbook.sheets[0]!)]).toEqual([
+			1, 2, 3, 4, 5, 6,
+		]);
+		const cleared = await binding.filter({
+			outputId,
+			expectedRevision: paid.revision,
+			filter: null,
+		});
+		expect(cleared.content).toEqual(before.content);
+	});
+
 	test("converts text amounts and dates as the button does and names unclear cells", async () => {
 		const { binding } = fixture();
 		const rows = [

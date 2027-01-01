@@ -29,6 +29,7 @@ import {
 	filteredRows,
 	uncomparedRows,
 } from "@tedix/api-contract/utils/workbook-filter";
+import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import type { BindingDeps } from "./bindings";
@@ -42,7 +43,13 @@ export function buildSheetBinding(deps: BindingDeps) {
 		const output = await deps.data.getOutput(input.outputId);
 		if (!output || output.content?.kind !== "sheet")
 			throw new CallNotApplied("Sheet not found or unavailable");
-		return { ...output, content: output.content };
+		return {
+			columnHeaders: workbookColumnHeaders(
+				activeWorkbookSheet(output.content.workbook).columns,
+			),
+			...output,
+			content: output.content,
+		};
 	};
 	const sheetWrite = {
 		riskTier: "bounded_write" as const,
@@ -78,7 +85,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 					"row" | "endRow" | "columns" | "criteria" | "conditions"
 				> | null;
 			}) => {
-				const { content } = await read(input);
+				const { content, columnHeaders } = await read(input);
 				const { workbook } = content;
 				const active = activeWorkbookSheet(workbook);
 				const sheet = { ...active };
@@ -99,6 +106,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 						if (rule.kind === "openBalance" && rule.paidColumn !== undefined)
 							columns.push(rule.paidColumn);
 					if (
+						(filter.row === -1 && !columnHeaders.length) ||
 						filter.row > filter.endRow ||
 						filter.endRow >= sheet.rows.length ||
 						columns.some(

@@ -14,6 +14,38 @@ import { errorHelp } from "../lib/workbook-table";
 import { columnLeft } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
+/** The filter button lives in the column heading or the in-grid header cell. */
+export function paintFilterButton(
+	cell: HTMLTableCellElement,
+	sheet: OsWorkbookSheet,
+	row: number,
+	column: number,
+) {
+	const filter = sheet.filter;
+	let button = cell.querySelector<HTMLButtonElement>(":scope > .filter-btn");
+	if (filter?.row !== row || !filterColumns(sheet, filter).includes(column)) {
+		button?.remove();
+		return;
+	}
+	if (!button) {
+		button = document.createElement("button");
+		button.type = "button";
+		button.className = "filter-btn";
+		button.textContent = "▾";
+		button.dataset.column = String(column);
+		button.onmousedown = (event) => event.stopPropagation();
+		cell.append(button);
+	}
+	const active = !!(
+		filter.criteria[column]?.length || filter.conditions?.[column]
+	);
+	button.toggleAttribute("data-active", active);
+	button.setAttribute(
+		"aria-label",
+		`${active ? "Change filter on column" : "Filter column"} ${columnLabel(column)}`,
+	);
+}
+
 export function createSheetGridCells(
 	state: Pick<
 		SheetState,
@@ -167,29 +199,7 @@ export function createSheetGridCells(
 			else td.removeAttribute("aria-description");
 			if (here || td.classList.contains("landed"))
 				td.classList.toggle("landed", !!here?.has(row + ":" + col));
-			// The filter header carries a button per column for its filter menu.
-			const header =
-				s.filter?.row === row && filterColumns(s, s.filter).includes(col);
-			let button = td.querySelector<HTMLButtonElement>(":scope > .filter-btn");
-			if (header && !button) {
-				button = document.createElement("button");
-				button.type = "button";
-				button.className = "filter-btn";
-				button.textContent = "▾";
-				button.onmousedown = (event) => event.stopPropagation();
-				td.append(button);
-			} else if (!header && button) button.remove();
-			if (button) {
-				const active = !!(
-					s.filter?.criteria[String(col)]?.length || s.filter?.conditions?.[col]
-				);
-				button.dataset.column = String(col);
-				button.toggleAttribute("data-active", active);
-				button.setAttribute(
-					"aria-label",
-					`${active ? "Change filter on column" : "Filter column"} ${columnLabel(col)}`,
-				);
-			}
+			paintFilterButton(td, s, row, col);
 			const choices = !s.pivot && choicesAt(s, row, col);
 			let arrow = td.querySelector<HTMLButtonElement>(":scope > .choice-btn");
 			td.classList.toggle("has-choices", !!choices);

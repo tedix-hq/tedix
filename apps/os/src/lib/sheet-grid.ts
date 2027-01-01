@@ -15,6 +15,7 @@ import {
 	checkColumnDate,
 	isDateColumnHeader,
 } from "@tedix/api-contract/utils/workbook-dates";
+import { workbookColumnHeaders } from "@tedix/api-contract/utils/workbook-column-labels";
 import { FUNCTION_GROUPS } from "./sheet-function-groups";
 
 export interface Coordinate {
@@ -536,7 +537,14 @@ export function detectFilterRange(
 			{ length: Math.max(0, to - from) },
 			(_, index) => from + 1 + index,
 		);
+	const labels = workbookColumnHeaders(sheet.columns);
+	const hasLabels = (first: number, last: number) =>
+		labels.slice(first, last + 1).some((label) => label !== null);
 	if (bounds.rowEnd > bounds.rowStart) {
+		const row =
+			bounds.rowStart === 0 && hasLabels(bounds.columnStart, bounds.columnEnd)
+				? -1
+				: bounds.rowStart;
 		const columns: number[] = [];
 		for (let column = bounds.columnStart; column <= bounds.columnEnd; column++)
 			for (let row = bounds.rowStart; row <= bounds.rowEnd; row++)
@@ -546,11 +554,11 @@ export function detectFilterRange(
 				}
 		return columns.length
 			? {
-					row: bounds.rowStart,
+					row,
 					endRow: bounds.rowEnd,
 					columns,
 					criteria: {},
-					rowOrder: order(bounds.rowStart, bounds.rowEnd),
+					rowOrder: order(row, bounds.rowEnd),
 					sort: null,
 				}
 			: undefined;
@@ -568,7 +576,7 @@ export function detectFilterRange(
 			maxColumn = Math.max(maxColumn, column);
 		}),
 	);
-	if (maxRow <= minRow || maxColumn < minColumn) return undefined;
+	if (maxColumn < minColumn) return undefined;
 	// Prefer the block around the active cell; blank rows and columns bound it.
 	if (
 		focus.row >= minRow &&
@@ -597,8 +605,13 @@ export function detectFilterRange(
 		while (right < maxColumn && columnHas(right + 1)) right++;
 		[minRow, maxRow, minColumn, maxColumn] = [top, bottom, left, right];
 	}
+	const useLabels = minRow === 0 && hasLabels(minColumn, maxColumn);
 	let best: { row: number; score: number } | undefined;
-	for (let row = minRow; row <= Math.min(maxRow - 1, minRow + 12); row++) {
+	for (
+		let row = useLabels ? maxRow : minRow;
+		row <= Math.min(maxRow - 1, minRow + 12);
+		row++
+	) {
 		let headings = 0,
 			supported = 0;
 		for (let column = minColumn; column <= maxColumn; column++) {
@@ -613,21 +626,22 @@ export function detectFilterRange(
 		const score = headings * 5 + supported * 3 - (row - minRow) * 2;
 		if (!best || score > best.score) best = { row, score };
 	}
-	if (!best) return undefined;
+	const header = useLabels ? -1 : best?.row;
+	if (header === undefined) return undefined;
 	const columns: number[] = [];
 	for (let column = minColumn; column <= maxColumn; column++)
-		for (let row = best.row; row <= maxRow; row++)
+		for (let row = Math.max(0, header); row <= maxRow; row++)
 			if (has(row, column)) {
 				columns.push(column);
 				break;
 			}
 	return columns.length
 		? {
-				row: best.row,
+				row: header,
 				endRow: maxRow,
 				columns,
 				criteria: {},
-				rowOrder: order(best.row, maxRow),
+				rowOrder: order(header, maxRow),
 				sort: null,
 			}
 		: undefined;

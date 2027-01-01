@@ -293,7 +293,8 @@ function filterRules(
 	context: Context,
 ): SheetFilterRule[] {
 	const name = (column: number) =>
-		shownText(sheet.rows[filter.row]?.[column], context).trim() ||
+		(filter.row >= 0 &&
+			shownText(sheet.rows[filter.row]?.[column], context).trim()) ||
 		sheet.columns[column]?.label ||
 		columnName(column);
 	const values = Object.entries(filter.criteria)

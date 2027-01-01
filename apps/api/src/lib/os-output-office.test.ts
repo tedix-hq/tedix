@@ -66,6 +66,45 @@ const parser = new XMLParser({
 const PNG =
 	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
 
+it("exports the column labels as the XLSX filter header and hides the first data row", async () => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["Date", "Status", "Amount", "Name"],
+		rows: [
+			["2026-12-31", "Paid", 99, "Oak"],
+			["2027-01-01", "Unpaid", 20, "Ash"],
+		],
+	});
+	workbook.sheets[0]!.filter = {
+		row: -1,
+		endRow: 1,
+		columns: [],
+		criteria: { 1: ["s:Unpaid"] },
+		rowOrder: [0, 1],
+		sort: null,
+	};
+	const content = projectWorkbook(workbook);
+	const parts = unzipSync(
+		await buildOsOutputOfficeExport("xlsx", content, "Invoices"),
+	);
+	const sheet = readPart(parts, "xl/worksheets/sheet1.xml").worksheet;
+	expect(sheet.autoFilter["@ref"]).toBe("A1:D3");
+	expect(sheet.sheetData.row[0]).not.toHaveProperty("@hidden");
+	expect(sheet.sheetData.row[1]).toMatchObject({ "@r": "2", "@hidden": "1" });
+	expect(sheet.sheetData.row[2]).not.toHaveProperty("@hidden");
+	const csv = await buildOsSheetCsv(content);
+	expect(strFromU8(csv.bytes)).toBe(
+		"Date,Status,Amount,Name\r\n2027-01-01,Unpaid,20,Ash\r\n",
+	);
+	const html = renderOsOutputHtml(
+		{ kind: "sheet", title: "Invoices" },
+		{ revision: 1, content },
+	);
+	expect(html).toContain("<th>Status</th>");
+	expect(html).toContain("Ash");
+	expect(html).not.toContain("Oak");
+});
+
 it("keeps an embedded Excel picture at its cell through a copy, edit and export", async () => {
 	const media = Uint8Array.from(atob(PNG.split(",")[1]!), (byte) =>
 		byte.charCodeAt(0),

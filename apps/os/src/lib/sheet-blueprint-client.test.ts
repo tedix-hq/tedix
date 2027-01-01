@@ -473,6 +473,40 @@ it("preserves cross-sheet reference text and still evaluates real references", (
 });
 
 describe("Portable Sheet grid", () => {
+	it("filters row 1 from a column label, then reopens and clears the saved filter", async () => {
+		vi.stubGlobal("Option", function (text: string, value: string) {
+			const option = document.createElement("option");
+			option.textContent = text;
+			option.value = value;
+			return option;
+		});
+		const app = await editor({
+			rows: [
+				[1, "Paid", "Oak"],
+				[2, "Unpaid", "Ash"],
+			],
+		});
+		click("#filter-toggle");
+		click('thead .filter-btn[data-column="1"]');
+		expect(q(".filter-head").textContent).toBe("Column B: Rate");
+		const paid = [
+			...document.querySelectorAll<HTMLLabelElement>(".filter-values label"),
+		].find((label) => label.textContent === "Paid")!;
+		paid.querySelector<HTMLInputElement>("input")!.click();
+		click(".filter-actions .primary");
+		await saved();
+		expect(app.saved().workbook.sheets[0]!.filter?.row).toBe(-1);
+		await app.reopen();
+		expect(q("#filter-state").textContent).toContain("1 of 2");
+		click("#filter-state");
+		await saved();
+		expect(cell("C1").closest("tr")?.hidden).toBe(false);
+		expect(app.saved().rows).toEqual([
+			[1, "Paid", "Oak"],
+			[2, "Unpaid", "Ash"],
+		]);
+	});
+
 	it("keeps a saved text amount as text when opening, leaving and saving another cell", async () => {
 		const app = await editor({ rows: [[1, "250.00", 3]] });
 		const expectText = () => {

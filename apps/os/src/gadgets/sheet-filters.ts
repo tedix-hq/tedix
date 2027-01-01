@@ -142,6 +142,15 @@ export function createSheetFilters(ctx: FiltersContext) {
 		const s = sheet(),
 			filter = s.filter;
 		if (!filter) return;
+		const headingFor = (index: number) =>
+			(filter.row >= 0 &&
+				formatWorkbookNumber(
+					s.rows[filter.row]?.[index] ?? null,
+					state.numberContext,
+				).trim()) ||
+			s.columns[index]?.label ||
+			columnLabel(index);
+		const headingText = `Column ${columnLabel(column)}: ${headingFor(column)}`;
 		const choices = filterChoices(s, column, (cell) =>
 			formatWorkbookNumber(cell, state.numberContext),
 		);
@@ -149,13 +158,13 @@ export function createSheetFilters(ctx: FiltersContext) {
 		const everything = !current.length;
 		ctx.popover(
 			anchor,
-			`Column ${columnLabel(column)}`,
+			headingText,
 			"dialog",
 			(panel, close) => {
 				panel.classList.add("filter-menu");
 				const heading = document.createElement("div");
 				heading.className = "filter-head";
-				heading.textContent = `Column ${columnLabel(column)}`;
+				heading.textContent = headingText;
 				const sorts = document.createElement("div");
 				sorts.className = "filter-sorts";
 				const sortedBy =
@@ -235,10 +244,11 @@ export function createSheetFilters(ctx: FiltersContext) {
 				paid.add(new Option("0", ""));
 				for (const index of filterColumns(s, filter)) {
 					if (index === column) continue;
-					const label =
-						s.rows[filter.row]?.[index]?.input || s.columns[index]?.label || "";
 					paid.add(
-						new Option(`${columnLabel(index)}: ${label}`, String(index)),
+						new Option(
+							`${columnLabel(index)}: ${headingFor(index)}`,
+							String(index),
+						),
 					);
 				}
 				if (

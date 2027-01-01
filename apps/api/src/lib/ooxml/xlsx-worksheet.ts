@@ -151,7 +151,8 @@ function autoFilterXml(
 	width: number,
 ) {
 	const filter = sheet.filter;
-	if (!filter || filter.row > filter.endRow) return "";
+	if (!filter || firstDataRow + filter.row < 1 || filter.row > filter.endRow)
+		return "";
 	const columns = new Set(filter.columns.filter((column) => column < width));
 	if (filter.columns.length && !columns.size) return "";
 	const first = columns.size ? Math.min(...columns) : 0;
@@ -334,7 +335,7 @@ export function worksheetXml(
 	}
 	const firstDataRow = 1 + headerCount;
 	const autoFilter = autoFilterXml(sheet, firstDataRow, width);
-	const filtered = autoFilter ? filteredRows(sheet) : new Set<number>();
+	const filtered = filteredRows(sheet);
 	const hiddenRows = new Set([...filtered, ...(sheet.hiddenRows ?? [])]);
 	const rowCount = Math.max(
 		sheet.rows.length,

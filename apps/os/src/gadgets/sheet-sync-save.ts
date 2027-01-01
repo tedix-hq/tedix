@@ -528,6 +528,7 @@ export function createSheetSave(s: SheetSync): SheetSave {
 		// labels. Keep the row in place and count it separately from data.
 		const firstRowIsHeader =
 			!hasLabels &&
+			sheet.filter?.row !== -1 &&
 			sheet.rows.length > 0 &&
 			(sheet.filter?.row === 0 ||
 				(firstRow.some(

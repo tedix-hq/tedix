@@ -60,12 +60,14 @@ function isEmptySheet(sheet: OsWorkbookSheet) {
 /** A heading row stays on top while rows are filtered, sorted or scrolled. */
 function withHeadingPinned(sheet: OsWorkbookSheet): OsWorkbookSheet {
 	if (sheet.frozenRows || invisibleRows(sheet).has(0)) return sheet;
-	const headed = sortHasHeaders(sheet, {
-		rowStart: 0,
-		rowEnd: sheet.rows.length - 1,
-		columnStart: 0,
-		columnEnd: sheet.columns.length - 1,
-	});
+	const headed = sheet.filter
+		? sheet.filter.row === 0
+		: sortHasHeaders(sheet, {
+				rowStart: 0,
+				rowEnd: sheet.rows.length - 1,
+				columnStart: 0,
+				columnEnd: sheet.columns.length - 1,
+			});
 	return headed ? { ...sheet, frozenRows: 1 } : sheet;
 }
 

@@ -450,9 +450,11 @@ export const OsWorkbookSheetSchema = z.object({
 				row: z
 					.number()
 					.int()
-					.min(0)
+					.min(-1)
 					.max(OS_SHEET_MAX_ROWS)
-					.describe("The header row; the table's rows below it are filtered"),
+					.describe(
+						"The zero-based grid header row, or -1 for column labels above the grid",
+					),
 				endRow: z
 					.number()
 					.int()

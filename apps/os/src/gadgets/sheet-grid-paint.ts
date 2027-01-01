@@ -8,7 +8,7 @@ import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { columnLabel, filterColumns, type Bounds } from "../lib/sheet-grid";
 import { resizeColumn } from "../lib/workbook-rows-columns";
 import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
-import { createSheetGridCells } from "./sheet-grid-cells";
+import { createSheetGridCells, paintFilterButton } from "./sheet-grid-cells";
 import {
 	COLUMN,
 	HEAD,
@@ -346,7 +346,13 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 			s.hiddenColumns,
 			editable(),
 		]);
-		if (shape === headerShown) return;
+		if (shape === headerShown) {
+			for (const column of state.slots.keys()) {
+				const cell = state.headCells[column];
+				if (cell) paintFilterButton(cell, s, -1, column);
+			}
+			return;
+		}
 		// Cells carry their frozen position, so a new shape starts the rows afresh.
 		resetGrid();
 		headerShown = shape;
@@ -411,6 +417,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 						? "Date column"
 						: "Select column";
 			th.onclick = (event) => {
+				if ((event.target as Element).closest(".filter-btn")) return;
 				selectColumn(col, event.shiftKey);
 				table.focus({ preventScroll: true });
 			};
@@ -452,6 +459,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				};
 			};
 			th.append(handle);
+			paintFilterButton(th, s, -1, col);
 			if (editable()) addMarkers(th, "column", markers.get(col));
 			tr.append(th);
 			state.headCells[col] = th;
