@@ -28,7 +28,7 @@ const controls = {
 	},
 	selectAll: {
 		get label() {
-			return germanCopy("Select all", "Alle auswählen");
+			return germanCopy("Select all shown", "Alle angezeigten auswählen");
 		},
 		icon: Checks,
 	},

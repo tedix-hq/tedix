@@ -449,6 +449,39 @@ export const outputHandlers = {
 		output.updatedAt = now();
 		return { output };
 	},
+	"osWorkspaces/outputs/setFolder": ({
+		outputId,
+		outputIds,
+		folderPath,
+	}: {
+		outputId?: string;
+		outputIds?: string[];
+		folderPath: string | null;
+	}) => {
+		const move = (output: OsOutput) => {
+			output.folderPath = folderPath;
+			output.updatedAt = now();
+			return { output };
+		};
+		if (outputId) return move(findOutput(outputId));
+		if (!outputIds?.length)
+			throw new RpcError("BAD_REQUEST", "Choose at least one file");
+		const applied: { output: OsOutput }[] = [];
+		const refused = [];
+		for (const id of new Set(outputIds)) {
+			const output = state.outputs.find(
+				(row) => row.id === id && row.workspaceId,
+			);
+			if (output) applied.push(move(output));
+			else
+				refused.push({
+					outputId: id,
+					code: "NOT_FOUND",
+					message: "Output not found",
+				});
+		}
+		return { applied, refused };
+	},
 	"osWorkspaces/outputs/move": (input: {
 		outputId: string;
 		workspaceId: string;
