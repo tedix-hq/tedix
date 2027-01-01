@@ -269,7 +269,10 @@ function TeamMembersPanelBody({
 	const [accessOpen, setAccessOpen] = useState(false);
 	const accessOpener = useRef<HTMLElement | null>(null);
 	const [memberToIdentify, setMemberToIdentify] = useState<Member | null>(null);
-	const [notice, setNotice] = useState<string | null>(null);
+	const [notice, setNotice] = useState<{
+		message: string;
+		removedEmail?: string;
+	} | null>(null);
 	const [invitation, setInvitation] = useState<SentInvitation | null>(null);
 
 	const showingRemovals = canViewRemovals && filters.status === "removed";
@@ -318,9 +321,12 @@ function TeamMembersPanelBody({
 		setNotice(
 			linked || !only
 				? null
-				: sent.length === 1
-					? `Invitation sent to ${only.data.email}`
-					: `${sent.length} invitations sent`,
+				: {
+						message:
+							sent.length === 1
+								? `Invitation sent to ${only.data.email}`
+								: `${sent.length} invitations sent`,
+					},
 		);
 	}
 
@@ -334,7 +340,7 @@ function TeamMembersPanelBody({
 		onSuccess: async (result) => {
 			await invalidateMembers();
 			setAccessOpen(false);
-			setNotice(`Updated permissions for ${result.data.email}`);
+			setNotice({ message: `Updated permissions for ${result.data.email}` });
 		},
 	});
 
@@ -344,7 +350,9 @@ function TeamMembersPanelBody({
 		onSuccess: async ({ data: updated }) => {
 			await invalidateMembers();
 			setAccessOpen(false);
-			setNotice(`${updated.email} is now ${roleLabel(updated.role)}`);
+			setNotice({
+				message: `${updated.email} is now ${roleLabel(updated.role)}`,
+			});
 		},
 	});
 
@@ -391,16 +399,20 @@ function TeamMembersPanelBody({
 		onSuccess: async (result, { member }) => {
 			setMemberToRemove(null);
 			await invalidateMembers();
-			setNotice(
-				member.status === "invited"
-					? `Invitation withdrawn for ${member.email}`
-					: result.providerSyncPending
-						? `${member.email} was removed from Tedix. Sign-in provider synchronization is pending.`
-						: `${member.email} was removed from the team`,
-			);
+			if (member.status === "invited") {
+				setNotice({ message: `Invitation withdrawn for ${member.email}` });
+				return;
+			}
+			setNotice({
+				message: result.providerSyncPending
+					? `${member.email} was removed from Tedix. Sign-in provider synchronization is pending.`
+					: `${member.email} was removed from the team`,
+				removedEmail: member.email,
+			});
 		},
 	});
 
+	const removedEmail = canViewRemovals ? notice?.removedEmail : undefined;
 	const memberActionError = removeMutation.error ?? inviteAgainMutation.error;
 	const total = listQuery.data?.pagination.total ?? 0;
 	const lastPage = Math.ceil(total / MEMBERS_PAGE_SIZE);
@@ -507,14 +519,28 @@ function TeamMembersPanelBody({
 			>
 				<div className="@container">
 					{notice ? (
-						<Text
-							aria-live="polite"
-							role="body"
-							tone="secondary"
-							className="mb-3"
-						>
-							{notice}
-						</Text>
+						<div className="mb-3 flex flex-wrap items-center gap-2">
+							<Text aria-live="polite" role="body" tone="secondary">
+								{notice.message}
+							</Text>
+							{removedEmail && !showingRemovals ? (
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() => {
+										setSearch(removedEmail);
+										setSearched(removedEmail);
+										onFiltersChange({
+											q: removedEmail,
+											status: "removed",
+											role: undefined,
+										});
+									}}
+								>
+									Find removal record
+								</Button>
+							) : null}
+						</div>
 					) : null}
 					{invitation?.inviteUrl ? (
 						<div className="mb-3 max-w-xl" aria-live="polite">

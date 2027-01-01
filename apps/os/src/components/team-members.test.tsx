@@ -45,7 +45,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 		refetch,
 		data: {
 			organization: { id: "org-1", type: "team" },
-			authority: { permissions },
+			authority: { permissions, role: "admin" },
 		},
 	}),
 }));
@@ -169,9 +169,16 @@ it.each([
 				: [],
 		});
 
+		const onFiltersChange = vi.fn();
 		function MembersWithPagination() {
 			const [page, setPage] = useState(2);
-			return <TeamMembersPanel page={page} onPageChange={setPage} />;
+			return (
+				<TeamMembersPanel
+					page={page}
+					onPageChange={setPage}
+					onFiltersChange={onFiltersChange}
+				/>
+			);
 		}
 
 		const client = new QueryClient();
@@ -237,6 +244,20 @@ it.each([
 				await act(async () => {});
 				expect(host.textContent).toContain(firstMember.email);
 			});
+			const findRecord = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Find removal record",
+			);
+			if (status === "invited") {
+				expect(findRecord).toBeUndefined();
+			} else {
+				expect(findRecord).toBeDefined();
+				await act(async () => findRecord!.click());
+				expect(onFiltersChange).toHaveBeenCalledWith({
+					q: lastMember.email,
+					status: "removed",
+					role: undefined,
+				});
+			}
 			expect(removeMember).toHaveBeenCalledWith({
 				organizationId: "org-1",
 				memberId: lastMember.id,
