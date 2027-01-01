@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Window } from "happy-dom";
 import { decode, encode } from "jpeg-js";
 import type { SpeechEvent } from "./mac-listener";
+import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
 
 // Replay the real controller over fake transport, as in ThinkFlowLab/openSkydive
 // qa/replay/duplex_controller.mjs (Apache-2.0, 96055b6). Recheck the target before
@@ -225,6 +226,21 @@ mock.module("./mac-installed-apps", () => ({
 		},
 	}),
 }));
+/** Set while a replay plans with Tedix Cloud, which can note text. */
+let cloudPlan: ((context: ScreenContext) => Promise<unknown>) | undefined;
+const { macCloud, ...cloudModule } = await import("./mac-cloud");
+mock.module("./mac-cloud", () => ({
+	...cloudModule,
+	macCloud: (...args: Parameters<typeof macCloud>) =>
+		cloudPlan
+			? {
+					ready: true,
+					current: () => {},
+					warm: () => {},
+					plan: cloudPlan,
+				}
+			: macCloud(...args),
+}));
 mock.module("./local-model-scan", () => ({
 	discoverLocalModels: async () => [
 		{ provider: "compatible", port: 8080, label: "Replay", ids: ["fixture"] },
@@ -269,7 +285,7 @@ type App = keyof typeof windows;
 type Turn = {
 	/** Whose picture this step has to be planned on. */
 	app: App;
-	action: "press" | "open_app" | "type" | "click" | "done";
+	action: "press" | "open_app" | "type" | "click" | "wait" | "done";
 	text?: string;
 	x?: number;
 	then?: object[];
@@ -2607,4 +2623,53 @@ test("two windows: a menu click and switching back and forth with nothing entere
 	});
 	expect(run.sent).toHaveLength(6);
 	expect(run.status).toContain("I keep going round the same steps");
+});
+
+test("two windows: text is noted before a click covers the window that shows it", async () => {
+	const source: string[] = [];
+	const hints: string[] = [];
+	// A planner that reads both words in front and goes straight for the other
+	// window. It can later type only what its own context still holds.
+	cloudPlan = async ({ frame, timeline }) => {
+		const context = (timeline?.entries ?? [])
+			.map((entry) => entry.text ?? "")
+			.join("\n");
+		const app = decode(Buffer.from(frame.split(",")[1]!, "base64"), {
+			useTArray: true,
+		}).data[0]!;
+		// The picture with TextEdit in front is the darker one.
+		source.push(app < 128 ? "TextEdit" : "Safari");
+		const step = (action: string, text = "", x = 0) => ({
+			step: { action, text, x, y: x && 24, x2: 0, y2: 0, routineEdit: true },
+			then: Promise.resolve([] as unknown[]),
+		});
+		const click = step("click", "", 51);
+		const noted = /Noted from the screen[^:]*: (.*)/.exec(context)?.[1];
+		if (source.at(-1) === "Safari") {
+			if (noted) return click;
+			if (!context.includes("can cover what it shows")) return click;
+			hints.push(context);
+			return {
+				...step("wait", "note: River Stone"),
+				then: Promise.resolve([click.step]),
+			};
+		}
+		return context.includes("Text inserted")
+			? step("done", "Appended the words.")
+			: noted
+				? step("type", " " + noted)
+				: step("open_app", "Safari");
+	};
+	try {
+		const run = await twoWindows({
+			task: "Read the two words in Safari and append them after a space in the open TextEdit note.",
+			plan: [],
+			switches: ["ok"],
+		});
+		expect(run.sent).toEqual(["raise", " River Stone"]);
+		expect(hints).toHaveLength(1);
+		expect(source.slice(0, 3)).toEqual(["Safari", "Safari", "TextEdit"]);
+	} finally {
+		cloudPlan = undefined;
+	}
 });

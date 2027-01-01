@@ -1241,6 +1241,8 @@ export function createMacAssist(
 				bundle,
 			);
 		let plan: ReturnType<typeof screenPlanner> | undefined;
+		/** The planner can note text it reads. A local model can't. */
+		let takesNotes = false;
 		const markers: BrowserWindow[] = [];
 		/** Moves the callout of a shown step to where its target went. */
 		let aimCallout: ((place: { x: number; y: number }) => void) | undefined;
@@ -2845,6 +2847,24 @@ export function createMacAssist(
 				log("Control Mac ended: going round, nothing changed");
 				return ends("goingRound", { message: goingRound });
 			}
+			// Windows that overlap hide each other once one comes forward, also
+			// when both can be read now. What was just copied is already kept.
+			if (
+				takesNotes &&
+				destination &&
+				next !== openingStep &&
+				!taskNotes?.list.length &&
+				!(last?.taskId === taskId && shortcutName(last.action) === "cmd+c") &&
+				overlaps(before.rect, destination.rect) &&
+				loops.cover(taskId, target)
+			) {
+				log("Control Mac step held back: it would cover the window in front");
+				return ends("coverHeld", {
+					message: "This would cover the window in front.",
+					stale: true,
+					hint: 'Not done yet: this step brings forward a window that overlaps this one and can cover what it shows, even when both can be read now. If the request needs short text shown in this window for a later step, first return wait with text "note: " followed by that exact text and all numbers zero, with this step in then. Never note passwords, codes, payment or other private data. If nothing here is needed later, return this same step again.',
+				});
+			}
 			const capturedAt = queued ? queued.rest.capturedAt : seen.capturedAt;
 			let delivery: DeliveryWindow | undefined;
 			if ("timing" in next && next.timing) {
@@ -3966,12 +3986,14 @@ export function createMacAssist(
 				// Answered while the screen is set up, before the first plan.
 				cloud.warm();
 				plan = screenPlanner({ cloud: cloud.plan }, teach, acts);
+				takesNotes = true;
 				return voiceReady(automatic);
 			}
 			if (text && model) {
 				const local = models.get(model);
 				if (!local) return { error: "Select a running local vision model." };
 				plan = screenPlanner({ local }, teach, acts);
+				takesNotes = false;
 				return voiceReady(automatic);
 			}
 			const resource = resourceName;
@@ -4002,6 +4024,7 @@ export function createMacAssist(
 					error: "Tedix could not use your Microsoft sign-in for Azure voice.",
 				};
 			plan = screenPlanner({ resource, key }, teach, acts);
+			takesNotes = true;
 			if (text) {
 				connected = true;
 				return { ready: true };

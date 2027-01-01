@@ -18,6 +18,8 @@ type Sent = {
 type Area = { x: number; y: number; width: number; height: number };
 
 const SEEN = 16;
+/** How many windows of one task are held back once before they are covered. */
+const COVERED = 2;
 const TRAIL = 8;
 /** Keys whose effect may not show, and which move the task on. */
 const moves = new Set(["cmd+c", "cmd+v", "cmd+x", "cmd+z", "cmd+s"]);
@@ -73,12 +75,14 @@ export function macLoops(decode: (frame: string) => Picture) {
 	let seen: Sent[] = [];
 	let trail: string[] = [];
 	let warned = false;
+	let covered = new Set<number>();
 	const of = (taskId: string) => {
 		if (taskId === task) return;
 		task = taskId;
 		seen = [];
 		trail = [];
 		warned = false;
+		covered = new Set();
 	};
 	return {
 		/** A step that went to the Mac, from the picture it was planned on. */
@@ -130,6 +134,16 @@ export function macLoops(decode: (frame: string) => Picture) {
 			if (warned) return "stop";
 			warned = true;
 			return "warn";
+		},
+		/**
+		 * True the first time the task is about to cover this window: the planner
+		 * then gets one chance to note what it needs from it.
+		 */
+		cover(taskId: string, window: number) {
+			of(taskId);
+			if (covered.has(window) || covered.size >= COVERED) return false;
+			covered.add(window);
+			return true;
 		},
 		/** What to tell the planner when another window comes to the front. */
 		history(taskId: string) {

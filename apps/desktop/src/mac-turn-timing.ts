@@ -97,6 +97,7 @@ const steps = [
 	"wrongControl",
 	"repeatHeld",
 	"goingRound",
+	"coverHeld",
 	"appNotControlled",
 	"otherApp",
 	"manualSwitchNeeded",
