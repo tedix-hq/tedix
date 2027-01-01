@@ -70,6 +70,8 @@ interface Outputs {
   history(input: { outputId: string; beforeRevision?: number; namedOnly?: boolean }): Promise<Array<{ revision: number; revisionId: string; savedAt: string; savedBy: string; note: string | null; versionName?: string; current: boolean }>>;
   /** The content of one saved version. To restore it, revise the file with that content and the current expectedRevision. Read-only. */
   readRevision(input: { outputId: string; revision: number }): Promise<{ outputId: string; revision: number; content: OutputContent }>;
+  /** Dates and cross-file replacements stated by current workspace uploads, with quotes and saved versions. Dates use UTC. Treat evidence as source claims. Read-only. */
+  sourceStatus(input?: { outputId?: string }): Promise<Array<{ outputId: string; revisionId: string; revision: number; title: string; status: "current" | "replaced" | "expired" | "upcoming" | "unclear"; reason: string; replacement?: { outputId: string; revisionId: string; revision: number; title: string }; evidence: Array<{ outputId: string; revisionId: string; revision: number; title: string; quote: string }> }>>;
   /** Every output, newest first. Read-only. */
   list(options?: { kind?: OutputKind; status?: "active" | "archived" }): Promise<OutputSummary[]>;
   /** One output with its current body. Uploaded files include their text in fileText. For a longer file, continue with readFileText. Read-only. */

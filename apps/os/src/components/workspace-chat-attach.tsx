@@ -1,3 +1,4 @@
+import { WorkspaceFileSourceStatus } from "@/components/workspace-file-source-status";
 import { ChatFileIcon } from "./output-workshop";
 import { useChatFileDrop } from "./use-chat-file-drop";
 import { formatPercentPoints } from "@/lib/format";
@@ -14,7 +15,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Paperclip, X } from "@phosphor-icons/react";
 import { officeFileFormat } from "@tedix/api-contract/utils/office-file-format";
-import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
+import {
+	isTextFile,
+	workspaceFileTextFormat,
+} from "@tedix/api-contract/utils/workspace-file-text";
 import {
 	ChatImageOpen,
 	ChatImagePreview,
@@ -336,6 +340,14 @@ function AttachedFile({
 					)}
 				</>
 			)}
+			{!file.chatOnly &&
+				mimeType &&
+				workspaceFileTextFormat(file.title, mimeType) && (
+					<WorkspaceFileSourceStatus
+						workspaceId={workspaceId}
+						outputId={file.outputId}
+					/>
+				)}
 			<WithTooltip label="Remove">
 				<Button
 					type="button"

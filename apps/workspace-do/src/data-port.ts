@@ -461,6 +461,9 @@ export interface WorkspaceRunPort {
 }
 
 export interface WorkspaceDataPort {
+	fileSourceStatus?(): Promise<
+		import("@tedix/api-contract/schemas/workspace-file-standing").WorkspaceFileStanding[]
+	>;
 	workspace(): Promise<WorkspaceSnapshot>;
 	listOutputs(options?: {
 		kind?: OutputSummary["kind"];

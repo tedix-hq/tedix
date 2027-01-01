@@ -3,6 +3,7 @@ import {
 	outputsHistory,
 	outputsLibrary,
 	outputsList,
+	outputsSourceStatus,
 } from "./os-output-reads";
 import {
 	outputsCreate,
@@ -43,6 +44,7 @@ import {
 export const osOutputProcedures = {
 	history: outputsHistory,
 	list: outputsList,
+	sourceStatus: outputsSourceStatus,
 	library: outputsLibrary,
 	create: outputsCreate,
 	get: outputsGet,

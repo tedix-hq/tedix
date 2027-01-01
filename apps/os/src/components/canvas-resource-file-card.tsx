@@ -1,3 +1,4 @@
+import { WorkspaceFileSourceStatus } from "@/components/workspace-file-source-status";
 import { FileUnreadDot } from "@/components/unread-badge";
 import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
@@ -223,6 +224,13 @@ export function CanvasResourceFileCard({
 				)}
 				{children}
 			</div>
+			{uploadKind && item.output.workspaceId && !disabled && (
+				<WorkspaceFileSourceStatus
+					workspaceId={item.output.workspaceId}
+					outputId={item.output.id}
+					revisionId={item.output.currentRevisionId}
+				/>
+			)}
 			{item.output.status === "archived" && (
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					<OutputArchiveLabel item={item} />

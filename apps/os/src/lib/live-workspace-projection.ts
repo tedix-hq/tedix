@@ -103,6 +103,10 @@ function workspaceQueryKeys(scope: LiveWorkspaceScope): QueryKey[] {
 	const keys: QueryKey[] = [
 		activeWorkspacesQueryOptions().queryKey,
 		canvasOutputsQueryOptions(scope.workspaceId).queryKey,
+		osQuery.osWorkspaces.outputs.sourceStatus.key({
+			type: "query",
+			input: { workspaceId: scope.workspaceId },
+		}),
 	];
 	if (scope.gadgetId) {
 		keys.push(

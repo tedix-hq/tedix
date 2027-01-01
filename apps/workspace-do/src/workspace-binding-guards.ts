@@ -39,6 +39,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	outputs: [
 		"list",
 		"get",
+		"sourceStatus",
 		"viewImage",
 		"readFileText",
 		"searchFileText",
@@ -78,6 +79,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"searchContent",
 		"listInteractions",
 		"get",
+		"openFile",
 		"runs",
 		"runnerHealth",
 		"factoryHealth",

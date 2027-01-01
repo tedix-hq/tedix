@@ -1,3 +1,4 @@
+import { WorkspaceFileSourceStatus } from "@/components/workspace-file-source-status";
 import { germanCopy } from "@/shared/os-copy-de";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -295,6 +296,17 @@ export function OutputCard(
 		</Text>
 	);
 	const archived = item.output.status === "archived";
+	const sourceStatus = !selection &&
+		contentAvailable &&
+		!archived &&
+		item.fileKind &&
+		item.output.workspaceId && (
+			<WorkspaceFileSourceStatus
+				workspaceId={item.output.workspaceId}
+				outputId={item.output.id}
+				revisionId={item.output.currentRevisionId}
+			/>
+		);
 	if (layout === "list") {
 		return (
 			<ResourceCard
@@ -311,6 +323,7 @@ export function OutputCard(
 				<span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-0.5">
 					{title}
 					{passage}
+					{sourceStatus}
 					<Text
 						as="span"
 						role="label"
@@ -378,6 +391,7 @@ export function OutputCard(
 				<span className="grid min-w-0 gap-0.5">
 					{title}
 					{passage}
+					{sourceStatus}
 					<Text
 						as="span"
 						tone="secondary"

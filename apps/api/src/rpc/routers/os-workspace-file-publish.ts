@@ -137,12 +137,13 @@ async function indexUploadedFile(
 	context: BaseContext,
 	manifest: WorkspaceFileManifest,
 	preview: Awaited<ReturnType<typeof readWorkspaceFilePreview>>,
+	outputId = manifest.resourceId,
 ) {
 	const { organizationId, workspaceId, resourceId } = manifest;
 	const indexing = indexWorkspaceFileRevision(
 		context.env,
 		queryDb(context),
-		{ organizationId, workspaceId, outputId: resourceId, id: resourceId },
+		{ organizationId, workspaceId, outputId, id: resourceId, resourceId },
 		manifest,
 		preview?.text,
 	);
@@ -176,6 +177,7 @@ async function publishWorkspaceFileVersion(
 	const db = queryDb(context);
 	const creator = resolveCreator(context);
 	let content: string | undefined;
+	let preview: Awaited<ReturnType<typeof readWorkspaceFilePreview>>;
 	for (let attempt = 0; attempt < 4; attempt++) {
 		const { output, resource } = await requireWorkspaceFileVersionTarget(
 			context,
@@ -202,7 +204,7 @@ async function publishWorkspaceFileVersion(
 			missingWorkspaceFile();
 		if (content === undefined) {
 			await prepare();
-			const preview = await readWorkspaceFilePreview(context.env, manifest);
+			preview = await readWorkspaceFilePreview(context.env, manifest);
 			content = fileDocumentContent(
 				workspaceId,
 				resourceId,
@@ -227,7 +229,10 @@ async function publishWorkspaceFileVersion(
 			undefined,
 			base,
 		);
-		if (committed.ok) return result;
+		if (committed.ok) {
+			await indexUploadedFile(context, manifest, preview, outputId);
+			return result;
+		}
 	}
 	throw createError(
 		ErrorCodes.SERVICE_UNAVAILABLE,

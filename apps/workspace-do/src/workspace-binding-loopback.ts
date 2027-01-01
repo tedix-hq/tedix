@@ -350,6 +350,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	readFileSource(...args: unknown[]) {
 		return this.#call("readFileSource", args);
 	}
+	sourceStatus(...args: unknown[]) {
+		return this.#call("sourceStatus", args);
+	}
 	readFileText(...args: unknown[]) {
 		return this.#call("readFileText", args);
 	}

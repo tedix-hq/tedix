@@ -54,6 +54,7 @@ export type WorkspaceOutputsPanelItem = {
 	kindLabel: string;
 	updatedAt: string;
 	outputId?: string;
+	currentRevisionId?: string | null;
 	uploadedFile?: boolean;
 	/** Files only: set while the file is pinned; pinned files lead their group. */
 	pinnedAt?: string | null;
@@ -191,6 +192,7 @@ export function workspaceOutputsPanelItems(
 		| "pinnedAt"
 		| "folderPath"
 		| "savedAs"
+		| "currentRevisionId"
 	>[],
 	gadgets: readonly Pick<OsGadget, "id" | "name" | "updatedAt">[],
 	editors: ReadonlyMap<string, string> = new Map(),
@@ -234,6 +236,7 @@ export function workspaceOutputsPanelItems(
 						: { type: "output", id: output.id },
 				key: `output:${output.id}`,
 				outputId: output.id,
+				currentRevisionId: output.currentRevisionId,
 				uploadedFile: uploadKind !== undefined,
 				pinnedAt: output.pinnedAt,
 				folderPath: output.folderPath,

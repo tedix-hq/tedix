@@ -6,6 +6,7 @@ import { shareStatus } from "@/components/share-status";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { EditableFileCopiesDialog } from "@/components/editable-file-copies-dialog";
 import { FileSelectionBar } from "@/components/file-selection-bar";
+import { WorkspaceFileSourceStatus } from "@/components/workspace-file-source-status";
 import { FileUnreadDot } from "@/components/unread-badge";
 import { OS_COPY } from "@/shared/os-copy";
 import {
@@ -492,6 +493,20 @@ export function WorkspaceOutputsList({
 				) : (
 					row
 				)}
+				{!railed &&
+					!selecting &&
+					workspaceId &&
+					item.outputId &&
+					item.uploadedFile &&
+					item.kind !== "image" &&
+					item.kind !== "audio" &&
+					item.kind !== "video" && (
+						<WorkspaceFileSourceStatus
+							workspaceId={workspaceId}
+							outputId={item.outputId}
+							revisionId={item.currentRevisionId}
+						/>
+					)}
 			</li>
 		);
 	};

@@ -2,6 +2,7 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { WorkspaceFileStandingSchema } from "../schemas/workspace-file-standing";
 import { SearchCreationSchema } from "../schemas/search-creation";
 import {
 	AcknowledgeDependentsSchema,
@@ -155,6 +156,22 @@ export const outputsContract = oc.router({
 				nextOffset: z.number().int().nonnegative().nullable(),
 			}),
 		),
+	sourceStatus: oc
+		.route({
+			method: "GET",
+			path: "/outputs/source-status",
+			summary:
+				"Read source dates, replacements and evidence for a workspace's uploaded files",
+		})
+		.route({
+			mcp: {
+				tool: "list_workspace_file_source_status",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
+		.input(z.object({ workspaceId: z.uuid() }))
+		.output(z.object({ items: z.array(WorkspaceFileStandingSchema) })),
 	library: oc
 		.route({
 			method: "GET",

@@ -11,6 +11,7 @@ import {
 	WorkspaceFileTextSchema,
 	type WorkspaceFileText,
 } from "@tedix/api-contract/utils/workspace-file-text";
+import { announceOsWorkspaceChange } from "@tedix/db/queries/os-workspace-events";
 import { indexCurrentOutputBody } from "@tedix/db/queries/workspace-feed/output-body-search";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { localPdfReader } from "#local-pdf-reader";
@@ -148,8 +149,10 @@ export async function indexWorkspaceFileRevision(
 		// than the text of an Office file is ready.
 		for (const wait of LISTING_WAITS_MS) {
 			if (wait) await scheduler.wait(wait);
-			if (await indexCurrentOutputBody(db, revision, searchable, workspaceId))
+			if (await indexCurrentOutputBody(db, revision, searchable, workspaceId)) {
+				await announceOsWorkspaceChange(db, workspaceId, "files");
 				return;
+			}
 		}
 		console.warn("workspace_file_search_index_missed", { outputId });
 	} catch (error) {

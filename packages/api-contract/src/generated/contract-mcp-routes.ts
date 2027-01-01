@@ -2541,6 +2541,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 		endpointScope: "mcp:apps.read",
 	},
+	"osWorkspaces/outputs/sourceStatus": {
+		tool: "list_workspace_file_source_status",
+		kind: "read",
+		scope: "mcp:apps.read",
+	},
 	"osWorkspaces/outputs/library": {
 		tool: "list_os_output_library",
 		kind: "read",

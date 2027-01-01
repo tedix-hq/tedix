@@ -1,3 +1,4 @@
+import { readWorkspaceFileStanding } from "@tedix/db/queries/workspace-feed/output-body-search";
 /**
  * Outputs and revisions live in the activated workspace object. Bodies are
  * gzip objects in R2 addressed by digest. Resources use the workspace object;
@@ -219,6 +220,11 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		chatOnly?: true;
 	}): Promise<WorkspaceFileText | null> {
 		return readFileText(this.host, file);
+	}
+
+	async fileSourceStatus() {
+		await this.deps.assertWorkspaceAuthority();
+		return readWorkspaceFileStanding(this.deps.core, this.scope);
 	}
 
 	async listOutputs(options?: {

@@ -165,6 +165,12 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			);
 	};
 	const outputs = {
+		sourceStatus: async (input?: { outputId?: string }) => {
+			const items = (await data.fileSourceStatus?.()) ?? [];
+			return input?.outputId
+				? items.filter((file) => file.outputId === input.outputId)
+				: items;
+		},
 		rename: fileAction("outputs", "rename"),
 		nameRevision: fileAction("outputs", "nameRevision"),
 		archive: fileAction("outputs", "archive"),
@@ -512,6 +518,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 					blastRadius: "single_resource",
 				},
 				readFileSource: { riskTier: "read", blastRadius: "none" },
+				sourceStatus: { riskTier: "read", blastRadius: "none" },
 				readFileText: { riskTier: "read", blastRadius: "none" },
 				searchFileText: { riskTier: "read", blastRadius: "none" },
 				create: {

@@ -1,3 +1,4 @@
+import { readWorkspaceFileStanding } from "@tedix/db/queries/workspace-feed/output-body-search";
 import { authorNames } from "../../services/author-names";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
@@ -146,6 +147,18 @@ export const outputsList = readOs.outputs.list.handler(
 			...(matches && { looks: matches.flatMap(({ looks }) => looks) }),
 			truncated,
 			nextOffset: truncated ? input.offset + limit : null,
+		};
+	},
+);
+
+export const outputsSourceStatus = readOs.outputs.sourceStatus.handler(
+	async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		return {
+			items: await readWorkspaceFileStanding(queryDb(context), {
+				organizationId: workspace.organizationId,
+				workspaceId: workspace.id,
+			}),
 		};
 	},
 );

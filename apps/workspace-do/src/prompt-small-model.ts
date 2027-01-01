@@ -53,6 +53,7 @@ const COMMON_CALLS = `Files:
 await env.outputs.create({ title: "Prices", content: { kind: "sheet", columns: ["Name", "Price"], rows: [["Pen", 2], ["Paper", 5]] } }) → { id }
 await env.outputs.create({ title: "Plan", content: { kind: "document", blocks: [{ type: "heading", level: 1, text: "…" }, { type: "paragraph", text: "…" }, { type: "list", items: ["…"] }, { type: "table", headers: […], rows: [[…]] }] } })
 await env.outputs.create({ title: "Report", content: { kind: "presentation", slides: [{ title: "…", bullets: ["…"], notes: "what to say" }] } })
+await env.outputs.sourceStatus() → dates, replacements and quoted declarations for workspace uploads
 await env.outputs.list({ status: "active" }) → [{ id, kind, title }]
 await env.outputs.get(id) → file and content. For a fact from an upload, use describe_binding("outputs"), then readFileSource. Link its returned href. Cite each conflicting value. Say when you could not read the relevant part.
 Edit with env.documents, env.sheets or env.presentations.

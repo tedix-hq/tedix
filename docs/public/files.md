@@ -432,6 +432,33 @@ Open suggestions are not part of the text. Read-only links, print, search and
 exports show the document as it is without them. Only a Word export has them, as
 tracked changes.
 
+## See which source applies
+
+In a workspace's **Files** panel and on saved workspace files attached to
+chat, choose a source status such as **Source replaced** or **Source unclear**
+to read why. The evidence links open the versions that contain the statements.
+You can still open the old file in Files. A new version of the same file
+continues to use **Version history**.
+
+To declare which separate upload applies, put these lines near the start of
+the file's readable text. Use the exact workspace file title after
+`Replaces:` or, in the older file, after `Replaced by:`. Give related files
+the same `Source series:` so Tedix can flag competing dates.
+
+```text
+Source series: Coastline price list
+Effective from: 2027-01-01
+Valid through: 2027-12-31
+Replaces: Coastline price list 2026.txt
+```
+
+Dates use YYYY-MM-DD and are evaluated in UTC. The end date is inclusive.
+Leave the end date out when the source gives none. A missing effective date
+or conflicting declarations can show **Source unclear**. A file without
+readable declarations may have no status. These labels reflect what files
+state and do not verify the claims. Workspace agents can read the same
+quotes and saved versions.
+
 ## Versions
 
 Every save of a document, sheet or slide is a version. Older versions stay

@@ -1,3 +1,5 @@
+import { WorkspaceFileSourceStatus } from "@/components/workspace-file-source-status";
+import { workspaceFileTextFormat } from "@tedix/api-contract/utils/workspace-file-text";
 import { ChatFileIcon } from "./output-workshop";
 import type {
 	WorkspaceChatAttachment,
@@ -30,6 +32,7 @@ import {
 } from "@/components/workspace-file-preview";
 import { refreshWorkspaceFileLists } from "@/components/workspace-file-upload";
 import { WhenSeen } from "./when-seen";
+import { sheetSourceHref } from "@/lib/sheet-source-link";
 import { osQuery } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
@@ -274,6 +277,11 @@ function WorkspaceFile({
 		staleTime: Infinity,
 	});
 	const uploaded = resource.data?.resource.resourceType === "file";
+	const mimeType = resource.data?.resource.metadata.mimeType;
+	const hasSourceText =
+		uploaded &&
+		typeof mimeType === "string" &&
+		workspaceFileTextFormat(file.title, mimeType) !== undefined;
 	return (
 		<>
 			<ChatImagePreview
@@ -285,13 +293,23 @@ function WorkspaceFile({
 			<div className="flex flex-wrap items-center justify-end gap-2">
 				{uploaded || resource.isPending ? (
 					<>
-						<Link href={`/outputs/${encodeURIComponent(file.outputId)}`}>
+						<Link
+							href={sheetSourceHref(file)}
+							className="min-w-0 wrap-anywhere"
+						>
 							<ChatFileIcon title={file.title} />
 							{file.title}
 						</Link>
 						<Text as="span" role="caption">
-							Revision {file.revision}
+							Version {file.revision}
 						</Text>
+						{hasSourceText && (
+							<WorkspaceFileSourceStatus
+								workspaceId={workspaceId}
+								outputId={file.outputId}
+								revisionId={file.revisionId}
+							/>
+						)}
 					</>
 				) : (
 					<>

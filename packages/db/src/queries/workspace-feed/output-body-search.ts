@@ -9,6 +9,8 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import { workspaceFileStanding } from "@tedix/api-contract/utils/workspace-file-standing";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osWorkspaceResources,
@@ -164,4 +166,65 @@ export async function clearUploadText(
 		)
 		.returning({ outputId: index.outputId });
 	return cleared.length > 0;
+}
+
+/** Only current uploads readable on workspace authority alone may supply evidence. */
+export async function readWorkspaceFileStanding(
+	db: DbQueryClient,
+	scope: { organizationId: string; workspaceId: string },
+) {
+	const headerLength = 8192;
+	const fileLimit = 500;
+	const rows = await db
+		.select({
+			outputId: index.outputId,
+			revisionId: index.revisionId,
+			revision: index.revision,
+			title: index.title,
+			accessEnvelope: index.accessEnvelope,
+			header: sql<
+				string | null
+			>`left(${index.bodySearchText}, ${headerLength})`,
+		})
+		.from(index)
+		.innerJoin(
+			osWorkspaceResources,
+			and(
+				eq(osWorkspaceResources.organizationId, index.organizationId),
+				eq(osWorkspaceResources.workspaceId, index.workspaceId),
+				eq(osWorkspaceResources.id, index.outputId),
+				eq(osWorkspaceResources.providerId, "tedix"),
+				eq(osWorkspaceResources.resourceType, "file"),
+				eq(osWorkspaceResources.status, "active"),
+			),
+		)
+		.where(
+			and(
+				eq(index.organizationId, scope.organizationId),
+				eq(index.workspaceId, scope.workspaceId),
+				eq(index.isCurrent, 1),
+				eq(index.status, "active"),
+			),
+		)
+		.limit(fileLimit + 1);
+	// A partial file set cannot establish a unique replacement or precedence.
+	if (rows.length > fileLimit) return [];
+	return workspaceFileStanding(
+		rows.flatMap(({ accessEnvelope, header, ...version }) => {
+			try {
+				const access = OsDerivedAccessEnvelopeSchema.safeParse(
+					JSON.parse(accessEnvelope ?? "null"),
+				);
+				if (!access.success || access.data.sources.length) return [];
+			} catch {
+				return [];
+			}
+			const text =
+				header?.length === headerLength
+					? header.slice(0, Math.max(0, header.lastIndexOf("\n")))
+					: (header ?? "");
+			return [{ ...version, text }];
+		}),
+		new Date().toISOString().slice(0, 10),
+	);
 }
