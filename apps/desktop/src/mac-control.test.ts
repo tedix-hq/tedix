@@ -12,7 +12,13 @@ import {
 	runtimeInferenceDenialReason,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { openMacLive } from "./mac-live";
-import { usesKeys, keyCycle, macInput, screenPlanner } from "./mac-control";
+import {
+	type Action,
+	usesKeys,
+	keyCycle,
+	macInput,
+	screenPlanner,
+} from "./mac-control";
 import { macTaskContext } from "./mac-task-context";
 import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
 import { screenRequest } from "@tedix/api-contract/utils/mac-control";
@@ -1452,14 +1458,9 @@ test("after a step the Mac confirmed, the completion check runs beside the plan"
 	expect(silent.waited).toHaveLength(1);
 });
 
-test("after the step that may finish a navigation, both answers are asked at once and both must say done", async () => {
+test("after a double-click changed the picture, the check runs beside the plan in any language", async () => {
 	const frame = "data:image/jpeg;base64,/9j/Aw==";
-	const single =
-		"Open the folder immediately to the right of Marble. Do not change any files.";
-	const compound =
-		"Open the folder right of Marble and then open the folder below Cedar.";
-	const first = "double click at 40% across, 30% down";
-	const second = "double click at 60% across, 50% down";
+	const clicked = "double click at 40% across, 30% down";
 	const done = { action: "done", text: "Orchid is open." };
 	const open = {
 		action: "double_click",
@@ -1469,17 +1470,15 @@ test("after the step that may finish a navigation, both answers are asked at onc
 		x2: 0,
 		y2: 0,
 	};
-	const run = async (
-		task: string,
-		results: string[],
-		plan: object = done,
-		check: object = done,
-	) => {
+	const run = async ({
+		task = "Open the folder right of Marble.",
+		result = clicked,
+		shown = "double_click" as Action["action"] | null,
+		plan = done as object,
+		check = done as object,
+	}) => {
 		const memory = macTaskContext();
-		for (const result of results) {
-			memory.record("plan", "double_click: Orchid");
-			memory.record("result", result);
-		}
+		if (result) memory.record("result", result);
 		const requests: { checking: boolean; signal: AbortSignal }[] = [];
 		/** Whether the check was asked before the plan had answered. */
 		let beside = false;
@@ -1500,53 +1499,54 @@ test("after the step that may finish a navigation, both answers are asked at onc
 			false,
 			memory,
 			true,
+			undefined,
+			shown ?? undefined,
 		);
 		memory.clear();
 		return { reply, requests, beside };
 	};
 
-	const reached = await run(single, [first]);
-	expect(reached.reply).toEqual({ message: "done: Orchid is open." });
-	expect(reached.beside).toBe(true);
-	expect(reached.requests).toHaveLength(2);
+	// The words and punctuation of the request do not decide when to check.
+	for (const task of [
+		"Open the folder right of Marble. Do not change any files.",
+		"Öffne den Ordner rechts von Marble und ändere nichts.",
+		"Marbleの右のフォルダを開いて。何も変更しないで。",
+		"افتح المجلد الذي على يمين Marble",
+	]) {
+		const reached = await run({ task });
+		expect(reached.reply, task).toEqual({ message: "done: Orchid is open." });
+		expect(reached.beside, task).toBe(true);
+		expect(reached.requests, task).toHaveLength(2);
+	}
 
 	// Another folder opened: either answer alone keeps the task going.
-	const refused = await run(single, [first], done, open);
-	expect(refused.beside).toBe(true);
+	const refused = await run({ check: open });
 	expect(refused.reply.action?.action).toBe("double_click");
-	const unfinished = await run(single, [first], open, done);
+	const unfinished = await run({ plan: open });
 	expect(unfinished.reply.action?.action).toBe("double_click");
 	expect(unfinished.requests[1]?.signal.aborted).toBe(true);
 
-	// Half of a request with two parts asks nothing early, and a claim that it
-	// is done is still checked.
-	const half = await run(compound, [first], open);
-	expect(half.requests).toHaveLength(1);
-	const early = await run(compound, [first], done, open);
-	expect(early.beside).toBe(false);
-	expect(early.requests).toHaveLength(2);
-	expect(early.reply.action?.action).toBe("double_click");
-	const both = await run(compound, [first, second]);
-	expect(both.beside).toBe(true);
-	expect(both.reply).toEqual({ message: "done: Orchid is open." });
+	// An unchanged picture, another input, or no record in this window: no
+	// call beside the plan. A claim of completion is still checked after it.
+	for (const other of [
+		{ shown: null },
+		{ shown: "click" as const },
+		{ result: "" },
+	]) {
+		expect((await run({ ...other, plan: open })).requests).toHaveLength(1);
+		expect((await run(other)).beside).toBe(false);
+	}
 
 	// A step without support finishes nothing, whatever a check would say.
-	for (const last of [
-		first + "\nNothing changed in the picture.",
+	for (const result of [
+		clicked + "\nNothing changed in the picture.",
 		"Open Notes\nBrought Notes forward. No control clicked. Check the new screen.",
-		"Not done, the target moved first: " + first,
+		"Not done, the target moved first: " + clicked,
 	]) {
-		const { reply, requests } = await run(single, [last]);
-		expect(reply.message, last).toStartWith("invalid: ");
-		expect(requests, last).toHaveLength(1);
+		const { reply, requests } = await run({ result, shown: null });
+		expect(reply.message, result).toStartWith("invalid: ");
+		expect(requests, result).toHaveLength(1);
 	}
-	// Input that may not have arrived is checked after the plan.
-	const unsure = await run(single, [
-		first +
-			"\nCould not confirm the action. Check what happened before trying again.",
-	]);
-	expect(unsure.beside).toBe(false);
-	expect(unsure.requests).toHaveLength(2);
 });
 
 const azureInput = {

@@ -2879,7 +2879,9 @@ test("two windows: a target found by its place next to another is still known on
 	const seen: string[] = [];
 	// Only the first picture shows both items. Afterwards the planner has
 	// nothing but its own record to tell what it opened.
+	const checks: boolean[] = [];
 	cloudPlan = async ({ timeline }) => {
+		checks.push(!!timeline?.checking);
 		const context = (timeline?.entries ?? [])
 			.map((entry) => entry.text ?? "")
 			.join("\n");
@@ -2909,6 +2911,8 @@ test("two windows: a target found by its place next to another is still known on
 		expect(run.sent).toEqual(["Orchid"]);
 		expect(seen[0]).not.toContain("Orchid");
 		expect(run.status).toContain("Orchid is open.");
+		// The picture changed, so the check was asked beside the second plan.
+		expect(checks).toEqual([false, false, true]);
 	} finally {
 		cloudPlan = undefined;
 	}

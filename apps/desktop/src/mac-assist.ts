@@ -1788,6 +1788,8 @@ export function createMacAssist(
 					turn: number;
 					result?: string;
 					tracking?: string;
+					/** The picture changed after the input that was just sent. */
+					changed?: boolean;
 					partial?: boolean;
 					progress?: string;
 					show?: boolean;
@@ -2418,6 +2420,9 @@ export function createMacAssist(
 								memory,
 								stepwise,
 								(ms) => (timing.completionMs += ms),
+								command.input.changed && last?.taskId === command.input.taskId
+									? last.action.action
+									: undefined,
 							).catch((error: unknown) => {
 								decided.step = "planFailed";
 								lookAgain =

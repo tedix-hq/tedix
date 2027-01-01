@@ -1775,6 +1775,7 @@ async function execute(
 					noVisibleChange(progress.run?.steps ?? earlySteps);
 				}
 			}
+			const changed = !!acted && !unchanged;
 			acted = undefined;
 			if (!current()) break;
 			const captured = timing.stage("capture");
@@ -1795,6 +1796,7 @@ async function execute(
 					{
 						turn: progress.turns++,
 						result,
+						changed,
 						partial: partial !== undefined,
 						progress: partial
 							? speechProgress(partial)

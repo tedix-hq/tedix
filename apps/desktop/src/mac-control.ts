@@ -323,42 +323,6 @@ export function confirmedByMac(step: string | undefined) {
 		);
 }
 
-/**
- * Whether the recorded steps may have finished the request: as many of them
- * had a visible effect as the request has parts, and the last one went to a
- * target. This only decides when a completion check is asked, never whether
- * the task is done. A wrong guess costs one dropped request or, as for any
- * other step, a check after the plan.
- */
-function mayBeFinished(task: string, history: string[]) {
-	const parts = task
-		.split(/[.;!?]+(?:\s+|$)|\s+(?:and|then|und|dann)\s+/iu)
-		.filter(
-			(part) =>
-				part.trim() &&
-				!/^(?:but |aber )?(?:do not|don['’]t|without|never|leave|keep|ohne|lass)\b/iu.test(
-					part.trim(),
-				),
-		).length;
-	const steps = history.filter(
-		(entry) =>
-			/^(?:Repeat this action\? )?(?:(?:double |right )?click at|Drag from|Press|Open|Type in) /.test(
-				entry,
-			) &&
-			!/\n(?:Nothing changed in the picture|Brought |Could not |Cancelled|The window changed)/.test(
-				entry,
-			),
-	);
-	const last = history.at(-1);
-	return (
-		steps.length === parts &&
-		steps.at(-1) === last &&
-		!!last &&
-		// Typed text counts only when the Mac read it back: see confirmedByMac.
-		!/^(?:Repeat this action\? )?Type in /.test(last)
-	);
-}
-
 /** Ends the request to confirm a completion once on a new picture. */
 const CONFIRM =
 	"return the next step, or done with the visible result if every part is finished.";
@@ -1018,6 +982,8 @@ export function screenPlanner(
 		/** Also ask for the few steps that may follow without another look. */
 		sequence = false,
 		completionTime?: (ms: number) => void,
+		/** The input just sent to this window, if the picture changed after it. */
+		shown?: Action["action"],
 	): Promise<ScreenPlan> => {
 		const {
 			task,
@@ -1328,7 +1294,8 @@ export function screenPlanner(
 			teach: show,
 			timeline: { ...memory.snapshot(frame, true), checking: true },
 		});
-		// The last step may have finished the request, so the answer may well be
+		// The Mac confirmed the last step, or a double-click opened something,
+		// which often ends a request to get somewhere. The answer may well be
 		// done, and Tedix Cloud would then be asked to check it on this same
 		// picture. Ask that at the same time instead of after the plan. Both must
 		// say done. The check is dropped when the plan is a next step.
@@ -1345,7 +1312,9 @@ export function screenPlanner(
 				context.timeline &&
 				!show &&
 				!look &&
-				(confirmedByMac(history.at(-1)) || mayBeFinished(task, history))
+				(confirmedByMac(history.at(-1)) ||
+					// Without a recorded result a claim of done is not checked.
+					(shown === "double_click" && history.length))
 					? requestStep(
 							checkOf(memory),
 							AbortSignal.any([signal, checkAbort.signal]),
