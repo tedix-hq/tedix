@@ -147,6 +147,14 @@ export function AttachmentFiling({
 					/>
 				))}
 			</ul>
+			{!canFile && open.length > 0 && !context.isPending ? (
+				<Text role="caption" tone="secondary">
+					{germanCopy(
+						"Filing needs permission to add files. Ask an admin to file these or give you access.",
+						"Zum Ablegen braucht es die Berechtigung, Dateien anzulegen. Bitte einen Admin, sie abzulegen oder dir Zugriff zu geben.",
+					)}
+				</Text>
+			) : null}
 			{canFile &&
 				senders
 					.filter((item) => item.canBeAutomatic || item.automatic)
