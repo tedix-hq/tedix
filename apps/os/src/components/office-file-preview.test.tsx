@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { editableCopyContent } from "@/lib/office-file-copy";
+import { editableCopyContent } from "@tedix/document-model/office-file-copy";
 import { OfficeFilePreview } from "./office-file-preview";
 
 vi.mock("@tedix/api-contract/utils/office-file-read", () => ({
@@ -280,7 +280,7 @@ it("shows both versions of tracked changes and copies them as open suggestions",
 		);
 	try {
 		// Load the real review module before measuring the render and save.
-		await import("@/lib/office-word-suggestions");
+		await import("@tedix/document-model/office-word-suggestions");
 		await render(true);
 		await vi.waitFor(() =>
 			expect(

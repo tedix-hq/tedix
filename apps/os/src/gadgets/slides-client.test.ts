@@ -1,5 +1,5 @@
 import { createNumberFormatters } from "@/lib/format";
-import { editableCopyContent } from "@/lib/office-file-copy";
+import { editableCopyContent } from "@tedix/document-model/office-file-copy";
 import * as slideImageUpload from "@/lib/slide-image-upload";
 import { createDateFormatter } from "@/lib/time";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

@@ -197,7 +197,7 @@ export const outputsRestore = authorOs.outputs.restore.handler(
 	},
 );
 
-async function setOutputArchived(
+export async function setOutputArchived(
 	context: BaseContext,
 	outputId: string,
 	archived: boolean,

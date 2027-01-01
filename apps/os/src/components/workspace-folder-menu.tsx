@@ -1,6 +1,7 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import {
 	CaretRight,
+	Copy,
 	DotsThree,
 	DownloadSimple,
 	Folder,
@@ -67,6 +68,7 @@ export function WorkspaceFolderRow({
 	onOpenChange,
 	dropProps,
 	dropActive,
+	onEditableCopies,
 	children,
 }: {
 	workspaceId: string;
@@ -83,6 +85,7 @@ export function WorkspaceFolderRow({
 	dropProps?: HTMLAttributes<HTMLElement>;
 	/** True while a dragged file is over this row. */
 	dropActive?: boolean;
+	onEditableCopies?: () => void;
 	children: ReactNode;
 }) {
 	const queryClient = useQueryClient();
@@ -155,6 +158,11 @@ export function WorkspaceFolderRow({
 		Separator: () => ReactNode,
 	) => (
 		<>
+			{onEditableCopies && (
+				<Item onClick={onEditableCopies}>
+					<Copy size={14} /> Make editable copies…
+				</Item>
+			)}
 			<Item onClick={() => setDialog("download")}>
 				<DownloadSimple size={14} /> Download ZIP…
 			</Item>

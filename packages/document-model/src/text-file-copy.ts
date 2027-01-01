@@ -10,6 +10,12 @@ import {
 } from "@tedix/api-contract/utils/os-output-limits";
 import { decodeTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 
+export const TEXT_COPY_MAX_BYTES = 1024 * 1024;
+
+export const MARKDOWN_COPY_CHANGES = [
+	"Picture references stay as text. Tedix doesn’t load pictures from other sites.",
+];
+
 const TOO_LARGE =
 	"This file is too large to copy into one document. Split it into smaller files and upload them.";
 
@@ -40,12 +46,15 @@ export async function readTextFileCopy(
 	} finally {
 		reader.releaseLock();
 	}
-	const text = decodeTextFile(bytes.subarray(0, length));
+	return textFileCopy(bytes.subarray(0, length), format);
+}
+
+export function textFileCopy(bytes: Uint8Array, format: "markdown" | "plain") {
+	const text = decodeTextFile(bytes);
 	if (text === null) throw new Error("This file is not readable UTF-8 text.");
 
-	let richText: OsRichTextDocument;
 	try {
-		richText =
+		const richText: OsRichTextDocument =
 			format === "markdown"
 				? markdownDocument(text, { forFileCopy: true })
 				: {
@@ -67,10 +76,10 @@ export async function readTextFileCopy(
 			!OsOutputContentSchema.safeParse(body).success
 		)
 			throw new Error(TOO_LARGE);
+		return { ...body, parseMarkdown: false } as const;
 	} catch (error) {
 		// A file can also exceed the parser's nesting limit with very few bytes.
 		if (error instanceof RangeError) throw new Error(TOO_LARGE);
 		throw error;
 	}
-	return { kind: "document", richText, parseMarkdown: false } as const;
 }

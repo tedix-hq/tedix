@@ -40,7 +40,7 @@ import { deckFromProjection } from "@tedix/api-contract/utils/os-output-content"
 import { slideTextWithoutLinks } from "@tedix/api-contract/utils/presentation-links";
 import { projectWorkbook } from "@tedix/api-contract/utils/workbook-literals";
 import { getContrastColor } from "@tedix/design-tokens/color-contrast";
-import { columnLabel } from "./workbook-references";
+import { spreadsheetColumnLabel } from "@tedix/api-contract/utils/workbook-column-labels";
 import {
 	findPassage,
 	isPassageLine,
@@ -636,7 +636,7 @@ export function editableCopyContent(
 				...(sheet.hiddenColumns ? { hiddenColumns: sheet.hiddenColumns } : {}),
 				columns: Array.from({ length: width }, (_, column) => ({
 					id: `column-${column + 1}`,
-					label: columnLabel(column),
+					label: spreadsheetColumnLabel(column),
 					gridLabel: true,
 					width:
 						sheet.columnWidths?.[column] ?? sheet.defaultColumnWidth ?? 120,

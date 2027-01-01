@@ -10,12 +10,22 @@ import {
 	ArrowCounterClockwise,
 	ArrowsLeftRight,
 	Checks,
+	Copy,
 	DownloadSimple,
 	FolderSimplePlus,
 	X,
 } from "@phosphor-icons/react";
 
 const controls = {
+	editableCopies: {
+		get label() {
+			return germanCopy(
+				"Make editable copies",
+				"Bearbeitbare Kopien erstellen",
+			);
+		},
+		icon: Copy,
+	},
 	selectAll: {
 		get label() {
 			return germanCopy("Select all", "Alle auswählen");

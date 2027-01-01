@@ -12,7 +12,7 @@ export function taskImportProjectId(orgId: string, importId: string) {
  */
 export function keyedRowId(
 	context: BaseContext,
-	kind: "work-item" | "os-output" | "project",
+	kind: "work-item" | "os-output" | "os-editable-copy" | "project",
 	orgId: string,
 	idempotencyKey: string,
 ): Promise<string> {

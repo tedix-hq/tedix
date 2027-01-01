@@ -918,6 +918,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@tedix/api-contract": "workspace:*",
+        "@tedix/design-tokens": "workspace:*",
         "@tiptap/core": "^3.35.3",
         "@tiptap/extension-color": "^3.35.3",
         "@tiptap/extension-details": "3.35.3",

@@ -89,6 +89,15 @@ import {
 	outputReviseConflictErrors,
 } from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
 
+import {
+	EditableCopySelectionSchema,
+	EditableCopyPreviewSchema,
+	EditableCopyCreateSchema,
+	EditableCopyResultSchema,
+	EditableCopyUndoSchema,
+	EditableCopyUndoResultSchema,
+} from "../schemas/os-editable-file-copies";
+
 export const outputsContract = oc.router({
 	list: oc
 		.route({
@@ -211,6 +220,51 @@ export const outputsContract = oc.router({
 				makers: z.array(OsOutputMakerSchema).optional(),
 			}),
 		),
+	previewEditableCopies: oc
+		.route({
+			method: "POST",
+			path: "/outputs/editable-copies/preview",
+			summary: "Preview editable copies of uploaded files",
+			description:
+				"Check a selection or folder for Word, Excel, PowerPoint and text files. Show the person each file's changes and refusals before making copies. This operation saves nothing.",
+			mcp: {
+				tool: "preview_editable_file_copies",
+				kind: "read",
+				endpointScope: "mcp:apps.read",
+			},
+		})
+		.input(EditableCopySelectionSchema)
+		.output(EditableCopyPreviewSchema),
+	makeEditableCopies: oc
+		.route({
+			method: "POST",
+			path: "/outputs/editable-copies",
+			summary: "Make editable copies of uploaded files",
+			description:
+				"After presenting the per-file preview and getting confirmation, pass the batch and reviewed file revisions. Each copy stays beside its upload. The result lists copies and failures separately by file. Keep the batch ID and the original upload IDs of successful rows for undo.",
+			mcp: {
+				tool: "make_editable_file_copies",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
+		})
+		.input(EditableCopyCreateSchema)
+		.output(EditableCopyResultSchema),
+	undoEditableCopies: oc
+		.route({
+			method: "POST",
+			path: "/outputs/editable-copies/undo",
+			summary: "Undo a batch of editable copies",
+			description:
+				"Archive only copies made by this caller in this exact batch. Use the batch ID and original upload IDs from make_editable_file_copies. Uploaded files stay active.",
+			mcp: {
+				tool: "undo_editable_file_copies",
+				kind: "write",
+				endpointScope: "mcp:apps.write",
+			},
+		})
+		.input(EditableCopyUndoSchema)
+		.output(EditableCopyUndoResultSchema),
 	create: oc
 		.route({
 			mcp: {

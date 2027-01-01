@@ -27,7 +27,7 @@ import {
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readOfficeFile } from "@tedix/api-contract/utils/office-file-read";
-import { editableCopyContent } from "../../../../os/src/lib/office-file-copy";
+import { editableCopyContent } from "@tedix/document-model/office-file-copy";
 import { buildXlsx } from "../../lib/ooxml/xlsx";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createRouterClient } from "@orpc/server";

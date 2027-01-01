@@ -28,6 +28,21 @@ export const OUTPUT_TOOLS = [
 		kind: "read",
 	},
 	{
+		toolId: "preview_editable_file_copies",
+		endpoint: "osWorkspaces/outputs/previewEditableCopies",
+		kind: "read",
+	},
+	{
+		toolId: "make_editable_file_copies",
+		endpoint: "osWorkspaces/outputs/makeEditableCopies",
+		kind: "write",
+	},
+	{
+		toolId: "undo_editable_file_copies",
+		endpoint: "osWorkspaces/outputs/undoEditableCopies",
+		kind: "write",
+	},
+	{
 		toolId: "create_os_output",
 		endpoint: "osWorkspaces/outputs/create",
 		kind: "write",

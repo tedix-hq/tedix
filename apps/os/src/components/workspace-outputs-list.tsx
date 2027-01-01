@@ -4,6 +4,7 @@ import { isInOutputFolder } from "@tedix/api-contract/utils/os-output-folder";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
 import { shareStatus } from "@/components/share-status";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { EditableFileCopiesDialog } from "@/components/editable-file-copies-dialog";
 import { FileSelectionBar } from "@/components/file-selection-bar";
 import { FileUnreadDot } from "@/components/unread-badge";
 import { OS_COPY } from "@/shared/os-copy";
@@ -279,6 +280,12 @@ export function WorkspaceOutputsList({
 		return workspaceOutputsTree(items).folders.flatMap(walk);
 	}, [items]);
 	const selectedItems = items.filter((item) => selection.has(item.key));
+	const [copySelection, setCopySelection] = useState<
+		{ outputIds: string[] } | { folderPath: string }
+	>();
+	const copyUploads = selectedItems.flatMap((item) =>
+		item.uploadedFile && item.outputId ? [item.outputId] : [],
+	);
 	const hasSelection = selectedItems.length > 0;
 	const clearSelection = () => {
 		anchor.current = null;
@@ -523,6 +530,11 @@ export function WorkspaceOutputsList({
 				onOpenChange={(open) => setFolderOpen(folder.path, open)}
 				dropProps={dropOn(folder.path)}
 				dropActive={dropTarget === folder.path}
+				onEditableCopies={
+					canRename
+						? () => setCopySelection({ folderPath: folder.path })
+						: undefined
+				}
 			>
 				<ul className="workspace-outputs-list" role="group">
 					{folder.items.map((item) => renderItem(item, depth + 1))}
@@ -576,6 +588,11 @@ export function WorkspaceOutputsList({
 							control: "selectAll",
 							run: () =>
 								setSelection(new Set(orderedItems.map((item) => item.key))),
+						},
+						{
+							control: "editableCopies",
+							hidden: !canRename || !copyUploads.length,
+							run: () => setCopySelection({ outputIds: copyUploads }),
 						},
 						{ control: "moveFolder", run: bulkActions.moveFolder },
 						{ control: "moveWorkspace", run: bulkActions.move },
@@ -631,6 +648,12 @@ export function WorkspaceOutputsList({
 				list
 			)}
 			{dialogs}
+			{workspaceId && copySelection && (
+				<EditableFileCopiesDialog
+					selection={{ workspaceId, ...copySelection }}
+					onClose={() => setCopySelection(undefined)}
+				/>
+			)}
 			<div className="workspace-outputs-footer">
 				<FooterRow
 					label={OS_COPY.workspace.overview}

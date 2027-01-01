@@ -7,9 +7,9 @@ import {
 	normalizeOsDocumentInput,
 } from "@tedix/api-contract/utils/os-document";
 import { passageLinesOf } from "@tedix/api-contract/utils/text-passage";
-import { savedText } from "@tedix/document-model/saved";
-import { documentSchema } from "@tedix/document-model/schema";
-import { decideSuggestions } from "@tedix/document-model/suggestions";
+import { savedText } from "./saved";
+import { documentSchema } from "./schema";
+import { decideSuggestions } from "./suggestions";
 import { EditorState } from "@tiptap/pm/state";
 import { wordCopyContent } from "./office-file-copy";
 

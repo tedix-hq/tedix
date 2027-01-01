@@ -219,145 +219,165 @@ function initialOfficeComments(
 }
 
 export const outputsCreate = authorOs.outputs.create.handler(
-	async ({ input, context }) => {
-		requireSavableText(input);
-		let mark = performance.now();
-		const lap = (name: string) => {
-			const now = performance.now();
-			context.serverTiming?.push(
-				`output-${name};dur=${(now - mark).toFixed(1)}`,
-			);
-			mark = now;
-		};
-		const organizationId = requireOrgId(context);
-		let content = normalizeOutputBody(
-			input.content ?? emptyOutputContent(input.kind),
+	({ input, context }) => createWorkspaceOutput(context, input),
+);
+
+type CreateOutputInput = Parameters<
+	Parameters<typeof authorOs.outputs.create.handler>[0]
+>[0]["input"];
+
+export async function createWorkspaceOutput(
+	context: BaseContext,
+	input: CreateOutputInput,
+	source?: {
+		outputId: string;
+		folderPath: string | null;
+		accessEnvelope: string | null;
+	},
+) {
+	requireSavableText(input);
+	let mark = performance.now();
+	const lap = (name: string) => {
+		const now = performance.now();
+		context.serverTiming?.push(`output-${name};dur=${(now - mark).toFixed(1)}`);
+		mark = now;
+	};
+	const organizationId = requireOrgId(context);
+	let content = normalizeOutputBody(
+		input.content ?? emptyOutputContent(input.kind),
+	);
+	if (content.kind !== input.kind) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			`Content body is ${content.kind} but the output is declared ${input.kind}`,
 		);
-		if (content.kind !== input.kind) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`Content body is ${content.kind} but the output is declared ${input.kind}`,
-			);
-		}
-		// Every file is kept by its workspace, so it must say which one.
-		if (!input.workspaceId)
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"workspaceId is required: every output belongs to a workspace",
-			);
-		const workspace = await requireWorkspace(context, input.workspaceId);
-		lap("workspace");
-		// A keyed create names its file, so a repeated send finds the first one.
-		const keyedId = input.idempotencyKey
+	}
+	// Every file is kept by its workspace, so it must say which one.
+	if (!input.workspaceId)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"workspaceId is required: every output belongs to a workspace",
+		);
+	const workspace = await requireWorkspace(context, input.workspaceId);
+	lap("workspace");
+	// A keyed create names its file, so a repeated send finds the first one.
+	const keyedId =
+		source?.outputId ??
+		(input.idempotencyKey
 			? await keyedRowId(
 					context,
 					"os-output",
 					organizationId,
 					input.idempotencyKey,
 				)
-			: undefined;
-		const saved = await savedForKey(
+			: undefined);
+	const saved = await savedForKey(
+		context,
+		organizationId,
+		input.workspaceId,
+		keyedId,
+	);
+	if (saved) {
+		await attachSavedEditor(context, workspace, saved);
+		return createResult(saved);
+	}
+	const creator = resolveCreator(context);
+	let accessEnvelope = await resolveAccessEnvelope(context);
+	if (source)
+		accessEnvelope = mergeOsOutputAccessEnvelopes(
+			accessEnvelope,
+			source.accessEnvelope,
+		);
+	lap("envelope");
+	if (input.lookOutputId) {
+		if (content.kind !== "document")
+			throw createError(ErrorCodes.BAD_REQUEST, LOOK_NEEDS_DOCUMENT);
+		const saved = await readSavedLook(
+			context,
+			input.lookOutputId,
+			input.workspaceId,
+		);
+		content = withDocumentLook(content, saved.look);
+		accessEnvelope = mergeOsOutputAccessEnvelopes(
+			accessEnvelope,
+			saved.accessEnvelope,
+		);
+	}
+	const now = new Date().toISOString();
+	const outputId = keyedId ?? crypto.randomUUID();
+	const revisionId = crypto.randomUUID();
+	let comments = initialOfficeComments(
+		content,
+		input.importedWordComments,
+		input.importedExcelComments,
+		{
+			organizationId,
+			outputId,
+			createdAt: now,
+		},
+	);
+	if (keyedId && comments) comments = await keyedComments(keyedId, comments);
+	const accountability = {
+		organizationId,
+		createdByKind: creator.kind,
+		createdById: creator.id,
+		createdAt: now,
+	};
+	const created = await saveNewOutput(
+		queryDb(context),
+		{
+			...accountability,
+			id: outputId,
+			workspaceId: input.workspaceId,
+			kind: input.kind,
+			title: input.title,
+			folderPath: source?.folderPath,
+			status: "active",
+			currentRevisionId: revisionId,
+			updatedAt: now,
+		},
+		{
+			...accountability,
+			id: revisionId,
+			outputId,
+			revision: 1,
+			content: JSON.stringify(content),
+			note: input.note ?? null,
+			...resolveProducer(context),
+			accessEnvelope,
+		},
+		undefined,
+		comments,
+	).catch(async (error: unknown) => {
+		// The same key arriving twice at once: the second insert loses.
+		const first = await savedForKey(
 			context,
 			organizationId,
-			input.workspaceId,
+			input.workspaceId!,
 			keyedId,
 		);
-		if (saved) {
-			await attachSavedEditor(context, workspace, saved);
-			return createResult(saved);
-		}
-		const creator = resolveCreator(context);
-		let accessEnvelope = await resolveAccessEnvelope(context);
-		lap("envelope");
-		if (input.lookOutputId) {
-			if (content.kind !== "document")
-				throw createError(ErrorCodes.BAD_REQUEST, LOOK_NEEDS_DOCUMENT);
-			const saved = await readSavedLook(
-				context,
-				input.lookOutputId,
-				input.workspaceId,
-			);
-			content = withDocumentLook(content, saved.look);
-			accessEnvelope = mergeOsOutputAccessEnvelopes(
-				accessEnvelope,
-				saved.accessEnvelope,
-			);
-		}
-		const now = new Date().toISOString();
-		const outputId = keyedId ?? crypto.randomUUID();
-		const revisionId = crypto.randomUUID();
-		let comments = initialOfficeComments(
-			content,
-			input.importedWordComments,
-			input.importedExcelComments,
-			{
-				organizationId,
-				outputId,
-				createdAt: now,
-			},
-		);
-		if (keyedId && comments) comments = await keyedComments(keyedId, comments);
-		const accountability = {
-			organizationId,
-			createdByKind: creator.kind,
-			createdById: creator.id,
-			createdAt: now,
-		};
-		const created = await saveNewOutput(
-			queryDb(context),
-			{
-				...accountability,
-				id: outputId,
-				workspaceId: input.workspaceId,
-				kind: input.kind,
-				title: input.title,
-				status: "active",
-				currentRevisionId: revisionId,
-				updatedAt: now,
-			},
-			{
-				...accountability,
-				id: revisionId,
-				outputId,
-				revision: 1,
-				content: JSON.stringify(content),
-				note: input.note ?? null,
-				...resolveProducer(context),
-				accessEnvelope,
-			},
-			undefined,
-			comments,
-		).catch(async (error: unknown) => {
-			// The same key arriving twice at once: the second insert loses.
-			const first = await savedForKey(
-				context,
-				organizationId,
-				input.workspaceId!,
-				keyedId,
-			);
-			if (first) return { ...first, repeated: true as const };
-			throw error;
-		});
-		if ("repeated" in created) return createResult(created);
-		// Every creator (people, agents, tedis, skills) lands here; the output
-		// opens in its reusable editor gadget from the first read.
-		lap("storage");
-		await attachOutputEditor(
-			context,
-			created.output,
-			workspace && {
-				workspace,
-				output: created.output,
-				revision: created.revision,
-			},
-		);
-		lap("editor");
-		return {
-			output: mapOsOutputRow(created.output),
-			revision: mapOsOutputRevisionRow(created.revision),
-		};
-	},
-);
+		if (first) return { ...first, repeated: true as const };
+		throw error;
+	});
+	if ("repeated" in created) return createResult(created);
+	// Every creator (people, agents, tedis, skills) lands here; the output
+	// opens in its reusable editor gadget from the first read.
+	lap("storage");
+	await attachOutputEditor(
+		context,
+		created.output,
+		workspace && {
+			workspace,
+			output: created.output,
+			revision: created.revision,
+		},
+	);
+	lap("editor");
+	return {
+		output: mapOsOutputRow(created.output),
+		revision: mapOsOutputRevisionRow(created.revision),
+	};
+}
 
 /** The file an earlier send of this keyed create saved, if there is one. */
 async function savedForKey(

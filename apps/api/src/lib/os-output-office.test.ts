@@ -36,8 +36,8 @@ import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
 import { savedText } from "@tedix/document-model/saved";
 import { documentSchema } from "@tedix/document-model/schema";
 import { suggestionsIn } from "@tedix/document-model/suggestions";
-import { trackedWordCopy } from "../../../os/src/lib/office-word-suggestions";
-import { editableCopyContent } from "../../../os/src/lib/office-file-copy";
+import { trackedWordCopy } from "@tedix/document-model/office-word-suggestions";
+import { editableCopyContent } from "@tedix/document-model/office-file-copy";
 import {
 	deleteRows,
 	insertRows,

@@ -431,6 +431,18 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 	collaboration: collaborationProcedures.osCollaborationProcedures,
 	outputs: {
 		...osOutputProcedures,
+		previewEditableCopies: deferred(
+			async () =>
+				(await import("./os-output-editable-copies")).previewEditableCopies,
+		),
+		makeEditableCopies: deferred(
+			async () =>
+				(await import("./os-output-editable-copies")).makeEditableCopies,
+		),
+		undoEditableCopies: deferred(
+			async () =>
+				(await import("./os-output-editable-copies")).undoEditableCopies,
+		),
 		...resourceLifecycle.osOutputLifecycleProcedures,
 	},
 	blueprints: deferred(

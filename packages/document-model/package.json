@@ -6,6 +6,10 @@
 	"license": "AGPL-3.0-only",
 	"type": "module",
 	"exports": {
+		"./office-file-copy": "./src/office-file-copy.ts",
+		"./office-word-suggestions": "./src/office-word-suggestions.ts",
+		"./text-file-copy": "./src/text-file-copy.ts",
+		"./prepare-file-copy": "./src/prepare-file-copy.ts",
 		"./saved": "./src/saved.ts",
 		"./schema": "./src/schema.ts",
 		"./images": "./src/images.ts",
@@ -22,6 +26,7 @@
 	},
 	"dependencies": {
 		"@tedix/api-contract": "workspace:*",
+		"@tedix/design-tokens": "workspace:*",
 		"@tiptap/core": "^3.35.3",
 		"@tiptap/extension-color": "^3.35.3",
 		"@tiptap/extension-details": "3.35.3",

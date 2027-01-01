@@ -329,6 +329,166 @@ async function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it("copies a reviewed folder in place, continues after a stale upload, and only undoes its own copies", async () => {
+		const f = await fixture();
+		const { outputs } = createRouterClient(osWorkspacesContractRouter, {
+			context: f.context(),
+			interceptors: [workspaceTestRequest],
+		});
+		const office = "application/vnd.openxmlformats-officedocument";
+		const uploads = [
+			{
+				name: "Letter.docx",
+				type: `${office}.wordprocessingml.document`,
+				folder: "Move",
+				kind: "document",
+				bytes: (
+					await buildDocx(
+						{
+							kind: "document",
+							blocks: [{ type: "paragraph", text: "A fictional letter" }],
+						},
+						"Letter",
+					)
+				).bytes,
+			},
+			{
+				name: "Broken.txt",
+				type: "text/plain",
+				folder: "Move",
+				kind: "document",
+				bytes: ascii("This revision will not match"),
+			},
+			{
+				name: "Costs.xlsx",
+				type: `${office}.spreadsheetml.sheet`,
+				folder: "Move/Subfolder",
+				kind: "sheet",
+				bytes: await buildXlsx({
+					kind: "sheet",
+					columns: ["Amount"],
+					rows: [[42]],
+				}),
+			},
+			{
+				name: "Plans.pptx",
+				type: `${office}.presentationml.presentation`,
+				folder: "Move",
+				kind: "presentation",
+				bytes: await buildPptx({
+					kind: "presentation",
+					slides: [{ title: "Fictional plans", bullets: [] }],
+				}),
+			},
+			{
+				name: "Notes.md",
+				type: "text/markdown",
+				folder: "Move/Subfolder",
+				kind: "document",
+				bytes: ascii("# Fictional notes"),
+			},
+		];
+		const original = [];
+		for (const upload of uploads) {
+			const { ticket, receipts } = await f.upload(
+				upload.bytes.length,
+				upload.type,
+				upload.bytes,
+				upload.name,
+			);
+			const { outputId } = await f.confirm({
+				workspaceId: W,
+				resourceId: ticket.resourceId,
+				parts: receipts,
+				document: true,
+				folderPath: upload.folder,
+			});
+			original.push(await outputs.get({ outputId: outputId! }));
+		}
+		const unrelated = await outputs.create({
+			workspaceId: W,
+			kind: "document",
+			title: "Existing copy",
+			content: "Keep me",
+		});
+		await outputs.setFolder({
+			outputId: unrelated.output.id,
+			folderPath: "Move",
+		});
+		const preview = await outputs.previewEditableCopies({
+			workspaceId: W,
+			folderPath: "Move",
+		});
+		expect(preview.files.map(({ title }) => title).sort()).toEqual(
+			uploads.map(({ name }) => name).sort(),
+		);
+		expect(
+			preview.files.find(({ title }) => title === "Notes.md"),
+		).toMatchObject({
+			changes: [expect.stringMatching(/Picture references/)],
+		});
+		const [first, stale, ...rest] = original.map(
+			({ output, currentRevision }) => ({
+				outputId: output.id,
+				revisionId: currentRevision.id,
+			}),
+		);
+		const payload = {
+			workspaceId: W,
+			batchId: preview.batchId,
+			files: [first!, { ...stale!, revisionId: crypto.randomUUID() }, ...rest],
+		};
+		const made = await outputs.makeEditableCopies(payload);
+		expect(made.files[1]).toMatchObject({
+			outputId: stale!.outputId,
+			error: expect.stringMatching(/upload changed/),
+		});
+		const successful = made.files.flatMap((file) =>
+			"copyId" in file ? [file] : [],
+		);
+		expect(successful).toHaveLength(4);
+		for (const file of successful) {
+			const source =
+				uploads[
+					original.findIndex(({ output }) => output.id === file.outputId)
+				]!;
+			expect(
+				(await outputs.get({ outputId: file.copyId })).output,
+			).toMatchObject({
+				folderPath: source.folder,
+				kind: source.kind,
+				status: "active",
+			});
+		}
+		const retried = await outputs.makeEditableCopies(payload);
+		expect(
+			retried.files.flatMap((file) => ("copyId" in file ? [file.copyId] : [])),
+		).toEqual(successful.map(({ copyId }) => copyId));
+		const undone = await outputs.undoEditableCopies({
+			workspaceId: W,
+			batchId: made.batchId,
+			outputIds: [
+				...successful.map(({ outputId }) => outputId),
+				unrelated.output.id,
+			],
+		});
+		expect(
+			undone.files.flatMap((file) => ("copyId" in file ? [file.copyId] : [])),
+		).toEqual(successful.map(({ copyId }) => copyId));
+		for (const file of successful)
+			expect((await outputs.get({ outputId: file.copyId })).output.status).toBe(
+				"archived",
+			);
+		for (const before of original) {
+			const after = await outputs.get({ outputId: before.output.id });
+			expect(after.output.status).toBe("active");
+			expect(after.currentRevision).toEqual(before.currentRevision);
+		}
+		expect(
+			(await outputs.get({ outputId: unrelated.output.id })).output.status,
+		).toBe("active");
+	});
+
 	it("finds new uploads by their body after confirmation without exposing private files", async () => {
 		const f = await fixture();
 		const background: Promise<unknown>[] = [];

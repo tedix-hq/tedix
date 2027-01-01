@@ -2542,6 +2542,21 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 		scope: "mcp:apps.read",
 	},
+	"osWorkspaces/outputs/previewEditableCopies": {
+		tool: "preview_editable_file_copies",
+		kind: "read",
+		endpointScope: "mcp:apps.read",
+	},
+	"osWorkspaces/outputs/makeEditableCopies": {
+		tool: "make_editable_file_copies",
+		kind: "write",
+		endpointScope: "mcp:apps.write",
+	},
+	"osWorkspaces/outputs/undoEditableCopies": {
+		tool: "undo_editable_file_copies",
+		kind: "write",
+		endpointScope: "mcp:apps.write",
+	},
 	"osWorkspaces/outputs/create": {
 		tool: "create_os_output",
 		kind: "write",

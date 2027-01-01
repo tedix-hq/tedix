@@ -15,7 +15,7 @@ import {
 	parseServerFrame,
 } from "@/collab/protocol";
 import { CollabRoom } from "@/collab/room";
-import { editableCopyContent } from "@/lib/office-file-copy";
+import { editableCopyContent } from "@tedix/document-model/office-file-copy";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 import { withoutThoseOf } from "@tedix/document-model/suggestion-marks";
 import {

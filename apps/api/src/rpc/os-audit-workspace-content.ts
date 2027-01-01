@@ -35,6 +35,15 @@ import { optionalString } from "@tedix/worker-kit/text";
  * gadget's whole execution-governance history. The execution id travels in
  * metadata.
  */
+function editableCopyIds(output: Record<string, unknown>) {
+	return Array.isArray(output.files)
+		? output.files.flatMap((file) => {
+				const id = optionalString(fields(file).copyId);
+				return id ? [id] : [];
+			})
+		: [];
+}
+
 const EXECUTION_RESOURCE = "os_gadget_execution";
 
 const outputMutationIds: OsAuditSpec["resourceId"] = (frame) =>
@@ -154,6 +163,30 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 		resourceType: EXECUTION_RESOURCE,
 		resourceId: inputGadgetId,
 		metadata: executionExportMetadata,
+	},
+	"outputs.previewEditableCopies": {
+		action: "os.output.editable_copies_previewed",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => optionalString(input.workspaceId),
+		metadata: ({ output }) => ({ batchId: output.batchId }),
+	},
+	"outputs.makeEditableCopies": {
+		action: "os.output.created",
+		resourceType: "os_output",
+		resourceId: ({ output }) => editableCopyIds(output),
+		metadata: ({ input }) => ({
+			workspaceId: input.workspaceId,
+			batchId: input.batchId,
+		}),
+	},
+	"outputs.undoEditableCopies": {
+		action: "os.output.archived",
+		resourceType: "os_output",
+		resourceId: ({ output }) => editableCopyIds(output),
+		metadata: ({ input }) => ({
+			workspaceId: input.workspaceId,
+			batchId: input.batchId,
+		}),
 	},
 	"outputs.create": {
 		action: "os.output.created",

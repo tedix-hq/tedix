@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { decodeTextFile } from "@tedix/api-contract/utils/workspace-file-text";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import {
+	MARKDOWN_COPY_CHANGES,
+	TEXT_COPY_MAX_BYTES,
+} from "@tedix/document-model/text-file-copy";
 import { EditableFileCopy } from "@/components/editable-file-copy";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 
 /** Read only the start of larger files; one long block would stall the page. */
 export const TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
-const TEXT_COPY_MAX_BYTES = 1024 * 1024;
 
 type TextCopySource = {
 	filename: string;
@@ -193,15 +196,10 @@ function TextFileCopy({
 			resourceId={resourceId}
 			title={title || "Untitled"}
 			kind="document"
-			changes={
-				format === "markdown"
-					? [
-							"Picture references stay as text. Tedix doesn’t load pictures from other sites.",
-						]
-					: undefined
-			}
+			changes={format === "markdown" ? MARKDOWN_COPY_CHANGES : undefined}
 			prepare={async () => {
-				const { readTextFileCopy } = await import("@/lib/text-file-copy");
+				const { readTextFileCopy } =
+					await import("@tedix/document-model/text-file-copy");
 				return {
 					content: await readTextFileCopy(
 						await source.getUrl(),
