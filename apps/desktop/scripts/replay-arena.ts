@@ -184,6 +184,9 @@ const planner = (
 								else saveUsage();
 								return new SyntaxError("Incomplete Azure action stream");
 							},
+							false,
+							undefined,
+							!!context.timeline?.recallRange,
 						);
 						const first = await records.next();
 						if (

@@ -126,6 +126,28 @@ it("gives out the first action while the follow-ups still arrive, and reports th
 	expect(cancelled).toHaveBeenCalledOnce();
 });
 
+it("reads a wait named recall as recall, only when recall was offered", async () => {
+	const region = { ...click, action: "wait", x: 10, y: 20, x2: 90, y2: 60 };
+	const asked = { ...region, y: 0, y2: 0, text: "recall" };
+	const first = async (step: object, offered: boolean) => {
+		const { response, send, end } = model();
+		const records = macStepRecords(
+			response,
+			false,
+			incomplete,
+			false,
+			undefined,
+			offered,
+		);
+		send(delta(JSON.stringify(step)) + completed);
+		end();
+		return (await records.next()).value?.step.action;
+	};
+	expect(await first(asked, true)).toBe("recall");
+	expect(await first(asked, false)).toBe("wait");
+	expect(await first({ ...region, text: "recall" }, true)).toBe("wait");
+});
+
 it("only sends timed input to clients that can enforce its window", async () => {
 	const step = { ...click, timing: { offsetMs: 1500, expiryMs: 1550 } };
 	const plan = JSON.stringify({ step, then: [] });

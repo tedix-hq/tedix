@@ -34,16 +34,19 @@ export const stepSchema = {
 	],
 	additionalProperties: false,
 };
-export const recallStepSchema = {
-	...stepSchema,
-	properties: {
-		...stepSchema.properties,
-		action: {
-			type: "string",
-			enum: [...stepSchema.properties.action.enum, "recall"],
-		},
-	},
-};
+/**
+ * Recall is asked for as a wait named recall, so that the reply format is the
+ * same whether or not there is something to recall: with "recall" as one more
+ * action in the format, the model took over a second longer to start its reply.
+ * Gives that answer the action every installed app reads. A wait on a screen
+ * region has a height and is never taken for it.
+ */
+export function recallAction<T>(step: T, offered: boolean): T {
+	const { action, text, y, y2 } = (step ?? {}) as Record<string, unknown>;
+	return offered && action === "wait" && text === "recall" && !y && !y2
+		? { ...step, action: "recall" }
+		: step;
+}
 /** What may follow an action without another look at the screen. */
 export const followUpActions = ["click", "type", "press", "drag"] as const;
 /** At most this many follow-ups count. The Mac drops the rest. */
@@ -100,7 +103,7 @@ function followUp(
 	};
 }
 export function screenStepFormat(context: ScreenContext, timed = false) {
-	const step = context.timeline?.recallRange ? recallStepSchema : stepSchema;
+	const step = stepSchema;
 	const verifiedCompletion = !!context.verifiedCompletion && !context.teach;
 	if (!timed && !verifiedCompletion) return step;
 	const extra = {
@@ -298,7 +301,7 @@ export function screenEvidence({ task, history, timeline }: ScreenContext) {
 			text:
 				`${timeline.compacted} older entries were compacted. ` +
 				(timeline.recallRange
-					? `Earlier evidence is available from ${timeline.recallRange.from} to ${timeline.recallRange.to} ms. If it matters, return recall with x=start and x2=end in that range; set other values to zero or empty and leave then empty. Recall does not send Mac input. `
+					? `Earlier evidence is available from ${timeline.recallRange.from} to ${timeline.recallRange.to} ms. If it matters, return wait with text recall, x=start and x2=end in that range, y and y2 zero and then empty. This recalls it and does not send Mac input. `
 					: "") +
 				(timeline.checking
 					? "Verify every part of the request using the current screen and verified results. Proposed plans, action receipts without verified effects, and completion claims are not proof. "

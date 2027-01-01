@@ -138,6 +138,7 @@ export const voiceContractRouter = voiceOs.router({
 				noAction,
 				Boolean(input.steps && input.timedSteps && !input.teach),
 				trackCoreStoreWork,
+				Boolean(input.timeline?.recallRange),
 			),
 		),
 	synthesizeSpokenReply: authed.synthesizeSpokenReply

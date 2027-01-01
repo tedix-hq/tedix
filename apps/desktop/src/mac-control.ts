@@ -2,6 +2,7 @@ import { localPlanFailure } from "./mac-assist-result";
 import {
 	actions,
 	followUpActions,
+	recallAction,
 	stepSchema,
 	screenEvidence,
 	screenInstructions,
@@ -1070,6 +1071,8 @@ export function screenPlanner(
 					!!context.steps,
 					() => Error("Incomplete Azure screen plan"),
 					!!context.timedSteps,
+					undefined,
+					!!context.timeline?.recallRange,
 				);
 				const first = await records.next().catch((error: unknown) => {
 					requestSignal.throwIfAborted();
@@ -1225,7 +1228,7 @@ export function screenPlanner(
 					)
 						return { message: localPlanFailure.localMalformed };
 					return {
-						step: localStep,
+						step: recallAction(localStep, !!context.timeline?.recallRange),
 						then: Promise.resolve(localStep.then ?? []),
 					};
 				} catch (error) {
