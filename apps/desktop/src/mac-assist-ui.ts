@@ -1379,8 +1379,8 @@ function refuseRoom(
 						"Hole das geteilte Fenster nach vorne. Prüfe deine Anfrage und wähle das Fenster erneut aus.",
 					)
 				: wording(
-						"Bring the app you want to the front, then review your request and press Run text.",
-						"Hole die gewünschte App nach vorne. Prüfe deine Anfrage und klicke auf Ausführen.",
+						"Select Review request. In Settings, use Choose a window… to select the app’s window. Select Done, then Run text.",
+						"Wähle „Anfrage prüfen“. Wähle in den Einstellungen unter „Fenster auswählen…“ das Fenster der App. Wähle „Fertig“ und dann „Ausführen“.",
 					),
 		);
 	}

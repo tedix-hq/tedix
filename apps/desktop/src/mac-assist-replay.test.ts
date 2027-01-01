@@ -1375,11 +1375,13 @@ async function replay(
 				).toBe(activation === "obscured");
 				expect(calls("approve")).toBe(0);
 				expect(inputs).toHaveLength(0);
-				expect(element("status").textContent).toContain("front");
+				expect(element("status").textContent).toContain(
+					mode === "noTarget" ? "Choose a window" : "front",
+				);
 				expect(element("resume").hidden).toBe(mode === "ambiguous");
 				if (mode !== "ambiguous") {
 					const shares = calls("share");
-					activateFixture(42);
+					if (mode !== "noTarget") activateFixture(42);
 					const original = panel;
 					element("resume").click();
 					await until(() => panel !== original, "fresh request panel");
@@ -1389,6 +1391,39 @@ async function replay(
 					});
 					expect(calls("share")).toBe(shares);
 					expect(calls("planStep")).toBe(0);
+				}
+				if (mode === "noTarget") {
+					activation = "panel";
+					rendererEvents.removeAllListeners();
+					browser.document.open();
+					browser.document.write(page);
+					browser.document.close();
+					await import(`./mac-assist-ui.ts?retry-${run}`);
+					await until(
+						() => !element("customize").hasAttribute("disabled"),
+						"draft settings available",
+					);
+					expect(element("prompt")).toHaveProperty("value", typedTask);
+					element("customize").click();
+					const capture =
+						browser.document.querySelector<
+							InstanceType<typeof browser.HTMLSelectElement>
+						>("select#capture")!;
+					capture.value = "pick";
+					capture.dispatchEvent(new browser.Event("change"));
+					await until(() => !capture.disabled, "retry window list");
+					capture.value = "window:31:0";
+					capture.dispatchEvent(new browser.Event("change"));
+					element("save").click();
+					await until(() => element("settings").hidden, "retry window saved");
+					expect(frontPid).toBe(process.pid);
+					element("run").click();
+					await until(() => !element("review").hidden, "retry reaches review");
+					expect(plans.map(({ task }) => task)).toEqual([typedTask]);
+					expect([frontPid, frontWindow]).toEqual([42, 31]);
+					expect(inputs).toHaveLength(0);
+					element("deny").click();
+					await until(() => calls("end") === 2, "retry ended");
 				}
 				return;
 			}
@@ -1828,7 +1863,7 @@ test("capture that failed during the alert is retried after dismissal", () =>
 test("Return sends a typed task once and Stop cancels its open approval", () =>
 	replay("stop"));
 
-test("Tedix still in front offers the typed draft without resuming sharing", () =>
+test("Tedix still in front can retry the typed draft by choosing a window", () =>
 	replay("noTarget"));
 test("obscured selected window stops before review", () => replay("obscured"));
 test("a typed question reads the selected window while a sibling has focus", () =>
