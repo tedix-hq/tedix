@@ -72,6 +72,11 @@ try {
 			const visibleTitle = ({ title }: WorkspaceUnreadItem) =>
 				inbox.getByText(title!, { exact: true }).filter({ visible: true });
 			await inbox.getByRole("button", { name: "Updates 1" }).click();
+			await inbox.getByText("1 unread", { exact: true }).first().waitFor();
+			assert.equal(
+				await inbox.getByText("3 unread", { exact: true }).count(),
+				0,
+			);
 			await visibleTitle(update).waitFor();
 			assert.equal(await visibleTitle(request).count(), 0);
 			const [sent] = await Promise.all([

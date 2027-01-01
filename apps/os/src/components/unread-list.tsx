@@ -38,7 +38,10 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 	const list = useQuery(unreadListQueryOptions());
 	const markUpdates = useMarkInboxUpdatesRead();
 	const all = unreadNoticeGroups(list.data);
-	const { groups, views } = useUnreadView(all, list.data?.partial);
+	const { filteredCount, groups, views } = useUnreadView(
+		all,
+		list.data?.partial,
+	);
 	const updates = inboxUpdateRefs(groups);
 	if (list.isPending)
 		return (
@@ -101,7 +104,7 @@ export function UnreadList({ onNavigate }: { onNavigate?: () => void }) {
 			>
 				<Text as="p" className="m-0" role="label" tone="secondary">
 					{unreadNoticeCountLabel(
-						list.data.total - requests.length,
+						filteredCount ?? list.data.total - requests.length,
 						list.data.partial,
 					)}
 				</Text>

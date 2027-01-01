@@ -25,6 +25,8 @@ export function useUnreadView<
 	const view = split ? chosen : "all";
 	const count = (value: number) => `${value}${partial ? "+" : ""}`;
 	return {
+		filteredCount:
+			view === "all" ? undefined : view === "asks" ? asks : updates,
 		groups:
 			view === "all"
 				? groups

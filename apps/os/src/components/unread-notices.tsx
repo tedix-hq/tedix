@@ -166,7 +166,7 @@ export function UnreadNotices() {
 	useToday();
 	const list = useQuery(unreadListQueryOptions());
 	const markUpdates = useMarkInboxUpdatesRead();
-	const { groups, views } = useUnreadView(
+	const { filteredCount, groups, views } = useUnreadView(
 		unreadNoticeGroups(list.data),
 		list.data?.partial,
 	);
@@ -195,7 +195,7 @@ export function UnreadNotices() {
 						{groups.length > 0 ? (
 							<Text as="span" role="label" tone="secondary">
 								{unreadNoticeCountLabel(
-									list.data.total - requests.length,
+									filteredCount ?? list.data.total - requests.length,
 									list.data.partial,
 								)}
 							</Text>

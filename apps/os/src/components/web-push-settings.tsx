@@ -34,7 +34,7 @@ import { germanCopy } from "@/shared/os-copy-de";
 const INITIAL_ROWS = 4;
 const taskCommentKind = { type: "inbox_kind", kind: "task_comment" } as const;
 
-function InboxNotificationSettings() {
+export function InboxNotificationSettings() {
 	const cache = useQueryClient();
 	const options = osQuery.workspaceUnread.resourceNews.queryOptions({
 		input: taskCommentKind,
@@ -463,7 +463,6 @@ export function WebPushSettings() {
 	}
 	return (
 		<>
-			<InboxNotificationSettings />
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>

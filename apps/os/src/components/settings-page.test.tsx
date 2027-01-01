@@ -232,6 +232,22 @@ describe("SettingsPage", () => {
 		expect(projectsApi.list).not.toHaveBeenCalled();
 	});
 
+	it("keeps Inbox comment preferences available in the local installation without push", async () => {
+		vi.stubGlobal("__LOCAL_DEMO_ENABLED__", true);
+		cleanups.push(() => vi.unstubAllGlobals());
+
+		const container = await render("notifications");
+		expect(
+			container.querySelector(
+				'[role="switch"][aria-label="Comments on followed tasks"]',
+			),
+		).not.toBeNull();
+		expect(container.textContent).toContain(
+			"Push notifications are unavailable on this Mac.",
+		);
+		expect(webPushApi.getStatus).not.toHaveBeenCalled();
+	});
+
 	it("loads and mutes the 101st project without losing the first page", async () => {
 		const projects = Array.from({ length: 101 }, (_, index) => ({
 			id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,

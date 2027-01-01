@@ -9,7 +9,10 @@ import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organizat
 import { CREDIT_ALLOWANCE_ENTRY } from "@tedix/api-contract/schemas/billing-credits";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
-import { WebPushSettings } from "@/components/web-push-settings";
+import {
+	InboxNotificationSettings,
+	WebPushSettings,
+} from "@/components/web-push-settings";
 import { SETTINGS_PAGES, type SettingsPageId } from "@/lib/os-settings-pages";
 import type { ComponentType } from "react";
 import { CodeInline } from "@/components/kumo/code";
@@ -77,17 +80,21 @@ export function SettingsPage({
 				) : (
 					<PersonalMemory />
 				))}
-			{section === "notifications" &&
-				(localEvaluation ? (
-					<Text tone="secondary">
-						{germanCopy(
-							"Push notifications are unavailable on this Mac.",
-							"Auf diesem Mac sind keine Push-Benachrichtigungen verfügbar.",
-						)}
-					</Text>
-				) : (
-					<WebPushSettings />
-				))}
+			{section === "notifications" && (
+				<>
+					<InboxNotificationSettings />
+					{localEvaluation ? (
+						<Text tone="secondary">
+							{germanCopy(
+								"Push notifications are unavailable on this Mac.",
+								"Auf diesem Mac sind keine Push-Benachrichtigungen verfügbar.",
+							)}
+						</Text>
+					) : (
+						<WebPushSettings />
+					)}
+				</>
+			)}
 			{section === "organizations" &&
 				(localEvaluation ? (
 					<Text tone="secondary">
