@@ -1,5 +1,26 @@
 import { expect, test } from "vite-plus/test";
-import { compareReportFigures } from "./report-figures";
+import { compareReportFigures, compareSavedFigures } from "./report-figures";
+
+test("locates repeated saved prices across formatting and nested paragraphs, skipping code", () => {
+	const price = {
+		type: "paragraph",
+		content: [
+			{ type: "text", text: "Price: " },
+			{ type: "text", text: "150.", marks: [{ type: "bold" }] },
+		],
+	};
+	const doc = {
+		type: "doc",
+		content: [
+			price,
+			{ ...price, type: "codeBlock" },
+			{ type: "blockquote", content: [price] },
+		],
+	};
+	const { differences } = compareSavedFigures(doc, [["Price", "175"]]);
+	expect(differences.map((d) => d.paragraph)).toEqual([1, 3]);
+	expect(price.content[1]?.text).toBe("150.");
+});
 
 test("checks every price with a currency prefix, including the order recap", () => {
 	const { checked, differences } = compareReportFigures(

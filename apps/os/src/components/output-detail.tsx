@@ -325,6 +325,9 @@ function OutputDetailActions({
 				</Button>
 			) : null}
 			<OutputExportButtons
+				key={currentRevision.id}
+				workspaceId={output.workspaceId}
+				revision={currentRevision.revision}
 				outputId={output.id}
 				title={output.title}
 				kind={output.kind}

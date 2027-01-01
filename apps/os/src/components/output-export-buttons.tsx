@@ -1,4 +1,15 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import {
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { readReportFigures } from "@/lib/app-runtime-report-figures";
+import { compareSavedFigures } from "@/lib/report-figures";
+import { germanCopy } from "@/shared/os-copy-de";
 import { DotsThree, DownloadSimple } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -46,7 +57,13 @@ type ExportRequest = {
 	sheetId?: string;
 	revisionHeader?: boolean;
 	includeComments?: boolean;
+	pdfAction?: "recheck" | "continue";
 };
+
+type Review =
+	| "changed"
+	| "unavailable"
+	| ReturnType<typeof compareSavedFigures>;
 
 /** The format a file opens in on a drive: its office format. */
 const DRIVE_FORMATS: Partial<Record<OsOutputKind, OsOutputExportFormat>> = {
@@ -87,6 +104,8 @@ async function saveOutputToDrive(
 
 export function OutputExportButtons({
 	outputId,
+	workspaceId,
+	revision,
 	title,
 	kind,
 	content,
@@ -103,26 +122,67 @@ export function OutputExportButtons({
 	 * this component never resolves it a second time.
 	 */
 	kind: OsOutputKind;
-	content?: OsOutputContent;
+	workspaceId: string | null;
+	revision: number;
+	content: OsOutputContent;
 	compact?: boolean;
 	phoneOverflow?: boolean;
 	phoneActions?: ReactNode;
 }) {
+	const [review, setReview] = useState<Review | null>(null);
 	const exportOutput = useMutation({
-		mutationFn: ({
+		mutationFn: async ({
 			format,
 			sheetId,
 			revisionHeader,
 			includeComments,
-		}: ExportRequest) =>
-			osApi.osWorkspaces.outputs.export({
+			pdfAction,
+		}: ExportRequest) => {
+			const documentPdf = format === "pdf" && content.kind === "document";
+			if (documentPdf && content.figureSource && pdfAction !== "continue") {
+				const {
+					outputId: sourceId,
+					sheetId,
+					range,
+					revisionId,
+				} = content.figureSource;
+				const result =
+					workspaceId &&
+					(await readReportFigures(workspaceId, {
+						kind: "table",
+						outputId: sourceId,
+						sheetId,
+						range,
+					}).catch(() => null));
+				if (!result || !result.ok) {
+					setReview("unavailable");
+					return null;
+				}
+				if (pdfAction === "recheck") {
+					setReview(compareSavedFigures(content.richText, result.value.rows));
+					return null;
+				}
+				if (result.value.revisionId !== revisionId) {
+					setReview("changed");
+					return null;
+				}
+			}
+			return osApi.osWorkspaces.outputs.export({
 				outputId,
 				format,
+				...(documentPdf
+					? {
+							expectedRevision: revision,
+							expectedWorkspaceId: workspaceId ?? undefined,
+						}
+					: {}),
 				...(sheetId ? { sheetId } : {}),
 				...(revisionHeader ? { revisionHeader } : {}),
 				...(includeComments ? { includeComments } : {}),
-			}),
+			});
+		},
 		onSuccess: (result) => {
+			if (!result) return;
 			const exportUrl = new URL(result.url);
 			// Keep downloads on the same authenticated API proxy as the export call.
 			const download = document.createElement("a");
@@ -147,6 +207,98 @@ export function OutputExportButtons({
 		content?.kind === "sheet" ? content.workbook?.sheets : undefined;
 	return (
 		<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+			<Dialog
+				open={review !== null}
+				onOpenChange={(open) => {
+					if (!open && !exportOutput.isPending) setReview(null);
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>
+							{germanCopy("Before PDF export", "Vor dem PDF-Export")}
+						</DialogTitle>
+					</DialogHeader>
+					<DialogBody>
+						{review === "unavailable"
+							? germanCopy(
+									"You can’t access the saved sheet range. No sheet values are shown.",
+									"Kein Zugriff auf den gespeicherten Tabellenbereich. Es werden keine Tabellenwerte angezeigt.",
+								)
+							: review === "changed"
+								? germanCopy(
+										"The sheet changed since the last check. Recheck the figures before exporting?",
+										"Die Tabelle wurde seit dem letzten Abgleich geändert. Zahlen vor dem Export erneut abgleichen?",
+									)
+								: review && (
+										<>
+											<p role="status">
+												{review.checked
+													? germanCopy(
+															`Checked: ${review.checked}. Differences to review: ${review.differences.length}.`,
+															`Geprüft: ${review.checked}. Abweichungen: ${review.differences.length}.`,
+														)
+													: germanCopy(
+															"No comparable figures found.",
+															"Keine vergleichbaren Zahlen gefunden.",
+														)}
+											</p>
+											<ol className="list-decimal pl-5 [overflow-wrap:anywhere]">
+												{review.differences.map(
+													({ position, phrase, sheetValue, paragraph }) => (
+														<li key={position}>
+															{germanCopy(
+																`Paragraph ${paragraph}`,
+																`Absatz ${paragraph}`,
+															)}
+															: <strong>{phrase}</strong> ·{" "}
+															{germanCopy("Sheet", "Tabelle")}: {sheetValue}
+														</li>
+													),
+												)}
+											</ol>
+										</>
+									)}
+					</DialogBody>
+					<DialogFooter className="flex-wrap">
+						<Button
+							variant="secondary"
+							disabled={exportOutput.isPending}
+							onClick={() => setReview(null)}
+						>
+							{germanCopy("Cancel", "Abbrechen")}
+						</Button>
+						{review === "changed" && (
+							<Button
+								disabled={exportOutput.isPending}
+								onClick={() =>
+									exportOutput.mutate({
+										format: "pdf",
+										revisionHeader: exportOutput.variables?.revisionHeader,
+										pdfAction: "recheck",
+									})
+								}
+							>
+								{germanCopy("Recheck figures", "Zahlen erneut abgleichen")}
+							</Button>
+						)}
+						<Button
+							variant="secondary"
+							disabled={exportOutput.isPending}
+							onClick={() => {
+								setReview(null);
+								exportOutput.mutate({
+									format: "pdf",
+									revisionHeader: exportOutput.variables?.revisionHeader,
+									pdfAction: "continue",
+								});
+							}}
+						>
+							{germanCopy("Export as written", "Unverändert exportieren")}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					render={

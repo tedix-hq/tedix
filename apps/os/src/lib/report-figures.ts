@@ -1,3 +1,34 @@
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { isPassageLine } from "@tedix/api-contract/utils/text-passage";
+
+export function compareSavedFigures(doc: OsRichTextNode, rows: string[][]) {
+	const passages: { text: string; position: number }[] = [];
+	let offset = 0;
+	function visit(node: OsRichTextNode) {
+		if (!isPassageLine(node)) return node.content?.forEach(visit);
+		const text =
+			node.type === "codeBlock"
+				? ""
+				: (node.content ?? []).map((child) => child.text ?? "\n").join("");
+		passages.push({ text, position: offset });
+		offset += text.length + 1;
+	}
+	visit(doc);
+	const { checked, differences } = compareReportFigures(passages, rows);
+	let paragraph = 1;
+	return {
+		checked,
+		differences: differences.map((difference) => {
+			while (
+				paragraph < passages.length &&
+				passages[paragraph]!.position <= difference.position
+			)
+				paragraph++;
+			return { ...difference, paragraph };
+		}),
+	};
+}
+
 const number = String.raw`[+\-−]?\d+(?:\.\d+)?`;
 const sheetNumber = new RegExp(`^${number}$`);
 const escapePattern = (text: string) =>

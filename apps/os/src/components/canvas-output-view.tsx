@@ -131,6 +131,9 @@ export function CanvasOutputView({
 				</div>
 				<div className="flex items-center gap-2">
 					<OutputExportButtons
+						key={currentRevision.id}
+						workspaceId={workspaceId}
+						revision={currentRevision.revision}
 						outputId={output.id}
 						title={output.title}
 						kind={kind}

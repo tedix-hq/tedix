@@ -51,37 +51,48 @@ export async function callReportFigures(
 		};
 	}
 	if (method === "doc.figures.values" || method === "doc.figures.check") {
-		const request = OsSlideSheetSourceSchema.safeParse(args);
-		if (!request.success || request.data.kind !== "table")
-			return { ok: false, error: "bad_arguments" };
-		const range = parseWorkbookRange(request.data.range);
-		if (
-			!range ||
-			range.columnEnd - range.columnStart !== 1 ||
-			range.rowEnd - range.rowStart >= OS_SLIDE_TABLE_MAX_ROWS
-		)
-			return { ok: false, error: "bad_arguments" };
-		const { output, currentRevision, sheetValues } = await get({
+		const result = await readReportFigures(workspaceId, args);
+		return result.ok && method === "doc.figures.values"
+			? { ok: true, value: result.value.rows }
+			: result;
+	}
+	return { ok: false, error: "unknown_method" };
+}
+
+export async function readReportFigures(
+	workspaceId: string,
+	args: unknown,
+): Promise<
+	| { ok: false; error: "bad_arguments" | "not_permitted" }
+	| { ok: true; value: { rows: string[][]; revisionId: string } }
+> {
+	const request = OsSlideSheetSourceSchema.safeParse(args);
+	if (!request.success || request.data.kind !== "table")
+		return { ok: false, error: "bad_arguments" };
+	const range = parseWorkbookRange(request.data.range);
+	if (
+		!range ||
+		range.columnEnd - range.columnStart !== 1 ||
+		range.rowEnd - range.rowStart >= OS_SLIDE_TABLE_MAX_ROWS
+	)
+		return { ok: false, error: "bad_arguments" };
+	const { output, currentRevision, sheetValues } =
+		await osApi.osWorkspaces.outputs.get({
 			workspaceId,
 			outputId: request.data.outputId,
 			sheetSelection: request.data,
 		});
-		if (
-			output.workspaceId !== workspaceId ||
-			output.status !== "active" ||
-			sheetValues?.kind !== "table"
-		)
-			return { ok: false, error: "not_permitted" };
-		return {
-			ok: true,
-			value:
-				method === "doc.figures.values"
-					? sheetValues.rows
-					: {
-							rows: sheetValues.rows,
-							revisionId: currentRevision.id,
-						},
-		};
-	}
-	return { ok: false, error: "unknown_method" };
+	if (
+		output.workspaceId !== workspaceId ||
+		output.status !== "active" ||
+		sheetValues?.kind !== "table"
+	)
+		return { ok: false, error: "not_permitted" };
+	return {
+		ok: true,
+		value: {
+			rows: sheetValues.rows,
+			revisionId: currentRevision.id,
+		},
+	};
 }
