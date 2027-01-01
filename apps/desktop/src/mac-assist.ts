@@ -1648,7 +1648,7 @@ export function createMacAssist(
 				delete grant.followedCopy;
 				memory.record(
 					"result",
-					"Command-C was sent in the previous app before this app came forward. Continue in the current window. If the request needs the copied value, place the insertion point as requested and paste.",
+					"Command-C was sent in the previous app before this app came forward. Continue in the current window. If the request needs the copied value, place the insertion point as requested and paste. Look at what is right before the insertion point first: if it already ends with a space or another separator, do not type one more.",
 				);
 			}
 			if (
