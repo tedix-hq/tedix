@@ -221,7 +221,7 @@ export const outputsContract = oc.router({
 					.max(200)
 					.optional()
 					.describe(
-						"Words in the title, indexed excerpt, or a displayed sheet cell of the current revision, in any order. A matching cell includes its location.",
+						"Words in the title, indexed excerpt, displayed sheet cells, or a recorded former sheet title. A match by cell includes its location; a match by former title includes that title.",
 					),
 				recoverSearch: z.boolean().optional(),
 				before: z

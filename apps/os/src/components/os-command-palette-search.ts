@@ -37,6 +37,7 @@ export type PaletteCommand = {
 	id: string;
 	title: string;
 	description: string;
+	formerTitle?: string;
 	target?: string;
 	icon: ComponentType<{ size?: number; className?: string }>;
 	shortcut?: string;

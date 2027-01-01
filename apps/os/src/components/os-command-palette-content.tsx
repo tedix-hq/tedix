@@ -189,17 +189,18 @@ export function OsCommandPaletteContent({
 									const wrapsSubtitle = taskResult || item.serverMatch;
 									const target =
 										item.workspace?.name ?? item.target ?? organizationName;
-									const subtitle = [
+									const details = [
 										...new Set([target, ...item.description.split(" · ")]),
-									]
-										.filter(
-											(part) =>
-												part &&
-												((taskResult && part === target) ||
-													(part !== item.title &&
-														`Go to ${part}` !== item.title)),
-										)
-										.join(" · ");
+									].filter(
+										(part) =>
+											part &&
+											((taskResult && part === target) ||
+												(part !== item.title &&
+													`Go to ${part}` !== item.title)),
+									);
+									if (item.formerTitle)
+										details.push(`Former title: ${item.formerTitle}`);
+									const subtitle = details.join(" · ");
 									return (
 										<CommandPalette.Item
 											key={item.id}

@@ -15,6 +15,7 @@ import {
 	workspaceOutputIndex,
 } from "../../schema-pg/tables/workspaces";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { publishWorkspaceAction } from "./action-publication";
 import {
 	getWorkspaceOutputLocation,
 	indexSheetCells,
@@ -282,6 +283,81 @@ it("rebuilds a stored-value cell index and searches only the new values", async 
 		needsCellIndex: false,
 		cellLocation: "0:0:1",
 	});
+});
+
+it("finds recorded former sheet titles within the file's current access scope", async () => {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	const at = "2026-11-07T00:00:00.000Z";
+	await db.insert(osWorkspaces).values({
+		id: "private-ws",
+		organizationId: params.organizationId,
+		name: "Private reporting",
+		visibility: "private",
+		ownerUserId: "ada",
+		createdByKind: "user",
+		createdById: "ada",
+		createdAt: at,
+		updatedAt: at,
+	});
+	await db.insert(workspaceOutputIndex).values({
+		...indexRow(1, "private-ws", 1),
+		outputKind: "sheet",
+		title: "Quarterly figures",
+		sheetCellIndexVersion: 1,
+	});
+	const record = (
+		title: string,
+		previousTitle?: string,
+		workspaceId = "private-ws",
+	) =>
+		publishWorkspaceAction(db, {
+			...params,
+			workspaceId,
+			kind: "run",
+			id: params.outputId,
+			revision: 1,
+			actor: { kind: "user", id: "ada" },
+			changeRecordId: title,
+			at,
+			summary: {
+				title,
+				...(previousTitle ? { previousTitle } : {}),
+				action: {
+					resource: "outputs",
+					operation: "rename",
+					outcome: "applied",
+					surface: "output_metadata",
+				},
+			},
+		});
+	const find = (search: string, userId = "ada") =>
+		listWorkspaceOutputLibrary(
+			db,
+			{ organizationId: params.organizationId, viewer: { userIds: [userId] } },
+			{ search, recoverSearch: true },
+		);
+
+	expect(await find("Weekly Revenue Summary")).toEqual([]);
+	await record("Revenue totals"); // Legacy record: only the saved title.
+	await record("Quarterly figures", "Weekly Revenue Summary");
+	await record("Other workspace title", undefined, "org:org-1");
+	expect(await find("Weekly Revenue Summary")).toMatchObject([
+		{
+			index: { outputId: params.outputId, title: "Quarterly figures" },
+			formerTitle: "Weekly Revenue Summary",
+			searchExact: true,
+		},
+	]);
+	expect(await find("Revenue totals")).toMatchObject([
+		{ formerTitle: "Revenue totals" },
+	]);
+	expect((await find("Quarterly figures"))[0]?.formerTitle).toBeUndefined();
+	expect(await find("Other workspace title")).toEqual([]);
+	expect(await find("Weekly Revenue Summary", "grace")).toEqual([]);
 });
 
 it("returns context and the saved passage position beyond the excerpt", async () => {

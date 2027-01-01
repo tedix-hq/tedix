@@ -424,6 +424,7 @@ export const seedState = (): LocalState => ({
 			completedAt: null,
 		},
 	],
+	formerSheetTitles: new Map<string, string[]>(),
 	outputs: [
 		{
 			id: OUTPUT_DOCUMENT,

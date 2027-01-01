@@ -220,6 +220,7 @@ export function useCommandPaletteGroups({
 			return {
 				id: `output-${output.id}`,
 				title: output.title,
+				formerTitle: filesSearched ? item.formerTitle : undefined,
 				description: pdfMatch
 					? `Page ${pdfMatch.page} · ${pdfMatch.snippet}`
 					: match

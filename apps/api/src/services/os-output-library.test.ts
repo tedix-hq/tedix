@@ -95,11 +95,16 @@ describe("buildOsOutputLibrary", () => {
 		});
 	});
 
-	it("excludes both title and body matches without source access", async () => {
+	it("excludes current title, former title, and body matches without source access", async () => {
 		const match = { index: 75, snippet: "Context for the lighthouse passage." };
 		mocks.list.mockResolvedValue([
 			{ ...indexRow(), match },
 			{ ...indexRow({ title: "Lighthouse", outputId: "out-2" }), match },
+			{
+				...indexRow({ outputKind: "sheet", outputId: "out-3" }),
+				formerTitle: "Lighthouse log",
+				needsCellIndex: true,
+			},
 		]);
 		const read = (allowed: boolean) =>
 			buildOsOutputLibrary({} as never, {
@@ -111,7 +116,9 @@ describe("buildOsOutputLibrary", () => {
 				canReadRevision: async () => allowed,
 				readRevision: mocks.outputQuery,
 			});
-		expect((await read(true)).items[0]?.match).toEqual(match);
+		const visible = await read(true);
+		expect(visible.items[0]?.match).toEqual(match);
+		expect(visible.items[2]?.formerTitle).toBe("Lighthouse log");
 		const { items } = await read(false);
 		expect(items).toEqual([]);
 	});

@@ -67,6 +67,7 @@ import type {
 	OsOutputContent,
 	OsOutputRevision,
 } from "@tedix/api-contract/schemas/os-output-content";
+import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
 import {
 	editableLocalContent,
 	LOCAL_OUTPUT_PROJECTIONS,
@@ -242,7 +243,7 @@ export const outputHandlers = {
 					(!input?.createdFrom || output.createdAt >= input.createdFrom) &&
 					(!input?.createdBefore || output.createdAt < input.createdBefore),
 			)
-			.flatMap((output) => {
+			.flatMap((output): OsOutputLibraryItem[] => {
 				const revision = latestRevision(
 					state.outputRevisions.filter((row) => row.outputId === output.id),
 				);
@@ -306,15 +307,25 @@ export const outputHandlers = {
 						},
 					];
 				}
-				return exactTitle || find?.(output.title)
-					? [{ ...item, searchExact }]
+				if (exactTitle || find?.(output.title))
+					return [{ ...item, searchExact }];
+				const formerTitles =
+					state.formerSheetTitles.get(`${output.workspaceId}:${output.id}`) ??
+					[];
+				const exactFormer = formerTitles.find(
+					(title) => hasWords(title, search) && find?.(title)?.exact !== false,
+				);
+				const formerTitle =
+					exactFormer ?? formerTitles.find((title) => find?.(title));
+				return formerTitle
+					? [{ ...item, formerTitle, searchExact: exactFormer !== undefined }]
 					: [];
 			});
 		if (find)
 			rows.sort(
 				(left, right) =>
-					Number("searchExact" in right && right.searchExact) -
-					Number("searchExact" in left && left.searchExact),
+					Number(Boolean(right.searchExact)) -
+					Number(Boolean(left.searchExact)),
 			);
 		return {
 			items: rows.slice(0, limit),
@@ -473,6 +484,13 @@ export const outputHandlers = {
 		title: string;
 	}) => {
 		const output = findOutput(input.outputId);
+		if (output.kind === "sheet" && output.title !== input.title) {
+			const key = `${output.workspaceId}:${output.id}`;
+			state.formerSheetTitles.set(key, [
+				output.title,
+				...(state.formerSheetTitles.get(key) ?? []),
+			]);
+		}
 		output.title = input.title;
 		output.updatedAt = now();
 		return { output };

@@ -259,6 +259,7 @@ export type LocalState = {
 	/** Runtime app files by revision id (`os_gadget_code`). */
 	gadgetCode: Record<string, AppRuntimeFiles>;
 	executions: OsGadgetExecution[];
+	formerSheetTitles: Map<string, string[]>;
 	outputs: OsOutput[];
 	outputRevisions: OsOutputRevision[];
 	collaborationProposals: OsCollaborationProposal[];

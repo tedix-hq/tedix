@@ -167,6 +167,7 @@ export interface WorkspaceOutputLibraryRow {
 	cellLocation?: string;
 	needsCellIndex?: boolean;
 	searchExact?: boolean;
+	formerTitle?: string;
 	uploadedFile: { name: string; metadata: string } | null;
 	workspace: { id: string; name: string; status: string } | null;
 	match?: { index: number; snippet: string };
@@ -557,14 +558,44 @@ export async function listWorkspaceOutputLibrary(
 			limit 1
 		) end)`
 		: sql<null>`null`;
+	const renameSummary = sql`${workspaceFeedLedger.summary}::jsonb`;
+	const formerName = sql`lower(normalize(candidate.title, NFC))`;
+	// Only use titles from successful renames in the file's current workspace.
+	// Older records only carry the title that was set, not the one it replaced.
+	const formerTitleMatch =
+		search && words.length > 0
+			? sql`lateral (
+			select candidate.title, ${exactMatch(formerName)} as is_exact
+			from ${workspaceActivity}
+			join ${workspaceFeedLedger} on ${workspaceFeedLedger.id} = ${workspaceActivity.id}
+			cross join lateral (values (${renameSummary} ->> 'previousTitle'), (${renameSummary} ->> 'title')) as candidate(title)
+			where ${workspaceOutputIndex.outputKind} = 'sheet'
+				and ${workspaceActivity.organizationId} = ${params.organizationId}
+				and ${workspaceActivity.workspaceId} = ${workspaceOutputIndex.workspaceId}
+				and ${workspaceActivity.entityId} = ${workspaceOutputIndex.outputId}
+				and ${workspaceActivity.kind} = 'run'
+				and ${renameSummary} -> 'action' @> '{"resource":"outputs","operation":"rename","outcome":"applied","surface":"output_metadata"}'::jsonb
+				and ${formerName} <> lower(${fileTitle})
+				and ${matches(formerName)}
+			order by is_exact desc, ${workspaceActivity.seq} desc, candidate.title
+			limit 1
+		) as former_title_match`
+			: undefined;
+	let formerTitle = sql<string | null>`null`;
 	let exact = sql<boolean>`false`;
 	if (search) {
 		const text = sql`(lower(${fileTitle} || ' ' || case when ${workspaceOutputIndex.outputKind} = 'sheet' then '' else replace(${body}, chr(10), ' ') end))`;
+		const currentMatch = or(matches(text), sql`${cell} is not null`)!;
+		if (formerTitleMatch)
+			formerTitle = sql<
+				string | null
+			>`case when not (${currentMatch}) then former_title_match.title end`;
 		conditions.push(
-			or(matches(text), sql`${cell} is not null`, needsCellIndex)!,
+			or(currentMatch, sql`${formerTitle} is not null`, needsCellIndex)!,
 		);
 		if (recover) {
-			exact = sql<boolean>`(${exactMatch(text)} or coalesce(left(${cell}, 1) = '1', false))`;
+			exact = sql<boolean>`(${exactMatch(text)} or coalesce(left(${cell}, 1) = '1', false)
+				${formerTitleMatch ? sql`or (${formerTitle} is not null and former_title_match.is_exact)` : sql``})`;
 			order.unshift(desc(exact));
 		}
 	}
@@ -680,6 +711,7 @@ export async function listWorkspaceOutputLibrary(
 					),
 			)}`.as("has_active_share"),
 			location: sql<string | null>`substr(${cell}, 3)`.as("cell_location"),
+			formerTitle: formerTitle.as("former_title"),
 			searchExact: exact.as("search_exact"),
 			needsCellIndex: needsCellIndex.as("needs_cell_index"),
 			fileName: sql<
@@ -713,6 +745,7 @@ export async function listWorkspaceOutputLibrary(
 			sql`lateral (${lastLifecycle}) as last_output_lifecycle`,
 			sql`true`,
 		);
+	if (formerTitleMatch) query.leftJoin(formerTitleMatch, sql`true`);
 	const rows = await query
 		.where(and(...conditions))
 		.orderBy(...order)
@@ -728,6 +761,7 @@ export async function listWorkspaceOutputLibrary(
 		publicLink: row.publicLink,
 		shared: row.shared,
 		cellLocation: row.location ?? undefined,
+		...(row.formerTitle ? { formerTitle: row.formerTitle } : {}),
 		...(recover ? { searchExact: row.searchExact } : {}),
 		needsCellIndex: row.needsCellIndex,
 		uploadedFile:

@@ -272,7 +272,7 @@ export async function buildOsOutputLibrary(
 				!canRead
 			)
 				continue;
-			if (params.search && row.needsCellIndex) {
+			if (params.search && row.needsCellIndex && !row.formerTitle) {
 				const cell = await indexVisibleCells(
 					db,
 					await params.readRevision(output, revision),
@@ -294,6 +294,7 @@ export async function buildOsOutputLibrary(
 			}
 			const item: OsOutputLibraryItem = {
 				...(canRead && row.match ? { match: row.match } : {}),
+				...(canRead && row.formerTitle ? { formerTitle: row.formerTitle } : {}),
 				...(cellLocation ? { cellLocation } : {}),
 				...(searchExact === undefined ? {} : { searchExact }),
 				output: { ...output, currentRevisionId: revision.id },

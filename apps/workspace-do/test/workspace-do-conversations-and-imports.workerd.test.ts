@@ -2037,7 +2037,7 @@ test("retains each metadata operation while publication is unavailable", async (
 	await seedOutputs(ws, metadataScope);
 	const activity = { actor: { kind: "user" as const, id: "person-1" } };
 	for (const patch of [
-		{ title: "Crew notes.md" },
+		{ title: "Battery research" },
 		{ status: "archived" as const },
 		{ status: "active" as const },
 	]) {
@@ -2045,7 +2045,7 @@ test("retains each metadata operation while publication is unavailable", async (
 		expect(
 			await ws.outputQuery(metadataScope, {
 				op: "update",
-				outputId: "out-doc",
+				outputId: patch.title ? "out-sheet" : "out-doc",
 				patch,
 				activity,
 			}),
@@ -2079,6 +2079,7 @@ test("retains each metadata operation while publication is unavailable", async (
 		projected.results.map(({ actor_kind, actor_id, summary }) => ({
 			actor: [actor_kind, actor_id],
 			action: JSON.parse(summary).action,
+			previousTitle: JSON.parse(summary).previousTitle,
 		})),
 	).toEqual(
 		[
@@ -2088,11 +2089,12 @@ test("retains each metadata operation while publication is unavailable", async (
 			{ operation: "setFolder", folderPath: "Handbook/Safety" },
 		].map((action) => ({
 			actor: ["user", "person-1"],
+			previousTitle: action.operation === "rename" ? "Challenges" : undefined,
 			action: {
 				resource: "outputs",
 				surface: "output_metadata",
 				outcome: "applied",
-				revisionId: "rev-doc",
+				revisionId: action.operation === "rename" ? "rev-sheet" : "rev-doc",
 				...action,
 			},
 		})),

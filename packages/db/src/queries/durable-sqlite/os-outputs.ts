@@ -221,11 +221,11 @@ export async function createOsOutput(
 	return { output: outputRow, revision: revisionRow };
 }
 
-export async function getOsOutput(
+export function getOsOutput(
 	db: TenantStoreDb,
 	params: OsOutputScopeParams & { hideRemovedFile?: boolean },
-): Promise<OsOutputRow | undefined> {
-	const [row] = await db
+): OsOutputRow | undefined {
+	return db
 		.select()
 		.from(osOutputs)
 		.where(
@@ -235,8 +235,7 @@ export async function getOsOutput(
 				params.hideRemovedFile ? outputFileNotRemoved() : undefined,
 			),
 		)
-		.limit(1);
-	return row;
+		.get();
 }
 
 /**
@@ -387,13 +386,13 @@ export function listWorkspaceOutputSummaries(
 		.all();
 }
 
-export async function updateOsOutput(
+export function updateOsOutput(
 	db: TenantStoreDb,
 	params: OsOutputScopeParams,
 	patch: UpdateOsOutputPatch,
 	expectedActive?: ExpectedActiveOutput,
-): Promise<OsOutputRow | undefined> {
-	const [row] = await db
+): OsOutputRow | undefined {
+	return db
 		.update(osOutputs)
 		.set({
 			...patch,
@@ -422,8 +421,8 @@ export async function updateOsOutput(
 					: undefined,
 			),
 		)
-		.returning();
-	return row;
+		.returning()
+		.get();
 }
 
 export function setOsOutputsFolder(

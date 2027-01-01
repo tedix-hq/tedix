@@ -180,6 +180,34 @@ export interface WorkspaceOutputRuntime {
 	): Promise<OutputQueryResult<K>>;
 }
 
+/** Synchronous so the owner can commit metadata and its activity record together. */
+export function updateWorkspaceOutput(
+	db: TenantStoreDb,
+	scope: OsWorkspaceScopeParams,
+	query: OutputQuery<"update">,
+	onUpdated?: (row: OsOutputRow, previous: OsOutputRow) => void,
+): OutputQueryResult<"update"> {
+	const params = {
+		organizationId: scope.organizationId,
+		outputId: query.outputId,
+	};
+	const previous = outputs.getOsOutput(db, params);
+	if (
+		(previous && previous.workspaceId !== scope.workspaceId) ||
+		(query.patch.workspaceId && query.patch.workspaceId !== scope.workspaceId)
+	)
+		throw new Error("Moving a workspace output requires an explicit transfer");
+	if (!previous) return undefined;
+	const row = outputs.updateOsOutput(
+		db,
+		params,
+		query.patch,
+		query.expectedActive,
+	);
+	if (row) onUpdated?.(row, previous);
+	return row;
+}
+
 /** Internal storage RPC. The API authorizes the caller; this boundary fences every row to its object. */
 export async function executeOutputQuery<K extends OutputOperation>(
 	db: TenantStoreDb,
@@ -341,20 +369,7 @@ async function execute(
 			});
 		}
 		case "update":
-			await owned(query.outputId);
-			if (
-				query.patch.workspaceId &&
-				query.patch.workspaceId !== scope.workspaceId
-			)
-				throw new Error(
-					"Moving a workspace output requires an explicit transfer",
-				);
-			return outputs.updateOsOutput(
-				db,
-				params(query.outputId),
-				query.patch,
-				query.expectedActive,
-			);
+			return updateWorkspaceOutput(db, scope, query);
 		case "setFolders":
 			return {
 				rows: outputs.setOsOutputsFolder(

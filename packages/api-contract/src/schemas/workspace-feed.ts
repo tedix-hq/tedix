@@ -74,6 +74,8 @@ export const WorkspaceChangeSummarySchema = z
 	.object({
 		/** Record title (output title, run label, memory subject, chat title). */
 		title: z.string().max(300).optional(),
+		/** Title replaced by a recorded sheet rename. */
+		previousTitle: z.string().max(300).optional(),
 		/** One line describing the change, for the activity list. */
 		description: z.string().max(500).optional(),
 		/** Searchable excerpt of the record's content. */

@@ -320,6 +320,8 @@ export type OsOutputMaker = z.infer<typeof OsOutputMakerSchema>;
 export const OsOutputLibraryItemSchema = z.object({
 	output: OsOutputSchema,
 	searchExact: z.boolean().optional(),
+	/** The recorded former sheet title that matched the search. */
+	formerTitle: z.string().optional(),
 	creatorName: z.string().optional(),
 	archivedAt: z.string().optional(),
 	archivedByName: z.string().optional(),

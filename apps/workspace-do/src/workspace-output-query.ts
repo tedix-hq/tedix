@@ -1,6 +1,7 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	executeOutputQuery,
+	updateWorkspaceOutput,
 	type DocumentTransfer,
 	type OutputMetadataActivity,
 	type OutputQuery,
@@ -181,6 +182,40 @@ export function createWorkspaceOutputQuery(host: Host) {
 					? operation.revision.id
 					: (operation as OutputQuery<"revise">).params.id;
 			const write = async () => {
+				if (operation.op === "update") {
+					const { patch, activity } = operation;
+					return host.ctx.storage.transactionSync(() =>
+						updateWorkspaceOutput(
+							host.db,
+							scope,
+							operation,
+							(row, previous) => {
+								const nameChanged = row.title !== previous.title;
+								const metadataOperation =
+									patch.status === "archived"
+										? "archive"
+										: patch.status === "active"
+											? "restore"
+											: activity && patch.folderPath !== undefined
+												? "setFolder"
+												: activity && patch.title !== undefined
+													? "rename"
+													: "update_metadata";
+								recordMetadataActivity(
+									scope,
+									row,
+									metadataOperation,
+									activity,
+									metadataOperation === "rename" &&
+										nameChanged &&
+										row.kind === "sheet"
+										? previous.title
+										: undefined,
+								);
+							},
+						),
+					) as OutputQueryResult<K>;
+				}
 				if (excerptRevisionId)
 					host.store.put(`output-excerpt:${excerptRevisionId}`, excerpt);
 				const authorizedQuery: OutputQuery =
@@ -203,26 +238,6 @@ export function createWorkspaceOutputQuery(host: Host) {
 						? { core: coreQueryDb(host.env), storage: host.ctx.storage }
 						: undefined,
 				);
-				if (operation.op === "update" && result) {
-					const row = result as OutputQueryResult<"update">;
-					if (row) {
-						const { patch, activity } = operation;
-						recordMetadataActivity(
-							scope,
-							row,
-							patch.status === "archived"
-								? "archive"
-								: patch.status === "active"
-									? "restore"
-									: activity && patch.folderPath !== undefined
-										? "setFolder"
-										: activity && patch.title !== undefined
-											? "rename"
-											: "update_metadata",
-							activity,
-						);
-					}
-				}
 				return result as OutputQueryResult<K>;
 			};
 			let committed = outputId
@@ -283,6 +298,7 @@ export function createWorkspaceOutputQuery(host: Host) {
 			| "setFolder"
 			| "update_metadata",
 		activity: OutputMetadataActivity | undefined,
+		previousTitle?: string,
 	) {
 		if (!row.currentRevisionId) return;
 		host.activityRecords.append({
@@ -295,6 +311,7 @@ export function createWorkspaceOutputQuery(host: Host) {
 			at: row.updatedAt,
 			summary: {
 				...(activity ? { title: row.title } : {}),
+				...(previousTitle !== undefined ? { previousTitle } : {}),
 				action: {
 					resource: "outputs",
 					operation,
