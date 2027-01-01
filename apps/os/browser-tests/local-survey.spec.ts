@@ -145,13 +145,44 @@ try {
 					};
 					const first = await ask(1, 60, [22, 20, 18]);
 					await first.getByText(/Support: 20 /).waitFor();
-					await rpc("outputs/setSheetRange", {
-						outputId: output.id,
-						startRow: 61,
-						startColumn: 0,
-						cells: lateRows,
-						expectedRevision: 1,
+					const citation = first.getByRole("link", { name: "C2", exact: true });
+					const href = await citation.getAttribute("href");
+					assert(href);
+					const sheet = await context.newPage();
+					await sheet.goto(new URL(href, fixture.origin).href);
+					await sheet.getByText("Version 1", { exact: true }).waitFor();
+					await sheet
+						.getByRole("link", { name: "Open current version" })
+						.click();
+					const frame = sheet
+						.frameLocator('iframe[title]:not([title=""])')
+						.first()
+						.frameLocator("iframe");
+					const range = frame.getByRole("textbox", { name: "Cell or range" });
+					await range.fill("A62");
+					await range.press("Enter");
+					const firstMissingRow = frame.getByRole("gridcell", {
+						name: /^A62:/,
 					});
+					if (width === 375) await firstMissingRow.tap();
+					else await firstMissingRow.click();
+					const saved = sheet.waitForResponse(
+						(response) =>
+							response.url().endsWith("/api/rpc/osWorkspaces/outputs/patch") &&
+							response.ok(),
+					);
+					await firstMissingRow.evaluate(
+						(cell, values) => {
+							const clipboardData = new DataTransfer();
+							clipboardData.setData("text/plain", values);
+							cell.dispatchEvent(
+								new ClipboardEvent("paste", { bubbles: true, clipboardData }),
+							);
+						},
+						lateRows.map((row) => row.join("\t")).join("\n"),
+					);
+					await saved;
+					await sheet.close();
 					const second = await ask(2, 65, [24, 22, 19]);
 					await second.getByText(/Support: 22 /).waitFor();
 					const lateCitation = second

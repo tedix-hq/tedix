@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import { FileOutputView } from "@/components/file-output-view";
 import { SavedOutputContentView } from "@/components/saved-output-content";
@@ -80,6 +81,18 @@ export function SheetSourceFileView({
 						Version {source.revision}
 						{source.locator ? ` · ${sheetSourceLocation(source.locator)}` : ""}
 					</Text>
+					{savedOutput && !file && (
+						<Text as="p" role="body">
+							<Link
+								to="/outputs/$outputId"
+								params={{ outputId }}
+								search={{}}
+								className="underline underline-offset-2"
+							>
+								Open current version
+							</Link>
+						</Text>
+					)}
 					{file ? (
 						<FileOutputView
 							key={`${file.workspaceId}:${file.resourceId}`}
