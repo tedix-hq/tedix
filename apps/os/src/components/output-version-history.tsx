@@ -361,7 +361,7 @@ export function OutputVersionHistoryDialog({
 						<span className="block wrap-anywhere">
 							{asked?.part
 								? `This saves a new version of “${title}” with just the selected change.`
-								: `Restoring “${title}” saves a new copy of version ${asked?.revision}.`}{" "}
+								: `This replaces all current content in “${title}” with the content from version ${asked?.revision}.`}{" "}
 							Every version stays in the history.
 						</span>
 					}
