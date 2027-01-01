@@ -2,6 +2,11 @@ import type { MissingEffect } from "./mac-frames";
 
 const stages = [
 	"screenSetup",
+	// Parts of screenSetup: asking for the screen, its first frame, and
+	// moving the bar out of the way.
+	"setupShare",
+	"setupStream",
+	"setupRoom",
 	"transcription",
 	"frameWait",
 	"freshness",

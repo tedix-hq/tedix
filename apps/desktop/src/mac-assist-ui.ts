@@ -2542,7 +2542,8 @@ async function share(task?: string) {
 			teach: teach.checked,
 			resource: resource.value.trim(),
 		};
-		let shared = await macVoice.share(config);
+		const asked = typedTiming?.stage("setupShare");
+		let shared = await macVoice.share(config).finally(asked);
 		if (!shared && !stopped) {
 			const dismissed = await macVoice.waitForScreenAlert();
 			if (stopped) return;
@@ -2557,6 +2558,7 @@ async function share(task?: string) {
 					),
 			);
 		let screen: MediaStream | undefined;
+		const streamed = typedTiming?.stage("setupStream");
 		if (Array.isArray(shared)) {
 			await macVoice.waitForScreenAlert();
 			if (stopped) return;
@@ -2570,6 +2572,7 @@ async function share(task?: string) {
 		streams.push(screen);
 		monitor.srcObject = screen;
 		await monitor.play();
+		streamed?.();
 		if (stopped) return finish();
 		if (task) {
 			typedSession = true;
@@ -2583,7 +2586,9 @@ async function share(task?: string) {
 			if (result.error) throw Error(result.error);
 			if (stopped) return;
 			setup.hidden = true;
+			const roomy = typedTiming?.stage("setupRoom");
 			const room = await makeRoom(task);
+			roomy?.();
 			screenReady?.();
 			if (stopped) return;
 			if (!agent && room !== "wrongWindow")
