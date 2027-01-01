@@ -1278,6 +1278,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		hidden: true,
 	},
 	"mcpEvents/recordWebhookDelivery": { audience: "service", hidden: true },
+	"mcpGovernance/resolveWorkspaceStandingAccess": { hidden: true },
 	"mcpGovernance/resolveHomeToolApproval": { hidden: true },
 	"mcpGovernance/requestOwnerToolApproval": { hidden: true },
 	"mcpGovernance/recordPolicyToolApproval": { hidden: true },
@@ -2272,6 +2273,14 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "touch_os_workspace",
 		renameFrom: "workspace_preferences_touch",
 		scope: "mcp:apps.write",
+	},
+	"osWorkspaces/resources/reviewStandingAccess": {
+		hidden: true,
+		scope: "mcp:settings.admin",
+	},
+	"osWorkspaces/resources/revokeStandingAccess": {
+		hidden: true,
+		scope: "mcp:settings.admin",
 	},
 	"osWorkspaces/resources/availableConnections": {
 		tool: "list_workspace_connection_choices",

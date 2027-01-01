@@ -156,6 +156,19 @@ export class ToolHandler {
 		const endpoint = config.endpoint;
 		const transport = config.transport ?? "rpc";
 		if (
+			ctx.requestMeta?.["tedix/expectedDefaultWorkspaceAccount"] !==
+				undefined &&
+			(!["mcp", "external"].includes(transport) ||
+				config.auth?.type !== "connection" ||
+				(config.auth.credentialScope ?? config.auth.scope ?? "tenant") !==
+					"tenant" ||
+				selectedConnectionInstanceId(ctx))
+		)
+			return {
+				status: 403,
+				data: { error: "The reviewed default account route changed" },
+			};
+		if (
 			(ctx.expectedPolicyCredential || ctx.expectedPolicyProbe) &&
 			transport !== "mcp" &&
 			!(

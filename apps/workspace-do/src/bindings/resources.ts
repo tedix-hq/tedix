@@ -264,7 +264,7 @@ export function buildAccountsBinding(deps: BindingDeps) {
 		},
 		{
 			...common,
-			actor: deps.accountActor ?? common.actor,
+			actor: deps.connectedAccountActor ?? common.actor,
 			resource: "connected_account",
 			methods: {
 				list: { riskTier: "read", blastRadius: "none" },

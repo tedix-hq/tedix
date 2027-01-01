@@ -4,6 +4,8 @@ import {
 	AvailableWorkspaceConnectionSchema,
 	LinkWorkspaceConnectionsInputSchema,
 	LinkWorkspaceConnectionsResultSchema,
+	ReviewWorkspaceStandingAccessInputSchema,
+	ReviewWorkspaceStandingAccessResultSchema,
 } from "../schemas/workspace-available-connections";
 import { OsOutputFolderPathSchema } from "../schemas/os-output-folder";
 import { oc } from "@orpc/contract";
@@ -54,6 +56,25 @@ const fileUploadTicket = z.object({
 });
 
 export const resourcesContract = oc.router({
+	reviewStandingAccess: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/resources/{resourceId}/standing-access",
+			summary:
+				"Review and confirm selected actions on a linked organization account",
+			mcp: { hidden: true, scope: "mcp:settings.admin" },
+		})
+		.input(ReviewWorkspaceStandingAccessInputSchema)
+		.output(ReviewWorkspaceStandingAccessResultSchema),
+	revokeStandingAccess: oc
+		.route({
+			method: "DELETE",
+			path: "/workspaces/{workspaceId}/standing-access/{grantId}",
+			summary: "Withdraw a workspace connection permission",
+			mcp: { hidden: true, scope: "mcp:settings.admin" },
+		})
+		.input(z.strictObject({ workspaceId: z.uuid(), grantId: z.uuid() }))
+		.output(z.strictObject({ withdrawn: z.literal(true) })),
 	availableConnections: oc
 		.route({
 			method: "GET",

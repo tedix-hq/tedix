@@ -12,6 +12,7 @@ import "../utils/mcp-route-meta";
 
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
+import { WorkspaceStandingDispatchSchema } from "../schemas/workspace-connection-read";
 import { signedInOnly } from "../utils/signed-in-route";
 import * as z from "zod";
 import {
@@ -113,6 +114,15 @@ export const mcpGovernanceContract = oc
 	.route({ tags: ["mcp-governance"], prefix: "/mcpGovernance" })
 	.errors(baseErrors)
 	.router({
+		resolveWorkspaceStandingAccess: oc
+			.route({
+				method: "POST",
+				path: "/resolve-workspace-standing-access",
+				summary: "Check a workspace connection grant at execution time",
+				mcp: { hidden: true },
+			})
+			.input(WorkspaceStandingDispatchSchema)
+			.output(z.strictObject({ grantId: z.string().nullable() })),
 		resolveHomeToolApproval: oc
 			.route({
 				method: "POST",

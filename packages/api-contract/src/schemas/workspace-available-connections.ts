@@ -1,4 +1,40 @@
 import { z } from "zod";
+import { TenantToolPolicyPredicateSchema } from "./tenant-tool-policy";
+
+/** Explicit opt-in on a configured bounded tool. The predicate limits the
+ * arguments permitted on that route. */
+export const WorkspaceStandingActionSchema = z.strictObject({
+	label: z.string().trim().min(1).max(120),
+	arguments: TenantToolPolicyPredicateSchema,
+});
+
+export const ReviewWorkspaceStandingAccessInputSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	resourceId: z.uuid(),
+	tools: z
+		.array(z.string().min(1).max(200))
+		.min(1)
+		.max(20)
+		.refine((tools) => new Set(tools).size === tools.length)
+		.optional(),
+	expectedReview: z
+		.string()
+		.regex(/^[a-f0-9]{64}$/)
+		.optional(),
+});
+
+export const ReviewWorkspaceStandingAccessResultSchema = z.strictObject({
+	account: z.string(),
+	actions: z.array(
+		z.strictObject({
+			tool: z.string(),
+			label: z.string(),
+			grantId: z.uuid().optional(),
+		}),
+	),
+	review: z.string(),
+	grantId: z.uuid().optional(),
+});
 
 /** Metadata only: no credential, owner identity or token reference crosses this port. */
 export const AvailableWorkspaceConnectionSchema = z.object({

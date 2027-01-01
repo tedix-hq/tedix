@@ -4,6 +4,11 @@ import {
 } from "@tedix/db/queries/connection-instances";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import type { BaseContext } from "../rpc/orpc";
+import { fetchTenantConnectionToken } from "@tedix/auth/connections";
+import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getDescopeManagement } from "../lib/descope-management";
+import { defaultTenantCredentialReference } from "./default-connection-reference";
 import {
 	refuseConnectionCall,
 	WorkspaceConnectionNotConnected,
@@ -12,6 +17,39 @@ import {
 type ConnectionInstanceRow = NonNullable<
 	Awaited<ReturnType<typeof getConnectionInstance>>
 >;
+
+export async function resolveWorkspaceDefaultAccount(
+	context: BaseContext,
+	resource: OsWorkspaceResourceRow,
+) {
+	const { providerId, organizationId } = resource;
+	const [org, provider] = await Promise.all([
+		getOrganizationById(context.db, organizationId),
+		getConnectionProviderByDescopeAppId(context.db, providerId),
+	]);
+	const tenantId = org?.descopeTenantId;
+	if (tenantId && provider) {
+		const token = await fetchTenantConnectionToken(
+			getDescopeManagement(context.env, true),
+			providerId,
+			tenantId,
+		);
+		const account =
+			token &&
+			(await defaultTenantCredentialReference({
+				masterKey: context.env.SECRETS_MASTER_KEY,
+				organizationId,
+				tenantId,
+				providerId,
+				providerType: provider.type,
+				token,
+			}));
+		if (account) return { id: undefined, ...account };
+	}
+	throw new WorkspaceConnectionNotConnected(
+		"The default organization account is unavailable.",
+	);
+}
 /**
  * The account a call runs on belongs to the person the session acts as.
  * A personal slot resolves from that person's own connected accounts for the

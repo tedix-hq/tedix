@@ -15,6 +15,9 @@ import { userContext } from "../rpc/test-context";
 const mocks = vi.hoisted(() => ({
 	surface: vi.fn(),
 	account: vi.fn(),
+	defaultAccount: vi.fn(),
+	recordStanding: vi.fn(),
+	findStanding: vi.fn(),
 	ownAccounts: vi.fn(),
 	member: vi.fn(),
 	organization: vi.fn(),
@@ -126,9 +129,20 @@ vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", async (load) => ({
 vi.mock("../lib/first-party-mcp", () => ({
 	requestFirstPartyMcp: mocks.gateway,
 }));
+vi.mock("./os-app-connection-account", async (load) => ({
+	...(await load<typeof import("./os-app-connection-account")>()),
+	resolveWorkspaceDefaultAccount: mocks.defaultAccount,
+}));
+vi.mock("@tedix/db/queries/mcp-grants", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/mcp-grants")>()),
+	recordWorkspaceConnectionGrant: mocks.recordStanding,
+	findWorkspaceConnectionGrant: mocks.findStanding,
+}));
+import { reviewWorkspaceStandingAccess } from "./workspace-standing-access";
 // Load the real governance router during test collection so the first case
 // measures the adapter call without Vite's cold transform of the router graph.
 import { requestOwnerToolApproval } from "../rpc/routers/mcp-governance-owner-approval";
+import { resolveWorkspaceStandingAccess } from "../rpc/routers/mcp-governance-workspace-standing-access";
 import { callWorkspaceAppConnection } from "./os-app-connection";
 import {
 	decideLinkedWorkspaceAccountApproval,
@@ -174,6 +188,7 @@ function context(sub = "user-1") {
 		sub,
 		env: {
 			ENVIRONMENT: "test",
+			SECRETS_MASTER_KEY: "test-only-workspace-dispatch-key",
 			MCP_URL: "https://mcp.example.test",
 			MCP_SERVICE: { fetch: vi.fn() },
 		} as unknown as CloudflareEnv,
@@ -184,6 +199,7 @@ function surface({
 	toolId = input.toolId,
 	paths = [["calendarId"]],
 	scopes = ["calendar.read"],
+	accountTarget = false,
 } = {}) {
 	return {
 		app: {
@@ -210,7 +226,7 @@ function surface({
 					personalResourceBinding: {
 						operation: "read",
 						resourceType: slot.resourceType,
-						paths,
+						...(accountTarget ? { target: "account" } : { paths }),
 					},
 				},
 			},
@@ -669,6 +685,154 @@ describe("workspace agent linked account reads", () => {
 		mocks.outputQuery.mockResolvedValue(sharedSlot);
 		mocks.surface.mockResolvedValue(surface({ slot: sharedSlot }));
 	}
+	it("requires a matching preview before recording a standing permission", async () => {
+		const slot = {
+			...sharedSlot,
+			resourceType: "account",
+			connectionInstanceId: null,
+		};
+		const configured = surface({ slot });
+		const original = configured.tools[0]!;
+		const tool = {
+			...original,
+			writeCapability: "write",
+			annotations: { readOnlyHint: false },
+			meta: {
+				"com.tedix/policy": {
+					declared: true,
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+			},
+			config: {
+				...original.config,
+				connectionReadOnly: false,
+				workspaceStandingAction: {
+					label: "Add a draft entry",
+					arguments: {
+						version: 1,
+						schema: {
+							type: "object",
+							properties: {},
+							additionalProperties: false,
+						},
+					},
+				},
+			},
+		};
+		mocks.surface.mockResolvedValue({
+			app: { ...configured.app, id: input.appId },
+			tools: [tool],
+		});
+		const account = { accountRevisionDigest: "account-revision-1" };
+		mocks.defaultAccount.mockResolvedValue(account);
+		const selection = { tools: [input.toolId] };
+		const preview = await reviewWorkspaceStandingAccess(
+			context(),
+			slot,
+			"owner-1",
+			selection,
+		);
+		expect(preview.actions).toEqual([
+			{ tool: input.toolId, label: "Add a draft entry" },
+		]);
+		expect(mocks.recordStanding).not.toHaveBeenCalled();
+		mocks.defaultAccount.mockResolvedValue({
+			accountRevisionDigest: "replacement",
+		});
+		const consent = { ...selection, expectedReview: preview.review };
+		await expect(
+			reviewWorkspaceStandingAccess(context(), slot, "owner-1", consent),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.recordStanding).not.toHaveBeenCalled();
+		mocks.defaultAccount.mockResolvedValue(account);
+		mocks.recordStanding.mockResolvedValue("grant-1");
+		expect(
+			await reviewWorkspaceStandingAccess(context(), slot, "owner-1", consent),
+		).toMatchObject({ grantId: "grant-1" });
+		expect(mocks.recordStanding).toHaveBeenCalledTimes(1);
+		mocks.workspace.mockResolvedValue({
+			id: slot.workspaceId,
+			organizationId: slot.organizationId,
+			status: "active",
+			highestApprovalMode: "auto",
+		});
+		mocks.outputQuery.mockResolvedValue(slot);
+		mocks.findStanding.mockResolvedValue({ id: "grant-1:0" });
+		let providerWrites = 0;
+		mocks.gateway.mockImplementation(async (_transport, _method, wire) => {
+			const result = await call(
+				resolveWorkspaceStandingAccess,
+				{
+					...wire._meta["tedix/workspaceStandingAccess"],
+					organizationId: slot.organizationId,
+					toolName: wire.name,
+					args: wire.arguments,
+				},
+				{
+					context: {
+						...context(),
+						organizationId: slot.organizationId,
+						headers: new Headers({ "X-Service-Binding": "true" }),
+					},
+				},
+			);
+			if (!result.grantId) return { isError: true };
+			providerWrites++;
+			return { content: [{ type: "text", text: "saved" }] };
+		});
+		const write = { operation: "write", allowStanding: true, args: {} };
+		expect(await read(write)).toMatchObject({ status: "ok" });
+		expect(await read({ ...write, actor: tedi })).toMatchObject({
+			status: "ok",
+		});
+		expect(await read({ ...write, args: { extra: true } })).toMatchObject({
+			status: "refused",
+		});
+		mocks.findStanding.mockResolvedValue(undefined);
+		expect(await read({ ...write, actor: tedi })).toMatchObject({
+			status: "refused",
+		});
+		expect(providerWrites).toBe(2);
+	});
+	it.each(["named", "default"])(
+		"uses an explicitly reviewed %s organization account read for both chat actors",
+		async (route) => {
+			const slot = {
+				...sharedSlot,
+				resourceType: "account",
+				connectionInstanceId:
+					route === "default" ? null : sharedSlot.connectionInstanceId,
+			};
+			const configured = surface({ slot, accountTarget: true });
+			const defaultProof = {
+				scope: "tenant",
+				organizationId: slot.organizationId,
+				providerId: slot.providerId,
+				accountRevisionDigest: "a".repeat(64),
+			};
+			mocks.defaultAccount.mockResolvedValue(defaultProof);
+			mocks.outputQuery.mockResolvedValue(slot);
+			mocks.surface.mockResolvedValue(configured);
+			mocks.approvalTool.mockResolvedValue(configured.tools[0]);
+
+			expect(await read({ args: {} })).toMatchObject({ status: "ok" });
+			expect(await read({ args: {}, actor: tedi })).toMatchObject({
+				status: "ok",
+			});
+			if (route === "default") {
+				for (const [, , wire] of mocks.gateway.mock.calls)
+					expect(wire._meta["tedix/expectedDefaultWorkspaceAccount"]).toEqual(
+						defaultProof,
+					);
+			}
+			mocks.runtimeRole.mockResolvedValue("use");
+			expect(await read({ args: {}, actor: tedi })).toMatchObject({
+				status: "refused",
+			});
+			expect(mocks.gateway).toHaveBeenCalledTimes(2);
+		},
+	);
 	it("blocks a previously allowed read when workspace access or membership is revoked", async () => {
 		expect(await read()).toMatchObject({ status: "ok" });
 		const [transport, , wire] = mocks.gateway.mock.lastCall!;

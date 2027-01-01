@@ -2,6 +2,7 @@ import {
 	WorkspaceConnectionReadInputSchema,
 	type WorkspaceConnectionDecisionInput,
 	type WorkspaceConnectionDecisionResult,
+	type WorkspaceConnectionActor,
 	type WorkspaceConnectionReadInput,
 	type WorkspaceConnectionReadResult,
 } from "@tedix/api-contract/schemas/workspace-connection-read";
@@ -52,11 +53,12 @@ export async function listLinkedAccounts(
 export function workspaceAccounts(deps: {
 	scope: WorkspaceScope;
 	conversationId: string;
-	userId: string;
+	actor: WorkspaceConnectionActor;
 	data: Pick<TenantDataPort, "listResources" | "describeAccount">;
 	api: AccountService;
 	requestConnection?: (request: ConnectionRequest) => void;
 	approvalRequestId?: string;
+	allowStanding?: boolean;
 }) {
 	return {
 		list: () => listLinkedAccounts(deps.data),
@@ -80,8 +82,11 @@ export function workspaceAccounts(deps: {
 		const parsed = WorkspaceConnectionReadInputSchema.safeParse({
 			...deps.scope,
 			conversationId: deps.conversationId,
-			actor: { kind: "user", id: deps.userId },
+			actor: deps.actor,
 			...(operation === "write" ? { operation } : {}),
+			...(operation === "write" && deps.allowStanding
+				? { allowStanding: true }
+				: {}),
 			resourceId,
 			toolName,
 			args,

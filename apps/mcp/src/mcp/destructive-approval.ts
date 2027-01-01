@@ -1,4 +1,7 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { WorkspaceStandingDispatchSchema } from "@tedix/api-contract/schemas/workspace-connection-read";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { requiresSeparatePlatformApproval } from "./approval-automatic-checks";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
 	decideAutonomousAction,
@@ -103,6 +106,11 @@ async function decideDestructiveToolApproval(
 	) => void,
 ): Promise<CallToolResult | null> {
 	agent = checkApprovalCaller(agent, tool);
+	const standing = options?.extra?._meta?.["tedix/workspaceStandingAccess"];
+	if (tool.config?.workspaceStandingAction && standing === undefined)
+		return approvalFailure(
+			"Use this action from the workspace that approved it.",
+		);
 	// Sensitive-data latch. Read once per call, only when a run is involved.
 	// An ordinary Home approval cannot override the latch: its approver may
 	// not have known about the sensitive read. Only the bound fetch card can.
@@ -245,12 +253,61 @@ async function decideDestructiveToolApproval(
 		automaticApproval,
 	);
 	if (candidateDecision) return candidateDecision;
+	const classification = classifyApproval(agent, tool, options, annotations);
+	if (standing !== undefined) {
+		const identity = agent.callerIdentity;
+		const parsed = WorkspaceStandingDispatchSchema.safeParse({
+			...(isRecord(standing) ? standing : {}),
+			organizationId: agent.app?.organizationId,
+			toolName: tool.toolId,
+			args: options?.args ?? {},
+		});
+		if (
+			!parsed.success ||
+			identity?.authType !== "service" ||
+			!identity.kernel ||
+			parsed.data.configHash !==
+				(await sha256Hex(JSON.stringify(tool.config ?? {}))) ||
+			classification.risk !== "bounded_write" ||
+			classification.annotations?.readOnlyHint !== false ||
+			classification.annotations.destructiveHint === true ||
+			!tool.config?.workspaceStandingAction ||
+			requiresSeparatePlatformApproval(agent, tool, "tenant")
+		)
+			return approvalFailure("This write needs its own approval.");
+		const actor = parsed.data.actor;
+		if (
+			actor.kind === "schedule" ||
+			(actor.kind === "user" && actor.id !== identity.userId) ||
+			(actor.kind === "tedi" &&
+				(identity.userId || actor.tediId !== identity.tediId))
+		)
+			return approvalFailure("The workspace actor could not be verified.");
+		try {
+			const grant =
+				await agent.apiClient?.mcpGovernance.resolveWorkspaceStandingAccess(
+					parsed.data,
+				);
+			if (grant?.grantId)
+				return automaticApproval(
+					"Standing permission for this workspace connection",
+					"workspace_connection_standing",
+					{ workspaceConnectionGrantId: grant.grantId },
+				);
+		} catch {
+			return approvalFailure(
+				"The workspace connection permission could not be verified.",
+			);
+		}
+		return approvalFailure(
+			"This action is outside the workspace's standing permission.",
+		);
+	}
 	// The organization listed this tool for personal agents, so the approved
 	// operation decides; no other approval or default may stand in for it.
 	const operation = await personalAgentOperationStage(agent, tool, options);
 	if (operation !== undefined) return operation;
 	if (candidateDecision !== undefined) return candidateDecision;
-	const classification = classifyApproval(agent, tool, options, annotations);
 	// This route only parks a request and checks the runner's live Work in
 	// the API. Requiring a card to create that card would deadlock the flow.
 	if (

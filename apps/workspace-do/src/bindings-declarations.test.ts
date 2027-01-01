@@ -1,5 +1,6 @@
 import { workspaceAccounts } from "./accounts";
 import { workspaceChatBindingDeps } from "./workspace-bindings-chat";
+import { workspaceResourceBindingDeps } from "./workspace-bindings-resources";
 import { bindingIndex } from "./env-declarations";
 import { expect, mock, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
@@ -354,13 +355,45 @@ const connectionSource = (
 	connectedForYou,
 });
 
+test("linked account calls keep the workspace agent and named tedi identities distinct", async () => {
+	const readLinkedAccount = mock(async () => ({
+		status: "ok" as const,
+		result: {},
+	}));
+	const host = {
+		accountService: () => ({ readLinkedAccount }),
+	} as unknown as Parameters<typeof workspaceResourceBindingDeps>[0];
+	const scope = { organizationId: "org", workspaceId: "workspace" };
+	for (const tediId of [null, "tedi-1"]) {
+		const context = {
+			scope,
+			turn: { actor: { kind: "user", id: "sender" }, conversationId: "chat" },
+			policy: { personSent: true, shared: true },
+			accountActor: { kind: "user", id: "sender", organizationId: "org" },
+			started: { tedi_id: tediId },
+		} as unknown as Parameters<typeof workspaceResourceBindingDeps>[1];
+		await workspaceResourceBindingDeps(host, context, undefined).accounts!.read(
+			"source",
+			"list",
+			{},
+		);
+		expect(readLinkedAccount).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				actor: tediId
+					? { kind: "tedi", tediId }
+					: { kind: "user", id: "sender" },
+			}),
+		);
+	}
+});
+
 test("resume only matching new account reads or expired personal reads", async () => {
 	const requestConnection =
 		mock<NonNullable<BindingDeps["requestConnection"]>>();
 	const accounts = workspaceAccounts({
 		scope: { organizationId: "org", workspaceId: "workspace" },
 		conversationId: "chat",
-		userId: "sender",
+		actor: { kind: "user", id: "sender" },
 		data: {
 			listResources: async () => [
 				connectionSource("personal", false),

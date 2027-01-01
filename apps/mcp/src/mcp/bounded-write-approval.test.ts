@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { ServerContext } from "./server-context";
@@ -31,6 +32,72 @@ function context(
 }
 
 describe("authorized bounded writes", () => {
+	it.each([
+		{ actor: { kind: "user", id: "sender" }, identity: { userId: "sender" } },
+		{
+			actor: { kind: "tedi", tediId: "named-tedi" },
+			identity: { tediId: "named-tedi" },
+		},
+	])(
+		"rechecks standing grants for the $actor.kind dispatch",
+		async ({ actor, identity }) => {
+			const agent = context({ authType: "service", kernel: true, ...identity });
+			const resolver = vi
+				.fn()
+				.mockResolvedValueOnce({ grantId: "grant" })
+				.mockResolvedValueOnce({ grantId: null });
+			Object.assign(agent.apiClient!.mcpGovernance, {
+				resolveWorkspaceStandingAccess: resolver,
+			});
+			const tool = {
+				toolId: "add_record",
+				title: "Add record",
+				writeCapability: "write" as const,
+				config: {
+					transport: "external",
+					endpoint: "https://example.test/records",
+					workspaceStandingAction: { label: "Add a record" },
+				},
+				meta: {
+					"com.tedix/policy": {
+						declared: true,
+						riskTier: "bounded_write",
+						blastRadius: "single_resource",
+					},
+				},
+			};
+			const options = {
+				args: { title: "Example" },
+				extra: {
+					_meta: {
+						"tedix/workspaceStandingAccess": {
+							actor,
+							workspaceId: "ws",
+							resourceId: "account",
+							configHash: await sha256Hex(JSON.stringify(tool.config)),
+							accountHash: "a".repeat(64),
+							expiresAt: Date.now() + 30_000,
+							proof: "f".repeat(64),
+						},
+					},
+				},
+			};
+			const annotations = { readOnlyHint: false, destructiveHint: false };
+			expect(
+				await requireDestructiveToolApproval(agent, tool, annotations, options),
+			).toBeNull();
+			expect(
+				await requireDestructiveToolApproval(agent, tool, annotations, options),
+			).toMatchObject({ isError: true });
+			expect(resolver).toHaveBeenCalledTimes(2);
+			expect(
+				await requireDestructiveToolApproval(agent, tool, annotations, {
+					args: options.args,
+				}),
+			).toMatchObject({ isError: true });
+			expect(resolver).toHaveBeenCalledTimes(2);
+		},
+	);
 	it("uses the owner grant only for the generated Home tool, not a stored copy", async () => {
 		const agent = context({
 			authType: "external_agent",

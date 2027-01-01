@@ -54,7 +54,10 @@ it("adds multiple checked connections only after the person's click and reports 
 		connectionScope: "personal" as const,
 		hybrid: true,
 		connectedForYou: true,
-		access: [],
+		access:
+			id === "crm"
+				? [{ label: "Update contacts", riskTier: "bounded_write" }]
+				: [],
 	}));
 	const add = vi.fn(async () => ({
 		added: [{ id: "mail", name: "mail" }],
@@ -72,6 +75,9 @@ it("adds multiple checked connections only after the person's click and reports 
 			),
 		);
 		expect(add).not.toHaveBeenCalled();
+		expect(host.textContent).toContain(
+			"Configured capabilities: Update contacts. Tool approval rules still apply.",
+		);
 		const checks = host.querySelectorAll<HTMLElement>('input[type="checkbox"]');
 		expect(checks.length).toBe(3);
 		expect(

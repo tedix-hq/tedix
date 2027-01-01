@@ -9,12 +9,123 @@
 
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
+import type { DbQueryClient } from "../query-client";
 import { mcpToolApprovalGrants } from "../schema-pg/tables/mcp";
 import { pgTextArray } from "../core-store/pg-sql";
 import {
 	type McpToolApprovalGrant,
 	type McpToolApprovalGrantKind,
 } from "../schema/mcp-governance";
+
+interface WorkspaceConnectionGrantScope {
+	organizationId: string;
+	workspaceId: string;
+	resourceId: string;
+	accountRevisionDigest: string;
+}
+
+interface WorkspaceConnectionOperation {
+	toolRowId: string;
+	definitionDigest: string;
+}
+
+function workspaceConnectionSubject(workspaceId: string) {
+	return `workspace_connection:${workspaceId}`;
+}
+
+function workspaceConnectionOperation(
+	scope: WorkspaceConnectionGrantScope,
+	operation: WorkspaceConnectionOperation,
+) {
+	return `workspace_connection:${JSON.stringify([
+		scope.resourceId,
+		scope.accountRevisionDigest,
+		operation.toolRowId,
+		operation.definitionDigest,
+	])}`;
+}
+
+/** Records the exact operations a workspace owner reviewed together. */
+export async function recordWorkspaceConnectionGrant(
+	db: DbQueryClient,
+	scope: WorkspaceConnectionGrantScope,
+	operations: readonly WorkspaceConnectionOperation[],
+	reviewerId: string,
+) {
+	const grantId = crypto.randomUUID();
+	const keys = new Set(
+		operations.map((operation) =>
+			workspaceConnectionOperation(scope, operation),
+		),
+	);
+	if (!keys.size) throw new Error("A permission must name an operation");
+	await db.insert(mcpToolApprovalGrants).values(
+		[...keys].map((toolId, index) => ({
+			id: `${grantId}:${index}`,
+			organizationId: scope.organizationId,
+			subjectId: workspaceConnectionSubject(scope.workspaceId),
+			toolId,
+			grantKind: "always" as const,
+			reason: `Reviewed by user:${reviewerId}`,
+		})),
+	);
+	return grantId;
+}
+
+/** The caller must first verify actor access to the live workspace and resource. */
+export async function findWorkspaceConnectionGrant(
+	db: DbQueryClient,
+	scope: WorkspaceConnectionGrantScope,
+	operation: WorkspaceConnectionOperation,
+) {
+	const [grant] = await db
+		.select({
+			id: mcpToolApprovalGrants.id,
+			reason: mcpToolApprovalGrants.reason,
+		})
+		.from(mcpToolApprovalGrants)
+		.where(
+			and(
+				eq(mcpToolApprovalGrants.organizationId, scope.organizationId),
+				eq(
+					mcpToolApprovalGrants.subjectId,
+					workspaceConnectionSubject(scope.workspaceId),
+				),
+				eq(
+					mcpToolApprovalGrants.toolId,
+					workspaceConnectionOperation(scope, operation),
+				),
+				eq(mcpToolApprovalGrants.grantKind, "always"),
+				isNull(mcpToolApprovalGrants.expiresAt),
+				isNull(mcpToolApprovalGrants.consumedAt),
+			),
+		)
+		.orderBy(mcpToolApprovalGrants.createdAt, mcpToolApprovalGrants.id)
+		.limit(1);
+	return grant;
+}
+
+/** Withdraws the whole review receipt in one write, without removing history. */
+export async function revokeWorkspaceConnectionGrant(
+	db: DbQueryClient,
+	scope: Pick<WorkspaceConnectionGrantScope, "organizationId" | "workspaceId">,
+	grantId: string,
+) {
+	await db
+		.update(mcpToolApprovalGrants)
+		.set({ expiresAt: new Date().toISOString() })
+		.where(
+			and(
+				eq(mcpToolApprovalGrants.organizationId, scope.organizationId),
+				eq(
+					mcpToolApprovalGrants.subjectId,
+					workspaceConnectionSubject(scope.workspaceId),
+				),
+				sql`split_part(${mcpToolApprovalGrants.id}, ':', 1) = ${grantId}`,
+				isNull(mcpToolApprovalGrants.expiresAt),
+			),
+		);
+}
 
 /** Trim + lowercase a scope segment. Keeps matching case-insensitive and
  * whitespace-insensitive without ever doing substring/prefix comparison. */

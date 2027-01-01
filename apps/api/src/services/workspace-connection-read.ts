@@ -67,7 +67,11 @@ export async function readLinkedWorkspaceAccount(
 			message: "The connection read request is invalid.",
 		};
 	const request = parsed.data;
-	if (request.operation === "write" && request.actor.kind !== "user")
+	if (
+		request.operation === "write" &&
+		request.actor.kind !== "user" &&
+		!(request.actor.kind === "tedi" && request.allowStanding)
+	)
 		return {
 			status: "refused",
 			message: "Only a signed-in person can request a connected account write.",
@@ -125,7 +129,7 @@ export async function readLinkedWorkspaceAccount(
 			organizationId: request.organizationId,
 			toolName: request.toolName,
 			providerId: resource.providerId,
-			connectionInstanceId: resource.connectionInstanceId ?? "",
+			connectionInstanceId: resource.connectionInstanceId,
 			connectionScope: resource.connectionScope,
 		});
 		if (!tool)
@@ -149,6 +153,7 @@ export async function readLinkedWorkspaceAccount(
 					...tool,
 					arguments: request.args,
 					approvalRequestId: request.approvalRequestId,
+					allowStanding: request.allowStanding,
 				},
 			);
 			if (

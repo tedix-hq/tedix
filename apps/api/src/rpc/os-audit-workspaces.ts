@@ -328,6 +328,21 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: inputWorkspaceId,
 		metadata: resourceConnectionsMetadata,
 	},
+	"resources.reviewStandingAccess": {
+		action: "os.workspace_connections.standing_access_reviewed",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input, output }) => ({
+			resourceId: fields(input).resourceId,
+			grantId: fields(output).grantId,
+		}),
+	},
+	"resources.revokeStandingAccess": {
+		action: "os.workspace_connections.standing_access_withdrawn",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input }) => ({ grantId: fields(input).grantId }),
+	},
 	"resources.create": {
 		action: "os.workspace_resource.created",
 		resourceType: "os_workspace_resource",

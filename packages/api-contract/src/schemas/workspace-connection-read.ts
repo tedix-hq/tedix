@@ -19,6 +19,7 @@ export const WorkspaceConnectionReadInputSchema = z.strictObject({
 	/** Omitted for the existing read-only callers. Writes always require review. */
 	operation: z.enum(["read", "write"]).optional(),
 	approvalRequestId: z.uuid().optional(),
+	allowStanding: z.literal(true).optional(),
 });
 
 export const WorkspaceConnectionReadResultSchema = z.discriminatedUnion(
@@ -69,3 +70,18 @@ export type WorkspaceConnectionDecisionInput = z.infer<
 export type WorkspaceConnectionDecisionResult =
 	| { status: "approved" | "denied" }
 	| { status: "refused"; message: string };
+
+export const WorkspaceStandingDispatchSchema =
+	WorkspaceConnectionReadInputSchema.pick({
+		organizationId: true,
+		workspaceId: true,
+		resourceId: true,
+		toolName: true,
+		args: true,
+		actor: true,
+	}).extend({
+		configHash: z.string().regex(/^[a-f0-9]{64}$/),
+		accountHash: z.string().regex(/^[a-f0-9]{64}$/),
+		expiresAt: z.number().int(),
+		proof: z.string().regex(/^[a-f0-9]{64}$/),
+	});

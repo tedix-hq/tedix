@@ -17,7 +17,10 @@ import {
 	consumeGrant,
 	createGrant,
 	findActiveGrant,
+	findWorkspaceConnectionGrant,
+	recordWorkspaceConnectionGrant,
 	resolveToolApprovalGrant,
+	revokeWorkspaceConnectionGrant,
 } from "@tedix/db/queries/mcp-grants";
 import {
 	findActionTypeOptIn,
@@ -230,6 +233,50 @@ describe("buildGrantScope / buildGrantScopeCandidates", () => {
 });
 
 describe("MCP tool-approval grants on Postgres", () => {
+	it("binds a standing workspace permission to the reviewed account and operations and revokes it as a group", async () => {
+		const db = await grantDb();
+		const scope = {
+			organizationId: ORG,
+			workspaceId: "workspace-1",
+			resourceId: "resource-1",
+			accountRevisionDigest: "account-revision-1",
+		};
+		const first = { toolRowId: "upload", definitionDigest: "definition-1" };
+		const second = { toolRowId: "save", definitionDigest: "definition-2" };
+		const grantId = await recordWorkspaceConnectionGrant(
+			db,
+			scope,
+			[first, second],
+			"owner-1",
+		);
+		expect(await findWorkspaceConnectionGrant(db, scope, first)).toMatchObject({
+			id: `${grantId}:0`,
+			reason: "Reviewed by user:owner-1",
+		});
+		for (const change of [
+			{ organizationId: OTHER_ORG },
+			{ workspaceId: "workspace-2" },
+			{ resourceId: "resource-2" },
+			{ accountRevisionDigest: "account-revision-2" },
+		]) {
+			expect(
+				await findWorkspaceConnectionGrant(db, { ...scope, ...change }, first),
+			).toBeUndefined();
+		}
+		expect(
+			await findWorkspaceConnectionGrant(db, scope, {
+				...first,
+				definitionDigest: "definition-changed",
+			}),
+		).toBeUndefined();
+		await revokeWorkspaceConnectionGrant(db, scope, grantId);
+		for (const operation of [first, second]) {
+			expect(
+				await findWorkspaceConnectionGrant(db, scope, operation),
+			).toBeUndefined();
+		}
+	});
+
 	it("a grant never satisfies a call that differs in tool, app, organization, subject or kind", async () => {
 		const db = await grantDb();
 		await createGrant(db, grantKey);

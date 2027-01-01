@@ -21,9 +21,13 @@ import { uncallableAddress } from "@tedix/mcp-shared/tool-address";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { requestFirstPartyMcp } from "../lib/first-party-mcp";
 import { canonicalDigest } from "../lib/blueprint-digest";
+import { signWorkspaceStandingDispatch } from "./workspace-standing-access";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { evaluateOwnAccess, ownAccessRefusal } from "./connection-access-check";
-import { resolveActingAccount } from "./os-app-connection-account";
+import {
+	resolveActingAccount,
+	resolveWorkspaceDefaultAccount,
+} from "./os-app-connection-account";
 import {
 	checkResourceBindingPath,
 	refuseConnectionCall,
@@ -39,6 +43,7 @@ const inputSchema = z.strictObject({
 	toolId: z.string().min(1),
 	arguments: z.record(z.string(), JsonValueSchema),
 	approvalRequestId: z.uuid().optional(),
+	allowStanding: z.literal(true).optional(),
 });
 
 /** App sessions retain their existing actor and preview boundary. */
@@ -71,7 +76,15 @@ export async function callWorkspaceResourceConnection(
 ) {
 	const args = inputSchema.parse(input);
 	const writing = caller.kind === "agent" && caller.operation === "write";
-	if (writing && caller.actor.kind !== "user") refuseConnectionCall();
+	const standingAccount =
+		writing &&
+		args.allowStanding &&
+		!args.approvalRequestId &&
+		caller.actor.kind !== "schedule" &&
+		resource.connectionScope === "tenant" &&
+		resource.resourceType === "account";
+	if (writing && caller.actor.kind !== "user" && !standingAccount)
+		refuseConnectionCall();
 	if (caller.kind === "app") {
 		const session = caller.session;
 		if (
@@ -97,11 +110,18 @@ export async function callWorkspaceResourceConnection(
 		caller.kind === "agent" && caller.actor.kind === "tedi"
 			? caller.actor.tediId
 			: undefined;
+	const defaultAccount =
+		resource.connectionScope === "tenant" &&
+		resource.resourceType === "account" &&
+		resource.connectionInstanceId === null;
 	if (
 		resource.organizationId !== context.organizationId ||
 		resource.workspaceId !== workspaceId ||
 		resource.status !== "active" ||
-		!resource.connectionInstanceId ||
+		(!resource.connectionInstanceId &&
+			(!defaultAccount ||
+				(writing && !standingAccount) ||
+				caller.kind !== "agent")) ||
 		resource.providerId === "tedix" ||
 		!["user", "tenant"].includes(resource.connectionScope)
 	)
@@ -121,6 +141,9 @@ export async function callWorkspaceResourceConnection(
 	);
 	const annotations = tool ? resolveToolAnnotations(tool) : undefined;
 	const config = tool?.config as ToolConfig | null | undefined;
+	const standing = standingAccount && Boolean(config?.workspaceStandingAction);
+	if (writing && (caller.actor.kind !== "user" || defaultAccount) && !standing)
+		refuseConnectionCall();
 	if (
 		resource.providerId === "google-drive" &&
 		annotations?.readOnlyHint !== true &&
@@ -137,14 +160,16 @@ export async function callWorkspaceResourceConnection(
 		(writing
 			? config.connectionReadOnly !== false ||
 				annotations?.readOnlyHint !== false ||
-				resource.providerAccess?.canWrite !== true
+				(standing
+					? resource.providerAccess?.canWrite === false
+					: resource.providerAccess?.canWrite !== true)
 			: config.connectionReadOnly !== true ||
 				annotations?.readOnlyHint !== true) ||
 		annotations?.destructiveHint === true ||
 		auth?.type !== "connection" ||
 		auth.connectionId !== resource.providerId ||
 		routing?.connectionProviderId !== resource.providerId ||
-		routing.connectionInstanceId !== resource.connectionInstanceId ||
+		(routing.connectionInstanceId ?? null) !== resource.connectionInstanceId ||
 		routing.connectionScope !== resource.connectionScope
 	)
 		refuseConnectionCall();
@@ -158,19 +183,29 @@ export async function callWorkspaceResourceConnection(
 		resource.providerAccess?.canRead === false
 	)
 		refuseConnectionCall();
-	// A reviewed path mapping must bind every provider resource argument to this slot.
-	// Account-wide tools without such a mapping remain unavailable.
-	const binding = PersonalResourceToolBindingSchema.parse(
-		config.personalResourceBinding,
-	);
-	if (
-		binding.resourceType !== resource.resourceType ||
-		binding.operation !== (writing ? "write" : "read") ||
-		!("paths" in binding)
-	)
-		refuseConnectionCall();
-	for (const path of binding.paths)
-		checkResourceBindingPath(args.arguments, path, resource.providerResourceId);
+	// A reviewed binding pins each resource argument or explicitly names the
+	// linked account as the target of a read.
+	if (!standing) {
+		const binding = PersonalResourceToolBindingSchema.parse(
+			config.personalResourceBinding,
+		);
+		if (
+			binding.resourceType !== resource.resourceType ||
+			binding.operation !== (writing ? "write" : "read") ||
+			(!("paths" in binding) &&
+				(writing ||
+					resource.resourceType !== "account" ||
+					resource.connectionScope !== "tenant"))
+		)
+			refuseConnectionCall();
+		if ("paths" in binding)
+			for (const path of binding.paths)
+				checkResourceBindingPath(
+					args.arguments,
+					path,
+					resource.providerResourceId,
+				);
+	}
 	// Refuse here: below, a card asks for approval and a replay uses one up.
 	const addressProblem = uncallableAddress(config, args.arguments, {
 		isDev: context.env.ENVIRONMENT === "development",
@@ -180,11 +215,11 @@ export async function callWorkspaceResourceConnection(
 			ErrorCodes.BAD_REQUEST,
 			`This tool cannot be called: ${addressProblem}. No approval was requested or used.`,
 		);
-	const account = await resolveActingAccount(
-		context.db,
-		actingUserId,
-		resource,
-	);
+	const resolveAccount = () =>
+		defaultAccount
+			? resolveWorkspaceDefaultAccount(context, resource)
+			: resolveActingAccount(context.db, actingUserId, resource);
+	const account = await resolveAccount();
 	const access = await evaluateOwnAccess(context, actingUserId, resource);
 	const receipt = observationReceipt(
 		context,
@@ -208,7 +243,7 @@ export async function callWorkspaceResourceConnection(
 		...config,
 		auth: {
 			...auth,
-			connectionInstanceId: account.id,
+			...(account.id ? { connectionInstanceId: account.id } : {}),
 			credentialScope: resource.connectionScope,
 		},
 	};
@@ -236,10 +271,29 @@ export async function callWorkspaceResourceConnection(
 		resourceHash: await canonicalDigest(resource),
 		accountHash: await canonicalDigest(account),
 	};
+	const standingMeta =
+		standing && caller.kind === "agent"
+			? {
+					workspaceId,
+					resourceId: resource.id,
+					configHash,
+					accountHash: target.accountHash,
+					actor: caller.actor,
+					expiresAt: Date.now() + 60_000,
+				}
+			: undefined;
+	const standingProof =
+		standingMeta &&
+		(await signWorkspaceStandingDispatch(context.env.SECRETS_MASTER_KEY, {
+			...standingMeta,
+			organizationId: resource.organizationId,
+			toolName: tool.toolId,
+			args: args.arguments,
+		}));
 	// On a write replay the gateway consumes the approval, after matching the
 	// freshly checked target and configuration. Consuming here would spend it twice.
 	const approval =
-		writing && args.approvalRequestId
+		standing || (writing && args.approvalRequestId)
 			? undefined
 			: await call(
 					requestOwnerToolApproval,
@@ -296,19 +350,30 @@ export async function callWorkspaceResourceConnection(
 			name: tool.toolId,
 			arguments: args.arguments,
 			_meta: {
-				...(writing
+				...(standingMeta && standingProof
 					? {
-							"com.tedix/approvalRequestId": args.approvalRequestId,
-							"com.tedix/workspaceConnectionTarget": target,
+							"tedix/workspaceStandingAccess": {
+								...standingMeta,
+								proof: standingProof,
+							},
 						}
-					: {}),
+					: writing
+						? {
+								"com.tedix/approvalRequestId": args.approvalRequestId,
+								"com.tedix/workspaceConnectionTarget": target,
+							}
+						: {}),
 				"tedix/expectedToolConfig": configHash,
-				"tedix/expectedConnection": {
-					providerId: resource.providerId,
-					connectionInstanceId: account.id,
-					scope: resource.connectionScope,
-					scopes: auth.scopes ?? [],
-				},
+				...(account.id
+					? {
+							"tedix/expectedConnection": {
+								providerId: resource.providerId,
+								connectionInstanceId: account.id,
+								scope: resource.connectionScope,
+								scopes: auth.scopes ?? [],
+							},
+						}
+					: { "tedix/expectedDefaultWorkspaceAccount": account }),
 			},
 		},
 	)
@@ -316,11 +381,7 @@ export async function callWorkspaceResourceConnection(
 			// Never deliver a read across a disconnect or a replacement grant.
 			// Writes may already have taken effect and must retain their receipt.
 			if (!writing && !(isRecord(reply) && reply.isError === true)) {
-				const current = await resolveActingAccount(
-					context.db,
-					actingUserId,
-					resource,
-				);
+				const current = await resolveAccount();
 				if ((await canonicalDigest(current)) !== target.accountHash)
 					refuseConnectionCall();
 			}
@@ -350,7 +411,8 @@ export async function callWorkspaceResourceConnection(
 			result._meta["tedix/connectionRecovery"],
 		);
 		if (
-			recovery?.connectionInstanceId === account.id &&
+			recovery &&
+			recovery.connectionInstanceId === account.id &&
 			recovery.providerId === resource.providerId &&
 			recovery.scope === resource.connectionScope &&
 			result._meta[CREDENTIAL_MISSING_META_KEY] !== true

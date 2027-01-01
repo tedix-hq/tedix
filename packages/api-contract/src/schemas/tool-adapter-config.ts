@@ -1,4 +1,5 @@
 import type { PersonalResourceToolBinding } from "./personal-resource-tool-binding";
+import type { TenantPolicyPredicate } from "../utils/tenant-policy-predicate";
 
 /**
  * Configuration for rpc-type tools (direct oRPC/REST endpoint calls)
@@ -18,6 +19,8 @@ export interface ToolConfig {
 	 * invalidate it; review again before restoring read-only access.
 	 */
 	connectionReadOnly?: boolean;
+	/** Configured operations eligible for an owner-reviewed workspace grant. */
+	workspaceStandingAction?: { label: string; arguments: TenantPolicyPredicate };
 
 	/** RPC procedure path (e.g., "apps/list") or REST path (e.g., "apps") */
 	endpoint: string;

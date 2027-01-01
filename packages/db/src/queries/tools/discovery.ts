@@ -8,6 +8,35 @@ import { apps } from "../../schema-pg/tables/access";
 import { appTools } from "../../schema-pg/tables/apps";
 import { pgTextArray } from "../../core-store/pg-sql";
 
+/** Candidates only. The reviewer still verifies the enabled tool and route. */
+export async function listWorkspaceStandingToolNames(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		providerId: string;
+		connectionInstanceId: string | null;
+	},
+) {
+	const rows = await db
+		.selectDistinct({ toolId: appTools.toolId })
+		.from(appTools)
+		.innerJoin(apps, eq(apps.id, appTools.appId))
+		.where(
+			and(
+				eq(apps.organizationId, input.organizationId),
+				eq(appTools.enabled, true),
+				ne(apps.visibility, "disabled"),
+				sql`${appTools.config} -> 'workspaceStandingAction' IS NOT NULL`,
+				sql`${apps.metadata} #>> '{mcpConfig,connectionProviderId}' = ${input.providerId}`,
+				sql`(${apps.metadata} #>> '{mcpConfig,connectionInstanceId}') IS NOT DISTINCT FROM ${input.connectionInstanceId}`,
+				sql`${apps.metadata} #>> '{mcpConfig,connectionScope}' = 'tenant'`,
+			),
+		)
+		.orderBy(asc(appTools.toolId))
+		.limit(20);
+	return rows.map(({ toolId }) => toolId);
+}
+
 /** Resolve an exact tool name within the resource's tenant and connection route.
  * Two matches are enough to refuse an ambiguous name without loading an inventory.
  */
@@ -17,10 +46,14 @@ export async function findWorkspaceConnectionTool(
 		organizationId: string;
 		toolName: string;
 		providerId: string;
-		connectionInstanceId: string;
+		connectionInstanceId: string | null;
 		connectionScope: "user" | "tenant";
 	},
 ) {
+	// A missing instance denotes the organization's default account only.
+	// Personal accounts must always be bound to an exact named instance.
+	if (input.connectionInstanceId === null && input.connectionScope !== "tenant")
+		return undefined;
 	const rows = await db
 		.select({ appId: appTools.appId, toolId: appTools.toolId })
 		.from(appTools)
@@ -30,7 +63,7 @@ export async function findWorkspaceConnectionTool(
 				eq(apps.organizationId, input.organizationId),
 				eq(appTools.toolId, input.toolName),
 				sql`${apps.metadata} #>> '{mcpConfig,connectionProviderId}' = ${input.providerId}`,
-				sql`${apps.metadata} #>> '{mcpConfig,connectionInstanceId}' = ${input.connectionInstanceId}`,
+				sql`(${apps.metadata} #>> '{mcpConfig,connectionInstanceId}') IS NOT DISTINCT FROM ${input.connectionInstanceId}`,
 				sql`${apps.metadata} #>> '{mcpConfig,connectionScope}' = ${input.connectionScope}`,
 			),
 		)

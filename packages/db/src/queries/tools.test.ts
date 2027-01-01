@@ -89,5 +89,36 @@ describe("findWorkspaceConnectionTool", () => {
 			toolTypeId: "rpc",
 		});
 		expect(await findWorkspaceConnectionTool(db, input)).toBeUndefined();
+		await db.insert(apps).values({
+			id: "default-app",
+			organizationId: "org-1",
+			name: "Default calendar",
+			slug: "default-calendar",
+			metadata: {
+				mcpConfig: {
+					connectionProviderId: "fictional-calendar",
+					connectionScope: "tenant",
+				},
+			},
+		});
+		await db.insert(appTools).values({
+			id: "default-tool",
+			title: "List events",
+			appId: "default-app",
+			toolId: "list_events",
+			toolTypeId: "rpc",
+		});
+		const defaultAccount = { ...input, connectionInstanceId: null };
+		expect(await findWorkspaceConnectionTool(db, defaultAccount)).toEqual({
+			appId: "default-app",
+			toolId: "list_events",
+		});
+		expect(await findWorkspaceConnectionTool(db, input)).toBeUndefined();
+		expect(
+			await findWorkspaceConnectionTool(db, {
+				...defaultAccount,
+				connectionScope: "user",
+			}),
+		).toBeUndefined();
 	});
 });

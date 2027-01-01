@@ -39,6 +39,48 @@ describe("buildCredentialErrorMessage", () => {
 const shared = "/admin/connections?connect=example";
 const personal = "/account/connections?connect=example";
 
+it("releases only the exact reviewed default workspace credential", async () => {
+	const reviewed = {
+		scope: "tenant",
+		organizationId: "org-example",
+		providerId: "example",
+		accountRevisionDigest: "a".repeat(64),
+	};
+	for (const selectedCredential of [
+		reviewed,
+		{ ...reviewed, accountRevisionDigest: "b".repeat(64) },
+		{
+			...reviewed,
+			connectionInstanceId: "10101010-1010-4010-8010-101010101010",
+		},
+	]) {
+		const result = await fetchOrgConnectionToken(
+			{
+				config: {},
+				requestMeta: { "tedix/expectedDefaultWorkspaceAccount": reviewed },
+				env: {
+					API_SERVICE: {
+						fetch: async (request: Request) => {
+							expect(await request.json()).toMatchObject({
+								json: { includeAccountRevision: true },
+							});
+							return Response.json({
+								json: { accessToken: "fixture-token", selectedCredential },
+							});
+						},
+					},
+				},
+			} as unknown as ToolExecutionContext<ToolConfig>,
+			"example",
+			"org-example",
+			"tenant",
+		);
+		expect(result.token).toBe(
+			selectedCredential === reviewed ? "fixture-token" : null,
+		);
+	}
+});
+
 it.each([
 	["user", undefined, 404, [personal]],
 	["tenant", undefined, 422, [shared]],

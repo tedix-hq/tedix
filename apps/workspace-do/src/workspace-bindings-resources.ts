@@ -83,6 +83,7 @@ export function workspaceResourceBindingDeps(
 ): Pick<
 	BindingDeps,
 	| "accountActor"
+	| "connectedAccountActor"
 	| "availableConnections"
 	| "requestLink"
 	| "drive"
@@ -95,8 +96,23 @@ export function workspaceResourceBindingDeps(
 	| "readOnly"
 	| "requestConnection"
 > {
-	const { scope, turn, policy, data, accountActor, approvalRequestId } =
-		context;
+	const {
+		scope,
+		turn,
+		policy,
+		data,
+		started,
+		accountActor,
+		approvalRequestId,
+	} = context;
+	const tediId = turn.actor.kind === "tedi" ? turn.actor.id : started?.tedi_id;
+	const connectedAccountActor = tediId
+		? {
+				id: tediId,
+				kind: "tedi" as const,
+				organizationId: scope.organizationId,
+			}
+		: accountActor;
 	// One id per source and turn, so a repeated ask shows one card.
 	const requestConnection = (request: ConnectionRequest) =>
 		void host.events.append(turn.conversationId, {
@@ -107,6 +123,7 @@ export function workspaceResourceBindingDeps(
 		});
 	return {
 		accountActor,
+		connectedAccountActor,
 		availableConnections:
 			accountActor && policy.personSent
 				? () => host.turnConnections(scope, turn.turnId, accountActor.id)
@@ -135,11 +152,13 @@ export function workspaceResourceBindingDeps(
 						})
 				: undefined,
 		accounts:
-			accountActor &&
+			connectedAccountActor &&
 			workspaceAccounts({
 				scope,
 				conversationId: turn.conversationId,
-				userId: accountActor.id,
+				actor: tediId
+					? { kind: "tedi", tediId }
+					: { kind: "user", id: connectedAccountActor.id },
 				data,
 				api: host.accountService(),
 				requestConnection: ({ resumeRead, ...request }) =>
@@ -150,6 +169,7 @@ export function workspaceResourceBindingDeps(
 							: {}),
 					}),
 				approvalRequestId,
+				allowStanding: policy.mode === "auto",
 			}),
 		...(accountActor && policy.personSent && !policy.shared
 			? {

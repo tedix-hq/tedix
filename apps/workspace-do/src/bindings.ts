@@ -176,6 +176,7 @@ export interface BindingDeps {
 		request: WorkspaceChatDriveInput["request"],
 	) => Promise<WorkspaceChatDriveResult>;
 	accountActor?: Actor;
+	connectedAccountActor?: Actor;
 	/** Absent unless a signed-in person sent the turn themself. */
 	machine?: ReturnType<typeof workspaceMachine>;
 	/** Why `machine` is absent, when it is not the default reason. */

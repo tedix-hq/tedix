@@ -148,11 +148,15 @@ export async function describeAccount(
 		);
 	if (!["user", "tenant"].includes(resource.connectionScope))
 		throw new CallNotApplied("This source does not use a connected account.");
-	if (!resource.connectionInstanceId)
+	if (
+		!resource.connectionInstanceId &&
+		(resource.connectionScope !== "tenant" ||
+			resource.resourceType !== "account")
+	)
 		throw new CallNotApplied(
 			resource.connectionScope === "tenant"
-				? "This organization connection has no account binding for workspace tools. A private chat can check the agent’s own access. Workspace Auto cannot grant access."
-				: "This source needs a specific personal account before workspace tools can use it.",
+				? "A workspace editor needs to link this source to an organization account in Connections."
+				: "The account owner needs to link their connected account in this workspace's Connections.",
 		);
 	if (resource.providerAccess?.canRead === false)
 		throw new CallNotApplied("This workspace source does not permit reads.");
@@ -196,7 +200,7 @@ export async function describeAccount(
 		if (
 			!surface ||
 			routing?.connectionProviderId !== providerId ||
-			routing.connectionInstanceId !== connectionInstanceId ||
+			(routing.connectionInstanceId ?? null) !== connectionInstanceId ||
 			routing.connectionScope !== connectionScope
 		)
 			continue;
@@ -204,10 +208,17 @@ export async function describeAccount(
 			const config = tool.config as ToolConfig | null;
 			const auth = config?.auth;
 			const annotations = resolveToolAnnotations(tool);
+			const standing =
+				connectionScope === "tenant" &&
+				resource.resourceType === "account" &&
+				resource.providerAccess?.canWrite !== false &&
+				Boolean(config?.workspaceStandingAction);
 			const writing =
 				config?.connectionReadOnly === false &&
 				annotations?.readOnlyHint === false &&
-				resource.providerAccess?.canWrite === true;
+				(standing ||
+					(connectionInstanceId !== null &&
+						resource.providerAccess?.canWrite === true));
 			const binding = PersonalResourceToolBindingSchema.safeParse(
 				config?.personalResourceBinding,
 			);
@@ -222,10 +233,14 @@ export async function describeAccount(
 				auth.connectionId !== providerId ||
 				new Set(auth.scopes ?? []).size !== scopes.size ||
 				!(auth.scopes ?? []).every((scope) => scopes.has(scope)) ||
-				!binding.success ||
-				binding.data.resourceType !== resource.resourceType ||
-				binding.data.operation !== (writing ? "write" : "read") ||
-				!("paths" in binding.data)
+				(!(standing && writing) &&
+					(!binding.success ||
+						binding.data.resourceType !== resource.resourceType ||
+						binding.data.operation !== (writing ? "write" : "read") ||
+						(!("paths" in binding.data) &&
+							(writing ||
+								resource.resourceType !== "account" ||
+								connectionScope !== "tenant"))))
 			)
 				continue;
 			eligibleTools.push({
@@ -234,7 +249,10 @@ export async function describeAccount(
 				tool: {
 					name: tool.toolId,
 					inputSchema: tool.inputSchema,
-					resourcePaths: binding.data.paths,
+					resourcePaths:
+						binding.success && "paths" in binding.data
+							? binding.data.paths
+							: [],
 				},
 			});
 		}

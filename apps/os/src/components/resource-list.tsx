@@ -8,6 +8,7 @@ import {
 	isBrowsableDriveResource,
 } from "./workspace-drive-browser";
 import { WorkspacePersonalAccess } from "./workspace-personal-access";
+import { WorkspaceStandingAccess } from "./workspace-standing-access";
 import { useMutation, type UseQueryResult } from "@tanstack/react-query";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { useState } from "react";
@@ -159,6 +160,14 @@ export function ResourceList({
 										resource={resource}
 									/>
 								) : null}
+								{resource.connectionScope === "tenant" &&
+									resource.resourceType === "account" &&
+									resource.providerAccess?.canWrite !== false && (
+										<WorkspaceStandingAccess
+											workspaceId={workspaceId}
+											resourceId={resource.id}
+										/>
+									)}
 							</div>
 							<div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
 								<Badge

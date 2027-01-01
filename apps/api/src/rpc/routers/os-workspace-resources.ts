@@ -43,6 +43,9 @@ import {
 } from "./os-workspace-resource-selection";
 import { requireWorkspace } from "./workspace-guards";
 import { queryDb } from "./workspace-request-context";
+import { reviewWorkspaceStandingAccess } from "../../services/workspace-standing-access";
+import { getRequestOrganizationMembership } from "../org-membership";
+import { revokeWorkspaceConnectionGrant } from "@tedix/db/queries/mcp-grants";
 
 export { mapWorkspaceResource };
 
@@ -50,6 +53,66 @@ const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
 const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
+
+async function requireStandingAccessReviewer(context: BaseContext) {
+	const organizationId = requireOrgId(context);
+	const subject = context.user?.sub;
+	if (
+		context.authType !== "user" ||
+		!subject ||
+		!context.userId ||
+		context.tediId ||
+		context.ownerHostSessionId ||
+		context.externalAgentPrincipalId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A signed-in organization administrator is required.",
+		);
+	const member = await getRequestOrganizationMembership(
+		context,
+		organizationId,
+		subject,
+	);
+	if (
+		member?.userId !== context.userId ||
+		member.status !== "active" ||
+		!["owner", "admin"].includes(member.role)
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A signed-in organization administrator is required.",
+		);
+	return subject;
+}
+
+const reviewStandingAccess = authorOs.resources.reviewStandingAccess.handler(
+	async ({ context, input }) => {
+		const reviewer = await requireStandingAccessReviewer(context);
+		const resource = await requireResource(
+			context,
+			input.workspaceId,
+			input.resourceId,
+		);
+		return reviewWorkspaceStandingAccess(context, resource, reviewer, input);
+	},
+);
+
+const revokeStandingAccess = authorOs.resources.revokeStandingAccess.handler(
+	async ({ context, input }) => {
+		await requireStandingAccessReviewer(context);
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		await revokeWorkspaceConnectionGrant(
+			context.db,
+			{
+				organizationId: workspace.organizationId,
+				workspaceId: workspace.id,
+			},
+			input.grantId,
+		);
+		return { withdrawn: true as const };
+	},
+);
 
 export async function requireResource(
 	context: BaseContext,
@@ -370,6 +433,8 @@ const remove = authorOs.resources.remove.handler(async ({ input, context }) => {
 });
 
 export const osWorkspaceResourceProcedures = {
+	reviewStandingAccess,
+	revokeStandingAccess,
 	availableConnections,
 	linkConnections,
 	list,

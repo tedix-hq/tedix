@@ -162,6 +162,8 @@ export async function fetchOrgConnectionToken(
 	const exactAccount =
 		ctx.requestedConnectionInstanceId ??
 		(verifiedHomeConnection ? connectionInstanceId : undefined);
+	const expectedDefault =
+		ctx.requestMeta?.["tedix/expectedDefaultWorkspaceAccount"];
 
 	try {
 		// Direct scope-aware credential lookup — no tedi proxy required.
@@ -171,7 +173,8 @@ export async function fetchOrgConnectionToken(
 			organizationId,
 			providerId: connectionId,
 			scope: resolvedScope,
-			...(hasSkillConsentCredential(ctx.expectedPolicyCredential)
+			...(hasSkillConsentCredential(ctx.expectedPolicyCredential) ||
+			expectedDefault !== undefined
 				? { includeAccountRevision: true }
 				: {}),
 			...(connectionInstanceId ? { connectionInstanceId } : {}),
@@ -269,6 +272,30 @@ export async function fetchOrgConnectionToken(
 		const selection = SelectedConnectionCredentialSchema.safeParse(
 			isRecord(data) ? data.selectedCredential : undefined,
 		);
+		if (expectedDefault !== undefined) {
+			const expected =
+				SelectedConnectionCredentialSchema.safeParse(expectedDefault);
+			if (
+				!expected.success ||
+				!selection.success ||
+				expected.data.scope !== "tenant" ||
+				selection.data.scope !== "tenant" ||
+				expected.data.connectionInstanceId !== undefined ||
+				selection.data.connectionInstanceId !== undefined ||
+				expected.data.organizationId !== organizationId ||
+				selection.data.organizationId !== organizationId ||
+				expected.data.providerId !== connectionId ||
+				selection.data.providerId !== connectionId ||
+				!expected.data.accountRevisionDigest ||
+				selection.data.accountRevisionDigest !==
+					expected.data.accountRevisionDigest
+			)
+				return {
+					token: null,
+					status: 403,
+					detail: "The reviewed default account changed",
+				};
+		}
 		if (
 			exactAccount &&
 			(!selection.success ||

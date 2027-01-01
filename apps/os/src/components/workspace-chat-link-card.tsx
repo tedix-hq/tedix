@@ -257,6 +257,15 @@ export function ConnectionLinkCard({
 								}
 							/>
 						</div>
+						{connection.access.length ? (
+							<Text role="caption" tone="secondary">
+								Configured capabilities:{" "}
+								{[...new Set(connection.access.map(({ label }) => label))].join(
+									", ",
+								)}
+								. Tool approval rules still apply.
+							</Text>
+						) : null}
 						{connection.connectedForYou !== true ||
 						connection.missingAccess?.length ? (
 							<AccountSetup connection={connection} refresh={refresh} />

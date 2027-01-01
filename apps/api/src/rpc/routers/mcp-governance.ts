@@ -1,4 +1,5 @@
 import { mcpGovernanceOs } from "./mcp-governance-context";
+import { resolveWorkspaceStandingAccess } from "./mcp-governance-workspace-standing-access";
 import {
 	issueSkillToolConsent,
 	listSkillToolConsents,
@@ -86,6 +87,7 @@ import {
 } from "./mcp-governance-opt-ins";
 
 export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
+	resolveWorkspaceStandingAccess,
 	issueSkillToolConsent,
 	listSkillToolConsents,
 	resolveSkillToolConsent,
