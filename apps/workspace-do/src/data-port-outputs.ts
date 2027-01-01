@@ -120,6 +120,7 @@ function outputSummary(
 		revisionId: row.currentRevisionId,
 		updatedAt: row.updatedAt,
 		folderPath: row.folderPath ?? null,
+		...(row.folderArchive && { folderArchive: row.folderArchive }),
 		pinned: Boolean(row.pinnedAt),
 		...(row.savedAs && { savedAs: row.savedAs }),
 	};

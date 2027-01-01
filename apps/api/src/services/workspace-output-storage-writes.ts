@@ -2,6 +2,7 @@ import { announceRevisionChange } from "@tedix/db/core-store/work-change";
 import type { CreateOsOutputRevisionParams as ObjectRevisionParams } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import type {
 	ExpectedActiveOutput,
+	ExpectedArchivedOutput,
 	UpdateOsOutputPatch,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
 import type {
@@ -172,6 +173,7 @@ export async function updateOsOutput(
 	options?: {
 		activity: OutputMetadataActivity;
 		expectedActive?: ExpectedActiveOutput;
+		expectedArchived?: ExpectedArchivedOutput;
 	},
 ) {
 	const store = getWorkspaceOutputRuntime();

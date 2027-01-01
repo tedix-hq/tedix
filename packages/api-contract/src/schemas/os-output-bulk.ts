@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { OsOutputSchema } from "./os-output-content";
+import {
+	OsOutputFolderArchiveSchema,
+	OsOutputSchema,
+} from "./os-output-content";
 import { OsOutputFolderPathSchema } from "./os-output-folder";
 
 export const OS_OUTPUT_BATCH_LIMIT = 200;
@@ -84,6 +87,42 @@ export const FolderArchiveSelectionSchema = z.strictObject({
 	path: OsOutputFolderPathSchema,
 	expectedCount: z.number().int().nonnegative(),
 });
+
+export const ArchivedFolderInputSchema = z.strictObject({
+	workspaceId: z.uuid(),
+	archiveId: z.uuid(),
+});
+
+const ReviewedArchivedFileSchema = z.strictObject({
+	id: z.uuid(),
+	revisionId: z.uuid(),
+	updatedAt: z.string().min(1).max(64),
+});
+
+export const ArchivedFolderPreviewSchema = z.object({
+	folder: OsOutputFolderArchiveSchema,
+	files: z.array(
+		ReviewedArchivedFileSchema.extend({
+			title: z.string(),
+			folderPath: z.string().nullable(),
+		}),
+	),
+});
+
+export const ArchivedFolderRestoreSchema = ArchivedFolderInputSchema.extend({
+	files: z.array(ReviewedArchivedFileSchema).min(1),
+});
+
+export const OutputRestoreSelectionSchema = z
+	.strictObject({
+		...OutputSelectionSchema.shape,
+		folder: ArchivedFolderRestoreSchema.optional(),
+	})
+	.refine(
+		({ outputId, outputIds, folder }) =>
+			[outputId, outputIds, folder].filter(Boolean).length === 1,
+		"Supply exactly one of outputId, outputIds or folder",
+	);
 
 export const OutputMutationSchema = z.object({ output: OsOutputSchema });
 export const OutputMoveSchema = OutputMutationSchema.extend({

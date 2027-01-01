@@ -2756,6 +2756,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:apps.write",
 	},
+	"osWorkspaces/outputs/previewArchivedFolder": {
+		tool: "preview_archived_folder",
+		kind: "read",
+		scope: "mcp:apps.read",
+	},
 	"osWorkspaces/outputs/restore": {
 		tool: "restore_os_output",
 		kind: "write",

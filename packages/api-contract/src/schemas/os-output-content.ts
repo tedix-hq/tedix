@@ -390,6 +390,11 @@ export const OsSavedDocumentSchema = z.object({
 });
 
 /** A Tedix OS output: a durable, revisioned deliverable. */
+export const OsOutputFolderArchiveSchema = z.object({
+	id: z.uuid(),
+	path: z.string(),
+});
+
 export const OsOutputSchema = z.object({
 	id: z.string().uuid(),
 	organizationId: z.string(),
@@ -412,6 +417,7 @@ export const OsOutputSchema = z.object({
 	createdById: z.string(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
+	folderArchive: OsOutputFolderArchiveSchema.nullable().optional(),
 	pinnedAt: z
 		.string()
 		.nullable()

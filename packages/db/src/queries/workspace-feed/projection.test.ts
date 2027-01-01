@@ -138,6 +138,7 @@ describe("workspace feed", () => {
 			currentRevisionId: "rev-1",
 			pinnedAt: null,
 			folderPath: null,
+			folderArchive: null,
 			savedAs: null,
 			createdAt,
 			updatedAt: createdAt,

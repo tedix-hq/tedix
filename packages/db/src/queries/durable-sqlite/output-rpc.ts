@@ -111,6 +111,7 @@ export interface OutputQueryInputs {
 		outputId: string;
 		patch: outputs.UpdateOsOutputPatch;
 		expectedActive?: outputs.ExpectedActiveOutput;
+		expectedArchived?: outputs.ExpectedArchivedOutput;
 		activity?: OutputMetadataActivity;
 	};
 	setFolders: {
@@ -203,6 +204,7 @@ export function updateWorkspaceOutput(
 		params,
 		query.patch,
 		query.expectedActive,
+		query.expectedArchived,
 	);
 	if (row) onUpdated?.(row, previous);
 	return row;

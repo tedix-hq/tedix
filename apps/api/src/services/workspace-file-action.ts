@@ -41,6 +41,7 @@ import { applyOutputBatch } from "../rpc/routers/os-output-batch";
 import {
 	outputsDeleteFolder,
 	outputsListFolders,
+	outputsPreviewArchivedFolder,
 	outputsPin,
 	outputsRenameFolder,
 	outputsSetFolder,
@@ -159,6 +160,43 @@ export async function workspaceFileAction(
 	const moveLabel = destination ? { destinationName: destination.name } : {};
 
 	const rpc = { context };
+	if (action.kind === "folderRestore") {
+		const folder = { ...action.folder, workspaceId: sourceId };
+		if (request.phase === "undo")
+			throw createError(ErrorCodes.BAD_REQUEST, "A folder restore has no undo");
+		if (request.phase === "prepare") {
+			const count = new Set(folder.files.map(({ id }) => id)).size;
+			const preview = await call(
+				outputsPreviewArchivedFolder,
+				{ workspaceId: sourceId, archiveId: folder.archiveId },
+				rpc,
+			);
+			return {
+				item: namedState({
+					id: sourceId,
+					workspaceId: sourceId,
+					name: `${preview.folder.path} (${count} ${count === 1 ? "file" : "files"})`,
+					status: "archived",
+				}),
+			};
+		}
+		const result = await call(outputsRestore, { folder }, rpc);
+		if (!("applied" in result))
+			throw new Error("Expected folder restore results");
+		return {
+			item: {
+				...expected,
+				id: sourceId,
+				workspaceId: sourceId,
+				name: expected?.name ?? "Archived folder",
+				status: result.refused.length ? "archived" : "active",
+			},
+			batch: {
+				applied: result.applied.map(({ output }) => outputState(output)),
+				refused: result.refused,
+			},
+		};
+	}
 	if (action.kind === "folderArchive") {
 		if (action.method === "restore") {
 			const versions = new Map(
@@ -277,11 +315,9 @@ export async function workspaceFileAction(
 							{ outputIds, folderPath: action.folderPath },
 							rpc,
 						)
-					: await call(
-							action.method === "archive" ? outputsArchive : outputsRestore,
-							{ outputIds },
-							rpc,
-						);
+					: action.method === "archive"
+						? await call(outputsArchive, { outputIds }, rpc)
+						: await call(outputsRestore, { outputIds }, rpc);
 		if (!("applied" in result))
 			throw new Error("Expected a batch of file results");
 		return {

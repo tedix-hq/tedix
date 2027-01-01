@@ -35,8 +35,8 @@ interface Outputs {
   nameRevision(input: { outputId: string; revision: number; name: string }): Promise<WorkspaceFileActionResult & { namedVersion?: { revision: number; name: string } }>;
    /** Archive files and their editors. For a folder, use list({status:"active"}) to count readable files at the exact path and under path + "/". The approval names that count. Report any refusals; restore only applied IDs to return the files to their folders. */
    archive(input: OutputSelection | { folder: { path: string; expectedCount: number } }): Promise<WorkspaceFileActionResult>;
-  /** Restore archived files and their editors. List with status "archived" to find them. */
-  restore(input: OutputSelection): Promise<WorkspaceFileActionResult>;
+  /** Restore archived files and their editors. List with status "archived" to preview a folder: group the readable files by folderArchive.id, show their titles and paths, then pass their reviewed IDs, revision IDs and updatedAt values. Report each refusal by its reviewed file name. Existing unrevoked links may work again. */
+  restore(input: OutputSelection | { folder: { archiveId: string; files: Array<{id: string; revisionId: string; updatedAt: string}> } }): Promise<WorkspaceFileActionResult>;
   /** Move files to another workspace where the sender can build. */
   move(input: OutputSelection & { workspaceId: string }): Promise<WorkspaceFileActionResult>;
   /**

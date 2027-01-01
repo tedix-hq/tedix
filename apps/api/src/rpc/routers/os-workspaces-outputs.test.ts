@@ -525,7 +525,7 @@ describe("outputs", () => {
 			...apiKeyContext({ env: c.env, organizationId: "org-1" }),
 			authType: "tedi" as const,
 			tediId,
-			tediScopes: ["apps:write"],
+			tediScopes: ["apps:read", "apps:write"],
 		};
 		const started = performance.now();
 		const result = await workspaceClient({ context }).outputs.setFolder({
@@ -557,22 +557,76 @@ describe("outputs", () => {
 			new Set([tediId]),
 		);
 		const outputId = outputIds[0]!;
+		const changedId = outputIds[1]!;
+		const singleId = outputIds[2]!;
 		const folderPath = "Reports/2026/December";
-		await c.org1.outputs.setFolder({ outputId, folderPath });
+		await c.org1.outputs.setFolder({
+			outputIds: [outputId, changedId, singleId],
+			folderPath,
+		});
+		await c.org1.outputs.archive({ outputId: singleId });
 		const namedTedi = workspaceClient({ context }).outputs;
-		await expect(
-			namedTedi.archive({
-				folder: { workspaceId, path: "Reports/2026", expectedCount: 1 },
-			}),
-		).resolves.toMatchObject({
-			applied: [{ output: { id: outputId, folderPath, status: "archived" } }],
+		const archive = await namedTedi.archive({
+			folder: { workspaceId, path: "Reports/2026", expectedCount: 2 },
+		});
+		expect(archive).toMatchObject({
 			refused: [],
 		});
+		if (!("applied" in archive)) throw new Error("Expected folder archive");
+		const archiveId = archive.applied[0]!.output.folderArchive!.id;
+		const preview = await namedTedi.previewArchivedFolder({
+			workspaceId,
+			archiveId,
+		});
+		expect(preview.folder.path).toBe("Reports/2026");
+		expect(new Set(preview.files.map(({ id }) => id))).toEqual(
+			new Set([outputId, changedId]),
+		);
 		await expect(
-			namedTedi.restore({ outputIds: [outputId] }),
+			c.org2.outputs.previewArchivedFolder({ workspaceId, archiveId }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const { items: archived } = await c.org1.outputs.library({
+			status: "archived",
+		});
+		expect(
+			archived.filter(({ output }) => output.folderArchive?.id === archiveId),
+		).toHaveLength(2);
+		await c.org1.outputs.rename({
+			outputId: changedId,
+			title: "Renamed report",
+		});
+		await expect(
+			namedTedi.restore({
+				folder: {
+					workspaceId,
+					archiveId,
+					files: preview.files.map(({ id, revisionId, updatedAt }) => ({
+						id,
+						revisionId,
+						updatedAt,
+					})),
+				},
+			}),
 		).resolves.toMatchObject({
-			applied: [{ output: { id: outputId, folderPath, status: "active" } }],
-			refused: [],
+			applied: [
+				{
+					output: {
+						id: outputId,
+						folderPath,
+						status: "active",
+						folderArchive: null,
+					},
+				},
+			],
+			refused: [{ outputId: changedId, code: "CONFLICT" }],
+		});
+		expect(
+			(await namedTedi.previewArchivedFolder({ workspaceId, archiveId })).files,
+		).toMatchObject([{ id: changedId, folderPath, title: "Renamed report" }]);
+		await expect(
+			namedTedi.restore({ outputId: singleId }),
+		).resolves.toMatchObject({
+			output: { id: singleId, folderPath, status: "active" },
 		});
 	});
 
@@ -1591,6 +1645,43 @@ describe("outputs", () => {
 		]);
 		expect(await editor()).toMatchObject({ gadget: { status: "archived" } });
 		await fileAction({ ...scope, phase: "undo", undo: folderResult.undo });
+		expect(await editor()).toMatchObject({ gadget: { status: "active" } });
+		const archived = await c.org1.outputs.archive({
+			folder: { workspaceId, path: "Letters", expectedCount: 1 },
+		});
+		if (!("applied" in archived)) throw new Error("Expected folder archive");
+		const {
+			folderArchive: group,
+			id,
+			currentRevisionId,
+			updatedAt,
+		} = archived.applied[0]!.output;
+		const folderRestore = {
+			kind: "folderRestore",
+			method: "restore",
+			folder: {
+				archiveId: group!.id,
+				files: [{ id, revisionId: currentRevisionId, updatedAt }],
+			},
+		};
+		const { item: restoreExpected } = await fileAction({
+			...scope,
+			phase: "prepare",
+			action: folderRestore,
+		});
+		expect(restoreExpected.name).toBe("Letters (1 file)");
+		await expect(
+			fileAction({
+				...apply,
+				action: folderRestore,
+				expected: restoreExpected,
+			}),
+		).resolves.toMatchObject({
+			batch: {
+				applied: [{ id, folderPath, status: "active" }],
+				refused: [],
+			},
+		});
 		expect(await editor()).toMatchObject({ gadget: { status: "active" } });
 		expect(
 			(await c.org1.outputs.get({ outputId: output.id })).output,

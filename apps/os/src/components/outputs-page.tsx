@@ -1,5 +1,9 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import "./outputs-page.css";
+import {
+	type ArchivedFolder,
+	ArchivedFolderPreview,
+} from "@/components/archived-folder-preview";
 import { NewResourceMenu } from "@/components/create-document-dialog";
 import { FileSelectionBar } from "@/components/file-selection-bar";
 import { FilesUploadDialog } from "@/components/files-upload-dialog";
@@ -59,7 +63,7 @@ import { useDuplicateOutput } from "@/lib/use-duplicate-output";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useOutputLibraryMutations } from "@/lib/use-output-library-mutations";
 import { useOutputLibrarySelection } from "@/lib/use-output-library-selection";
-import { List as ListIcon, SquaresFour } from "@phosphor-icons/react";
+import { Folder, List as ListIcon, SquaresFour } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
@@ -161,6 +165,11 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	const uploadInput = useRef<HTMLInputElement>(null);
 	const [uploadFiles, setUploadFiles] = useState<File[]>([]);
 	const selection = useOutputLibrarySelection();
+	const [showArchivedFiles, setShowArchivedFiles] = useState(false);
+	const [archivedFolder, setArchivedFolder] = useState<ArchivedFolder | null>(
+		null,
+	);
+	const [folderPreviewOpen, setFolderPreviewOpen] = useState(false);
 	const [move, setMove] = useState<{
 		destination: "folder" | "workspace";
 		files: {
@@ -281,17 +290,54 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 	};
 	const activeMatches = matches(activeSearch, activeOutputs.data?.items) ?? [];
 	const archivedMatches = matches(archivedSearch, archivedOutputs.data?.items);
+	const archivedSearchResults = new Map(
+		archivedMatches?.map((item) => [item.output.id, item]),
+	);
+	if (kind === "archived" && serverSearch) {
+		for (const item of archivedOutputs.data?.items ?? []) {
+			const folder = item.output.folderArchive;
+			if (
+				folder &&
+				hasWords(folder.path, serverSearch) &&
+				!archivedSearchResults.has(item.output.id)
+			)
+				archivedSearchResults.set(item.output.id, item);
+		}
+	}
 	const currentMatches = remoteMaker
 		? (makerOutputs.data?.items ?? [])
 		: undefined;
 	const searchResults =
 		currentMatches ??
-		(kind === "archived" ? (archivedMatches ?? []) : activeMatches);
+		(kind === "archived" ? [...archivedSearchResults.values()] : activeMatches);
 	const activeInScope = (
 		kind === "archived" ? activeMatches : searchResults
 	).filter(matchesScope);
 	const inKind = searchResults.filter(matchesKind);
-	const visibleOutputs = inKind.filter(matchesScope);
+	const scopedOutputs = inKind.filter(matchesScope);
+	const archivedFolders = new Map<string, ArchivedFolder>();
+	if (kind === "archived") {
+		for (const { output, workspace } of scopedOutputs) {
+			const folder = output.folderArchive;
+			if (workspace && folder && !archivedFolders.has(folder.id))
+				archivedFolders.set(folder.id, {
+					...folder,
+					workspaceId: workspace.id,
+					workspaceName: workspace.name,
+				});
+		}
+	}
+	const visibleFolders = showArchivedFiles ? [] : [...archivedFolders.values()];
+	if (sort === "title")
+		visibleFolders.sort((a, b) =>
+			a.path.localeCompare(b.path, undefined, { numeric: true }),
+		);
+	const visibleOutputs =
+		kind === "archived" && !showArchivedFiles
+			? scopedOutputs.filter(
+					({ output, workspace }) => !workspace || !output.folderArchive,
+				)
+			: scopedOutputs;
 	if (sort === "title")
 		visibleOutputs.sort((a, b) =>
 			a.output.title.localeCompare(b.output.title, undefined, {
@@ -305,7 +351,11 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 				Number(hasWords(b.output.title, serverSearch)) -
 				Number(hasWords(a.output.title, serverSearch)),
 		);
-	const displayedOutputs = visibleOutputs.slice(0, visibleLimit);
+	const displayedFolders = visibleFolders.slice(0, visibleLimit);
+	const displayedOutputs = visibleOutputs.slice(
+		0,
+		visibleLimit - displayedFolders.length,
+	);
 	const selecting = canEdit && selection.ids !== null;
 	const selected = selecting
 		? displayedOutputs.filter(({ output }) => selection.ids?.has(output.id))
@@ -344,8 +394,10 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 		0,
 		Math.max(0, visibleLimit - displayedOutputs.length),
 	);
-	const visibleCount = visibleApps.length + visibleOutputs.length;
-	const displayedCount = displayedApps.length + displayedOutputs.length;
+	const visibleCount =
+		visibleFolders.length + visibleApps.length + visibleOutputs.length;
+	const displayedCount =
+		displayedFolders.length + displayedApps.length + displayedOutputs.length;
 	const hasMoreOutputs = displayedCount < visibleCount;
 	const loading = outputs.isPending || (searchPending && visibleCount === 0);
 	const hasFilters = Boolean(trimmedQuery) || scope !== "all";
@@ -821,12 +873,36 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					/>
 				) : null}
 				{kind === "archived" && (
-					<Text role="caption" tone="secondary">
-						{germanCopy(
-							"Archived files can be restored until they’re permanently deleted.",
-							"Archivierte Dateien lassen sich wiederherstellen, bis sie endgültig gelöscht werden.",
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<Text role="caption" tone="secondary">
+							{germanCopy(
+								"Archived files can be restored until they’re permanently deleted.",
+								"Archivierte Dateien lassen sich wiederherstellen, bis sie endgültig gelöscht werden.",
+							)}
+						</Text>
+						{archivedFolders.size > 0 && (
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={fileActionsBusy}
+								onClick={() => {
+									selection.clear();
+									setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
+									setShowArchivedFiles(!showArchivedFiles);
+								}}
+							>
+								{showArchivedFiles
+									? germanCopy(
+											"Group by archived folder",
+											"Nach archiviertem Ordner gruppieren",
+										)
+									: germanCopy(
+											"Show individual files",
+											"Einzelne Dateien anzeigen",
+										)}
+							</Button>
 						)}
-					</Text>
+					</div>
 				)}
 				{showApps && apps.failed && (
 					<LoadError
@@ -871,8 +947,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 						rows={6}
 						label="files"
 						isEmpty={
-							visibleOutputs.length === 0 &&
-							visibleApps.length === 0 &&
+							visibleCount === 0 &&
 							!(showApps && (apps.pending || apps.failed)) &&
 							!searchFailed
 						}
@@ -931,8 +1006,35 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 							)
 						}
 					>
-						{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
+						{visibleCount > 0 ? (
 							<LibraryItems layout={layout}>
+								{displayedFolders.map((folder) => (
+									<li key={folder.id} className="min-w-0">
+										<Button
+											variant="ghost"
+											className="flex h-auto min-h-16 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left"
+											aria-label={germanCopy(
+												`Preview folder ${folder.path}`,
+												`Vorschau für Ordner ${folder.path}`,
+											)}
+											onClick={() => {
+												setArchivedFolder(folder);
+												setFolderPreviewOpen(true);
+											}}
+										>
+											<Folder size={20} className="shrink-0" aria-hidden />
+											<span className="min-w-0 wrap-anywhere">
+												<span className="block type-tedix-control">
+													{folder.path}
+												</span>
+												<span className="block text-kumo-subtle type-tedix-caption">
+													{folder.workspaceName} ·{" "}
+													{germanCopy("Archived folder", "Archivierter Ordner")}
+												</span>
+											</span>
+										</Button>
+									</li>
+								))}
 								{displayedOutputs.map((item) => (
 									<OutputCard
 										key={item.output.id}
@@ -1043,6 +1145,13 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 					</Text>
 				) : null}
 			</ListLayout>
+			<ArchivedFolderPreview
+				folder={archivedFolder}
+				open={folderPreviewOpen}
+				onClose={() => setFolderPreviewOpen(false)}
+				canRestore={canEdit}
+				busy={fileActionsBusy}
+			/>
 			{move?.destination === "workspace" && (
 				<MoveOutputDialog
 					workspaceId={null}

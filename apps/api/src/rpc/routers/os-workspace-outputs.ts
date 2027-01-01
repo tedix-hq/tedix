@@ -38,6 +38,7 @@ import {
 	outputsPin,
 	outputsSetFolder,
 	outputsListFolders,
+	outputsPreviewArchivedFolder,
 	outputsRenameFolder,
 	outputsDeleteFolder,
 } from "./os-output-folders";
@@ -57,6 +58,7 @@ export const osOutputProcedures = {
 	pin: outputsPin,
 	setFolder: outputsSetFolder,
 	listFolders: outputsListFolders,
+	previewArchivedFolder: outputsPreviewArchivedFolder,
 	renameFolder: outputsRenameFolder,
 	deleteFolder: outputsDeleteFolder,
 	duplicate: outputsDuplicate,

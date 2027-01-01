@@ -205,28 +205,32 @@ export const outputsListFolders = readOs.outputs.listFolders.handler(
 	},
 );
 
-export async function listFolderArchiveFiles(
+async function readableFolderFiles(
 	context: BaseContext,
-	workspaceId: string,
-	path: string,
+	{
+		organizationId,
+		workspaceId,
+	}: { organizationId: string; workspaceId: string },
+	options:
+		| { status: "active"; folderPath: string }
+		| { status: "archived"; folderArchiveId: string },
 ) {
 	if (
 		context.workspaceFileSourceId &&
 		context.workspaceFileSourceId !== workspaceId
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "OS workspace not found");
-	const organizationId = requireOrgId(context);
 	const rows = await getWorkspaceOutputRuntime().outputQuery(
 		{ organizationId, workspaceId },
 		{
 			op: "listSummaries",
-			options: { status: "active", folderPath: path, includeSources: true },
+			options: { ...options, includeSources: true },
 		},
 	);
 	const access = new Map<string | null, boolean>();
-	const files = new Map<string, { folderPath: string; revisionId: string }>();
-	for (const { id, folderPath, revisionId, accessEnvelope } of rows) {
-		if (!folderPath || !revisionId) continue;
+	const files = [];
+	for (const { revisionId, accessEnvelope, ...file } of rows) {
+		if (!revisionId) continue;
 		let readable = access.get(accessEnvelope);
 		if (readable === undefined) {
 			readable = await canReadDerivedRevision(context, {
@@ -235,10 +239,62 @@ export async function listFolderArchiveFiles(
 			});
 			access.set(accessEnvelope, readable);
 		}
-		if (readable) files.set(id, { folderPath, revisionId });
+		if (readable) files.push({ ...file, revisionId });
 	}
 	return files;
 }
+
+export async function listFolderArchiveFiles(
+	context: BaseContext,
+	workspaceId: string,
+	path: string,
+) {
+	const rows = await readableFolderFiles(
+		context,
+		{ organizationId: requireOrgId(context), workspaceId },
+		{ status: "active", folderPath: path },
+	);
+	return new Map(
+		rows.flatMap(({ id, folderPath, revisionId }) =>
+			folderPath ? [[id, { folderPath, revisionId }]] : [],
+		),
+	);
+}
+
+export async function readArchivedFolderFiles(
+	context: BaseContext,
+	input: { organizationId: string; workspaceId: string; archiveId: string },
+) {
+	return readableFolderFiles(context, input, {
+		status: "archived",
+		folderArchiveId: input.archiveId,
+	});
+}
+
+export const outputsPreviewArchivedFolder =
+	readOs.outputs.previewArchivedFolder.handler(async ({ input, context }) => {
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		const rows = await readArchivedFolderFiles(context, {
+			...input,
+			organizationId: workspace.organizationId,
+		});
+		const folder = rows[0]?.folderArchive;
+		if (!folder)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"No files in this archive are available to you.",
+			);
+		return {
+			folder,
+			files: rows.map(({ id, title, folderPath, revisionId, updatedAt }) => ({
+				id,
+				title,
+				folderPath,
+				revisionId,
+				updatedAt,
+			})),
+		};
+	});
 
 export const outputsRenameFolder = authorOs.outputs.renameFolder.handler(
 	async ({ input, context }) => {

@@ -12,6 +12,7 @@ import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 import { duplicateDocumentInput } from "./os-output-revision-procedures";
 import { nameOutputRevisionResult } from "./os-output-version-name";
 import {
+	ArchivedFolderRestoreSchema,
 	FolderArchiveSelectionSchema,
 	OsOutputIdsSchema,
 	OutputRefusalSchema,
@@ -28,6 +29,11 @@ export const WorkspaceFileActionSchema = z.union([
 		kind: z.literal("folderArchive"),
 		method: z.literal("archive"),
 		folder: FolderArchiveSelectionSchema,
+	}),
+	z.object({
+		kind: z.literal("folderRestore"),
+		method: z.literal("restore"),
+		folder: ArchivedFolderRestoreSchema.omit({ workspaceId: true }),
 	}),
 	z.object({
 		kind: z.literal("outputZip"),

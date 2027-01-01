@@ -107,6 +107,7 @@ export function outputLibraryRowsFromIndex(row: WorkspaceOutputLibraryRow): {
 			// shared index does not project it.
 			pinnedAt: null,
 			folderPath: null,
+			folderArchive: null,
 			savedAs: null,
 		},
 		revision: {
@@ -385,10 +386,12 @@ export async function buildOsOutputLibrary(
 						options: { outputIds: files.map(({ id }) => id) },
 					},
 				);
-				const paths = new Map(
-					rows.map(({ id, folderPath }) => [id, folderPath]),
-				);
-				for (const file of files) file.folderPath = paths.get(file.id) ?? null;
+				const summaries = new Map(rows.map((row) => [row.id, row]));
+				for (const file of files) {
+					const row = summaries.get(file.id);
+					file.folderPath = row?.folderPath ?? null;
+					file.folderArchive = row?.folderArchive ?? null;
+				}
 			}),
 		);
 	}

@@ -78,7 +78,7 @@ export function parseWorkspaceFileAction(
 	const fields = isRecord(input) ? input : {};
 	if (
 		binding === "outputs" &&
-		method === "archive" &&
+		(method === "archive" || method === "restore") &&
 		fields.folder !== undefined
 	) {
 		if (fields.outputId !== undefined || fields.outputIds !== undefined)
@@ -86,7 +86,7 @@ export function parseWorkspaceFileAction(
 				"Supply only one of outputId, outputIds or folder",
 			);
 		return parseInput(WorkspaceFileActionSchema, {
-			kind: "folderArchive",
+			kind: method === "archive" ? "folderArchive" : "folderRestore",
 			method,
 			folder: fields.folder,
 		});

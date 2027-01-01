@@ -31,9 +31,15 @@ import {
 } from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { applyOutputBatch } from "./os-output-batch";
-import { listFolderArchiveFiles } from "./os-output-folders";
+import {
+	listFolderArchiveFiles,
+	readArchivedFolderFiles,
+} from "./os-output-folders";
 import { requireDerivedRevisionAccess } from "./os-output-access";
-import type { ExpectedActiveOutput } from "@tedix/db/queries/durable-sqlite/os-outputs";
+import type {
+	ExpectedActiveOutput,
+	ExpectedArchivedOutput,
+} from "@tedix/db/queries/durable-sqlite/os-outputs";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -211,10 +217,12 @@ export const outputsArchive = authorOs.outputs.archive.handler(
 					ErrorCodes.CONFLICT,
 					"The number of files changed. Review the new count before archiving.",
 				);
+			const folderArchive = { id: crypto.randomUUID(), path };
 			return applyOutputBatch([...files.keys()], (id) =>
 				setOutputArchived(context, id, true, undefined, {
 					workspaceId,
-					...files.get(id)!,
+					expectedActive: files.get(id)!,
+					folderArchive,
 				}),
 			);
 		}
@@ -233,6 +241,35 @@ export const outputsArchive = authorOs.outputs.archive.handler(
 
 export const outputsRestore = authorOs.outputs.restore.handler(
 	async ({ input, context }) => {
+		if (input.folder) {
+			const { workspaceId, archiveId, files } = input.folder;
+			const workspace = await requireWorkspace(context, workspaceId);
+			const readable = await readArchivedFolderFiles(context, {
+				workspaceId,
+				archiveId,
+				organizationId: workspace.organizationId,
+			});
+			const byId = new Map(readable.map((file) => [file.id, file]));
+			const reviewed = new Map(files.map((file) => [file.id, file]));
+			return applyOutputBatch([...reviewed.keys()], (id) => {
+				const current = byId.get(id);
+				const expectedArchived = reviewed.get(id)!;
+				if (!current)
+					throw createError(
+						ErrorCodes.NOT_FOUND,
+						"This file is no longer available to you in this archive.",
+					);
+				if (
+					current.updatedAt !== expectedArchived.updatedAt ||
+					current.revisionId !== expectedArchived.revisionId
+				)
+					throw changedArchivedFile();
+				return setOutputArchived(context, id, false, undefined, {
+					workspaceId,
+					expectedArchived: { ...expectedArchived, archiveId },
+				});
+			});
+		}
 		if (input.outputIds)
 			return applyOutputBatch(input.outputIds, (id) =>
 				setOutputArchived(context, id, false),
@@ -241,21 +278,35 @@ export const outputsRestore = authorOs.outputs.restore.handler(
 	},
 );
 
+function changedArchivedFile() {
+	return createError(
+		ErrorCodes.CONFLICT,
+		"This file changed after the preview. Review the archive again before restoring it.",
+	);
+}
+
 export async function setOutputArchived(
 	context: BaseContext,
 	outputId: string,
 	archived: boolean,
 	acknowledgeDependents?: readonly string[],
-	expectedActive?: ExpectedActiveOutput & { workspaceId: string },
+	folder?: {
+		workspaceId: string;
+		expectedActive?: ExpectedActiveOutput;
+		expectedArchived?: ExpectedArchivedOutput;
+		folderArchive?: OsOutputRow["folderArchive"];
+	},
 ) {
 	const output = await requireOutput(
 		context,
 		outputId,
 		undefined,
-		expectedActive?.workspaceId,
+		folder?.workspaceId,
 	);
-	if (!archived && output.status === "active")
+	if (!archived && output.status === "active") {
+		if (folder?.expectedArchived) throw changedArchivedFile();
 		return { output: mapOsOutputRow(output) };
+	}
 	if (archived)
 		await assertRowDependentsClear(
 			context,
@@ -269,7 +320,7 @@ export async function setOutputArchived(
 			acknowledgeDependents,
 			queryDb(context),
 		);
-	if (archived && !expectedActive && output.status === "archived") {
+	if (archived && !folder && output.status === "archived") {
 		await setOutputEditorArchived(context, output, true);
 		return { output: mapOsOutputRow(output) };
 	}
@@ -281,11 +332,19 @@ export async function setOutputArchived(
 				context.workspaceFileSourceId ?? output.workspaceId ?? undefined,
 			outputId: output.id,
 		},
-		{ status: archived ? "archived" : "active" },
-		{ expectedActive, activity: outputMetadataActivity(context) },
+		{
+			status: archived ? "archived" : "active",
+			folderArchive: folder?.folderArchive ?? null,
+		},
+		{
+			expectedActive: folder?.expectedActive,
+			expectedArchived: folder?.expectedArchived,
+			activity: outputMetadataActivity(context),
+		},
 	);
 	if (!row) {
-		if (expectedActive)
+		if (folder?.expectedArchived) throw changedArchivedFile();
+		if (folder?.expectedActive)
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"The file changed before it could be archived.",

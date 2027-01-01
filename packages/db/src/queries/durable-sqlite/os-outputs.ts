@@ -127,9 +127,15 @@ export type ListWorkspaceOutputSummariesOptions = Pick<
 	folderPath?: string;
 	inFolders?: boolean;
 	outputIds?: readonly string[];
+	folderArchiveId?: string;
 };
 
 export type ExpectedActiveOutput = { folderPath: string; revisionId: string };
+export type ExpectedArchivedOutput = {
+	archiveId: string;
+	updatedAt: string;
+	revisionId: string;
+};
 
 export interface UpdateOsOutputPatch {
 	title?: string;
@@ -137,6 +143,7 @@ export interface UpdateOsOutputPatch {
 	workspaceId?: string;
 	pinnedAt?: string | null;
 	folderPath?: string | null;
+	folderArchive?: OsOutputRow["folderArchive"];
 }
 
 /**
@@ -347,6 +354,7 @@ export function listWorkspaceOutputSummaries(
 			title: osOutputs.title,
 			kind: osOutputs.kind,
 			folderPath: osOutputs.folderPath,
+			folderArchive: osOutputs.folderArchive,
 			updatedAt: osOutputs.updatedAt,
 			revisionId: osOutputs.currentRevisionId,
 			accessEnvelope: options.includeSources
@@ -379,6 +387,9 @@ export function listWorkspaceOutputSummaries(
 				options.outputIds
 					? sql`${osOutputs.id} in (select value from json_each(${JSON.stringify(options.outputIds)}))`
 					: undefined,
+				options.folderArchiveId
+					? sql`json_extract(${osOutputs.folderArchive}, '$.id') = ${options.folderArchiveId}`
+					: undefined,
 				outputFileNotRemoved(),
 			),
 		)
@@ -391,6 +402,7 @@ export function updateOsOutput(
 	params: OsOutputScopeParams,
 	patch: UpdateOsOutputPatch,
 	expectedActive?: ExpectedActiveOutput,
+	expectedArchived?: ExpectedArchivedOutput,
 ): OsOutputRow | undefined {
 	return db
 		.update(osOutputs)
@@ -416,6 +428,15 @@ export function updateOsOutput(
 							eq(osOutputs.status, "active"),
 							eq(osOutputs.folderPath, expectedActive.folderPath),
 							eq(osOutputs.currentRevisionId, expectedActive.revisionId),
+							outputFileNotRemoved(),
+						)
+					: undefined,
+				expectedArchived
+					? and(
+							eq(osOutputs.status, "archived"),
+							sql`json_extract(${osOutputs.folderArchive}, '$.id') = ${expectedArchived.archiveId}`,
+							eq(osOutputs.updatedAt, expectedArchived.updatedAt),
+							eq(osOutputs.currentRevisionId, expectedArchived.revisionId),
 							outputFileNotRemoved(),
 						)
 					: undefined,

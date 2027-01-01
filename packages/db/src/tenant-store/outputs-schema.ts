@@ -90,6 +90,11 @@ export const osOutputs = sqliteTable(
 		 * an empty folder has no row anywhere.
 		 */
 		folderPath: text("folder_path"),
+		/** The folder operation that archived this file, if any. */
+		folderArchive: text("folder_archive", { mode: "json" }).$type<{
+			id: string;
+			path: string;
+		}>(),
 		/** A document kept to make others from: a company's look, or a template. */
 		savedAs: text("saved_as", { enum: ["look", "template"] }),
 		createdByKind: text("created_by_kind", { enum: createdByKinds }).notNull(),

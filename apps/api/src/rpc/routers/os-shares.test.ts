@@ -824,7 +824,27 @@ describe("shared file archive", () => {
 		expect(result.refused).toMatchObject([
 			{ outputId: shared, data: { code: "ROW_IN_USE" } },
 		]);
-		await outputs.restore({ outputIds: appliedIds });
+		const archiveId = result.applied[0]!.output.folderArchive!.id;
+		const { files } = await outputs.previewArchivedFolder({
+			workspaceId,
+			archiveId,
+		});
+		expect(new Set(files.map(({ id }) => id))).toEqual(
+			new Set([parent, child]),
+		);
+		await expect(
+			outputs.restore({
+				folder: {
+					workspaceId,
+					archiveId,
+					files: files.map(({ id, revisionId, updatedAt }) => ({
+						id,
+						revisionId,
+						updatedAt,
+					})),
+				},
+			}),
+		).resolves.toMatchObject({ refused: [] });
 		for (const [outputId, folderPath, status] of [
 			[parent, path, "active"],
 			[child, subfolder, "active"],

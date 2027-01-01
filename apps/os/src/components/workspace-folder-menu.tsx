@@ -282,7 +282,7 @@ export function WorkspaceFolderRow({
 				open={dialog === "delete"}
 				onOpenChange={(open) => !open && setDialog(null)}
 				title={`Remove folder “${path}”?`}
-				description={`Archiving includes subfolders. Restore archived files to bring them back to their folders. If you keep the active files, they move to the main Files list.${shared ? " Keeping the files also removes access through the folder’s share links." : ""}`}
+				description={`Archiving includes subfolders. In Files → Archived you can review the folder and restore its files together or individually. If you keep the active files, they move to the main Files list.${shared ? " Keeping the files also removes access through the folder’s share links." : ""}`}
 				confirmLabel={
 					archiveCount === undefined
 						? "Archive the folder and its files"

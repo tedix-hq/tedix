@@ -18,6 +18,11 @@ import { localSharePeople } from "./sharing";
 import { SAMPLE_FILE_CREATOR } from "./search-sample";
 import { nameOutputRevisionInput } from "@tedix/api-contract/schemas/os-output-version-name";
 import type {
+	ArchivedFolderInputSchema,
+	OutputRestoreSelectionSchema,
+} from "@tedix/api-contract/schemas/os-output-bulk";
+import type { z } from "zod";
+import type {
 	SheetHistoryCell,
 	SheetRangeRecovery,
 } from "@tedix/api-contract/schemas/os-output-workbook";
@@ -1100,14 +1105,91 @@ export const outputHandlers = {
 				"CONFLICT",
 				"The number of files changed. Review the new count before archiving.",
 			);
-		return { applied: files.map(archiveFile), refused: [] };
+		const folderArchive = { id: crypto.randomUUID(), path };
+		return {
+			applied: files.map((file) => {
+				file.folderArchive = folderArchive;
+				return archiveFile(file);
+			}),
+			refused: [],
+		};
 	},
-	"osWorkspaces/outputs/restore": (input: { outputId: string }) => {
-		const output = findOutput(input.outputId);
-		if (output.status === "active") return { output };
-		output.status = "active";
-		output.updatedAt = now();
-		return { output };
+	"osWorkspaces/outputs/previewArchivedFolder": ({
+		workspaceId,
+		archiveId,
+	}: z.infer<typeof ArchivedFolderInputSchema>) => {
+		const rows = state.outputs.filter(
+			(file) =>
+				file.status === "archived" &&
+				file.workspaceId === workspaceId &&
+				file.folderArchive?.id === archiveId,
+		);
+		const folder = rows[0]?.folderArchive;
+		if (!folder)
+			throw new RpcError(
+				"NOT_FOUND",
+				"No files in this archive are available to you.",
+			);
+		return {
+			folder,
+			files: rows.map(
+				({ id, title, folderPath, currentRevisionId, updatedAt }) => ({
+					id,
+					title,
+					folderPath: folderPath ?? null,
+					revisionId: currentRevisionId,
+					updatedAt,
+				}),
+			),
+		};
+	},
+	"osWorkspaces/outputs/restore": (
+		input: z.infer<typeof OutputRestoreSelectionSchema>,
+	) => {
+		const restoreFile = (output: OsOutput) => {
+			if (output.status === "archived") {
+				output.status = "active";
+				output.folderArchive = null;
+				output.updatedAt = now();
+			}
+			return { output };
+		};
+		if (input.folder) {
+			const { workspaceId, archiveId, files } = input.folder;
+			const applied = [];
+			const refused = [];
+			for (const file of files) {
+				const output = state.outputs.find(({ id }) => id === file.id);
+				if (
+					output?.workspaceId !== workspaceId ||
+					output.folderArchive?.id !== archiveId ||
+					output.status !== "archived"
+				)
+					refused.push({
+						outputId: file.id,
+						code: "NOT_FOUND",
+						message: "This file is no longer available to you in this archive.",
+					});
+				else if (
+					output.updatedAt !== file.updatedAt ||
+					output.currentRevisionId !== file.revisionId
+				)
+					refused.push({
+						outputId: file.id,
+						code: "CONFLICT",
+						message:
+							"This file changed after the preview. Review the archive again before restoring it.",
+					});
+				else applied.push(restoreFile(output));
+			}
+			return { applied, refused };
+		}
+		if (input.outputIds)
+			return {
+				applied: input.outputIds.map((id) => restoreFile(findOutput(id))),
+				refused: [],
+			};
+		return restoreFile(findOutput(input.outputId!));
 	},
 	"osWorkspaces/collaboration/list": (input: {
 		workspaceId: string;

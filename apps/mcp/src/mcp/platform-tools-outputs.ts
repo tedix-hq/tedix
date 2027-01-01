@@ -108,6 +108,11 @@ export const OUTPUT_TOOLS = [
 		kind: "write",
 	},
 	{
+		toolId: "preview_archived_folder",
+		endpoint: "osWorkspaces/outputs/previewArchivedFolder",
+		kind: "read",
+	},
+	{
 		toolId: "restore_os_output",
 		endpoint: "osWorkspaces/outputs/restore",
 		kind: "write",

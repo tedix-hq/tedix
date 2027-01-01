@@ -84,11 +84,14 @@ import {
 	ResolveOsOutputCommentInputSchema,
 } from "../schemas/os-output-comments";
 import {
+	ArchivedFolderInputSchema,
+	ArchivedFolderPreviewSchema,
 	outputBatchResult,
 	FolderArchiveSelectionSchema,
 	OsOutputIdsSchema,
 	OutputMoveSchema,
 	OutputMutationSchema,
+	OutputRestoreSelectionSchema,
 	OutputSelectionSchema,
 	OutputZipLinkSchema,
 	OutputZipSelectionSchema,
@@ -973,13 +976,28 @@ export const outputsContract = oc.router({
 		.output(
 			z.union([OutputMutationSchema, outputBatchResult(OutputMutationSchema)]),
 		),
+	previewArchivedFolder: oc
+		.route({
+			method: "GET",
+			path: "/outputs/archived-folder",
+			summary: "Preview an archived folder",
+			description:
+				"Use the workspace ID and folderArchive.id from an archived file. Lists the readable files still in that archive, including subfolders. Pass the reviewed file IDs, revision IDs and updatedAt values to restore_os_output.",
+			mcp: {
+				tool: "preview_archived_folder",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
+		.input(ArchivedFolderInputSchema)
+		.output(ArchivedFolderPreviewSchema),
 	restore: oc
 		.route({
 			method: "POST",
 			path: "/outputs/{outputId}/restore",
 			summary: "Restore an archived Tedix OS output",
 			description:
-				"Restore one file or up to 200 files with their revisions and share links. With outputIds, the response lists applied changes and refusals by file ID.",
+				"Restore one file, up to 200 selected files, or the reviewed files from preview_archived_folder. Files keep their revisions and folder paths. Existing unrevoked share links can work again. Batch and folder responses list restored files and refusals by ID.",
 		})
 		.route({
 			mcp: {
@@ -988,7 +1006,7 @@ export const outputsContract = oc.router({
 				scope: "mcp:apps.write",
 			},
 		})
-		.input(OutputSelectionSchema)
+		.input(OutputRestoreSelectionSchema)
 		.output(
 			z.union([OutputMutationSchema, outputBatchResult(OutputMutationSchema)]),
 		),

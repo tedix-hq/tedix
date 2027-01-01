@@ -1,0 +1,1 @@
+ALTER TABLE `os_outputs` ADD `folder_archive` text;

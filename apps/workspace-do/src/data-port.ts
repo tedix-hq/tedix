@@ -36,6 +36,7 @@ export interface OutputSummary {
 	revisionId: string | null;
 	updatedAt: string;
 	folderPath: string | null;
+	folderArchive?: { id: string; path: string };
 	pinned: boolean;
 	/** Set for a document kept to make others from. */
 	savedAs?: "look" | "template";

@@ -10,6 +10,7 @@ interface OutputSummary {
   id: string; kind: OutputKind; title: string; status: "active" | "archived";
   revision: number; revisionId: string | null; updatedAt: string;
   folderPath: string | null; pinned: boolean; savedAs?: "look" | "template";
+  folderArchive?: { id: string; path: string };
 }
 /** Use outputIds for up to 200 files from this workspace in one call. Review batch refusals by ID. */
 type OutputSelection = { outputId: string } | { outputIds: string[] };
