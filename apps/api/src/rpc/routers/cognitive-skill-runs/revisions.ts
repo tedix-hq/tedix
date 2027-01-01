@@ -4,7 +4,9 @@ import {
 	listSkillRunsForSkill,
 	listSkillRunsForTedi,
 } from "@tedix/db/queries/skill-runs/list";
+import { activeScheduleCover } from "@tedix/db/queries/skill-schedules/cover";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
+import { usualFailureRecipient } from "../../../services/schedule-failure-recipient";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { scheduleWithLocalSlots } from "../../../services/workspace-schedules";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
@@ -285,11 +287,31 @@ export const skillsListWorkflowSchedules = authedSkills.listWorkflowSchedules
 			...(excludeParamsReferenceId ? { excludeParamsReferenceId } : {}),
 		});
 		const nextOffset = input.offset + page.schedules.length;
+		const now = new Date().toISOString();
 		return {
 			...page,
 			schedules: await Promise.all(
 				page.schedules.map(async (row) => {
-					const schedule = scheduleWithLocalSlots(row);
+					const schedule = {
+						...scheduleWithLocalSlots(row),
+						...(input.skillId
+							? {
+									failureRecipients: {
+										usual: await usualFailureRecipient(
+											context,
+											orgId,
+											row.tediId,
+										),
+										cover: await activeScheduleCover(
+											context.db,
+											orgId,
+											row,
+											now,
+										),
+									},
+								}
+							: {}),
+					};
 					const delivery = row.reportDelivery;
 					const user =
 						context.authType === "user" ? context.user?.sub : undefined;

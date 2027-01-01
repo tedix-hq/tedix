@@ -1,0 +1,99 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "3291638d-f133-4eb1-96b7-17cd3dc75842",
+	"prevIds": ["cf6ab1cd-ee32-4f26-b615-7efcdc11c2f4"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"skill_schedules",
+				"cover_user_id"
+			],
+			"writes": [
+				"s|col|public.skill_schedules.cover_user_id",
+				"n|col|public.skill_schedules.cover_user_id",
+				"e|col|public.skill_schedules.cover_user_id"
+			],
+			"reads": ["n|tbl|public.skill_schedules", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "skill_schedules", "cover_until"],
+			"writes": [
+				"s|col|public.skill_schedules.cover_until",
+				"n|col|public.skill_schedules.cover_until",
+				"e|col|public.skill_schedules.cover_until"
+			],
+			"reads": ["n|tbl|public.skill_schedules", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"skill_schedules",
+				"cover_set_by"
+			],
+			"writes": [
+				"s|col|public.skill_schedules.cover_set_by",
+				"n|col|public.skill_schedules.cover_set_by",
+				"e|col|public.skill_schedules.cover_set_by"
+			],
+			"reads": ["n|tbl|public.skill_schedules", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_schedules",
+				"name": "cover_user_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_schedules",
+				"name": "cover_until",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_schedules",
+				"name": "cover_set_by",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

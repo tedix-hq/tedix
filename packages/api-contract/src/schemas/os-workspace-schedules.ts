@@ -156,6 +156,10 @@ export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 		...scheduleRow,
 		kind: z.literal("skill"),
 		runsAt: WorkspaceSkillRunsAtSchema.optional(),
+		// Who hears of failures for now, instead of the usual person.
+		cover: z
+			.strictObject({ name: z.string(), until: z.iso.datetime() })
+			.optional(),
 	}),
 	// A provider event trigger: runs when the event arrives, not on a clock.
 	// `filter` is what it watches (a repository, INBOX or a channel ID).

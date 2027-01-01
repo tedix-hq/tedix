@@ -20,6 +20,10 @@ import { workspaceGuestTediAccess } from "@tedix/db/queries/os-workspace-access/
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { deleteSkillSchedule } from "@tedix/db/queries/skill-schedules/lifecycle";
+import {
+	getScheduleCoverPerson,
+	setSkillScheduleCover,
+} from "@tedix/db/queries/skill-schedules/cover";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules/reads";
 import {
 	addSkillSchedule,
@@ -27,6 +31,7 @@ import {
 	setFactoryScheduleCadence,
 	setFactoryScheduleEnabled,
 } from "../../services/factory-lifecycle";
+import { usualFailureRecipient } from "../../services/schedule-failure-recipient";
 import { readRunsAt } from "../../services/workspace-schedules";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ } from "../orpc-authorization";
@@ -322,6 +327,58 @@ export const skillsUpdateSchedule = authedSkills.updateSchedule
 				"The schedule was not saved. Try again.",
 			);
 		return result(true, after, localized ?? currentSlots);
+	});
+
+export const skillsSetScheduleCover = authedSkills.setScheduleCover
+	.use(AUTHZ.tedisWrite)
+	.handler(async ({ context, input }) => {
+		const orgId = requireOrgIdOrInput(context, input.organizationId);
+		const setBy = await requireOwnerAdminWorkItemAuthor(
+			context,
+			orgId,
+			"Naming who covers a schedule",
+		);
+		const skill = await getSkillEntry(context.db, input.id, orgId);
+		if (!skill) throw createError(ErrorCodes.NOT_FOUND, "Skill not found");
+		const schedule = await getSkillSchedule(context.db, skill.id, orgId);
+		if (!schedule)
+			throw createError(ErrorCodes.NOT_FOUND, "This skill has no schedule.", {
+				code: "SKILL_SCHEDULE_NOT_FOUND",
+				skillId: skill.id,
+			});
+		const now = Date.now();
+		const usual = await usualFailureRecipient(context, orgId, schedule.tediId);
+		let cover = null;
+		if (input.cover) {
+			const until = Date.parse(input.cover.until);
+			if (until <= now || until > now + 366 * 86_400_000)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an end date within the next year.",
+				);
+			const person = await getScheduleCoverPerson(
+				context.db,
+				orgId,
+				input.cover.userId,
+			);
+			if (!person)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an active team member to cover this schedule.",
+				);
+			if (person.userId === usual?.userId)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					`${person.name} already gets this schedule's failures.`,
+				);
+			cover = { ...person, until: new Date(until).toISOString() };
+		}
+		await setSkillScheduleCover(context.db, {
+			organizationId: orgId,
+			skillId: skill.id,
+			cover: cover ? { userId: cover.userId, until: cover.until, setBy } : null,
+		});
+		return { skillId: skill.id, failureRecipients: { usual, cover } };
 	});
 
 export const skillsRemoveSchedule = authedSkills.removeSchedule

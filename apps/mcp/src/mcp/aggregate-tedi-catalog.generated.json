@@ -26479,6 +26479,58 @@
 								},
 								"required": ["workspaceId", "recipientIds"],
 								"additionalProperties": false
+							},
+							"failureRecipients": {
+								"type": "object",
+								"properties": {
+									"usual": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"userId": {
+														"type": "string"
+													},
+													"name": {
+														"type": "string"
+													}
+												},
+												"required": ["userId", "name"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"cover": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"userId": {
+														"type": "string"
+													},
+													"name": {
+														"type": "string"
+													},
+													"until": {
+														"type": "string",
+														"format": "date-time",
+														"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+													}
+												},
+												"required": ["userId", "name", "until"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										]
+									}
+								},
+								"required": ["usual", "cover"],
+								"additionalProperties": false
 							}
 						},
 						"required": [
@@ -26904,6 +26956,21 @@
 											}
 										},
 										"required": ["timeZone", "times"],
+										"additionalProperties": false
+									},
+									"cover": {
+										"type": "object",
+										"properties": {
+											"name": {
+												"type": "string"
+											},
+											"until": {
+												"type": "string",
+												"format": "date-time",
+												"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+											}
+										},
+										"required": ["name", "until"],
 										"additionalProperties": false
 									}
 								},

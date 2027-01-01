@@ -23,6 +23,7 @@ import {
 	SectionDescription,
 } from "@/components/kumo/page";
 import { ListEmpty, ListState } from "@/components/list-state";
+import { ScheduleCover } from "@/components/schedule-cover";
 import {
 	AddSkillScheduleDialog,
 	skillScheduleBlocker,
@@ -102,8 +103,13 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 	useEffect(() => {
 		const next = Math.min(
 			...(schedules.data?.schedules ?? [])
-				.filter((schedule) => schedule.enabled && !schedule.pausedTediName)
-				.map((schedule) => Date.parse(schedule.nextFireAt))
+				.flatMap((schedule) => [
+					schedule.enabled && !schedule.pausedTediName
+						? Date.parse(schedule.nextFireAt)
+						: Number.NaN,
+					// A cover ends by itself, so redraw when it does.
+					Date.parse(schedule.failureRecipients?.cover?.until ?? ""),
+				])
 				.filter((time) => Number.isFinite(time) && time > now),
 		);
 		if (!Number.isFinite(next)) return;
@@ -225,6 +231,15 @@ export function SkillSchedulePage({ skill }: { skill: SkillEntry }) {
 											? ` · ${schedule.lastBudgetBlockedReason}`
 											: ""}
 									</Text>
+								) : null}
+								{schedule.failureRecipients ? (
+									<ScheduleCover
+										skillId={schedule.skillId}
+										recipients={schedule.failureRecipients}
+										timeZone={timezone}
+										now={now}
+										canManage={canDelete}
+									/>
 								) : null}
 								<span className="flex flex-wrap items-center gap-2">
 									{canManage ? (

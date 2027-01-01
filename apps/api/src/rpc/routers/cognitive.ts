@@ -83,6 +83,7 @@ import {
 import {
 	skillsRemoveSchedule,
 	skillsPauseSchedule,
+	skillsSetScheduleCover,
 	skillsResumeSchedule,
 	skillsUpdateSchedule,
 } from "./cognitive-skill-schedule";
@@ -223,6 +224,7 @@ export const skillsContractRouter = skillsOs.router({
 	clearRunSensitiveDataLatch: skillsClearRunSensitiveDataLatch,
 	resumeWorkflow: skillsResumeWorkflow,
 	removeSchedule: skillsRemoveSchedule,
+	setScheduleCover: skillsSetScheduleCover,
 	pauseSchedule: skillsPauseSchedule,
 	resumeSchedule: skillsResumeSchedule,
 	updateSchedule: skillsUpdateSchedule,

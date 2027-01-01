@@ -160,6 +160,54 @@ describe("skill stopped notice", () => {
 		expect(await proposals()).toHaveLength(1);
 	});
 
+	it("tells a cover while one is named, then the usual person again", async () => {
+		const { engine, db, recordRun, notices } = await seed();
+		await recordRun("run-1", "Source unavailable");
+		await engine.exec(
+			"UPDATE skill_schedules SET cover_user_id='u-owner', cover_until='2099-01-01T00:00:00.000Z'",
+		);
+		// The streak the usual person already heard of is news to the cover.
+		await recordRun("run-2", "Still down");
+		await recordRun("run-3", "Still down");
+		expect(await notices()).toMatchObject([
+			{ target_id: "u-pat" },
+			{
+				target_id: "u-owner",
+				prompt: expect.stringContaining("You are covering this schedule"),
+			},
+		]);
+
+		// The usual person read theirs; the cover's open one must not silence them.
+		await respondToWorkInteraction(db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			interactionId: (await notices())[0]!.id,
+			expectedVersion: 1,
+			responder: { type: "user", id: "u-pat" },
+			responseKind: "coordination_update",
+			body: "Seen",
+			resolvesRequest: true,
+			now: T0,
+		});
+		// It has run since, so a later stop is news.
+		await engine.exec(
+			"UPDATE skill_schedules SET last_fire_at='2099-01-01T00:00:00.000Z'",
+		);
+		await raiseSkillStoppedNotice(db, {
+			organizationId: "org",
+			skillId: SKILL,
+			cause: { kind: "inactive" },
+			now: "2099-01-02T00:00:00.000Z",
+		});
+		expect(await notices()).toContainEqual(
+			expect.objectContaining({
+				target_id: "u-pat",
+				prompt: expect.not.stringContaining("You are covering"),
+				metadata: expect.objectContaining({ stopCause: "inactive" }),
+			}),
+		);
+	});
+
 	it.each([
 		["*/15 * * * *", "schedule"],
 		["0 8 * * *", "user:pat"],

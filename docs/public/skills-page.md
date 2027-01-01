@@ -87,6 +87,19 @@ also cancels its next run. For a person's task there is only **Stop
 repeating**; the open task stays. To set one up, see
 [Make a task repeat](work-triage.md#make-a-task-repeat).
 
+### Let a teammate cover a schedule
+
+An owner or admin can name who hears about a scheduled skill's failures while
+someone is away. Open the skill's **Settings**, choose **Name a cover**, pick
+the teammate and the last day. Through that day, notices that a run failed or
+the schedule was paused go to the teammate. Then they go back to the usual
+person, with nothing to switch off.
+
+The tedi, the run times and connected accounts do not change. The usual person
+still handles notices already in their inbox and reconnects their own
+accounts. Approvals and questions go to the same people as before. You can
+also ask an agent signed in as you to name the cover.
+
 ## Read a skill
 
 A skill's page has a name, a short description, a status and five tabs. The

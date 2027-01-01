@@ -209,6 +209,20 @@ export const SkillScheduleSchema = z.object({
 });
 export type SkillSchedule = z.infer<typeof SkillScheduleSchema>;
 
+const SchedulePersonSchema = z.object({
+	userId: z.string(),
+	name: z.string(),
+});
+
+/** Who hears when a schedule fails: the usual person, and a cover while one is named. */
+export const SkillScheduleRecipientsSchema = z.object({
+	usual: SchedulePersonSchema.nullable(),
+	cover: SchedulePersonSchema.extend({ until: z.iso.datetime() }).nullable(),
+});
+export type SkillScheduleRecipients = z.infer<
+	typeof SkillScheduleRecipientsSchema
+>;
+
 /** Compact inline workflow receipts; paths identify the original evidence. */
 export const SkillWorkflowTimelineEventSchema = z.object({
 	schemaVersion: z.literal(1),

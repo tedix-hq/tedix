@@ -449,6 +449,10 @@ export const skillSchedules = pgTable(
 		lastBudgetAdmissionClass: text("last_budget_admission_class").$type<
 			"background" | "governed_learning"
 		>(),
+		/** Who hears of failures instead of the usual person, until `coverUntil`. */
+		coverUserId: text("cover_user_id"),
+		coverUntil: text("cover_until"),
+		coverSetBy: text("cover_set_by"),
 		createdAt: text("created_at").default(
 			sql.raw(
 				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",

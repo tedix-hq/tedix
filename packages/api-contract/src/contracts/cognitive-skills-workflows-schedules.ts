@@ -3,7 +3,10 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { SkillLifecycleStateSchema } from "@tedix/api-contract/schemas/skill-lifecycle-schemas";
-import { SkillScheduleSchema } from "@tedix/api-contract/schemas/skill-run-schemas";
+import {
+	SkillScheduleRecipientsSchema,
+	SkillScheduleSchema,
+} from "@tedix/api-contract/schemas/skill-run-schemas";
 import { SkillReportDeliverySchema } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	SkillScheduleControlInputSchema,
@@ -52,6 +55,8 @@ export function createSkillWorkflowScheduleListProcedures() {
 							lifecycleState: SkillLifecycleStateSchema.nullable(),
 							pausedTediName: z.string().nullish(),
 							reportDelivery: SkillReportDeliverySchema.optional(),
+							/** Returned when one skill is asked for. */
+							failureRecipients: SkillScheduleRecipientsSchema.optional(),
 						}),
 					),
 					total: z.number().int().nonnegative(),
@@ -105,6 +110,37 @@ export function createSkillWorkflowScheduleControlProcedures() {
 				}),
 			)
 			.output(z.object({ outputId: z.uuid().nullable() })),
+
+		setScheduleCover: oc
+			.route({
+				mcp: { tool: "set_skill_schedule_cover", kind: "write" },
+				method: "POST",
+				path: "/skills/set-schedule-cover",
+				tags: ["cognitive"],
+				summary: "Name who covers a schedule's failures for a while",
+				description:
+					"Owner/admin only, as a signed-in person. Use for 'have <teammate> cover this schedule until <date>'. Until `until`, notices about failed or paused runs go to that person; the cover then ends by itself. cover: null ends it now. The tedi, the cadence, personal connections and approval routing do not change. userId is an active member of the organization (list them first).",
+			})
+			.input(
+				z.strictObject({
+					organizationId: z.uuid().optional(),
+					id: z.string().min(1).describe("The scheduled skill"),
+					cover: z
+						.strictObject({
+							userId: z.string().min(1),
+							until: z.iso
+								.datetime()
+								.describe("When the cover ends, at most a year ahead"),
+						})
+						.nullable(),
+				}),
+			)
+			.output(
+				z.object({
+					skillId: z.string(),
+					failureRecipients: SkillScheduleRecipientsSchema,
+				}),
+			),
 
 		removeSchedule: oc
 			.route({

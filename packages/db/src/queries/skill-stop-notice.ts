@@ -6,7 +6,8 @@
  * one item in the owner's inbox so Activity and Decisions explain what happened.
  *
  * The item goes to the person who owns the skill's tedi, or to the
- * organization owner for a shared tedi. An inbox item needs Work context: the
+ * organization owner for a shared tedi. While someone covers the schedule, it
+ * goes to that person. An inbox item needs Work context: the
  * Work Item of the failing run, else a project led by the skill's tedi, else
  * the organization's oldest active project.
  */
@@ -18,6 +19,7 @@ import { plainRunErrorReason } from "@tedix/api-contract/utils/run-error";
 import { readSkillRunsAt } from "@tedix/api-contract/utils/skill-schedule";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbQueryClient } from "../query-client";
+import { activeScheduleCover } from "./skill-schedules/cover";
 import { createWorkInteraction } from "./work-items/interaction-creation";
 import { jsonRead } from "../core-store/pg-sql";
 import { organizationMembers } from "../schema-pg/tables/access";
@@ -181,10 +183,20 @@ async function readScheduledFailureStreak(
 		: null;
 }
 
-async function failureNoticeId(skillId: string, successId: string | null) {
+async function failureNoticeId(
+	skillId: string,
+	successId: string | null,
+	coverUserId: string | undefined,
+) {
 	// A stable primary key also deduplicates concurrent recorders in one streak.
+	// A cover is told once even when the streak was already reported.
 	const hash = await sha256Hex(
-		JSON.stringify([SKILL_STOPPED_SCHEMA, skillId, successId]),
+		JSON.stringify([
+			SKILL_STOPPED_SCHEMA,
+			skillId,
+			successId,
+			...(coverUserId ? [coverUserId] : []),
+		]),
 	);
 	return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
@@ -285,6 +297,8 @@ export async function raiseSkillStoppedNotice(
 			skillContent: skillEntries.content,
 			tediId: skillSchedules.tediId,
 			tediOwnerSubject: tedis.ownerUserId,
+			coverUserId: skillSchedules.coverUserId,
+			coverUntil: skillSchedules.coverUntil,
 		})
 		.from(skillSchedules)
 		.innerJoin(
@@ -328,9 +342,18 @@ export async function raiseSkillStoppedNotice(
 			: null;
 	if (input.cause.kind === "failed_runs" && streak?.runId !== input.cause.runId)
 		return { raised: false, reason: "below_threshold" };
+	const cover = await activeScheduleCover(
+		db,
+		input.organizationId,
+		row,
+		input.now,
+	);
 	const id = streak
-		? await failureNoticeId(input.skillId, streak.successId)
+		? await failureNoticeId(input.skillId, streak.successId, cover?.userId)
 		: crypto.randomUUID();
+	const recipientUserId =
+		cover?.userId ??
+		(await resolveRecipient(db, input.organizationId, row.tediOwnerSubject));
 	const [previous] = await db
 		.select({
 			status: workInteractions.status,
@@ -344,6 +367,11 @@ export async function raiseSkillStoppedNotice(
 				eq(workInteractions.targetType, "user"),
 				sql`${jsonRead(workInteractions.metadata, ["schema"])} = ${SKILL_STOPPED_SCHEMA}`,
 				sql`${jsonRead(workInteractions.metadata, ["skillId"])} = ${input.skillId}`,
+				// Telling a cover does not tell the usual person, or the reverse.
+				// Without a cover, a streak is matched by its id below.
+				(cover || !streak) && recipientUserId
+					? eq(workInteractions.targetId, recipientUserId)
+					: undefined,
 				streak
 					? or(
 							eq(workInteractions.id, id),
@@ -369,11 +397,6 @@ export async function raiseSkillStoppedNotice(
 	)
 		return { raised: false, reason: "already_told" };
 
-	const recipientUserId = await resolveRecipient(
-		db,
-		input.organizationId,
-		row.tediOwnerSubject,
-	);
 	if (!recipientUserId) return { raised: false, reason: "no_owner" };
 	const context = await resolveWorkContext(db, {
 		organizationId: input.organizationId,
@@ -393,7 +416,9 @@ export async function raiseSkillStoppedNotice(
 		...context,
 		kind: "coordination",
 		subject: text.subject,
-		prompt: text.prompt,
+		prompt: cover
+			? `${text.prompt}\n\nYou are covering this schedule until ${cover.until.slice(0, 10)}. Accounts and approvals stay with the people who had them.`
+			: text.prompt,
 		creator: { type: "system", id: "tedix" },
 		targetType: "user",
 		targetId: recipientUserId,

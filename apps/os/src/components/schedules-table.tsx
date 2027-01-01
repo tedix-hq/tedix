@@ -40,6 +40,7 @@ import { RunScheduledSkillButton } from "./run-scheduled-skill-button";
 import { ScheduledJobMenuItems } from "./scheduled-job-menu-items";
 import { ScheduleStopDate } from "./schedule-stop-date";
 import { ChatScheduleDetails } from "./chat-schedule-details";
+import { coverLastDay } from "./schedule-cover";
 
 export const scheduleKinds = {
 	tedi: "Tedi",
@@ -273,6 +274,14 @@ export function SchedulesTable({
 										.filter(Boolean)
 										.join(" · ")}
 								</Text>
+								{row.kind === "skill" &&
+									row.cover &&
+									Date.parse(row.cover.until) > Date.now() && (
+										<Text as="p" tone="secondary" className="whitespace-normal">
+											{row.cover.name} is told about failures through{" "}
+											{coverLastDay(row.cover.until, timeZone)}
+										</Text>
+									)}
 								{row.kind === "chat" && (
 									<ChatScheduleDetails
 										details={row.chatDetails}
@@ -362,6 +371,11 @@ export function SchedulesTable({
 													href={`/skills/${row.id}/settings#skill-schedules-title`}
 												>
 													Change days or time
+												</DropdownMenuLinkItem>
+												<DropdownMenuLinkItem
+													href={`/skills/${row.id}/settings#skill-schedules-title`}
+												>
+													Who covers failures
 												</DropdownMenuLinkItem>
 												<DropdownMenuLinkItem href={`/skills/${row.id}/runs`}>
 													See past runs

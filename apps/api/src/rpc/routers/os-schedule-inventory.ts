@@ -21,6 +21,7 @@ import {
 } from "@tedix/db/queries/os-workspaces/app-triggers";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listLatestSkillScheduleRunResults } from "@tedix/db/queries/skill-runs/reports";
+import { activeScheduleCover } from "@tedix/db/queries/skill-schedules/cover";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules/reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
@@ -121,6 +122,18 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 		showUsage ? readSkillRuns(RECENT_SCHEDULE_RUNS) : [],
 	]);
 	const runsBySkillId = new Map(runs.map((run) => [run.skillId, run]));
+	const now = new Date().toISOString();
+	const covers = new Map(
+		await Promise.all(
+			skills.schedules.map(
+				async (skill) =>
+					[
+						skill.skillId,
+						await activeScheduleCover(context.db, organizationId, skill, now),
+					] as const,
+			),
+		),
+	);
 	const items: OsScheduleRow[] = skills.schedules.map((skill) => {
 		const run = runsBySkillId.get(skill.skillId);
 		const dispatchProblemAt =
@@ -141,6 +154,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 				skillRunId: run.id,
 				...(run.skipReason ? { reason: run.skipReason } : {}),
 			};
+		const cover = covers.get(skill.skillId);
 		const item: OsScheduleRow = {
 			kind: "skill",
 			id: skill.skillId,
@@ -149,6 +163,7 @@ export async function listAllSchedules(context: BaseContext, page: number) {
 			enabled: skill.enabled,
 			cron: skill.cron,
 			runsAt: readRunsAt({}, skill.skillContent ?? "") ?? undefined,
+			...(cover ? { cover: { name: cover.name, until: cover.until } } : {}),
 			nextRunAt:
 				skill.enabled && !skill.pausedTediName ? skill.nextFireAt : null,
 			...(skill.pausedTediName ? { pausedTediName: skill.pausedTediName } : {}),

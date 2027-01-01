@@ -267,4 +267,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20270101054104_completed_work_archive",
 	"20270101060323_repair_handed_over_workspace_owners",
 	"20270101104201_goal-metric",
+	"20270101143929_skill-schedule-cover",
 ];

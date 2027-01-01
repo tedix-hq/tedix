@@ -572,6 +572,8 @@ export const skillSchedules = sqliteTable(
 
 export type SkillSchedule = typeof skillSchedules.$inferSelect & {
 	reportDelivery?: AuthorizedSkillReportDelivery | null;
+	coverUserId?: string | null;
+	coverUntil?: string | null;
 };
 export type NewSkillSchedule = typeof skillSchedules.$inferInsert;
 

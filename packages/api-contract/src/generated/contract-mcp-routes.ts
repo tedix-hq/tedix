@@ -3887,6 +3887,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 	},
 	"skills/saveScheduledReport": { hidden: true },
+	"skills/setScheduleCover": {
+		tool: "set_skill_schedule_cover",
+		kind: "write",
+	},
 	"skills/removeSchedule": { tool: "remove_skill_schedule", kind: "write" },
 	"skills/pauseSchedule": { tool: "pause_skill_schedule", kind: "write" },
 	"skills/resumeSchedule": { tool: "resume_skill_schedule", kind: "write" },
