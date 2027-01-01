@@ -2,6 +2,7 @@ import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content
 import type {
 	OsWorkbook,
 	OsWorkbookCell,
+	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
@@ -60,6 +61,21 @@ type SheetSetting =
 	| "tabOrder"
 	| "other";
 
+type CellFormatField =
+	| keyof OsWorkbookCellFormat
+	| "link"
+	| "source"
+	| "exportColumnSpan"
+	| "exportRowSpan";
+
+type FormatValue = string | number | boolean | null;
+
+type CellFormatEdit = {
+	field: CellFormatField;
+	before?: FormatValue;
+	after?: FormatValue;
+};
+
 /** One thing saving a staged sheet changes. Words for it belong to the screen. */
 export type SheetChange = {
 	/** The tab it is on, when the workbook has more than one. */
@@ -71,7 +87,7 @@ export type SheetChange = {
 			rules: SheetFilterRule[] | null;
 			/** What showed before; absent when there was no filter. */
 			was?: SheetFilterRule[];
-			/** The table's first and last row, when only the range moved. */
+			/** First and last data row covered by the resulting filter, excluding its header. */
 			range?: [first: number, last: number];
 			/** Nothing in the whole change deletes a row. */
 			keepsRows: boolean;
@@ -94,7 +110,12 @@ export type SheetChange = {
 			/** Set when the kind of value changes, which can print the same. */
 			types?: [before: CellType, after: CellType];
 	  }
-	| { kind: "formats"; cells: number }
+	| {
+			kind: "formats";
+			cells: number;
+			/** Older staged approval events carry only the count. */
+			detail?: { cell: string; edits: CellFormatEdit[] };
+	  }
 	| { kind: "setting"; setting: SheetSetting }
 );
 
@@ -136,20 +157,40 @@ function contentKey(cell: Cell): string {
 const plainKey = (value: unknown) =>
 	stableStringify(JSON.parse(JSON.stringify(value)));
 
-function sameFormat(before: Cell, after: Cell): boolean {
-	const parts = (cell: Cell) => [
-		cell?.format ?? {},
-		cell?.link === undefined ? "automatic" : cell.link,
-		cell?.source,
-		cell?.exportColumnSpan,
-		cell?.exportRowSpan,
-	];
-	const was = parts(before);
-	const now = parts(after);
-	return (
-		JSON.stringify(was) === JSON.stringify(now) ||
-		plainKey(was) === plainKey(now)
-	);
+function formatEdits(before: Cell, after: Cell): CellFormatEdit[] {
+	if (
+		before?.format === after?.format &&
+		before?.link === after?.link &&
+		before?.source === after?.source &&
+		before?.exportColumnSpan === after?.exportColumnSpan &&
+		before?.exportRowSpan === after?.exportRowSpan
+	)
+		return [];
+	const properties = (cell: Cell) => ({
+		...cell?.format,
+		link: cell?.link,
+		source: cell?.source,
+		exportColumnSpan: cell?.exportColumnSpan,
+		exportRowSpan: cell?.exportRowSpan,
+	});
+	const was = properties(before);
+	const now = properties(after);
+	const edits: CellFormatEdit[] = [];
+	for (const field of new Set([
+		...Object.keys(was),
+		...Object.keys(now),
+	]) as Set<CellFormatField>) {
+		const from = was[field];
+		const to = now[field];
+		if (from === to) continue;
+		if (field === "borders" || field === "source") {
+			if (plainKey(from ?? null) !== plainKey(to ?? null))
+				edits.push({ field });
+		} else {
+			edits.push({ field, before: was[field], after: now[field] });
+		}
+	}
+	return edits;
 }
 
 /** The text a cell prints. Days read the same for every reader. */
@@ -428,7 +469,29 @@ export function sheetChanges(
 		after: OsWorkbookSheet | undefined,
 	) => {
 		const tab = severalTabs ? { tab: (after ?? before)!.name } : {};
-		let formats = 0;
+		const cellAddress = (row: number, column: number) =>
+			workbookRangeText({
+				rowStart: row,
+				rowEnd: row,
+				columnStart: column,
+				columnEnd: column,
+			});
+		const compareFormats = (old: Row = [], row: Row = [], index: number) => {
+			for (
+				let column = 0;
+				column < Math.max(old.length, row.length);
+				column++
+			) {
+				const edits = formatEdits(old[column], row[column]);
+				if (edits.length)
+					changes.push({
+						...tab,
+						kind: "formats",
+						cells: 1,
+						detail: { cell: cellAddress(index, column), edits },
+					});
+			}
+		};
 		const [previousRows, nextRows] = usedRows(before?.rows, after?.rows);
 		for (const [i, j] of pairRows(previousRows, nextRows)) {
 			if (j === undefined) {
@@ -441,7 +504,9 @@ export function sheetChanges(
 				continue;
 			}
 			const row = nextRows[j]!;
-			if (i === undefined) {
+			const old = i === undefined ? undefined : previousRows[i]!;
+			compareFormats(old, row, j);
+			if (!old) {
 				changes.push({
 					...tab,
 					kind: "rowAdded",
@@ -450,12 +515,8 @@ export function sheetChanges(
 				});
 				continue;
 			}
-			const old = previousRows[i]!;
 			for (let c = 0; c < Math.max(old.length, row.length); c++) {
-				const same = contentKey(old[c]) === contentKey(row[c]);
-				// A cell filled for the first time is named with its value below.
-				if ((same || rawText(old[c])) && !sameFormat(old[c], row[c])) formats++;
-				if (same) continue;
+				if (contentKey(old[c]) === contentKey(row[c])) continue;
 				const label = j
 					? row.find(
 							(cell, index) =>
@@ -467,18 +528,23 @@ export function sheetChanges(
 				changes.push({
 					...tab,
 					kind: "cell",
-					cell: workbookRangeText({
-						rowStart: j,
-						rowEnd: j,
-						columnStart: c,
-						columnEnd: c,
-					}),
+					cell: cellAddress(j, c),
 					...(label ? { row: shownText(label, now).trim() } : {}),
 					...cellChange(old[c], row[c], was, now),
 				});
 			}
 		}
-		if (formats) changes.push({ ...tab, kind: "formats", cells: formats });
+		// The empty grid past the last used row can still have formatting.
+		const totalRows = Math.max(
+			before?.rows.length ?? 0,
+			after?.rows.length ?? 0,
+		);
+		for (
+			let index = Math.max(previousRows.length, nextRows.length);
+			index < totalRows;
+			index++
+		)
+			compareFormats(before?.rows[index], after?.rows[index], index);
 		const columns = Math.max(
 			before?.columns.length ?? 0,
 			after?.columns.length ?? 0,
@@ -570,7 +636,7 @@ export function sheetChanges(
 			...(before && previous && !sameRule
 				? { was: filterRules(before, previous, was) }
 				: {}),
-			...(moved ? { range: [filter.row + 2, filter.endRow + 1] } : {}),
+			...(filter ? { range: [filter.row + 2, filter.endRow + 1] } : {}),
 			keepsRows,
 			...(stays.length ? { staysVisible: rowRanges(stays) } : {}),
 			...(hidden.length ? { hiddenUnread: rowRanges(hidden) } : {}),

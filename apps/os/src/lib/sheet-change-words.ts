@@ -81,6 +81,10 @@ function rowsWords(rows: RowRanges): string {
 function filterWords(change: Extract<SheetChange, { kind: "filter" }>): string {
 	const { rules, was, range, keepsRows, staysVisible, hiddenUnread } = change;
 	const one = (rows: RowRanges) => rows.count === 1;
+	const scope =
+		range && range[0] <= range[1]
+			? rowsWords({ count: range[1] - range[0] + 1, ranges: [range] })
+			: undefined;
 	return [
 		rules === null
 			? germanCopy(
@@ -97,10 +101,15 @@ function filterWords(change: Extract<SheetChange, { kind: "filter" }>): string {
 						"Einen Filter ohne Regel einschalten. Er blendet keine Zeilen aus.",
 					),
 		range &&
-			germanCopy(
-				`The filter now covers rows ${range[0]}–${range[1]}.`,
-				`Der Filter gilt jetzt für die Zeilen ${range[0]}–${range[1]}.`,
-			),
+			(scope
+				? germanCopy(
+						`Filter range: ${scope}. The filter leaves rows outside that range visible.`,
+						`Filterbereich: ${scope}. Der Filter lässt Zeilen außerhalb dieses Bereichs sichtbar.`,
+					)
+				: germanCopy(
+						"The filter range contains only the header. The filter leaves all rows visible.",
+						"Der Filterbereich enthält nur die Kopfzeile. Der Filter lässt alle Zeilen sichtbar.",
+					)),
 		was?.length &&
 			germanCopy(
 				`The filter until now: ${rulesWords(was)}.`,
@@ -184,6 +193,82 @@ const SETTING_WORDS: Record<
 	other: ["Another setting changes", "Eine weitere Einstellung ändert sich"],
 };
 
+type FormatDetail = NonNullable<
+	Extract<SheetChange, { kind: "formats" }>["detail"]
+>;
+
+const FORMAT_WORDS: Record<
+	FormatDetail["edits"][number]["field"],
+	readonly [english: string, german: string]
+> = {
+	fontFamily: ["Font", "Schriftart"],
+	borders: ["Borders", "Rahmen"],
+	fontSize: ["Font size", "Schriftgröße"],
+	bold: ["Bold", "Fett"],
+	italic: ["Italic", "Kursiv"],
+	underline: ["Underline", "Unterstrichen"],
+	strike: ["Strikethrough", "Durchgestrichen"],
+	textColor: ["Text color", "Textfarbe"],
+	fillColor: ["Fill color", "Füllfarbe"],
+	horizontalAlign: ["Alignment", "Ausrichtung"],
+	wrap: ["Text wrapping", "Zeilenumbruch"],
+	numberFormat: ["Number format", "Zahlenformat"],
+	decimals: ["Decimal places", "Dezimalstellen"],
+	currency: ["Currency", "Währung"],
+	link: ["Link", "Link"],
+	source: ["Source reference", "Quellenverweis"],
+	exportColumnSpan: [
+		"Merged columns on export",
+		"Verbundene Spalten beim Export",
+	],
+	exportRowSpan: ["Merged rows on export", "Verbundene Zeilen beim Export"],
+};
+
+const FORMAT_VALUES: Record<
+	string,
+	readonly [english: string, german: string]
+> = {
+	automatic: ["Automatic", "Automatisch"],
+	number: ["Number", "Zahl"],
+	integer: ["Whole number", "Ganze Zahl"],
+	text: ["Text", "Text"],
+	datetime: ["Date and time", "Datum und Uhrzeit"],
+	currency: ["Currency", "Währung"],
+	percent: ["Percentage", "Prozent"],
+	scientific: ["Scientific notation", "Wissenschaftliche Schreibweise"],
+	date: ["Date", "Datum"],
+	time: ["Time", "Uhrzeit"],
+	duration: ["Duration", "Dauer"],
+	left: ["Left", "Links"],
+	center: ["Center", "Zentriert"],
+	right: ["Right", "Rechts"],
+};
+
+function formatWords({
+	field,
+	before,
+	after,
+}: FormatDetail["edits"][number]): string {
+	const name = germanCopy(...FORMAT_WORDS[field]);
+	if (field === "borders" || field === "source")
+		return germanCopy(`${name} changes`, `${name} geändert`);
+	const value = (part: FormatDetail["edits"][number]["before"]) => {
+		if (part === undefined)
+			return field === "numberFormat" || field === "link"
+				? germanCopy("Automatic", "Automatisch")
+				: germanCopy("Default", "Standard");
+		if (part === null) return germanCopy("Off", "Aus");
+		if (typeof part === "boolean")
+			return part ? germanCopy("On", "An") : germanCopy("Off", "Aus");
+		const words =
+			field === "numberFormat" || field === "horizontalAlign"
+				? FORMAT_VALUES[String(part)]
+				: undefined;
+		return words ? germanCopy(...words) : String(part);
+	};
+	return `${name}: ${value(before)} → ${value(after)}`;
+}
+
 const empty = (text: string) => text || germanCopy("empty", "leer");
 
 function changeWords(change: SheetChange): string {
@@ -242,6 +327,8 @@ function changeWords(change: SheetChange): string {
 				.join(" ");
 		}
 		case "formats":
+			if (change.detail)
+				return `${change.detail.cell} · ${change.detail.edits.map(formatWords).join(" · ")}`;
 			return change.cells === 1
 				? germanCopy(
 						"The format or link of 1 cell changes",

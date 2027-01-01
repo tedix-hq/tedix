@@ -225,6 +225,19 @@ export function sheetDiff(
 					before: text(change.before),
 					after: text(change.after),
 				};
+			case "formats":
+				if (!change.detail) return change;
+				return {
+					...change,
+					detail: {
+						...change.detail,
+						edits: change.detail.edits.map(({ before, after, field }) => ({
+							field,
+							before: typeof before === "string" ? text(before) : before,
+							after: typeof after === "string" ? text(after) : after,
+						})),
+					},
+				};
 			case "column":
 				return {
 					...change,

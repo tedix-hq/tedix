@@ -423,9 +423,9 @@ describe("Sheet binding", () => {
 			["11/15/2026", "2"],
 		]);
 	});
-	test("a card smaller than the change counts every cell it leaves out, also one that prints the same", async () => {
+	test("counts all seven value edits and both formatting edits when the card shows only six", async () => {
 		const { binding } = fixture();
-		const amounts = [250, 980.5, 75.25, 12, 13, 14, 15, 16];
+		const amounts = [250, 980.5, 75.25, 12, 13, 14, 15];
 		const text = (value: number, index: number) =>
 			index === 2 ? "75.25" : value.toFixed(2);
 		const before = await binding.replace({
@@ -453,11 +453,21 @@ describe("Sheet binding", () => {
 			cell.input = String(value);
 			cell.value = value;
 		}
+		for (const cell of after.workbook.sheets[0]!.rows[0]!.slice(0, 2))
+			cell.format = { numberFormat: "currency" };
+
 		const card = sheetDiff(asText, after);
 		const all = sheetChanges(asText, after);
-		expect(all).toHaveLength(amounts.length);
-		expect(card.changes.length + (card.more ?? 0)).toBe(amounts.length);
-		expect(card.more).toBeGreaterThan(0);
+		expect(all).toHaveLength(9);
+		expect(card.changes).toEqual(all.slice(0, 6));
+		expect(card.more).toBe(3);
+		expect(all.slice(-2)).toEqual(
+			["A1", "B1"].map((cell) => ({
+				kind: "formats",
+				cells: 1,
+				detail: { cell, edits: [{ field: "numberFormat", after: "currency" }] },
+			})),
+		);
 		expect(all).toContainEqual({
 			kind: "cell",
 			cell: "B4",
