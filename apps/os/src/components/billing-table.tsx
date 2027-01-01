@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { DataTable, type DataTableProps } from "@/components/kumo/data-table";
 import { Pagination } from "@/components/kumo/pagination";
-import type { CreditUsage } from "@/lib/billing-credits";
+import { type CreditUsage, usagePercent } from "@/lib/billing-credits";
 import { cn } from "@/lib/utils";
 
 export const BILLING_PAGE_SIZE = 25;
@@ -100,4 +100,31 @@ export function billingSubjectRows(
 				id: userId,
 				name: subjectName(row.name, userId, "Agent identity"),
 			}));
+}
+
+/** A cap from this share on is worth raising before work stops. */
+const NEAR_CAP_PERCENT = 80;
+
+export type CapUse = { percent: number; state: "ok" | "near" | "reached" };
+
+/** How much of the cap, top-ups included, is used; null without a cap. */
+export function capUse(row: BillingSubjectRow): CapUse | null {
+	if (row.monthlyCapCredits === null) return null;
+	const cap = row.monthlyCapCredits + (row.topUpCredits ?? 0);
+	// A cap of zero stops all work before anything is used.
+	const percent = cap <= 0 ? 100 : usagePercent(row.usedCredits, cap);
+	return {
+		percent,
+		state:
+			percent >= 100 ? "reached" : percent >= NEAR_CAP_PERCENT ? "near" : "ok",
+	};
+}
+
+/** Closest to the cap first; those without a cap follow, highest use first. */
+export function byCapUse(a: BillingSubjectRow, b: BillingSubjectRow): number {
+	return (
+		(capUse(b)?.percent ?? -1) - (capUse(a)?.percent ?? -1) ||
+		b.usedCredits - a.usedCredits ||
+		a.name.localeCompare(b.name)
+	);
 }

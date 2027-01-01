@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { skillInstructionBody } from "@tedix/api-contract/utils/skill-frontmatter";
 import { ChatMarkdown } from "@/components/chat-markdown";
 import { DetailUnavailable } from "@/components/detail-unavailable";
@@ -19,6 +19,7 @@ import {
 	SkillRetrievalOutcomes,
 } from "@/components/skill-overview-metrics";
 import { SkillRecentRuns } from "@/components/skill-overview-recent-runs";
+import { SkillCurrentFailure } from "@/components/skill-run-failure-notice";
 import { SkillTypicalRun } from "@/components/skill-typical-run";
 import { SkillToolPermissions } from "@/components/skill-tool-permissions";
 import { useOsFormattingPreferences } from "@/lib/format";
@@ -29,6 +30,7 @@ export function SkillOverviewPage() {
 	useOsFormattingPreferences();
 	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });
 	const detail = useQuery(skillDetailQueryOptions(skillId));
+	const navigate = useNavigate();
 	const canEdit = useCanManageTedis();
 	const skill = detail.data?.entry;
 	if (detail.isPending) return <ListSkeleton rows={6} />;
@@ -43,6 +45,20 @@ export function SkillOverviewPage() {
 		);
 	return (
 		<div className="grid min-w-0 gap-8">
+			{/* A draft already says above why it is one, failed runs included. */}
+			{skill.lifecycleState === "draft" ||
+			skill.lifecycleState === "archived" ? null : (
+				<SkillCurrentFailure
+					skillId={skillId}
+					onShowFailed={() =>
+						void navigate({
+							to: "/skills/$skillId/runs",
+							params: { skillId },
+							search: { status: "failed" },
+						})
+					}
+				/>
+			)}
 			<PageSection aria-labelledby="skill-overview-instructions">
 				<SectionHeader>
 					<SectionHeading>

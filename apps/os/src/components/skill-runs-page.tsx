@@ -20,7 +20,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListState } from "@/components/list-state";
 import { RunAgainContext } from "@/components/skill-run-again-context";
-import { SkillRunFailureNotice } from "@/components/skill-run-failure-notice";
+import { SkillCurrentFailure } from "@/components/skill-run-failure-notice";
 import { SkillRunTable } from "@/components/skill-run-table";
 import { skillRunsQueryOptions } from "@/lib/query-options/skills";
 import {
@@ -31,7 +31,6 @@ import {
 	hasSkillRunFilter,
 	skillRunLogFilter,
 } from "@/lib/skill-runs-search";
-import { latestSkillFailure } from "@/lib/skill-run-latest-failure";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -127,15 +126,6 @@ export function SkillRunsPage({
 		refetchInterval: (query) =>
 			hasActiveSkillRun(query.state.data?.runs ?? []) ? 5_000 : false,
 	});
-	// Filters must not hide that the skill is failing now, so this reads the
-	// newest runs; with no filter set it is the list below.
-	const newest = useQuery(
-		skillRunsQueryOptions(skillId, undefined, SKILL_RUN_PAGE_SIZE),
-	);
-	const failure = latestSkillFailure(
-		newest.data?.runs ?? [],
-		SKILL_RUN_PAGE_SIZE,
-	);
 	// A filter change starts again at the newest runs.
 	const setFilter = (patch: Partial<SkillRunsSearch>) =>
 		updateSearch({ ...patch, page: undefined });
@@ -159,17 +149,15 @@ export function SkillRunsPage({
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			{failure ? (
-				<SkillRunFailureNotice
-					failure={failure}
-					onRunAgain={canCancel ? (runAgain ?? undefined) : undefined}
-					onShowFailed={
-						search.status === "failed"
-							? undefined
-							: () => setFilter({ ...NO_FILTER, status: "failed" })
-					}
-				/>
-			) : null}
+			{/* It reads the newest runs, so a filter cannot hide a failing skill. */}
+			<SkillCurrentFailure
+				skillId={skillId}
+				onShowFailed={
+					search.status === "failed"
+						? undefined
+						: () => setFilter({ ...NO_FILTER, status: "failed" })
+				}
+			/>
 			<SegmentedControl
 				ariaLabel="Filter skill runs"
 				className="w-full sm:w-fit"

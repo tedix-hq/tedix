@@ -1,4 +1,9 @@
 import { PageShell } from "@/components/kumo/page-shell";
+import {
+	INBOX_NEEDS_YOU,
+	INBOX_UNREAD,
+	InboxJump,
+} from "@/components/inbox-jump";
 import { NeedsYouCard } from "@/components/needs-you-card";
 import { HandedInCards } from "@/components/work-hand-in-approval-cards";
 import { useOsLocale } from "@/lib/use-os-locale";
@@ -13,12 +18,22 @@ export function UnreadPage() {
 	useOsLocale();
 	return (
 		<PageShell title={germanCopy("Inbox", "Posteingang")} data-layout="list">
+			<InboxJump />
 			<InboxAccessRequests />
 			<NeedsYouCard
+				id={INBOX_NEEDS_YOU}
 				limit={10}
 				HandInCards={HandedInCards}
 				inlineRuleApprovals
-				beforeProposals={<UnreadNotices />}
+				beforeProposals={
+					<div
+						id={INBOX_UNREAD}
+						tabIndex={-1}
+						className="min-w-0 scroll-mt-4 outline-none"
+					>
+						<UnreadNotices />
+					</div>
+				}
 			/>
 		</PageShell>
 	);

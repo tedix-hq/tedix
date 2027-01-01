@@ -1,14 +1,54 @@
+import { useQuery } from "@tanstack/react-query";
 import type { SkillRunSummary } from "@tedix/api-contract/schemas/skill-run-schemas";
+import { useContext } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
-import type { LatestSkillFailure } from "@/lib/skill-run-latest-failure";
-import { skillRunResultLine } from "@/lib/skill-runs-search";
+import { RunAgainContext } from "@/components/skill-run-again-context";
+import { skillRunsQueryOptions } from "@/lib/query-options/skills";
+import {
+	type LatestSkillFailure,
+	latestSkillFailure,
+} from "@/lib/skill-run-latest-failure";
+import {
+	hasActiveSkillRun,
+	SKILL_RUN_PAGE_SIZE,
+	skillRunResultLine,
+} from "@/lib/skill-runs-search";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
+/** Says that a skill is failing now; nothing while its newest run worked. */
+export function SkillCurrentFailure({
+	skillId,
+	onShowFailed,
+}: {
+	skillId: string;
+	onShowFailed?: () => void;
+}) {
+	const runs = useQuery({
+		...skillRunsQueryOptions(skillId, undefined, SKILL_RUN_PAGE_SIZE),
+		refetchInterval: (query) =>
+			hasActiveSkillRun(query.state.data?.runs ?? []) ? 5_000 : false,
+	});
+	const canRun = useCanManageTedis();
+	const runAgain = useContext(RunAgainContext);
+	const failure = latestSkillFailure(
+		runs.data?.runs ?? [],
+		SKILL_RUN_PAGE_SIZE,
+	);
+	return failure ? (
+		<SkillRunFailureNotice
+			failure={failure}
+			onRunAgain={canRun ? (runAgain ?? undefined) : undefined}
+			onShowFailed={onShowFailed}
+		/>
+	) : null;
+}
+
 /** The failure a skill is in now: why, since when, and how to recover. */
-export function SkillRunFailureNotice({
+function SkillRunFailureNotice({
 	failure: { run, streak, streakMayBeLonger, retrying },
 	onRunAgain,
 	onShowFailed,

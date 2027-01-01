@@ -59,6 +59,8 @@ const actions: Record<NeedsYouType, { label: string; variant: BadgeVariant }> =
 	};
 
 type NeedsYouCardProps = {
+	/** Lets a link on the page move to this card. */
+	id?: string;
 	limit: number;
 	prioritize?: boolean;
 	HandInCards?: ComponentType<{
@@ -76,6 +78,7 @@ export function NeedsYouCard(props: NeedsYouCardProps) {
 
 export function NeedsYouCardContent({
 	list,
+	id,
 	limit,
 	prioritize = false,
 	HandInCards,
@@ -219,7 +222,12 @@ export function NeedsYouCardContent({
 		);
 	const loading = !settled && !failed;
 	const needsYou = (
-		<LayerCard data-needs-you="">
+		<LayerCard
+			data-needs-you=""
+			id={id}
+			tabIndex={id ? -1 : undefined}
+			className={id ? "scroll-mt-4 outline-none" : undefined}
+		>
 			<LayerCardSecondary className="flex min-w-0 flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 items-center gap-2">
 					<Text as="h2" role="label" weight="semibold" tone="strong">

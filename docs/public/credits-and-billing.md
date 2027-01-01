@@ -406,9 +406,11 @@ manage billing, ask an organization owner or admin to raise the cap.
 
 In **Billing → Limits → Monthly credit caps**, choose **Tedis** or
 **Members**, then search by name. **Credits used** shows how many credits each
-tedi or member has used this month. To set a cap:
+tedi or member has used this month. Whoever is closest to their cap comes
+first, marked **Near cap** from 80% and **At cap** once it is used up. To set a
+cap:
 
-1. Choose **Edit** in the tedi's or member's row.
+1. Open the actions menu in the tedi's or member's row and choose **Edit cap**.
 2. Enter the cap in credits, for example 2,000.
 3. Choose **Save cap**.
 

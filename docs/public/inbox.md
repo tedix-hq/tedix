@@ -28,6 +28,9 @@ Needs you**; choose **Open in Work** to see the full queue. Answering or
 reviewing one of these requests is separate from marking an unread notice as
 read. See [Answer what needs you](./needs-you.md) for how to respond.
 
+When both lists have something in them, buttons at the top of the Inbox show how
+much is in each and take you there.
+
 **Unread notices** shows new chat activity and changes to files in your
 workspaces, and news about tasks. Each row names the chat, file or task, then
 says what happened and who did it. Notices are grouped by workspace, newest

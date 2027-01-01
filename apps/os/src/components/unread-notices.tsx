@@ -186,7 +186,7 @@ export function UnreadNotices() {
 				/>
 			}
 		>
-			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
+			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2 max-sm:py-2.5">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
 					{germanCopy("Unread notices", "Ungelesene Mitteilungen")}
 				</Text>
