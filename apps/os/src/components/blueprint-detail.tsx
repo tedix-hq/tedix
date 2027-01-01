@@ -167,6 +167,47 @@ export function BlueprintDetail({
 			data-slot="blueprint-detail"
 			className="grid min-w-0 gap-4 px-4 py-4"
 		>
+			{/* Using the template is why someone opens a published one. */}
+			{blueprint.status === "published" && (
+				<div className="grid gap-2">
+					<EditorLabel>Create workspace</EditorLabel>
+					<TemplateWorkspaceCreation
+						appAlternative={
+							currentRevision &&
+							singleAppStarter(currentRevision.definition) && (
+								<TemplateAppAlternative name={blueprint.name} />
+							)
+						}
+					>
+						<InstantiateForm
+							blueprintId={blueprintId}
+							revisionId={currentRevision?.id}
+							starterRevisionId={
+								currentRevision?.definition.starterContent
+									? currentRevision.id
+									: undefined
+							}
+							resourceRequirements={
+								currentRevision?.definition.requirements?.resources
+							}
+							additions={
+								currentRevision
+									? blueprintAdditionsFromDefinition(currentRevision.definition)
+									: undefined
+							}
+							request={(workspaceName, resourceBindings, starterSetup) =>
+								osApi.osWorkspaces.blueprints.instantiate({
+									blueprintId,
+									workspaceName,
+									...(starterSetup && { starterSetup }),
+									...(resourceBindings.length > 0 ? { resourceBindings } : {}),
+								})
+							}
+						/>
+					</TemplateWorkspaceCreation>
+				</div>
+			)}
+
 			<div className="grid gap-2">
 				<EditorLabel>Portable package</EditorLabel>
 				<div className="flex flex-wrap items-center gap-2">
@@ -374,47 +415,6 @@ export function BlueprintDetail({
 								</AlertDescription>
 							</Alert>
 						)}
-					</div>
-					<div className="grid gap-2">
-						<EditorLabel>Create workspace</EditorLabel>
-						<TemplateWorkspaceCreation
-							appAlternative={
-								currentRevision &&
-								singleAppStarter(currentRevision.definition) && (
-									<TemplateAppAlternative name={blueprint.name} />
-								)
-							}
-						>
-							<InstantiateForm
-								blueprintId={blueprintId}
-								revisionId={currentRevision?.id}
-								starterRevisionId={
-									currentRevision?.definition.starterContent
-										? currentRevision.id
-										: undefined
-								}
-								resourceRequirements={
-									currentRevision?.definition.requirements?.resources
-								}
-								additions={
-									currentRevision
-										? blueprintAdditionsFromDefinition(
-												currentRevision.definition,
-											)
-										: undefined
-								}
-								request={(workspaceName, resourceBindings, starterSetup) =>
-									osApi.osWorkspaces.blueprints.instantiate({
-										blueprintId,
-										workspaceName,
-										...(starterSetup && { starterSetup }),
-										...(resourceBindings.length > 0
-											? { resourceBindings }
-											: {}),
-									})
-								}
-							/>
-						</TemplateWorkspaceCreation>
 					</div>
 					{currentRevision?.definition.provisioning && (
 						<div className="grid gap-2">
