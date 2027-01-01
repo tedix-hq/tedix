@@ -196,22 +196,20 @@ type SequenceTurn = {
 	height: number;
 };
 
-function matchesTurn(sequence: Sequence, now: SequenceTurn) {
+/** Why the rest of a sequence cannot go on in this turn, for the log. */
+function otherTurn(sequence: Sequence, now: SequenceTurn) {
 	const { sent } = sequence;
-	return (
-		sent &&
-		sequence.taskId === now.taskId &&
-		sequence.revision === now.revision &&
-		now.time >= sent.at &&
-		now.time - sent.at <= NEXT_WITHIN_MS &&
-		Boolean(now.window) &&
-		sent.pid === now.pid &&
-		sent.window === now.window &&
-		sent.bounds === now.bounds &&
-		sequence.width === now.width &&
-		sequence.height === now.height &&
-		now.turn === sequence.turn + 1
-	);
+	if (!sent) return "the step before was not delivered";
+	if (sequence.taskId !== now.taskId || sequence.revision !== now.revision)
+		return "the task changed";
+	if (now.time < sent.at || now.time - sent.at > NEXT_WITHIN_MS)
+		return "too late after the step before";
+	if (!now.window || sent.pid !== now.pid || sent.window !== now.window)
+		return "another window is in front";
+	if (sent.bounds !== now.bounds) return "the window moved or changed size";
+	if (sequence.width !== now.width || sequence.height !== now.height)
+		return "the picture changed size";
+	if (now.turn !== sequence.turn + 1) return "not the next turn";
 }
 
 const clickedTextField = (sent: NonNullable<Sequence["sent"]>) =>
@@ -222,14 +220,21 @@ export async function arrivedForTurn(
 	sequence: Sequence,
 	now: SequenceTurn,
 	signal: AbortSignal,
-) {
+): Promise<
+	| { due: Sequence; step: SequenceStep; unused?: undefined }
+	| { unused: string; due?: undefined; step?: undefined }
+	| undefined
+> {
 	const { sent } = sequence;
-	if (!sent || !matchesTurn(sequence, now)) return;
-	if (now.unchanged && !clickedTextField(sent)) return;
+	const other = otherTurn(sequence, now);
+	if (!sent || other) return { unused: other ?? "" };
+	if (now.unchanged && !clickedTextField(sent))
+		return { unused: "nothing changed in the picture" };
 	const due = await arrived(sequence, signal);
 	if (signal.aborted) return;
-	const step = nextInSequence(due, { ...now, time: sequenceNow() });
-	if (step) return { due, step };
+	const turn = { ...now, time: sequenceNow() };
+	const step = nextInSequence(due, turn);
+	return step ? { due, step } : { unused: unusedStep(due, turn) ?? "" };
 }
 
 /**
@@ -240,28 +245,37 @@ export function nextInSequence(
 	sequence: Sequence,
 	now: SequenceTurn,
 ): SequenceStep | undefined {
+	const step = sequence.steps[0];
+	if (step && !unusedStep(sequence, now)) return step;
+}
+
+/** Why the next step of a sequence is dropped, or nothing when it may go on. */
+function unusedStep(sequence: Sequence, now: SequenceTurn) {
 	const { sent } = sequence;
 	const step = sequence.steps[0];
-	if (!sent || !step || !matchesTurn(sequence, now)) return;
+	if (!step) return "the plan had no further step";
+	const other = otherTurn(sequence, now);
+	if (!sent || other) return other ?? "";
 	if (
 		step.timing &&
 		!deliveryWindow(sequence.capturedAt, step.timing, now.time)
 	)
-		return;
+		return "its time had passed";
 	// A click into a field that already had the text cursor draws nothing new.
 	// For the words that follow it, the helper's answer and `acceptsControl`
 	// stand for the picture.
 	const typingAfterClick =
 		step.action.action === "type" && sent.action.action === "click";
-	if (!typingAfterClick && now.unchanged) return;
+	if (!typingAfterClick && now.unchanged)
+		return "nothing changed in the picture";
 	// Words go where a click put the cursor only if that was a text field.
-	if (typingAfterClick && !clickedTextField(sent)) return;
+	if (typingAfterClick && !clickedTextField(sent))
+		return "the click did not land in a text field";
 	if (
 		savesAfterTyping(step.action, sent.action) &&
 		(!step.routineEdit || !sent.said.startsWith("Text inserted."))
 	)
-		return;
-	return step;
+		return "saving needs typing that was confirmed";
 }
 
 /** A form can move focus without changing its window, even after a successful click.

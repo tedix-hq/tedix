@@ -274,7 +274,9 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 	] as const)
 		// The stream is still pending, so rejecting an impossible turn must
 		// resolve before the tail is released below.
-		expect(await arrivedForTurn(sequence, turn, signal)).toBeUndefined();
+		expect(
+			(await arrivedForTurn(sequence, turn, signal))?.step,
+		).toBeUndefined();
 	const waiting = arrivedForTurn(
 		delivered,
 		{ ...now(), unchanged: true },
@@ -283,7 +285,7 @@ test("follow-ups that arrive after their first action was reviewed and sent get 
 	setTimeout(deliver, 30, [type]);
 	const next = await waiting;
 	expect(next?.step).toEqual(type);
-	const late = next!.due;
+	const late = next!.due!;
 	expect(late).toMatchObject({ ticket: "reviewed", steps: [type] });
 	expect(late.tail).toBeUndefined();
 	expect(nextInSequence(late, now())).toEqual(type);

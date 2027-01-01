@@ -1917,7 +1917,14 @@ export function createMacAssist(
 						)
 					: undefined;
 			if (signal.aborted || command.revision !== revision) return;
-			if (followUp) {
+			// One line per dropped follow-up: each costs another plan.
+			const unused = (reason: string, action?: string) =>
+				reason &&
+				log(
+					`Control Mac follow-up not used: ${reason}${action ? ` (${action})` : ""}`,
+				);
+			if (followUp?.unused) unused(followUp.unused);
+			if (followUp?.step) {
 				const { due, step: turn } = followUp;
 				// Require unchanged targets in the new picture and a
 				// control the helper can name that is not part of a dialog.
@@ -1968,6 +1975,17 @@ export function createMacAssist(
 							sent: undefined,
 						},
 					};
+				else
+					unused(
+						!placed
+							? "its place is outside the window"
+							: !inspected
+								? "its target looks different now, or the control could not be read"
+								: !savedFromEditor
+									? "saving is only for the document just typed in"
+									: "the focus is in another control or a dialog",
+						turn.action.action,
+					);
 			}
 			// Sample only the scoped, visible window, alongside planning. Do not
 			// hold up the fast step for the optional archival capture.
