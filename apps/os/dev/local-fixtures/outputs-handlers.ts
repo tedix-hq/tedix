@@ -105,6 +105,21 @@ function inLook(content: OsOutputContent, lookOutputId?: string) {
 	return withDocumentLook(content, look);
 }
 
+function activeFolderFiles(workspaceId: string, path: string) {
+	return state.outputs.filter(
+		(output) =>
+			output.workspaceId === workspaceId &&
+			output.status === "active" &&
+			(output.folderPath === path || output.folderPath?.startsWith(`${path}/`)),
+	);
+}
+
+function archiveFile(output: OsOutput) {
+	output.status = "archived";
+	output.updatedAt = now();
+	return { output };
+}
+
 export const outputHandlers = {
 	"osWorkspaces/outputs/listFolders": (input: {
 		workspaceId: string;
@@ -112,22 +127,18 @@ export const outputHandlers = {
 		activeOnly?: boolean;
 	}) => {
 		findWorkspace(input.workspaceId);
+		if (input.path)
+			return {
+				items: [],
+				fileCount: activeFolderFiles(input.workspaceId, input.path).length,
+			};
 		const paths = state.outputs.flatMap((output) =>
 			output.workspaceId === input.workspaceId &&
 			output.folderPath &&
-			(!(input.activeOnly || input.path) || output.status === "active")
+			(!input.activeOnly || output.status === "active")
 				? [output.folderPath]
 				: [],
 		);
-		if (input.path) {
-			const path = input.path;
-			return {
-				items: [],
-				fileCount: paths.filter(
-					(folder) => folder === path || folder.startsWith(`${path}/`),
-				).length,
-			};
-		}
 		const folders = new Set<string>();
 		for (let path of paths) {
 			while (path && !folders.has(path)) {
@@ -1011,11 +1022,23 @@ export const outputHandlers = {
 		input: unknown,
 		origin = "http://localhost",
 	) => downloadLocalOutputZip(input, origin),
-	"osWorkspaces/outputs/archive": (input: { outputId: string }) => {
-		const output = findOutput(input.outputId);
-		output.status = "archived";
-		output.updatedAt = now();
-		return { output };
+	"osWorkspaces/outputs/archive": (
+		input:
+			| { outputId: string }
+			| {
+					folder: { workspaceId: string; path: string; expectedCount: number };
+			  },
+	) => {
+		if (!("folder" in input)) return archiveFile(findOutput(input.outputId));
+		const { workspaceId, path, expectedCount } = input.folder;
+		findWorkspace(workspaceId);
+		const files = activeFolderFiles(workspaceId, path);
+		if (files.length !== expectedCount)
+			throw new RpcError(
+				"CONFLICT",
+				"The number of files changed. Review the new count before archiving.",
+			);
+		return { applied: files.map(archiveFile), refused: [] };
 	},
 	"osWorkspaces/outputs/restore": (input: { outputId: string }) => {
 		const output = findOutput(input.outputId);

@@ -820,6 +820,14 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 						onShowAll={() => setAllShared(true)}
 					/>
 				) : null}
+				{kind === "archived" && (
+					<Text role="caption" tone="secondary">
+						{germanCopy(
+							"Archived files can be restored until they’re permanently deleted.",
+							"Archivierte Dateien lassen sich wiederherstellen, bis sie endgültig gelöscht werden.",
+						)}
+					</Text>
+				)}
 				{showApps && apps.failed && (
 					<LoadError
 						title={
