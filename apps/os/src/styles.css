@@ -611,6 +611,19 @@ html:has(.canvas-route-shell) {
 	margin-left: auto;
 }
 
+@media (max-width: 320px) {
+	.topbar {
+		height: auto;
+		min-height: 56px;
+		flex-wrap: wrap;
+	}
+
+	.topbar-actions {
+		max-width: 100%;
+		flex-wrap: wrap;
+	}
+}
+
 @media (max-width: 819px) {
 	.topbar button {
 		width: 44px;

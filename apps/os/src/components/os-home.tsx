@@ -172,7 +172,7 @@ function RecentCard() {
 		useRecentItems();
 	return (
 		<LayerCard>
-			<LayerCardSecondary className="flex min-w-0 items-center justify-between gap-2">
+			<LayerCardSecondary className="flex flex-wrap items-center justify-between gap-2">
 				<Text as="h2" role="label" weight="semibold" tone="strong">
 					{germanCopy("Recent", "Zuletzt geöffnet")}
 				</Text>
@@ -230,7 +230,7 @@ function RecentCard() {
 							return (
 								<li key={item.id}>
 									<Link
-										className="flex w-full min-w-0 items-start gap-3 rounded-none px-4 py-2.5"
+										className="flex w-full min-w-0 items-start gap-3 rounded-none px-4 py-2.5 max-[320px]:flex-wrap max-[320px]:gap-y-1"
 										href={item.href}
 										variant="collection"
 									>
@@ -248,7 +248,7 @@ function RecentCard() {
 											</span>
 										</span>
 										<time
-											className="shrink-0 text-kumo-subtle type-tedix-label"
+											className="shrink-0 text-kumo-subtle type-tedix-label max-[320px]:w-full"
 											dateTime={item.at}
 											title={absoluteTime(item.at)}
 										>

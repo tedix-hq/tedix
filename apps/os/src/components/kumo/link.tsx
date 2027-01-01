@@ -92,7 +92,7 @@ const SECTION_CLASSES =
 
 const NAVIGATION_CLASSES = cn(
 	buttonVariants({ size: "sm", variant: "ghost" }),
-	"shrink-0 cursor-pointer no-underline! aria-[current=page]:bg-kumo-fill aria-[current=page]:text-kumo-strong focus-visible:ring-2 focus-visible:ring-kumo-focus",
+	"h-auto! min-h-7 max-w-full shrink-0 cursor-pointer py-1 wrap-anywhere no-underline! aria-[current=page]:bg-kumo-fill aria-[current=page]:text-kumo-strong focus-visible:ring-2 focus-visible:ring-kumo-focus",
 );
 
 const COLLECTION_CLASSES =
