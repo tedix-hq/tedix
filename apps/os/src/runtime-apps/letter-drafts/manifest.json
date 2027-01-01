@@ -1,0 +1,53 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Fill a saved letter template from a sheet, review each draft, and download complete letters.",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "letter_template", "operations": ["outputs.read"] },
+		{ "slot": "letter_source", "operations": ["outputs.read"] }
+	],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"addressField": "Address",
+			"copy": {
+				"title": "Letter drafts",
+				"intro": "Make one editable draft per sheet row. Review the drafts before downloading.",
+				"loading": "Reading the saved template and sheet…",
+				"loadFailed": "Could not read the saved files. Check that a letter template and a sheet are linked and that you can open both.",
+				"retry": "Try again",
+				"wrongSources": "Link a document as the letter template and a workbook as the letter source.",
+				"noAddressField": "Add an {{Address}} field to the saved template, or set the app’s address field to match the template.",
+				"sheet": "Sheet",
+				"legacySheet": "Sheet 1",
+				"noSheets": "The workbook has no visible sheets.",
+				"headers": "Row 1 contains column headings",
+				"mapping": "Match columns to letter fields",
+				"choose": "Choose a column",
+				"preview": "Preview letters",
+				"empty": "This sheet has no data rows.",
+				"drafts": "Drafts",
+				"summary": "{total} drafts · {missing} missing address · {reviewed} reviewed and complete",
+				"row": "Row {number}",
+				"ready": "Ready to review",
+				"missing": "Missing address",
+				"incomplete": "Missing letter fields",
+				"reviewed": "Reviewed",
+				"edit": "Edit this draft’s fields",
+				"letter": "Letter preview",
+				"review": "Mark reviewed",
+				"previous": "Previous draft",
+				"next": "Next draft",
+				"download": "Download {count} reviewed letters",
+				"downloadFailed": "Could not download the letters. Try again.",
+				"downloaded": "Downloaded {count} reviewed letters.",
+				"filename": "reviewed-letters.txt",
+				"change": "Change sheet or mapping",
+				"discardQuestion": "Changing the sheet or mapping will discard this batch’s edits and reviews.",
+				"discard": "Discard batch and change",
+				"keep": "Keep reviewing"
+			}
+		}
+	}
+}
