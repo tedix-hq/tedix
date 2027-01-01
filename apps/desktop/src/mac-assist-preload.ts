@@ -74,6 +74,9 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		listen: (wav: Uint8Array) => ipcRenderer.invoke("mac-assist:listen", wav),
 
 		draft: (text: string) => ipcRenderer.invoke("mac-assist:draft", text),
+		remember: (text: string, keep: boolean, secrets: string[]) =>
+			ipcRenderer.invoke("mac-assist:remember", { text, keep, secrets }),
+		clearRecent: () => ipcRenderer.invoke("mac-assist:clearRecent"),
 		takeover: (callback: (revision: number, reason?: string) => void) =>
 			ipcRenderer.on("mac-assist:takeover", (_, revision, reason) =>
 				callback(revision, reason),

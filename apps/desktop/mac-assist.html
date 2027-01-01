@@ -406,6 +406,40 @@
 			#did ol {
 				padding-left: 20px;
 			}
+			#recent {
+				border-top: 1px solid var(--line);
+				padding-top: 8px;
+			}
+			#recent h2 {
+				font-size: 14px;
+				margin: 0;
+			}
+			#recent ul {
+				list-style: none;
+				margin: 0;
+				padding: 0;
+			}
+			#recent li {
+				padding-top: 8px;
+			}
+			#recent p {
+				margin: 0 0 4px;
+				font-size: 13px;
+				overflow-wrap: anywhere;
+				display: -webkit-box;
+				-webkit-box-orient: vertical;
+				-webkit-line-clamp: 2;
+				overflow: hidden;
+			}
+			#recent li div {
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				gap: 7px;
+			}
+			#recent button {
+				padding: 6px 11px;
+			}
 			#last-result {
 				overflow-wrap: anywhere;
 				max-height: 7lh;
@@ -712,6 +746,7 @@
 				></textarea>
 				<button id="run" data-de="Ausführen" hidden disabled>Run text</button>
 				<p id="last-result" role="status" hidden></p>
+				<div id="recent" hidden></div>
 			</div>
 			<div id="settings" hidden>
 				<div class="line">

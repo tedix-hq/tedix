@@ -1586,6 +1586,28 @@ async function replay(
 				expect(element("status").textContent).toContain(
 					"The apple is selected.",
 				);
+				// The finished typed request is offered to run again.
+				expect(await ipc("mac-assist:options")).toMatchObject({
+					recent: [typedTask],
+				});
+				// Run again starts a new task that asks for approval like any other.
+				rendererEvents.removeAllListeners();
+				browser.document.open();
+				browser.document.write(page);
+				browser.document.close();
+				await import(`./mac-assist-ui.ts?again-${run}`);
+				const again = () =>
+					browser.document.querySelector<
+						InstanceType<typeof browser.HTMLButtonElement>
+					>("#recent li button:last-child");
+				await until(() => again()?.disabled === false, "recent request listed");
+				const planned = plans.length;
+				again()!.click();
+				await until(() => !element("review").hidden, "run again asks first");
+				expect(plans[planned]?.task).toBe(typedTask);
+				expect(calls("approve")).toBe(1);
+				element("deny").click();
+				await until(() => calls("end") === 2, "second run ended");
 				return;
 			}
 			if (mode === "panel") {

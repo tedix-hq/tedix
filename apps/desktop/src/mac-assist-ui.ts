@@ -5,6 +5,7 @@ import {
 	type MacReport,
 	type MacRun,
 	reportText,
+	showRecent,
 	showReport,
 } from "./mac-steps";
 import {
@@ -71,6 +72,8 @@ import {
 /** What happened to a job, and the job to open. */
 type JobNews = { text: string; job?: string };
 declare const macVoice: {
+	remember: (text: string, keep: boolean, secrets: string[]) => Promise<void>;
+	clearRecent: () => Promise<void>;
 	desktopName: string;
 	/** This copy's Control Mac modifier keys, as symbols. */
 	keys: string;
@@ -182,6 +185,7 @@ declare const macVoice: {
 		hasReviseShortcut: boolean;
 		task?: string;
 		retryText?: string;
+		recent?: string[];
 		result?: string;
 		recap?: string;
 		report?: MacReport;
@@ -397,6 +401,34 @@ mute.onclick = () => {
 };
 const run = document.querySelector<HTMLButtonElement>("#run")!;
 const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
+const recentBox = document.getElementById("recent")!;
+let recent: string[] = [];
+/** Run again is the same start as typing the request and choosing Run text. */
+function listRecent(allowed: boolean, changed: () => void) {
+	const fill = (text: string) => {
+		prompt.value = text;
+		changed();
+	};
+	showRecent(recentBox, recent, wording, {
+		blocked: !allowed,
+		run: (text) => {
+			fill(text);
+			void share(text);
+		},
+		edit: (text) => {
+			fill(text);
+			void macVoice
+				.focusPrompt()
+				.catch(() => {})
+				.then(() => prompt.focus());
+		},
+		clear: () => {
+			recent = [];
+			listRecent(allowed, changed);
+			void macVoice.clearRecent().catch(() => {});
+		},
+	});
+}
 prompt.addEventListener("pointerdown", (event) => {
 	if (
 		!event.isTrusted ||
@@ -1010,7 +1042,7 @@ function finish(message?: string, ready = false) {
 }
 
 /** The task on the screen, paused as soon as the person speaks. */
-let running: { task: string; sent: string[] } | undefined;
+let running: { task: string; sent: string[]; secrets?: string[] } | undefined;
 let tasksRun = 0;
 /** The record of the latest task, and steps taken while it was still spoken. */
 let currentRun: MacRun | undefined;
@@ -1407,7 +1439,8 @@ function runTask(
 				...(paused?.sent ?? []),
 				...(speechHistory ? [speechHistory] : []),
 			].slice(-8);
-		const own = { task, sent };
+		// A continued task keeps what it had typed into private fields.
+		const own = { task, sent, secrets: paused?.secrets ?? [] };
 		running = own;
 		const prior =
 			spoken && !paused && refersToPriorTurn(task) ? lastSpokenTask : undefined;
@@ -1430,7 +1463,7 @@ function runTask(
 		const run: MacRun = (currentRun = {
 			asked: task,
 			steps: earlySteps.splice(0),
-			secrets: [],
+			secrets: own.secrets,
 			startedAt: performance.now(),
 		});
 		const progress = {
@@ -1477,6 +1510,18 @@ function runTask(
 			};
 		run.endedAt ??= performance.now();
 		run.outcome ??= result;
+		// Only a finished request that makes sense by itself can be run again.
+		// A stopped one may hold private text that no field has shown yet.
+		void macVoice
+			.remember(
+				task,
+				result.startsWith("done:") &&
+					!correctionSteps &&
+					!prior &&
+					(!paused || paused.task === task),
+				run.secrets,
+			)
+			.catch(() => {});
 		if (version === revision) {
 			answer = result;
 			if (running === own) running = undefined;
@@ -2182,7 +2227,11 @@ async function execute(
 				}
 				staleProposals = 0;
 			}
-			if (request.secret) progress.run?.secrets.push(request.secret);
+			if (request.secret) {
+				progress.run?.secrets.push(request.secret);
+				// Now, not at the end: Stop closes the way to the file before then.
+				void macVoice.remember("", false, [request.secret]).catch(() => {});
+			}
 			const [point, second] = request.places ?? [];
 			const target =
 				point && !second ? moving.target(point, request.own) : undefined;
@@ -2566,6 +2615,7 @@ async function share(task?: string) {
 		return;
 	}
 	screenSettings.hidden = screenSetup.hidden = true;
+	recentBox.hidden = true;
 	sharing = true;
 	goal = task ?? "";
 	customize.disabled = true;
@@ -3195,6 +3245,7 @@ async function access(request: boolean) {
 	};
 	updateRun();
 	prompt.oninput = updateRun;
+	listRecent(allowed, updateRun);
 	model.onchange = teach.onchange = () => void access(false);
 	updateBackground();
 	run.onclick = () => void share(prompt.value.trim());
@@ -3364,6 +3415,7 @@ void macVoice.options().then((options) => {
 		model.value = options.model;
 	}
 	previousApp = options.previousApp;
+	recent = options.recent ?? [];
 	if (options.retryText) prompt.value = options.retryText;
 	if (options.task) {
 		agent = true;

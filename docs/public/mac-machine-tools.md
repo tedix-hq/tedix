@@ -148,6 +148,19 @@ stays in memory with the recap, and **Open draft in Tedi chat** puts it in a cha
 draft that you send yourself. A task that another program asked for closes
 without a list.
 
+**Recent requests** shows the last five tasks that finished, so you can run one
+again. **Run again** starts it like a typed task with **Run text**: it shares
+the screen and asks for the same approvals and macOS permissions. **Edit** puts
+it in the text field and starts nothing. Nothing is ever repeated by itself.
+**Clear** empties the list.
+
+The list is a file on this Mac, kept apart for each signed-in Tedix account. It
+is not sent to Tedix Cloud. A task that stopped before it finished is not
+listed, and neither is a task that typed into a private field or one from
+another program. When a task types text into a private field, earlier entries
+that contain that text are removed too. A spoken follow-up or a correction that
+only makes sense after the request before it is not listed.
+
 Choose **Start voice** to share audio and video with Azure. **Run text**
 sends screenshots only. Azure uses your Azure CLI sign-in and the resource
 name you enter or set in `TEDIX_AZURE_VOICE_RESOURCE` at launch. Voice can

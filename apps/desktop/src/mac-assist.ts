@@ -32,6 +32,11 @@ import {
 	handoffRequest,
 	macHandoff,
 } from "./mac-handoff";
+import {
+	clearRecentRequests,
+	recentRequests,
+	rememberRequest,
+} from "./mac-recent";
 import { cloudPlace, JOB_AGENTS } from "./mac-cloud-jobs";
 import { openFolder } from "./local-workspace";
 import {
@@ -3271,6 +3276,22 @@ export function createMacAssist(
 			app.getPath("userData"),
 			cloud ? "mac-assist-cloud.json" : "mac-assist.json",
 		);
+		// Per signed-in person, and only on this Mac.
+		const recentFile = join(app.getPath("userData"), "mac-recent.json");
+		const person = () => {
+			const who = account();
+			return typeof who === "string" ? who : who.email;
+		};
+		handle("remember", (value) => {
+			const { text, keep, secrets } = value as {
+				text: string;
+				keep: boolean;
+				secrets: string[];
+			};
+			// A program's request is not one the person made.
+			rememberRequest(recentFile, person(), text, keep && !job, secrets);
+		});
+		handle("clearRecent", () => clearRecentRequests(recentFile, person()));
 		handle("save", async (value) => {
 			const choices = appChoices(await apps);
 			const config = value as {
@@ -3455,6 +3476,7 @@ export function createMacAssist(
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
 				previousApp: visibleTarget()?.name,
 				task: job?.task,
+				recent: job ? [] : recentRequests(recentFile, person()),
 				retryText,
 				result: next?.result,
 				recap: next?.recap,

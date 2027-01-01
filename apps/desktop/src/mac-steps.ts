@@ -150,3 +150,57 @@ export function showReport(
 	);
 	root.hidden = false;
 }
+
+/** Earlier requests, each with a button to run it now or to change it first. */
+export function showRecent(
+	root: HTMLElement,
+	requests: string[],
+	wording: Wording,
+	act: {
+		/** Starting is not possible now, as without Accessibility. */
+		blocked: boolean;
+		run: (text: string) => void;
+		edit: (text: string) => void;
+		clear: () => void;
+	},
+) {
+	const make = (tag: string, text = "") => {
+		const node = root.ownerDocument.createElement(tag);
+		node.textContent = text;
+		return node;
+	};
+	const button = (text: string, click: () => void) => {
+		const node = make("button", text) as HTMLButtonElement;
+		node.type = "button";
+		node.onclick = click;
+		return node;
+	};
+	const head = make("div");
+	head.className = "line";
+	head.append(
+		make("h2", wording("Recent requests", "Letzte Anfragen")),
+		button(wording("Clear", "Leeren"), act.clear),
+	);
+	const list = make("ul");
+	list.append(
+		...requests.map((request) => {
+			const text = make("p", request);
+			text.setAttribute("dir", "auto");
+			text.title = request;
+			const again = button(wording("Run again", "Erneut ausführen"), () =>
+				act.run(request),
+			);
+			again.disabled = act.blocked;
+			const row = make("div");
+			row.append(
+				button(wording("Edit", "Bearbeiten"), () => act.edit(request)),
+				again,
+			);
+			const item = make("li");
+			item.append(text, row);
+			return item;
+		}),
+	);
+	root.replaceChildren(head, list);
+	root.hidden = !requests.length;
+}
