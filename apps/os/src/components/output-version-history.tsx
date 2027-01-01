@@ -71,13 +71,18 @@ function saverKey(version: VersionRow) {
 	return null;
 }
 
-function groupVersions<T extends VersionRow>(versions: T[]) {
+function groupVersions<T extends VersionRow>(
+	versions: T[],
+	currentRevision: number | undefined,
+) {
 	const groups: T[][] = [];
 	let previousSaver: string | null = null;
 	let previousTime = NaN;
 	for (const version of versions) {
 		const saver =
-			version.versionName || version.note === "Uploaded workspace file"
+			version.revision === currentRevision ||
+			version.versionName ||
+			version.note === "Uploaded workspace file"
 				? null
 				: saverKey(version);
 		const time = Date.parse(normalizeD1Timestamp(version.createdAt));
@@ -156,6 +161,7 @@ export function OutputVersionHistoryDialog({
 			}),
 			initialPageParam: undefined,
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
+			staleTime: 0,
 		}),
 	);
 	const namedHistory = useInfiniteQuery(
@@ -167,6 +173,7 @@ export function OutputVersionHistoryDialog({
 			}),
 			initialPageParam: undefined,
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
+			staleTime: 0,
 			enabled: namedOnly,
 		}),
 	);
@@ -176,6 +183,7 @@ export function OutputVersionHistoryDialog({
 		? (allHistory.data?.pages.flatMap((page) => page.revisions) ?? [])
 		: versions;
 	const currentRevision = allVersions[0];
+	const versionGroups = groupVersions(versions, currentRevision?.revision);
 	const canNameVersions = allHistory.data?.pages[0]?.canNameVersions;
 	const viewedAt = allVersions.findIndex(
 		(version) => version.revision === viewing,
@@ -348,7 +356,7 @@ export function OutputVersionHistoryDialog({
 							className="m-0 list-none divide-y divide-kumo-hairline p-0"
 							aria-label="Versions"
 						>
-							{groupVersions(versions).map((group) => {
+							{versionGroups.map((group) => {
 								const rows = group.map((version) => (
 									<li
 										key={version.revision}

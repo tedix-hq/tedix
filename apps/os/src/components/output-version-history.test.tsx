@@ -146,6 +146,23 @@ async function setup(body = content, listedVersions = versions) {
 	};
 }
 
+it("shows the current version without expanding nearby autosaves", async () => {
+	const view = await setup(
+		content,
+		versions.map((row) => ({
+			...row,
+			createdAt: `2026-11-17T03:0${row.revision}:00.000Z`,
+		})),
+	);
+
+	expect(view.findButton("View version 3")).toBeDefined();
+	expect(view.findButton("View version 2")).toBeUndefined();
+	const group = [...document.querySelectorAll("button")].find((button) =>
+		button.textContent?.includes("A person · 2 versions"),
+	);
+	expect(group?.getAttribute("aria-expanded")).toBe("false");
+});
+
 it.each([
 	{ entry: "history list", fromPreview: false, displayed: 3 },
 	{ entry: "version preview", fromPreview: true, displayed: 4 },
