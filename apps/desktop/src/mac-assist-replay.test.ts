@@ -602,7 +602,7 @@ async function replay(
 	},
 	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
 	acts?: "runs" | "refused",
-	noteCase?: "unverified" | "takeover" | "windowChanged",
+	noteCase?: "unverified" | "takeover" | "takeoverContinue" | "windowChanged",
 	routineWindow?: "editor" | "terminal",
 ) {
 	coveredClick = mode === "coveredClick";
@@ -933,7 +933,7 @@ async function replay(
 		noteInput = (action, text) => {
 			shade -= 30;
 			if (action === "click") {
-				if (noteCase === "takeover") inputMonitor.write("move\n");
+				if (noteCase?.startsWith("takeover")) inputMonitor.write("move\n");
 				return "It is empty now.";
 			}
 			if (noteCase === "windowChanged") {
@@ -1493,6 +1493,22 @@ async function replay(
 				return;
 			}
 			if (mode === "note") {
+				if (noteCase === "takeoverContinue") {
+					await until(
+						() => !element("continue").hidden,
+						"note paused for input",
+					);
+					element("continue").click();
+					await until(() => plans.length === 2, "next step after Continue");
+					// The click went out before the pause: the plan is told, once.
+					expect(plans[1]?.steps.join("\n")).toContain("It is empty now.");
+					element("stop").click();
+					await until(() => calls("timing") === 1, "continued note stopped");
+					expect(
+						inputs.filter(({ action }) => action === "click"),
+					).toHaveLength(1);
+					return;
+				}
 				if (noteCase === "takeover") {
 					await until(
 						() => !element("continue").hidden,
@@ -2387,6 +2403,10 @@ for (const [name, noteCase] of [
 		"unverified",
 	],
 	["pointer movement during dispatch shows the takeover pause", "takeover"],
+	[
+		"Continue after a takeover during dispatch reports the step that went out",
+		"takeoverContinue",
+	],
 	[
 		"a second window in the same app is reported after a dispatch timeout",
 		"windowChanged",

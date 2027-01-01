@@ -1,0 +1,340 @@
+/**
+ * The lifecycle decisions of the Control Mac page: which request is current,
+ * when a pause may go on, what an event of the live voice means and which steps
+ * already went out. It touches no screen, page or IPC, and grants nothing: the
+ * main process still decides what may run.
+ */
+
+/** Live voice heard or answered something and no request arrived. */
+export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
+
+export type MacTaskEvent = {
+	type: "missingDelegation";
+	reason: MacMissingDelegation;
+	/** What was heard and not yet delegated. Only for the screen, never a log. */
+	heard: string;
+};
+
+/** The same events come from Tedix Cloud and from Azure directly. */
+export type MacLiveSignal =
+	| { type: "error" }
+	| { type: "heard"; delta: string }
+	| { type: "said"; delta: string }
+	| { type: "delegation"; id: string };
+
+/** Nothing for events that ask for nothing here, including other targets. */
+export function macLiveSignal(event: unknown): MacLiveSignal | undefined {
+	if (!event || typeof event !== "object") return;
+	const { type, delta, delegation } = event as {
+		type?: unknown;
+		delta?: unknown;
+		delegation?: { id?: unknown; target?: unknown };
+	};
+	if (type === "error") return { type: "error" };
+	if (typeof delta === "string" && delta) {
+		if (type === "session.input_transcript.delta")
+			return { type: "heard", delta };
+		if (type === "session.output_transcript.delta")
+			return { type: "said", delta };
+	}
+	if (type !== "session.delegation.created") return;
+	const id = delegation?.id;
+	if (typeof id !== "string" || !id) return;
+	if (delegation?.target && delegation.target !== "client") return;
+	return { type: "delegation", id };
+}
+
+export type MacTakeover =
+	| { type: "ignore" | "stop" | "unavailable" | "expired" | "quiet" }
+	| { type: "paused"; manual: boolean; newRevision: boolean };
+
+export type MacDelegation =
+	| { type: "ignore"; reason: "duplicate" | "late" }
+	/** Nobody said anything: the session heard the Mac itself. */
+	| { type: "unasked"; id: string }
+	| { type: "turn"; id: string; words: string };
+
+/** How long after the last word a request may still arrive unremarked. */
+export const DELEGATION_WAIT_MS = 5000;
+/** The longest request a live session may collect. */
+const MAX_WORDS = 2000;
+
+type Timer = ReturnType<typeof setTimeout>;
+
+export function macTaskController({
+	emit,
+	words,
+	setTimer = (run: () => void, ms: number) => setTimeout(run, ms),
+	clearTimer = (timer: Timer) => clearTimeout(timer),
+}: {
+	emit: (event: MacTaskEvent) => void;
+	/** Words without punctuation, empty for a noise. */
+	words: (text: string) => string;
+	setTimer?: (run: () => void, ms: number) => Timer;
+	clearTimer?: (timer: Timer) => void;
+}) {
+	let revision = 0;
+	let stopped = false;
+	let muted = false;
+	let tookOver = -1;
+	let latestCorrection = -1;
+	let pause: ReturnType<typeof Promise.withResolvers<boolean>> | undefined;
+	/** The revision that speech now being heard belongs to. */
+	let speechRevision = 0;
+	// A loud microphone frame is only a candidate correction. Keep the current
+	// task until the recognizer supplies words, even before a final result.
+	let onset: (() => void) | undefined;
+	// Only a fresh microphone onset opens another turn after a delegation.
+	let delegated = false;
+	let liveRevision: number | undefined;
+	let heard = "";
+	let said = "";
+	let missed = false;
+	const seen = new Set<string>();
+	let gapTimer: Timer | undefined;
+	let gapReported = false;
+
+	const clearGapTimer = () => {
+		if (gapTimer !== undefined) clearTimer(gapTimer);
+		gapTimer = undefined;
+	};
+	const reportGap = (reason: MacMissingDelegation) => {
+		clearGapTimer();
+		if (gapReported) return;
+		gapReported = true;
+		emit({ type: "missingDelegation", reason, heard: heard.trim() });
+	};
+	const forgetWords = () => {
+		heard = said = "";
+		missed = false;
+	};
+	const dismissPause = () => {
+		pause?.resolve(false);
+		pause = undefined;
+	};
+	const current = (version: number, fromKeyboard = false) =>
+		!stopped && (!muted || fromKeyboard) && revision === version;
+
+	return {
+		get revision() {
+			return revision;
+		},
+		get stopped() {
+			return stopped;
+		},
+		get muted() {
+			return muted;
+		},
+		set muted(value: boolean) {
+			muted = value;
+		},
+		get tookOver() {
+			return tookOver;
+		},
+		get latestCorrection() {
+			return latestCorrection;
+		},
+		get speechRevision() {
+			return speechRevision;
+		},
+		get liveRevision() {
+			return liveRevision;
+		},
+		get delegated() {
+			return delegated;
+		},
+		get heard() {
+			return heard;
+		},
+		get pause() {
+			return pause;
+		},
+		get pendingOnset() {
+			return onset;
+		},
+		current,
+		/** True only the first time. Nothing is current afterwards. */
+		stop() {
+			if (stopped) return false;
+			stopped = true;
+			clearGapTimer();
+			dismissPause();
+			return true;
+		},
+		/** Makes all queued work out of date, before any round trip. */
+		interrupt(source: string) {
+			onset = undefined;
+			if (source === "speech-onset") {
+				clearGapTimer();
+				gapReported = false;
+			} else if (source !== "draft-revision") clearGapTimer();
+			dismissPause();
+			revision++;
+		},
+		/** A typed correction replaces everything asked before it. */
+		corrected() {
+			latestCorrection = revision;
+			return revision;
+		},
+		followSpeech() {
+			speechRevision = revision;
+		},
+
+		takeover(version: number, reason?: string): MacTakeover {
+			if (stopped || version < revision) return { type: "ignore" };
+			if (
+				reason === "stop" ||
+				reason === "unavailable" ||
+				reason === "expired" ||
+				reason === "quiet"
+			)
+				return { type: reason };
+			if (version !== tookOver) dismissPause();
+			const newRevision = version > revision;
+			revision = tookOver = version;
+			if (reason) pause ??= Promise.withResolvers<boolean>();
+			return { type: "paused", manual: reason === "manual", newRevision };
+		},
+		dismissPause,
+		/**
+		 * Goes on only if the same pause still waits after every question was
+		 * answered. The main process decides whether the window still fits.
+		 */
+		async resume(
+			settled: () => Promise<unknown> | undefined,
+			allowed: (revision: number) => Promise<boolean>,
+		): Promise<"resumed" | "held" | "stale"> {
+			const wait = pause;
+			if (!wait) return "stale";
+			const version = revision;
+			await settled();
+			if (version !== revision || wait !== pause) return "stale";
+			const yes = await allowed(version);
+			if (version !== revision || wait !== pause) return "stale";
+			if (!yes) return "held";
+			wait.resolve(true);
+			return "resumed";
+		},
+
+		/** Waits for words when a task is on the screen, or starts at once. */
+		onset(start: () => void, busy: boolean) {
+			onset = busy ? start : undefined;
+			if (!busy) start();
+		},
+		/** False while a sound has not yet turned out to be words. */
+		confirmOnset(text: string) {
+			if (!onset) return true;
+			if (!words(text)) return false;
+			const start = onset;
+			onset = undefined;
+			start();
+			return true;
+		},
+		/** New speech starts a new turn; words not yet answered are kept. */
+		newTurn(live: boolean) {
+			if (!live || liveRevision === revision) forgetWords();
+			delegated = false;
+		},
+		/** Forgets the speech being heard; only a new onset opens a live turn. */
+		resetSpeech() {
+			onset = undefined;
+			forgetWords();
+			delegated = true;
+		},
+		/** The live session is gone. */
+		disconnected() {
+			forgetWords();
+			delegated = false;
+			liveRevision = undefined;
+		},
+		/** False once the person spoke, stopped or corrected since. */
+		listening() {
+			return !stopped && !muted && speechRevision === revision;
+		},
+
+		/** What the person said, as the live session writes it down. */
+		hear(delta: string) {
+			if (heard.length + delta.length > MAX_WORDS) return "tooLong" as const;
+			if (!this.confirmOnset(delta) || delegated) return "ignore" as const;
+			const first = !heard;
+			if (first) {
+				if (!words(delta)) return "ignore" as const;
+				said = "";
+				missed = false;
+			}
+			heard += delta;
+			return first ? ("first" as const) : ("more" as const);
+		},
+		/**
+		 * The live session answers aloud. Answering words it did not delegate
+		 * means nothing ran. Nothing is returned for the answer to a request.
+		 */
+		say(delta: string) {
+			if (liveRevision === revision) return;
+			if (heard) {
+				reportGap("replyWithoutDelegation");
+				said = "";
+				missed = true;
+				heard = "";
+			}
+			said = (said + delta).slice(-2000);
+			return { text: said, missed };
+		},
+		delegate(id: string): MacDelegation {
+			if (seen.has(id)) return { type: "ignore", reason: "duplicate" };
+			seen.add(id);
+			if (delegated) return { type: "ignore", reason: "late" };
+			const request = heard.trim();
+			heard = "";
+			if (!request) return { type: "unasked", id };
+			delegated = true;
+			clearGapTimer();
+			return { type: "turn", id, words: request };
+		},
+		/** The delegated request now runs at this revision. */
+		running() {
+			liveRevision = revision;
+			return revision;
+		},
+		/** Only observes the gap: it never submits audio or changes a task. */
+		speechEnded() {
+			if (stopped || muted || delegated || gapReported) return;
+			clearGapTimer();
+			gapTimer = setTimer(() => {
+				gapTimer = undefined;
+				if (!stopped && !muted && !delegated) reportGap("noDelegation");
+			}, DELEGATION_WAIT_MS);
+		},
+	};
+}
+
+/**
+ * Records a step whose input went out, before asking whether the task is still
+ * current: a pause or a correction during dispatch must not lose it, or the
+ * next plan repeats it.
+ */
+export function commitStep(
+	progress: { lastDelivery: string; sent?: string[] },
+	{
+		description,
+		outcome,
+		delivered,
+		partial,
+	}: {
+		description: string;
+		outcome: string;
+		/** Input was sent, even if the outcome could not be confirmed. */
+		delivered: boolean;
+		partial?: string[];
+	},
+) {
+	const confirmed = /^Action sent\b/.test(outcome);
+	if (!confirmed && !delivered) return false;
+	const said = confirmed
+		? outcome.slice("Action sent.".length).trim()
+		: outcome;
+	if (confirmed) partial?.push(description + "\n" + outcome);
+	progress.sent?.push(description + "\n" + outcome);
+	progress.lastDelivery = description + (said && "\n" + said);
+	return true;
+}
