@@ -210,6 +210,8 @@ let protectedControl = false;
 let screenAlert: Promise<string> | undefined;
 let frontMonitor: PassThrough;
 const restored: number[] = [];
+const keyboardHandoffs: string[][] = [];
+let refuseFirstPasteStep = false;
 function activateFixture(pid: number) {
 	frontPid = pid;
 	frontMonitor.write(`${pid}\n`);
@@ -298,6 +300,10 @@ mock.module("node:child_process", () => ({
 							`${frontPid}\n${frontPid === process.pid ? "Tedix" : frontBundle.replace(/^com\.apple\./, "").replace("test.fixture", "Fixture")}\n${frontWindow}\n${frontBundle}\n0,0,800,600\n${fixtureFocus}`,
 						);
 					if (mode === "activate") {
+						if (args.length === 3) {
+							keyboardHandoffs.push(args);
+							return reply(null, "");
+						}
 						expect(args[0]).toBe("31");
 						expect(frontPid).toBe(process.pid);
 						activateFixture(42);
@@ -351,13 +357,17 @@ mock.module("node:child_process", () => ({
 							? reply(Error("Secure input"), "Secure input")
 							: reply(null, "fixture-control\n\nAXWebArea");
 					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
-					// Record every dispatch attempt, even if its signal is already aborted.
 					const { action, x, window, text } = JSON.parse(data) as {
 						action: string;
 						x: number;
 						window?: number;
 						text: string;
 					};
+					if (refuseFirstPasteStep && text === "cmd+down") {
+						refuseFirstPasteStep = false;
+						return reply(Error("Refused"), "Focus changed");
+					}
+					// Record input dispatched by the fixture even if its signal is already aborted.
 					inputs.push({ action, x, window, text, at: performance.now() });
 					signal.throwIfAborted();
 					const result = noteInput?.(action, text) ?? "Selected.";
@@ -444,7 +454,8 @@ async function replay(
 	frontPid = mode === "noTarget" ? process.pid : 42;
 	frontWindow = 30;
 	frontBundle = mode === "crossAppCopy" ? "com.apple.Safari" : "test.fixture";
-	inputs.length = restored.length = 0;
+	inputs.length = restored.length = keyboardHandoffs.length = 0;
+	refuseFirstPasteStep = mode === "crossAppCopy";
 	const browser = new Window({
 		settings: { disableJavaScriptEvaluation: true },
 	});
@@ -1053,6 +1064,7 @@ async function replay(
 					{ action: "press", text: "cmd+down", window: 32 },
 					{ action: "press", text: "cmd+v", window: 32 },
 				]);
+				expect(keyboardHandoffs).toEqual([["32", "43", "0,0,800,600"]]);
 				expect(element("review").hidden).toBe(true);
 				return;
 			}
@@ -1637,7 +1649,7 @@ test(
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
-test("Nightly carries the copy receipt into the named destination before pasting", () =>
+test("Nightly carries the copy receipt into the named destination and replans after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
 test("a typed task waits for the screen alert and continues without another Run", () =>
 	replay("screenAlert"));

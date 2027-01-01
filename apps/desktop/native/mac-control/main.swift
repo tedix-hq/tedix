@@ -588,7 +588,8 @@ if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "memory-windo
     RunLoop.main.run()
     exit(1)
 }
-if CommandLine.arguments.count == 3 && ["window", "plan-window", "activate"].contains(CommandLine.arguments[1]) {
+let activateInFront = CommandLine.arguments.count == 5 && CommandLine.arguments[1] == "activate"
+if activateInFront || (CommandLine.arguments.count == 3 && ["window", "plan-window", "activate"].contains(CommandLine.arguments[1])) {
     guard let id = UInt32(CommandLine.arguments[2]),
           let entry = windows().first(where: { $0[kCGWindowNumber as String] as? UInt32 == id }),
           let pid = entry[kCGWindowOwnerPID as String] as? Int32,
@@ -598,6 +599,10 @@ if CommandLine.arguments.count == 3 && ["window", "plan-window", "activate"].con
         guard let activeWindow = frontWindow(pid) else { fail("Select the window in its app") }
         // Exit status 3 tells the desktop controller the capture is still usable.
         guard activeWindow == id else { fail("Another window is focused in its app", status: 3) }
+        if activateInFront {
+            guard pid == Int32(CommandLine.arguments[3]), windowBounds(frame) == CommandLine.arguments[4],
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { fail("App changed") }
+        }
         _ = owner.activate(options: [.activateIgnoringOtherApps])
         exit(0)
     }

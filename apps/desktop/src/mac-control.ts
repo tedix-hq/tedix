@@ -723,8 +723,20 @@ export function macInput(root: string) {
 				signal,
 			);
 		},
-		activate(window: number, signal: AbortSignal) {
-			return run(helper, ["activate", String(window)], signal);
+		activate(
+			window: number,
+			signal: AbortSignal,
+			front?: { pid: number; bounds: string },
+		) {
+			return run(
+				helper,
+				[
+					"activate",
+					String(window),
+					...(front ? [String(front.pid), front.bounds] : []),
+				],
+				signal,
+			);
 		},
 		async restore(
 			target: Front,

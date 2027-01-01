@@ -969,9 +969,7 @@ export function createMacAssist(
 		// Without cards: the app the running task works in. The task may act in
 		// any window of it, and moves on only through its own open-app step.
 		/** The app a task without cards works in, and those it has worked in. */
-		let taskApp:
-			| { taskId: string; pid: number; used: Set<number> }
-			| undefined;
+		let taskApp: { taskId: string; pid: number; used: Set<number> } | undefined;
 		/** The repeated step that was held back once for a new look. */
 		let held: string | undefined;
 		const autoRoutine = acts,
@@ -1176,7 +1174,9 @@ export function createMacAssist(
 			return { pixels: image.toBitmap(), ...image.getSize() };
 		};
 		let actionController = new AbortController();
-		let settling: { taskId: unknown; left: number } | undefined;
+		let settling:
+			| { taskId: unknown; left: number; handedBack: boolean }
+			| undefined;
 		let startWindow: Front | undefined;
 		let stepWindow: Front | undefined;
 		let pausedTarget: typeof pending;
@@ -2786,11 +2786,14 @@ export function createMacAssist(
 			const operation = actionController.signal;
 			// Without cards, a step that was held back while the task's own app
 			// settles is planned again, twice at most before the task ends.
+			const recovery = () => {
+				if (!settling || settling.taskId !== request.taskId)
+					settling = { taskId: request.taskId, left: 2, handedBack: false };
+				return settling;
+			};
 			const resettle = (own: boolean) => {
 				if (!acts || !own || operation.aborted) return false;
-				if (settling?.taskId !== request.taskId)
-					settling = { taskId: request.taskId, left: 2 };
-				return settling.left-- > 0;
+				return recovery().left-- > 0;
 			};
 			const reviewed = {
 				pid: request.pid,
@@ -2832,8 +2835,34 @@ export function createMacAssist(
 				? request.shift?.(headingTo(place, Date.now() + HELPER_MS))
 				: request.action;
 			if (!a) return "Moved. Check the latest screen.";
+			const frontNow = () =>
+				input.snapshot(operation, 0, false).catch(() => undefined);
+			const handBackKeyboard = async (front: Front | undefined) => {
+				if (
+					!acts ||
+					background ||
+					request.delivery ||
+					!reviewed.bounds ||
+					operation.aborted ||
+					!sameMacWindow(reviewed, front) ||
+					!noOtherTedixWindowFocused()
+				)
+					return;
+				const state = recovery();
+				if (state.handedBack || state.left <= 0) return;
+				state.handedBack = true;
+				window.setFocusable(false);
+				window.blur();
+				log("Control Mac returning the keyboard to the task window");
+				await input
+					.activate(reviewed.window, operation, {
+						pid: reviewed.pid,
+						bounds: reviewed.bounds,
+					})
+					.catch(() => undefined);
+			};
 			if (!background && usesKeys(a)) {
-				const keys = () => returnKeyboard(reviewed, process.pid, {
+				const keyboard = await returnKeyboard(reviewed, process.pid, {
 					observed: current,
 					front: () => input.snapshot(operation, 0, false),
 					keyboard: () => input.keyboard(operation),
@@ -2843,45 +2872,27 @@ export function createMacAssist(
 						window.blur();
 						BrowserWindow.getFocusedWindow()?.blur();
 					},
-					activate: () => input.activate(request.frontWindow, operation),
+					activate: () =>
+						acts && !request.delivery
+							? handBackKeyboard(current)
+							: input.activate(request.frontWindow, operation),
 					wait: () => new Promise((resolve) => setTimeout(resolve, 50)),
 					aborted: () => operation.aborted,
 					checked: a.action === "type",
 					focusInside: () =>
 						input.keyboardInside(request.frontWindow, operation),
 				});
-				let keyboard = await keys();
-				// The task's window is in front but the keys still go elsewhere, as
-				// right after the task brought its app forward: hand them over once.
-				const inFront = async () =>
-					sameMacWindow(
-						reviewed,
-						await input.snapshot(operation, 0, false).catch(() => undefined),
-					);
-				if (
-					keyboard === "changed" &&
-					acts &&
-					!operation.aborted &&
-					(await inFront())
-				) {
-					log("Control Mac keyboard handed to the task window");
-					await input
-						.activate(request.frontWindow, operation)
-						.catch(() => undefined);
-					await new Promise((resolve) => setTimeout(resolve, 150));
-					current = await input
-						.snapshot(operation, 0, false)
-						.catch(() => undefined);
-					keyboard = await keys();
-				}
-				if (keyboard !== "ready" && !operation.aborted)
+				if (keyboard !== "ready" && !operation.aborted) {
 					log(`Control Mac action refused: keyboard ${keyboard}`);
-				if (keyboard === "unconfirmed")
-					return "Could not confirm that the reviewed window has the keyboard. Click into it and ask again.";
-				if (keyboard !== "ready")
-					return resettle(!operation.aborted && (await inFront()))
-						? "Moved. Check the latest screen."
+					if (acts && !request.delivery) {
+						await handBackKeyboard(await frontNow());
+						if (resettle((await frontNow())?.pid === reviewed.pid))
+							return "Moved. Check the latest screen.";
+					}
+					return keyboard === "unconfirmed" && !acts
+						? "Could not confirm that the reviewed window has the keyboard. Click into it and ask again."
 						: "Target changed. Check the window and ask again.";
+				}
 			}
 			if (operation.aborted) return "Cancelled. Ask again.";
 			if (request.expires < Date.now()) return approvalExpired;
@@ -3188,7 +3199,9 @@ export function createMacAssist(
 					)
 				) {
 					log("Control Mac action refused: front changed at dispatch");
-					return acts
+					return acts &&
+						!/App changed/.test(String(error)) &&
+						resettle((await frontNow())?.pid === reviewed.pid)
 						? "Moved. Check the latest screen."
 						: "Target changed. Check the window and ask again.";
 				}
@@ -3198,7 +3211,11 @@ export function createMacAssist(
 					log(
 						`Control Mac action refused: focus changed at dispatch (${a.action}${request.destination ? " to another window" : ""}: ${why ?? "unknown"})`,
 					);
-					return resettle(true)
+					if (acts && !background && !request.delivery && usesKeys(a))
+						await handBackKeyboard(await frontNow());
+					return acts &&
+						!request.delivery &&
+						resettle((await frontNow())?.pid === reviewed.pid)
 						? "Moved. Check the latest screen."
 						: "Target changed. Check the window and ask again.";
 				}
