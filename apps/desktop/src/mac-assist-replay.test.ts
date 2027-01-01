@@ -202,7 +202,7 @@ function activateFixture(pid: number) {
 }
 let recognizer: PassThrough;
 let inputMonitor: PassThrough;
-let noteInput: ((action: string, text: string) => string) | undefined;
+let noteInput: ((action: string, text: string) => string | Error) | undefined;
 const inputs: {
 	action: string;
 	x: number;
@@ -340,7 +340,9 @@ mock.module("node:child_process", () => ({
 					};
 					inputs.push({ action, x, window, text, at: performance.now() });
 					signal.throwIfAborted();
-					reply(null, noteInput?.(action, text) ?? "Selected.");
+					const result = noteInput?.(action, text) ?? "Selected.";
+					if (result instanceof Error) reply(result, "");
+					else reply(null, result);
 				},
 			},
 		};
@@ -393,7 +395,7 @@ async function replay(
 	},
 	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
 	acts?: "runs" | "refused",
-	noteCase?: "unverified" | "takeover",
+	noteCase?: "unverified" | "takeover" | "windowChanged",
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -604,8 +606,12 @@ async function replay(
 		noteInput = (action, text) => {
 			shade -= 30;
 			if (action === "click") {
-				if (noteCase === "takeover") inputMonitor.write("input\n");
+				if (noteCase === "takeover") inputMonitor.write("move\n");
 				return "It is empty now.";
+			}
+			if (noteCase === "windowChanged") {
+				frontWindow++;
+				return Error("Input helper timed out");
 			}
 			noteEdits.push(text);
 			if (noteCase === "unverified" && text === "Hello") return "";
@@ -905,11 +911,22 @@ async function replay(
 						() => !element("continue").hidden,
 						"note paused for input",
 					);
-					expect(element("label").textContent).toContain("Paused");
+					expect(element("label").textContent).toBe(
+						"Paused · Input or target changed. Select Continue.",
+					);
 					element("stop").click();
 					await until(() => calls("timing") === 1, "paused note cancelled");
 					expect(inputs).toHaveLength(1);
 					expect(plans).toHaveLength(1);
+					return;
+				}
+				if (noteCase === "windowChanged") {
+					await until(() => calls("timing") === 1, "window change shown");
+					expect(element("status").textContent).toContain(
+						"The window changed. Check whether the action went through before trying again.",
+					);
+					expect(inputs.map(({ action }) => action)).toEqual(["click", "type"]);
+					expect(noteEdits).toEqual([]);
 					return;
 				}
 				await until(() => calls("timing") === 1, "four note steps");
@@ -1436,8 +1453,19 @@ test("without cards a protected control still ends the task", () =>
 	replay("panel", undefined, "refused"));
 test("without cards Stop still prevents the step", () =>
 	replay("panel", { step: "type", change: "stop" }, "runs"));
-for (const noteCase of [undefined, "unverified", "takeover"] as const)
-	test(`four note edits in the no-card window${noteCase ? ` · ${noteCase}` : ""}`, async () => {
+for (const [name, noteCase] of [
+	["four note edits in the no-card window", undefined],
+	[
+		"four note edits in the no-card window with unverified typing",
+		"unverified",
+	],
+	["pointer movement during dispatch shows the takeover pause", "takeover"],
+	[
+		"a second window in the same app is reported after a dispatch timeout",
+		"windowChanged",
+	],
+] as const)
+	test(name, async () => {
 		try {
 			await replay("note", undefined, "runs", noteCase);
 		} finally {

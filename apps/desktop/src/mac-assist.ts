@@ -2865,20 +2865,17 @@ export function createMacAssist(
 					return "done: Requested " + request.localCommand + ".";
 				return `Action sent.${said ? ` ${said}` : ""}`;
 			} catch (error) {
+				if (operation.aborted) return "Cancelled. Ask again.";
 				if (String(error).includes("Scheduled action expired"))
 					return "The action’s scheduled time passed.";
 				// The helper refuses another control than the one that was checked.
-				if (
-					!operation.aborted &&
-					(place || String(error).includes("Control changed"))
-				)
+				if (String(error).includes("Control changed"))
 					return "Moved. Check the latest screen.";
 				if (String(error).includes("Could not verify text"))
 					return "Could not verify the edit. Check the field before trying again.";
 				// Another app or window came to the front before the helper sent
 				// the step, or covers the point. Nothing was sent.
 				if (
-					!operation.aborted &&
 					/App changed|Window changed|Outside approved window/.test(
 						String(error),
 					)
@@ -2888,10 +2885,26 @@ export function createMacAssist(
 						? "Moved. Check the latest screen."
 						: "Target changed. Check the window and ask again.";
 				}
-				if (!operation.aborted && String(error).includes("Focus changed"))
+				if (String(error).includes("Focus changed"))
 					return "Target changed. Check the window and ask again.";
+				if (!systemPreferences.isTrustedAccessibilityClient(false))
+					return "Allow Tedix to control your Mac in Privacy & Security, then run the task again.";
+				// A timeout may have happened after input was sent. Check what
+				// is in front now, but do not retry an unconfirmed action.
+				if (!background) {
+					const front = await input
+						.snapshot(operation, 0, false)
+						.catch(() => undefined);
+					if (operation.aborted) return "Cancelled. Ask again.";
+					if (
+						front?.pid === reviewed.pid &&
+						front.window &&
+						front.window !== reviewed.window
+					)
+						return "The window changed. Check whether the action went through before trying again.";
+				}
 				commands.failed();
-				return "Action failed. Check the active app and what Tedix may do in Privacy & Security.";
+				return "Could not confirm the action. Check what happened before trying again.";
 			} finally {
 				delivering = false;
 				reviewing = undefined;
