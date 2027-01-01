@@ -1026,6 +1026,90 @@ test("a completion proposal cannot finish a note with a missing body", async () 
 	).toEqual({ message: "blocked: The note body is still empty." });
 });
 
+test("after a step the Mac confirmed, the completion check runs beside the plan", async () => {
+	const task = 'Make a note titled "Inventory" with the body "Three apples".';
+	const frame = "data:image/jpeg;base64,/9j/Aw==";
+	const run = async (
+		last: string,
+		plans: { plan: unknown; check: unknown },
+	) => {
+		const memory = macTaskContext();
+		memory.record("result", "Type in Notes\nText inserted.");
+		memory.record("result", last);
+		const requests: { checking: boolean; signal: AbortSignal }[] = [];
+		const checking = Promise.withResolvers<void>();
+		const waited: number[] = [];
+		const plan = screenPlanner({
+			cloud: async (input, signal) => {
+				const check = !!input.timeline?.checking;
+				requests.push({ checking: check, signal });
+				if (check) checking.resolve();
+				// The plan answers only once the check has been asked.
+				else if (last.includes("Text inserted.")) await checking.promise;
+				return {
+					step: check ? plans.check : plans.plan,
+					then: Promise.resolve([]),
+				};
+			},
+		});
+		const result = await plan(
+			{ task, width: 240, height: 160, frame },
+			new AbortController().signal,
+			false,
+			false,
+			memory,
+			false,
+			(ms) => waited.push(ms),
+		);
+		memory.clear();
+		return { result, requests, waited };
+	};
+	const done = { action: "done", text: "The note has a title and body." };
+	const verified = "Type in Notes\nText inserted.";
+
+	const finished = await run(verified, { plan: done, check: done });
+	expect(finished.result).toEqual({
+		message: "done: The note has a title and body.",
+	});
+	expect(finished.requests.map(({ checking }) => checking)).toEqual([
+		false,
+		true,
+	]);
+	expect(finished.waited).toHaveLength(1);
+
+	const unfinished = await run(verified, {
+		plan: done,
+		check: { action: "blocked", text: "The body is still empty." },
+	});
+	expect(unfinished.result).toEqual({
+		message: "blocked: The body is still empty.",
+	});
+
+	// A next step needs no check, and the sequence after it is kept.
+	const next = await run(verified, {
+		plan: { action: "press", text: "tab", x: 0, y: 0, x2: 0, y2: 0 },
+		check: done,
+	});
+	expect(next.result.action).toEqual(
+		expect.objectContaining({ action: "press" }),
+	);
+	expect(next.requests[1]?.signal.aborted).toBe(true);
+	expect(next.waited).toEqual([]);
+
+	// The write silently failed: nothing was read back, so there is no
+	// check beside the plan. A claim of completion is checked after it.
+	const silent = await run("Type in Notes\nAction sent.", {
+		plan: done,
+		check: { action: "blocked", text: "The body is missing." },
+	});
+	expect(silent.result).toEqual({ message: "blocked: The body is missing." });
+	expect(silent.requests.map(({ checking }) => checking)).toEqual([
+		false,
+		true,
+	]);
+	expect(silent.waited).toHaveLength(1);
+});
+
 const azureInput = {
 	task: "Could you work out seven plus eight?",
 	width: 800,

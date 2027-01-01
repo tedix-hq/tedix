@@ -21,6 +21,10 @@ export type MissingEffect =
 	| "frameSizeChanged"
 	| "noVisibleChange";
 
+/** How long a screen that stays quiet is taken as still. */
+const STILL_AFTER_PICTURE_MS = 300;
+const STILL_FIRST_MS = 1000;
+
 /** Observe the existing stream, without waiting for the picture to settle. */
 export function firstVisibleChange(
 	sentAt: number,
@@ -126,8 +130,15 @@ export function screenFrames() {
 				cancel = () => end(Error("Interrupted"));
 				// A screen that does not change sends no new picture, as while a
 				// task is paused, and a resumed run has not seen one yet. What
-				// the shared picture shows is then still what is there.
-				const still = action ? undefined : setTimeout(() => end(), 1000);
+				// the shared picture shows is then still what is there. Once the
+				// stream has delivered a picture, a change would follow within a
+				// few frames, so a short quiet is enough.
+				const still = action
+					? undefined
+					: setTimeout(
+							() => end(),
+							newest > -Infinity ? STILL_AFTER_PICTURE_MS : STILL_FIRST_MS,
+						);
 				notify = (picture, at) => {
 					if (at < start) return;
 					if (!action) return end();

@@ -319,6 +319,21 @@ function recorded(entry: string, a: Action) {
 	);
 }
 
+/**
+ * The Mac itself confirmed the last step: the text read back from its field,
+ * or a switch that reads on or off now. The step record is the description
+ * on the first line and what the Mac said after it.
+ */
+export function confirmedByMac(step: string | undefined) {
+	return (step ?? "")
+		.split("\n")
+		.slice(1)
+		.some(
+			(line) =>
+				line.startsWith("Text inserted.") || / (?:on|off) now\.$/.test(line),
+		);
+}
+
 /** Ends the request to confirm a completion once on a new picture. */
 const CONFIRM =
 	"return the next step, or done with the visible result if every part is finished.";
@@ -1005,9 +1020,10 @@ export function screenPlanner(
 		};
 		async function requestStep(
 			context: ScreenContext,
+			cancel = signal,
 		): Promise<Reply | { message: string }> {
 			if ("cloud" in backend) {
-				return backend.cloud(context, signal);
+				return backend.cloud(context, cancel);
 			} else if ("resource" in backend) {
 				const now = Date.now();
 				if (retryAt !== undefined && now < retryAt)
@@ -1214,70 +1230,120 @@ export function screenPlanner(
 				}
 			}
 		}
+		/** A second request only to check a completion the first one proposed. */
+		let separateCheck = false;
 		function infer(context: ScreenContext) {
-			if (!completionTime || !context.timeline?.checking)
-				return requestStep(context);
+			if (!completionTime || !separateCheck) return requestStep(context);
 			const start = performance.now();
 			return requestStep(context).finally(() =>
 				completionTime(performance.now() - start),
 			);
 		}
-		let reply = await infer(context);
+		// The Mac has just confirmed the last step, so the answer may well be
+		// done, and Tedix Cloud would then be asked to check it on this same
+		// picture. Ask that at the same time instead of after the plan. It is
+		// dropped when the plan is a next step.
+		const checkAbort = new AbortController();
+		let checkUsed = false;
+		let reply: Awaited<ReturnType<typeof requestStep>>;
 		let recallUsed = false;
-		while (true) {
-			signal.throwIfAborted();
-			if ("message" in reply) return reply;
-			const proposed = reply.step as ModelStep | undefined;
-			if (!proposed || typeof proposed !== "object")
-				throw Error("No next action");
-			if (!memory || !context.timeline || show || look) break;
-			if (proposed.action === "recall") {
-				if (recallUsed || !context.timeline.recallRange)
-					return {
-						message: "invalid: continue using the evidence already available.",
+		try {
+			const planning = infer(context);
+			const check =
+				"cloud" in backend &&
+				memory &&
+				context.timeline &&
+				!show &&
+				!look &&
+				confirmedByMac(history.at(-1))
+					? (() => {
+							const asked: ScreenContext = {
+								...context,
+								timeline: { ...memory.snapshot(frame, true), checking: true },
+							};
+							delete asked.steps;
+							delete asked.timedSteps;
+							delete asked.verifiedCompletion;
+							return requestStep(
+								asked,
+								AbortSignal.any([signal, checkAbort.signal]),
+							).then(
+								(reply) => ("message" in reply ? undefined : reply),
+								() => undefined,
+							);
+						})()
+					: undefined;
+			reply = await planning;
+			while (true) {
+				signal.throwIfAborted();
+				if ("message" in reply) return reply;
+				const proposed = reply.step as ModelStep | undefined;
+				if (!proposed || typeof proposed !== "object")
+					throw Error("No next action");
+				if (!memory || !context.timeline || show || look) break;
+				if (proposed.action === "recall") {
+					if (recallUsed || !context.timeline.recallRange)
+						return {
+							message:
+								"invalid: continue using the evidence already available.",
+						};
+					recallUsed = true;
+					context.timeline = {
+						...context.timeline,
+						recallRange: undefined,
+						recalled: memory.recall(
+							proposed.x,
+							proposed.x2,
+							context.timeline.checking ? frame : undefined,
+						),
 					};
-				recallUsed = true;
-				context.timeline = {
-					...context.timeline,
-					recallRange: undefined,
-					recalled: memory.recall(
-						proposed.x,
-						proposed.x2,
-						context.timeline.checking ? frame : undefined,
-					),
-				};
-				reply = await infer(context);
-				continue;
+					reply = await infer(context);
+					continue;
+				}
+				if (
+					!context.timeline.checking &&
+					proposed.action === "done" &&
+					history.length
+				) {
+					memory.record(
+						"plan",
+						"Proposed completion: " + String(proposed.text),
+					);
+					const snapshot = memory.snapshot(frame, true);
+					// A check needs one decision. If work remains, the next turn can
+					// plan a fresh sequence after this action's outcome is visible.
+					delete context.steps;
+					delete context.timedSteps;
+					delete context.verifiedCompletion;
+					context.timeline = {
+						...snapshot,
+						checking: true,
+						recallRange: recallUsed ? undefined : snapshot.recallRange,
+						recalled: context.timeline.recalled,
+					};
+					const waiting = performance.now();
+					const raced = recallUsed ? undefined : await check;
+					if (raced) {
+						checkUsed = true;
+						completionTime?.(performance.now() - waiting);
+						reply = raced;
+					} else {
+						separateCheck = true;
+						reply = await infer(context);
+					}
+					continue;
+				}
+				memory.record(
+					"plan",
+					String(proposed.action) +
+						(proposed.action === "type"
+							? " [text omitted]"
+							: ": " + String(proposed.text)),
+				);
+				break;
 			}
-			if (
-				!context.timeline.checking &&
-				proposed.action === "done" &&
-				history.length
-			) {
-				memory.record("plan", "Proposed completion: " + String(proposed.text));
-				const snapshot = memory.snapshot(frame, true);
-				// A check needs one decision. If work remains, the next turn can
-				// plan a fresh sequence after this action's outcome is visible.
-				delete context.steps;
-				delete context.timedSteps;
-				delete context.verifiedCompletion;
-				context.timeline = {
-					...snapshot,
-					checking: true,
-					recallRange: recallUsed ? undefined : snapshot.recallRange,
-					recalled: context.timeline.recalled,
-				};
-				reply = await infer(context);
-				continue;
-			}
-			memory.record(
-				"plan",
-				String(proposed.action) +
-					(proposed.action === "type"
-						? " [text omitted]"
-						: ": " + String(proposed.text)),
-			);
-			break;
+		} finally {
+			if (!checkUsed) checkAbort.abort();
 		}
 		const step = reply.step as ModelStep;
 		// Use the controller's bounded correction path. Never turn a claim

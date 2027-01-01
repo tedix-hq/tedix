@@ -313,6 +313,28 @@ test("uses a settled response, ignores earlier frames and cancels a pending chec
 	await expect(pending).rejects.toThrow("Interrupted");
 });
 
+test("a still screen is taken as still sooner once the stream has sent a picture", async () => {
+	const elapsed = async (frames: ReturnType<typeof screenFrames>) => {
+		const start = performance.now();
+		expect(await frames.after(start)).toBe(false);
+		return performance.now() - start;
+	};
+	const unseen = screenFrames();
+	expect(await elapsed(unseen)).toBeGreaterThanOrEqual(900);
+	const live = screenFrames();
+	live.observe(blank, performance.now() - 5000);
+	const quiet = await elapsed(live);
+	expect(quiet).toBeGreaterThanOrEqual(250);
+	expect(quiet).toBeLessThan(700);
+	const moving = screenFrames();
+	moving.observe(blank, performance.now() - 5000);
+	const start = performance.now();
+	const next = moving.after(start);
+	moving.observe(dialog, start + 10);
+	await next;
+	expect(performance.now() - start).toBeLessThan(200);
+});
+
 test("only decodes the newest queued JPEG and closes late images on stop", async () => {
 	const decoded: number[] = [],
 		shown: number[] = [],
