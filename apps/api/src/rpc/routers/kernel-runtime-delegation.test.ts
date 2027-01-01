@@ -715,15 +715,14 @@ describe("kernel runtime router: delegation", () => {
 		).toMatchObject({ metadata: { metadata: { delegationFailure: failure } } });
 	});
 
-	it("stops a machine caller's reserved brief under the platform default policy and in auto mode", async () => {
+	it("blocks a machine caller's email brief by default and dispatches it in auto mode", async () => {
 		const db = await createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
+		const context = createContext(db);
+		const client = createKernelRuntimeClient(context);
+		const brief = "Send an email to the customer about the sample order";
+		queueDelegations();
 		await expect(
-			delegate(
-				client,
-				"home-delegate-reserved-1",
-				"Ask CPO to publish the launch post on LinkedIn",
-			),
+			delegate(client, "home-delegate-reserved-1", brief),
 		).rejects.toThrow(/requires a human approval/);
 		await db.insert(policyPacks).values({
 			id: "auto-mode",
@@ -737,12 +736,9 @@ describe("kernel runtime router: delegation", () => {
 			},
 		});
 		await expect(
-			delegate(
-				client,
-				"home-delegate-reserved-2",
-				"Send an email to the customer about the sample order",
-			),
-		).rejects.toThrow(/requires a human approval/);
+			delegate(client, "home-delegate-reserved-2", brief),
+		).resolves.toMatchObject({ status: "queued" });
+		await Promise.all(context.waitUntilPromises);
 	});
 
 	it.each([

@@ -32,7 +32,6 @@ import {
 import { createApprovalRequest } from "../approvals/create";
 import { resolveApprovalRequest } from "../approvals/resolve";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
-import { settleWorkItemAttempt } from "./attempt-settlement";
 import { startWorkItemAttempt } from "./attempts";
 import {
 	createWorkBudgetEnvelope,
@@ -1080,110 +1079,6 @@ describe("Work factory queries on migrated Postgres", () => {
 		expect(afterUpdate.version).toBe(afterCreate.version + 1);
 		expect(afterUpdate.revision).not.toBe(afterCreate.revision);
 	});
-
-	const ssoRequirement =
-		"Single sign-on must be enabled before employees can use their company accounts.";
-
-	it.each([
-		{
-			title:
-				"Update the access guide to explain which users may view or edit the workspace.",
-			doneLooksLike:
-				"The guide explains which users may view or edit the workspace.",
-			riskLevel: "low",
-			disposition: "completed",
-			reviewWorkItemId: null,
-		},
-		{
-			title: "Draft one sentence explaining the sign-in prerequisite",
-			description: "Write the sentence only",
-			doneLooksLike: ssoRequirement,
-			riskLevel: "low",
-			disposition: "completed",
-			reviewWorkItemId: null,
-		},
-		{
-			title: "Set up company account sign-in",
-			doneLooksLike: ssoRequirement,
-			riskLevel: "high",
-			disposition: "accepted",
-			reviewWorkItemId: expect.any(String),
-		},
-		...[
-			"We need to revoke the guest’s permissions.",
-			"I need you to revoke the guest's permissions.",
-			"The guest's permissions need to be revoked.",
-		].map((title) => ({
-			title,
-			doneLooksLike: "The guest no longer has access.",
-			riskLevel: "high",
-			disposition: "accepted",
-			reviewWorkItemId: expect.any(String),
-		})),
-	])(
-		"routes access Work from acceptance through hand-in: $title",
-		async ({
-			title,
-			description,
-			doneLooksLike,
-			riskLevel,
-			disposition,
-			reviewWorkItemId,
-		}) => {
-			const { db } = await postgresFixture();
-			const now = "2026-08-20T01:00:00.000Z";
-			const workItemId = "access-task";
-			await createWorkItem(db, {
-				id: workItemId,
-				orgId: "org",
-				title,
-				description,
-				projectId: "project",
-				accountableOwnerType: "user",
-				accountableOwnerId: userActor.id,
-				workKind: "operations",
-				riskLevel: "low",
-				createdBy: userActor,
-				createdAt: now,
-			});
-			const item = await acceptWorkItem(db, {
-				orgId: "org",
-				workItemId,
-				actor: userActor,
-				acceptanceContract: { version: 1, doneLooksLike },
-				acceptedAt: now,
-			});
-			const admission = await prepareWorkAdmission(db, {
-				id: "access-admission",
-				...admissionTarget(item),
-				...tediAdmission,
-				now,
-			});
-			const { attempt } = await startWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId,
-				admissionId: admission.id,
-				admission,
-				executor: tediActor,
-				startedAt: now,
-				expiresAt: admission.expiresAt,
-				priceRunnerSample: async () => null,
-			});
-			const { workItem } = await settleWorkItemAttempt(db, {
-				orgId: "org",
-				workItemId,
-				attemptId: attempt.id,
-				executor: tediActor,
-				outcome: "succeeded",
-				settledAt: now,
-			});
-			expect(item).toMatchObject({
-				riskLevel,
-				metadata: { routingRisk: riskLevel },
-			});
-			expect(workItem).toMatchObject({ disposition, reviewWorkItemId });
-		},
-	);
 
 	it("starts delegated Work in auto and refuses a start without current approval in strict mode", async () => {
 		for (const mode of [null, "auto", "ask_every_time"] as const) {

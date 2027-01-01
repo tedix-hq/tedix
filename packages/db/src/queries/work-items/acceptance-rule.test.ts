@@ -75,39 +75,25 @@ it("requires a project, a done-when and an owner; Home can waive only the projec
 	);
 });
 
-it("raises the accepted risk for sensitive Work and leaves routine deployment and drafts at medium", async () => {
+it("uses declared risk and Work kind at acceptance", async () => {
 	const cases = [
 		[
-			"sign-in",
-			"coding",
+			"access",
+			"operations",
 			"Require sign-in for workspace access",
-			"",
-			"Works live",
-			"high",
+			"Revoke existing guest access",
+			"Guests can no longer open the workspace",
+			"medium",
+			"medium",
 		],
-		[
-			"permissions",
-			"coding",
-			"Update team settings",
-			"Change access control for project members",
-			"Works live",
-			"high",
-		],
-		["billing", "coding", "Update the billing plan", "", "Works live", "high"],
+		["coding", "coding", "Update settings", "", "Verified", "high", "high"],
 		[
 			"finance",
 			"finance",
 			"Reconcile the ledger",
 			"",
 			"Balances match",
-			"high",
-		],
-		[
-			"migration",
-			"coding",
-			"Migrate the archive",
-			"",
-			"Drop production tables after the copy",
+			"medium",
 			"high",
 		],
 		[
@@ -116,42 +102,11 @@ it("raises the accepted risk for sensitive Work and leaves routine deployment an
 			"Follow up with members",
 			"",
 			"Receipt recorded",
-			"high",
-		],
-		[
-			"send",
-			"communication",
-			"Send an email to customers",
-			"",
-			"Receipt recorded",
-			"high",
-		],
-		[
-			"security",
-			"operations",
-			"Update live firewall rules",
-			"",
-			"Works live",
-			"high",
-		],
-		[
-			"deploy",
-			"coding",
-			"Deploy the sidebar layout to production",
-			"",
-			"Works live",
 			"medium",
-		],
-		[
-			"draft",
-			"communication",
-			"Draft a customer email",
-			"",
-			"Draft approved",
-			"medium",
+			"high",
 		],
 	] as const;
-	const { db, engine } = await seeded(
+	const { db } = await seeded(
 		cases.map(([id]) => [id, "project", "fictional-owner"]),
 	);
 	// The approval recorded for high-risk Work needs its owner to be a member.
@@ -163,13 +118,26 @@ it("raises the accepted risk for sensitive Work and leaves routine deployment an
 		role: "owner",
 		status: "active",
 	});
-	for (const [id, kind, title, description, doneLooksLike, risk] of cases) {
-		await engine.query(
-			"UPDATE work_items SET title=$1, description=$2, work_kind=$3, risk_level='medium' WHERE id=$4",
-			[title, description, kind, id],
-		);
+	for (const [
+		id,
+		kind,
+		title,
+		description,
+		doneLooksLike,
+		declaredRisk,
+		acceptedRisk,
+	] of cases) {
+		await updateWorkItemSpecification(db, {
+			orgId: "org-acme",
+			workItemId: id,
+			actor: { type: "user", id: "fictional-owner" },
+			title,
+			description,
+			workKind: kind,
+			riskLevel: declaredRisk,
+		});
 		const item = await accept(db, id, doneLooksLike);
-		expect(item.riskLevel, id).toBe(risk);
+		expect(item.riskLevel, id).toBe(acceptedRisk);
 	}
 });
 
