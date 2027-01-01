@@ -18,13 +18,20 @@ const isOpen = (disposition: string) =>
  */
 export function useWorkspaceWorkItems(
 	projectIds: readonly string[],
-	filters: { since?: string; epicId: string; status: string; search: string },
+	filters: {
+		since?: string;
+		epicId: string;
+		status: string;
+		search: string;
+		archived: boolean;
+	},
 	workspaceId?: string,
 ) {
 	const scopes = [
 		...(workspaceId ? [{ id: null, input: { workspaceId } }] : []),
 		...projectIds.map((id) => ({ id, input: { projectId: id } })),
 	];
+	const openScopes = filters.archived ? [] : scopes;
 	const [finishedPages, setFinishedPages] = useState(1);
 	const typedSearch = filters.search.trim();
 	const [search, setSearch] = useState(typedSearch);
@@ -34,11 +41,11 @@ export function useWorkspaceWorkItems(
 	}, [typedSearch]);
 
 	const openFirst = useQueries({
-		queries: scopes.map(({ input }) =>
+		queries: openScopes.map(({ input }) =>
 			workspaceOpenWorkQueryOptions(input, 0, filters.since),
 		),
 	});
-	const openLaterPages = scopes.flatMap(({ id, input }, index) =>
+	const openLaterPages = openScopes.flatMap(({ id, input }, index) =>
 		Array.from(
 			{
 				length: Math.max(
@@ -59,7 +66,10 @@ export function useWorkspaceWorkItems(
 		openOrFinishedSince: filters.since,
 		epicId: filters.epicId === "all" ? undefined : filters.epicId,
 		titleContains: search.slice(0, 200) || undefined,
-		disposition: FINISHED.find((status) => status === filters.status),
+		disposition: filters.archived
+			? ("completed" as const)
+			: FINISHED.find((status) => status === filters.status),
+		archived: filters.archived,
 	};
 	const finishedFirst = useQueries({
 		queries: scopes.map(({ input }) =>
@@ -89,7 +99,7 @@ export function useWorkspaceWorkItems(
 	// Work that leaves a project's open list has finished, moved or gone.
 	const lastOpen = useRef(new Map<string | null, Set<string>>());
 	useEffect(() => {
-		scopes.forEach(({ id }, index) => {
+		openScopes.forEach(({ id }, index) => {
 			const pages = [
 				openFirst[index],
 				...openLater.filter((_, at) => openLaterPages[at]?.id === id),

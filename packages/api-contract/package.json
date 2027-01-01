@@ -757,6 +757,7 @@
 		"./schemas/work-item-sources": "./src/schemas/work-item-sources.ts",
 		"./schemas/task-files": "./src/schemas/task-files.ts",
 		"./schemas/steward-closeout": "./src/schemas/steward-closeout.ts",
+		"./schemas/work-item-archive": "./src/schemas/work-item-archive.ts",
 		"./schemas/work-item-list-input": "./src/schemas/work-item-list-input.ts",
 		"./schemas/work-item-list-result": "./src/schemas/work-item-list-result.ts",
 		"./schemas/work-item-detail": "./src/schemas/work-item-detail.ts",

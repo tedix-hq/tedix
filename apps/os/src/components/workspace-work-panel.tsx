@@ -1,5 +1,6 @@
 import { germanCopy } from "@/shared/os-copy-de";
 import { LinkSimple, Plus } from "@phosphor-icons/react";
+import { COMPLETED_WORK_ARCHIVE_LIMIT } from "@tedix/api-contract/schemas/work-item-archive";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { useQueries } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
@@ -17,6 +18,7 @@ import {
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { dayKey } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useNow } from "@/lib/use-now";
 import { WORK_PROGRESS } from "@/lib/workspace-work-progress";
 import { useWorkspaceWorkItems } from "./use-workspace-work-items";
@@ -29,6 +31,7 @@ import {
 	useWorkspaceWorkProjects,
 	WorkspaceWorkProjectManager,
 } from "./workspace-work-projects";
+import { WorkspaceWorkArchiveDialog } from "./workspace-work-archive-dialog";
 import { WorkspaceWorkBulkDialog } from "./workspace-work-bulk-dialog";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 import { WorkspaceWorkTimeline } from "./workspace-work-timeline-view";
@@ -78,7 +81,11 @@ export function WorkspaceWorkPanel({
 	const [epicId, setEpicId] = useState("all");
 	const [boardGrouping, setBoardGrouping] = useState("status");
 	const [localView, setLocalView] = useState<WorkView>("list");
-	const view = onAddressChange ? (addressView ?? "list") : localView;
+	const [archived, setArchived] = useState(false);
+	const regularView = onAddressChange ? (addressView ?? "list") : localView;
+	const view = archived ? "list" : regularView;
+	const role = useOsOperationalContext().data?.authority?.role;
+	const canArchive = role === "owner" || role === "admin";
 	const projectId = onAddressChange
 		? (addressProjectId ?? "all")
 		: localProjectId;
@@ -90,14 +97,17 @@ export function WorkspaceWorkPanel({
 			workProject: nextProjectId === "all" ? undefined : nextProjectId,
 		});
 	};
-	const setProjectId = (next: string) => setScope(view, next);
+	const setProjectId = (next: string) => setScope(regularView, next);
 	const [search, setSearch] = useState("");
-	const [status, setStatus] = useState("all");
-	const [overdue, setOverdue] = useState(false);
+	const [regularStatus, setStatus] = useState("all");
+	const [regularOverdue, setOverdue] = useState(false);
+	const status = archived ? "completed" : regularStatus;
+	const overdue = !archived && regularOverdue;
 	useOsFormattingPreferences();
 	const now = useNow(overdue, 60_000);
 	const [sort, setSort] = useState("default");
-	const [blockedOnly, setBlockedOnly] = useState(false);
+	const [regularBlockedOnly, setBlockedOnly] = useState(false);
+	const blockedOnly = !archived && regularBlockedOnly;
 	const [hideEmpty, setHideEmpty] = useState(true);
 	const [scheduledItem, setScheduledItem] = useState<WorkItem | null>(null);
 	const effectiveProjectId = linked.some((link) => link.projectId === projectId)
@@ -153,7 +163,7 @@ export function WorkspaceWorkPanel({
 		...reads
 	} = useWorkspaceWorkItems(
 		visibleIds,
-		{ since: timelineCutoff, epicId, status, search },
+		{ since: timelineCutoff, epicId, status, search, archived },
 		effectiveProjectId === "all" ? workspaceId : undefined,
 	);
 	const epicQueries = useQueries({
@@ -209,6 +219,7 @@ export function WorkspaceWorkPanel({
 		overdue,
 		blockedOnly,
 		view === "timeline",
+		archived,
 	]);
 	const [selection, setSelection] = useState({
 		scope: selectionScope,
@@ -219,6 +230,14 @@ export function WorkspaceWorkPanel({
 		setSelection({ scope: selectionScope, ids: new Set(), open: false });
 	}
 	const selected = work.filter((item) => selection.ids.has(item.id));
+	const completedSelection =
+		selected.length > 0 &&
+		selected.every((item) => item.disposition === "completed");
+	const [archiveDialog, setArchiveDialog] = useState({
+		open: false,
+		items: [] as WorkItem[],
+		restore: false,
+	});
 	const toggleTask = (id: string) =>
 		setSelection((current) => {
 			const ids = new Set(current.ids);
@@ -244,6 +263,8 @@ export function WorkspaceWorkPanel({
 		>
 			<WorkspaceWorkToolbar
 				workspaceName={workspaceName}
+				archived={archived}
+				toggleArchive={() => setArchived(!archived)}
 				linked={linked}
 				hasTasks={allItems.length > 0}
 				projectName={projectName}
@@ -294,16 +315,35 @@ export function WorkspaceWorkPanel({
 			/>
 			<div className="grid gap-5 p-4 md:p-6">
 				{view !== "timeline" && selected.length > 0 ? (
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-kumo-base py-2">
 						<Text aria-live="polite">{selected.length} selected</Text>
-						<Button
-							size="sm"
-							onClick={() =>
-								setSelection((current) => ({ ...current, open: true }))
-							}
-						>
-							{germanCopy("Move or assign", "Verschieben oder zuweisen")}
-						</Button>
+						{canArchive && completedSelection ? (
+							<Button
+								size="sm"
+								disabled={selected.length > COMPLETED_WORK_ARCHIVE_LIMIT}
+								onClick={() =>
+									setArchiveDialog({
+										open: true,
+										items: selected,
+										restore: archived,
+									})
+								}
+							>
+								{archived
+									? germanCopy("Restore selected", "Auswahl wiederherstellen")
+									: germanCopy("Archive selected", "Auswahl archivieren")}
+							</Button>
+						) : null}
+						{!archived && !completedSelection ? (
+							<Button
+								size="sm"
+								onClick={() =>
+									setSelection((current) => ({ ...current, open: true }))
+								}
+							>
+								{germanCopy("Move or assign", "Verschieben oder zuweisen")}
+							</Button>
+						) : null}
 						<Button
 							size="sm"
 							variant="ghost"
@@ -365,6 +405,14 @@ export function WorkspaceWorkPanel({
 				  (!overdue && !work.length && reads.loadingFinished) ? (
 					<WorkspacePaneSkeleton
 						label={germanCopy("Loading work", "Aufgaben werden geladen")}
+					/>
+				) : archived && !work.length ? (
+					<Empty
+						appearance="quiet"
+						title={germanCopy(
+							"No archived tasks match",
+							"Keine passenden archivierten Aufgaben",
+						)}
 					/>
 				) : !linked.length && !allItems.length && !hasFilters ? (
 					<Empty
@@ -454,10 +502,15 @@ export function WorkspaceWorkPanel({
 							disabled={reads.loadingFinished}
 							onClick={reads.showMoreFinished}
 						>
-							{germanCopy(
-								"Show more finished work",
-								"Weitere abgeschlossene Aufgaben anzeigen",
-							)}
+							{archived
+								? germanCopy(
+										"Show more archived tasks",
+										"Weitere archivierte Aufgaben anzeigen",
+									)
+								: germanCopy(
+										"Show more finished work",
+										"Weitere abgeschlossene Aufgaben anzeigen",
+									)}
 						</Button>
 					</div>
 				) : null}
@@ -484,6 +537,15 @@ export function WorkspaceWorkPanel({
 					/>
 				</Suspense>
 			) : null}
+			<WorkspaceWorkArchiveDialog
+				{...archiveDialog}
+				projectName={projectName}
+				onClose={(changed) => {
+					setArchiveDialog((current) => ({ ...current, open: false }));
+					if (changed)
+						setSelection((current) => ({ ...current, ids: new Set() }));
+				}}
+			/>
 			{selection.open ? (
 				<WorkspaceWorkBulkDialog
 					items={selected}

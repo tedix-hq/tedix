@@ -4330,6 +4330,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "destructive",
 		scope: "mcp:work.admin",
 	},
+	"workItems/setCompletedArchive": {
+		tool: "set_completed_work_archive",
+		scope: "mcp:work.admin",
+		kind: "write",
+	},
 	"workItems/searchContent": {
 		tool: "search_work_item_content",
 		scope: "mcp:work.read",

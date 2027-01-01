@@ -1435,6 +1435,7 @@ export const workItems = pgTable(
 		updatedAt: text("updated_at"),
 		acceptedAt: text("accepted_at"),
 		completedAt: text("completed_at"),
+		archivedAt: text("archived_at"),
 		cancelledAt: text("cancelled_at"),
 		landedAt: text("landed_at"),
 		version: bigint("version", { mode: "number" }).notNull().default(1),

@@ -72,6 +72,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				disposition: input?.disposition,
 				excludeDisposition: input?.excludeDisposition,
 				openOnly: input?.openOnly,
+				archived: input?.archived,
 				withoutWorkGroup: input?.withoutWorkGroup,
 				goalId: input?.goalId,
 				executor: input?.executor,
@@ -91,7 +92,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 				idPrefix: input?.idPrefix,
 				titleContains: input?.titleContains,
 				workspaceViewer:
-					input?.titleContains || input?.idPrefix
+					input?.titleContains || input?.idPrefix || input?.archived === true
 						? await resolveOsWorkspaceContentViewer(context)
 						: undefined,
 				priority: input?.priority,

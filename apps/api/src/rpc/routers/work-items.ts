@@ -52,6 +52,11 @@ export const workItemsContractRouter = workItemsOs.router({
 			(await import("./work-items/work-item-list")).listProcedure,
 		),
 	),
+	setCompletedArchive: deferred(
+		async () =>
+			(await import("./work-items/work-item-archive"))
+				.setCompletedArchiveProcedure,
+	),
 	searchContent: deferred(
 		async () =>
 			(await import("./work-items/work-item-list")).searchContentProcedure,

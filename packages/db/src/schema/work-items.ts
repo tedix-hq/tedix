@@ -208,6 +208,7 @@ export const workItems = sqliteTable(
 		updatedAt: text("updated_at"),
 		acceptedAt: text("accepted_at"),
 		completedAt: text("completed_at"),
+		archivedAt: text("archived_at"),
 		cancelledAt: text("cancelled_at"),
 		/** When a commit carrying this Work's trailer first reached the observed branch. */
 		landedAt: text("landed_at"),

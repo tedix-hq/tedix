@@ -1,10 +1,11 @@
-import { Plus } from "@phosphor-icons/react";
+import { Archive, Plus } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { WorkspacePaneHeader } from "@/components/workspace-pane";
 import { WORK_PROGRESS } from "@/lib/workspace-work-progress";
 import { Picker } from "./workspace-work-pickers";
+import { germanCopy } from "@/shared/os-copy-de";
 import { label } from "./workspace-work-timeline";
 
 export const VIEWS = [
@@ -27,6 +28,8 @@ export const WORK_GROUP_OPTIONS = [
 
 export function WorkspaceWorkToolbar({
 	workspaceName,
+	archived,
+	toggleArchive,
 	linked,
 	hasTasks,
 	projectName,
@@ -56,6 +59,8 @@ export function WorkspaceWorkToolbar({
 	savedViews,
 }: {
 	workspaceName?: string;
+	archived: boolean;
+	toggleArchive: () => void;
 	linked: readonly { projectId: string }[];
 	hasTasks: boolean;
 	projectName: (id: string | null) => string;
@@ -86,18 +91,32 @@ export function WorkspaceWorkToolbar({
 }) {
 	return (
 		<WorkspacePaneHeader
-			title={workspaceName ? `Work in ${workspaceName}` : "Work"}
+			title={
+				archived
+					? germanCopy("Archived tasks", "Archivierte Aufgaben")
+					: workspaceName
+						? `Work in ${workspaceName}`
+						: "Work"
+			}
 			actions={
 				<>
-					{linked.length || hasTasks ? (
+					<Button variant="ghost" size="sm" onClick={toggleArchive}>
+						<Archive size={16} aria-hidden />
+						{archived
+							? germanCopy("Back to work", "Zurück zu Aufgaben")
+							: germanCopy("Archived tasks", "Archivierte Aufgaben")}
+					</Button>
+					{!archived && (linked.length || hasTasks) ? (
 						<Button variant="ghost" size="sm" onClick={openNewTask}>
 							<Plus size={16} aria-hidden />
 							New task
 						</Button>
 					) : null}
-					<Button variant="ghost" size="sm" onClick={openProjectManager}>
-						Manage projects
-					</Button>
+					{!archived ? (
+						<Button variant="ghost" size="sm" onClick={openProjectManager}>
+							Manage projects
+						</Button>
+					) : null}
 				</>
 			}
 		>
@@ -126,13 +145,15 @@ export function WorkspaceWorkToolbar({
 						...epics.map((epic) => ({ value: epic.id, label: epic.title })),
 					]}
 				/>
-				<SegmentedControl
-					ariaLabel="Work view"
-					compact
-					options={VIEWS}
-					value={view}
-					onValueChange={setView}
-				/>
+				{!archived ? (
+					<SegmentedControl
+						ariaLabel="Work view"
+						compact
+						options={VIEWS}
+						value={view}
+						onValueChange={setView}
+					/>
+				) : null}
 				<div className="min-w-40 flex-1">
 					<Input
 						size="sm"
@@ -143,67 +164,75 @@ export function WorkspaceWorkToolbar({
 						onChange={(event) => setSearch(event.target.value)}
 					/>
 				</div>
-				<Picker
-					name="Work status"
-					value={status}
-					onChange={setStatus}
-					options={[
-						{ value: "all", label: "All statuses" },
-						...STATUSES.filter(
-							(value) =>
-								!overdue || (value !== "completed" && value !== "cancelled"),
-						).map((value) => ({ value, label: label(value) })),
-					]}
-				/>
-				<Button
-					variant={overdue ? "secondary" : "outline"}
-					size="sm"
-					aria-pressed={overdue}
-					onClick={() => {
-						if (!overdue && (status === "completed" || status === "cancelled"))
-							setStatus("all");
-						setOverdue(!overdue);
-					}}
-				>
-					Overdue
-				</Button>
-				<Button
-					variant={blockedOnly ? "secondary" : "outline"}
-					size="sm"
-					aria-pressed={blockedOnly}
-					onClick={() => setBlockedOnly(!blockedOnly)}
-				>
-					Blocked by tasks
-				</Button>
-				{view !== "timeline" && (
-					<Picker
-						name="Work sort"
-						value={sort}
-						onChange={setSort}
-						options={WORK_SORT_OPTIONS}
-					/>
-				)}
-				{view === "board" ? (
+				{!archived ? (
 					<>
 						<Picker
-							name="Board grouping"
-							value={boardGrouping}
-							onChange={setBoardGrouping}
-							options={WORK_GROUP_OPTIONS}
+							name="Work status"
+							value={status}
+							onChange={setStatus}
+							options={[
+								{ value: "all", label: "All statuses" },
+								...STATUSES.filter(
+									(value) =>
+										!overdue ||
+										(value !== "completed" && value !== "cancelled"),
+								).map((value) => ({ value, label: label(value) })),
+							]}
 						/>
-						{boardGrouping !== "owner" && (
-							<Button
-								size="sm"
-								variant="ghost"
-								aria-pressed={hideEmpty}
-								onClick={() => setHideEmpty(!hideEmpty)}
-							>
-								{hideEmpty ? "Show empty groups" : "Hide empty groups"}
-							</Button>
+						<Button
+							variant={overdue ? "secondary" : "outline"}
+							size="sm"
+							aria-pressed={overdue}
+							onClick={() => {
+								if (
+									!overdue &&
+									(status === "completed" || status === "cancelled")
+								)
+									setStatus("all");
+								setOverdue(!overdue);
+							}}
+						>
+							Overdue
+						</Button>
+						<Button
+							variant={blockedOnly ? "secondary" : "outline"}
+							size="sm"
+							aria-pressed={blockedOnly}
+							onClick={() => setBlockedOnly(!blockedOnly)}
+						>
+							Blocked by tasks
+						</Button>
+						{view !== "timeline" && (
+							<Picker
+								name="Work sort"
+								value={sort}
+								onChange={setSort}
+								options={WORK_SORT_OPTIONS}
+							/>
 						)}
+						{view === "board" ? (
+							<>
+								<Picker
+									name="Board grouping"
+									value={boardGrouping}
+									onChange={setBoardGrouping}
+									options={WORK_GROUP_OPTIONS}
+								/>
+								{boardGrouping !== "owner" && (
+									<Button
+										size="sm"
+										variant="ghost"
+										aria-pressed={hideEmpty}
+										onClick={() => setHideEmpty(!hideEmpty)}
+									>
+										{hideEmpty ? "Show empty groups" : "Hide empty groups"}
+									</Button>
+								)}
+							</>
+						) : null}
+						{savedViews}
 					</>
 				) : null}
-				{savedViews}
 			</div>
 		</WorkspacePaneHeader>
 	);

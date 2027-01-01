@@ -85,6 +85,11 @@ import { workItemAttemptRepositoryProcedures } from "./work-items-attempt-reposi
 import { workItemAttemptRunProcedures } from "./work-items-attempt-runs";
 import { workItemReportingProcedures } from "./work-items-reporting";
 
+import {
+	SetCompletedWorkArchiveInputSchema,
+	SetCompletedWorkArchiveResultSchema,
+} from "../schemas/work-item-archive";
+
 const JsonRecordSchema = z.record(z.string(), z.unknown());
 
 export const workItemsContract = oc
@@ -159,6 +164,22 @@ export const workItemsContract = oc
 			})
 			.input(ListWorkItemsInputSchema.optional())
 			.output(ListWorkItemsResultSchema),
+
+		setCompletedArchive: oc
+			.route({
+				method: "POST",
+				path: "/completed/archive",
+				summary: "Archive or restore selected completed tasks",
+				description:
+					"Sets the archive state of the reviewed tasks together. Task links, completion and history are retained. Read current versions and archive dates before proposing the change.",
+				mcp: {
+					tool: "set_completed_work_archive",
+					scope: "mcp:work.admin",
+					kind: "write",
+				},
+			})
+			.input(SetCompletedWorkArchiveInputSchema)
+			.output(SetCompletedWorkArchiveResultSchema),
 
 		searchContent: oc
 			.route({

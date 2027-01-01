@@ -186,10 +186,15 @@ export const workspaceFinishedWorkQueryOptions = (
 		...filters
 	}: Pick<
 		ClientInput<typeof osApi.workItems.list>,
-		"disposition" | "epicId" | "titleContains" | "openOrFinishedSince"
+		| "disposition"
+		| "archived"
+		| "epicId"
+		| "titleContains"
+		| "openOrFinishedSince"
 	>,
 ) =>
 	osQuery.workItems.list.queryOptions({
+		meta: filters.archived ? LIVE_QUERY_META : undefined,
 		input: {
 			...scope,
 			...(disposition ? { disposition } : { excludeDisposition: "proposed" }),

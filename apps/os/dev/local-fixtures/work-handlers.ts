@@ -9,6 +9,7 @@ import {
 	hasWords,
 	searchPhraseMatcher,
 } from "@tedix/api-contract/utils/search-words";
+import { SetCompletedWorkArchiveInputSchema } from "@tedix/api-contract/schemas/work-item-archive";
 import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-cases";
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
@@ -100,6 +101,7 @@ const LOCAL_TRIAGE_EXITS = new Set<string>();
 const LOCAL_EXECUTORS = new Map<string, { type: string; id: string }>();
 /** Tasks given a project in this local session, by Work Item id. */
 const LOCAL_PROJECT_MOVES = new Map<string, string>();
+const LOCAL_TASK_ARCHIVES = new Map<string, string>();
 const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
 const taskComments = new Map<string, Map<string, WorkItemComment>>();
 const localDueDate = z.union([z.iso.date(), z.iso.datetime()]);
@@ -110,6 +112,7 @@ const workspaceTaskIntentPrefix = (workspaceId: string) =>
 export function resetLocalWorkItems(): void {
 	resetWorkItems();
 	LOCAL_TASK_SENDS.clear();
+	LOCAL_TASK_ARCHIVES.clear();
 	taskComments.clear();
 }
 
@@ -690,11 +693,39 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 				: [];
 		return [...descriptions, ...comments].slice(0, limit);
 	},
+	"workItems/setCompletedArchive": (payload: unknown) => {
+		const { items, archived } =
+			SetCompletedWorkArchiveInputSchema.parse(payload);
+		const completed = new Map(
+			localSearchWorkItems()
+				.filter((row) => row.disposition === "completed")
+				.map((row) => [row.id, row]),
+		);
+		if (
+			items.some(
+				({ id, version, archivedAt }) =>
+					completed.get(id)?.version !== version ||
+					(LOCAL_TASK_ARCHIVES.get(id) ?? null) !== archivedAt ||
+					Boolean(archivedAt) === archived,
+			)
+		)
+			throw new RpcError(
+				"CONFLICT",
+				"The selection changed or includes an unavailable task.",
+			);
+		const at = new Date().toISOString();
+		for (const { id } of items) {
+			if (archived) LOCAL_TASK_ARCHIVES.set(id, at);
+			else LOCAL_TASK_ARCHIVES.delete(id);
+		}
+		return { changed: items.length };
+	},
 	"workItems/list": (
 		input:
 			| {
 					disposition?: string;
 					excludeDisposition?: string;
+					archived?: boolean;
 					openOnly?: boolean;
 					withoutWorkGroup?: boolean;
 					epicId?: string;
@@ -738,6 +769,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 						(input?.disposition === undefined ||
 							row.disposition === input.disposition) &&
 						row.disposition !== input?.excludeDisposition &&
+						(input?.archived === undefined ||
+							(row.disposition === "completed" &&
+								LOCAL_TASK_ARCHIVES.has(row.id)) === input.archived) &&
 						(!input?.openOnly ||
 							row.disposition === "proposed" ||
 							row.disposition === "accepted") &&
@@ -762,7 +796,11 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 								.toLowerCase()
 								.includes(input.titleContains.toLowerCase())),
 				)
-				.map((row) => ({ ...row, latestAttempt: null })),
+				.map((row) => ({
+					...row,
+					latestAttempt: null,
+					archivedAt: LOCAL_TASK_ARCHIVES.get(row.id) ?? null,
+				})),
 			input,
 		);
 	},
@@ -894,9 +932,13 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		const comments = localSearchTaskComments(workItem.id);
 		return {
 			...repeating,
-			workItem: executor
-				? { ...workItem, executorType: executor.type, executorId: executor.id }
-				: workItem,
+			workItem: {
+				...workItem,
+				archivedAt: LOCAL_TASK_ARCHIVES.get(workItem.id) ?? null,
+				...(executor
+					? { executorType: executor.type, executorId: executor.id }
+					: {}),
+			},
 			project: project
 				? {
 						id: project.id,

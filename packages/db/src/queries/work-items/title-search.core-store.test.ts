@@ -6,10 +6,12 @@ import { organizations } from "../../schema-pg/tables/access";
 import { osWorkspaces } from "../../schema-pg/tables/workspaces";
 import {
 	projects,
+	workEvents,
 	workItemComments,
 	workItemRelations,
 	workItems,
 } from "../../schema-pg/tables/work";
+import { setCompletedWorkArchive } from "./work-item-archive";
 import { searchWorkItemContent } from "./work-item-search";
 
 describe("Work title search on Postgres", () => {
@@ -366,4 +368,117 @@ describe("Work title search on Postgres", () => {
 			total: 2,
 		});
 	});
+});
+
+it("archives a reviewed set atomically and restores the same completed tasks", async () => {
+	const fixture = await createMigratedPostgres();
+	try {
+		const { db } = fixture;
+		await db
+			.insert(organizations)
+			.values({ id: "archive-org", name: "Archive", slug: "archive" });
+		const orgId = "archive-org";
+		const completedAt = "2026-11-30T10:00:00.000Z";
+		const base = {
+			orgId,
+			createdAt: completedAt,
+			completedAt,
+			admissionSpecRevision: "archive-spec",
+		};
+		await db.insert(workItems).values([
+			{
+				...base,
+				id: "first",
+				title: "Archive first",
+				disposition: "completed",
+			},
+			{
+				...base,
+				id: "second",
+				title: "Archive second",
+				disposition: "completed",
+			},
+			{
+				...base,
+				id: "open",
+				title: "Archive open",
+				disposition: "accepted",
+				completedAt: null,
+			},
+		]);
+		const active = () => listWorkItemsPage(db, { orgId, archived: false });
+		const archive = () =>
+			listWorkItemsPage(db, {
+				orgId,
+				archived: true,
+				titleContains: "Archive",
+			});
+		const events = () =>
+			db
+				.select({ type: workEvents.eventType, payload: workEvents.payload })
+				.from(workEvents)
+				.where(eq(workEvents.orgId, orgId))
+				.orderBy(workEvents.sequence);
+		const items = ["first", "second"].map((id) => ({
+			id,
+			version: 1,
+			archivedAt: null,
+		}));
+		const authority = {
+			orgId,
+			actor: { id: "owner", type: "user" as const },
+			viewer: { userIds: ["owner"] },
+		};
+		const before = (await active()).data;
+		expect(
+			await setCompletedWorkArchive(db, {
+				...authority,
+				archived: true,
+				items: [items[0]!, { id: "open", version: 1, archivedAt: null }],
+			}),
+		).toBe(0);
+		expect(
+			await setCompletedWorkArchive(db, {
+				...authority,
+				archived: true,
+				items: [items[0]!, { ...items[1]!, version: 2 }],
+			}),
+		).toBe(0);
+		expect((await active()).data).toEqual(before);
+		expect(await events()).toEqual([]);
+		expect(
+			await setCompletedWorkArchive(db, {
+				...authority,
+				archived: true,
+				items,
+			}),
+		).toBe(2);
+		expect((await active()).data.map(({ id }) => id)).toEqual(["open"]);
+		const archivedRows = (await archive()).data;
+		expect(archivedRows).toHaveLength(2);
+		expect(
+			archivedRows.every(
+				(item) =>
+					item.archivedAt &&
+					item.completedAt === completedAt &&
+					item.disposition === "completed",
+			),
+		).toBe(true);
+		expect(
+			await setCompletedWorkArchive(db, {
+				...authority,
+				archived: false,
+				items: archivedRows,
+			}),
+		).toBe(2);
+		expect((await archive()).total).toBe(0);
+		expect((await active()).data).toEqual(before);
+		expect(await events()).toEqual(
+			["work.archived", "work.archived", "work.restored", "work.restored"].map(
+				(type) => ({ type, payload: { workItemVersion: 1 } }),
+			),
+		);
+	} finally {
+		await fixture.close();
+	}
 });

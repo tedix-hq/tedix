@@ -55,6 +55,7 @@ export interface ListWorkItemsPageOptions {
 	/** Leave out rows with this disposition, e.g. proposals still in triage. */
 	excludeDisposition?: WorkItem["disposition"];
 	openOnly?: boolean;
+	archived?: boolean;
 	withoutWorkGroup?: boolean;
 	goalId?: string;
 	workKind?: WorkItemKind;
@@ -107,6 +108,17 @@ export function buildWorkItemListFilters(
 		buildWorkItemDispatchClauses(db, options);
 	const filters = [
 		workSearchWorkspaceVisibility(db, options.orgId, options.workspaceViewer),
+		options.archived === true
+			? and(
+					eq(workItems.disposition, "completed"),
+					isNotNull(workItems.archivedAt),
+				)
+			: options.archived === false
+				? or(
+						ne(workItems.disposition, "completed"),
+						isNull(workItems.archivedAt),
+					)
+				: undefined,
 		options.workItemIds
 			? anyIds(storeWorkItems.id, options.workItemIds)
 			: undefined,

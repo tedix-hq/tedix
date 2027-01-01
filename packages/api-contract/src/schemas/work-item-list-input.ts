@@ -69,6 +69,12 @@ export const ListWorkItemsInputSchema = z
 		excludeDisposition: WorkItemDispositionSchema.optional().describe(
 			"Server-side lifecycle filter: leave out Work Items with this disposition. excludeDisposition proposed lists accepted, completed and cancelled Work without the proposals still in triage.",
 		),
+		archived: z
+			.boolean()
+			.optional()
+			.describe(
+				"True lists archived completed tasks. False excludes archived completed tasks. Omit to include both.",
+			),
 		openOnly: z
 			.boolean()
 			.optional()

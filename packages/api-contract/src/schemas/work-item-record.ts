@@ -191,6 +191,7 @@ export const WorkItemSchema = z.object({
 	updatedAt: z.string().nullable(),
 	acceptedAt: z.string().nullable(),
 	completedAt: z.string().nullable(),
+	archivedAt: z.string().nullable().optional(),
 	cancelledAt: z.string().nullable(),
 	landedAt: z
 		.string()

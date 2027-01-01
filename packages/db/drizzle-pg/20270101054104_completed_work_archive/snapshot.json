@@ -1,0 +1,37 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "f242c82e-4c99-4fb5-b0f8-e200a5d2a448",
+	"prevIds": ["8c310459-3581-49f7-9f3b-02d580aedc22"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "work_items", "archived_at"],
+			"writes": [
+				"s|col|public.work_items.archived_at",
+				"n|col|public.work_items.archived_at",
+				"e|col|public.work_items.archived_at"
+			],
+			"reads": ["n|tbl|public.work_items", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_items",
+				"name": "archived_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

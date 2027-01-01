@@ -290,7 +290,7 @@ export function WorkspaceWorkProjectManager({
 				description={
 					removingTotal === undefined
 						? "Its tasks will stop showing in this workspace. The project and its tasks are not changed, and you can link it again."
-						: `${removingTotal} ${removingTotal === 1 ? "task" : "tasks"} will stop showing in this workspace. The project and its tasks are not changed, and you can link it again.`
+						: `${removingTotal} ${removingTotal === 1 ? "task" : "tasks"} will leave the Work list. Any archived tasks will also disappear from this workspace. The project and its tasks are not changed, and you can link it again.`
 				}
 				confirmLabel="Remove from workspace"
 				pendingLabel="Removing…"
