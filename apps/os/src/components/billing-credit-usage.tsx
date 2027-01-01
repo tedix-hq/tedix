@@ -427,6 +427,12 @@ export function BillingCreditUsage({
 						getAriaValueText={() => usage.label}
 					/>
 				)}
+				{!noneIncluded && allowanceCredits > credits.includedCredits && (
+					<Text as="span" role="label" tone="secondary">
+						This total includes {trial ? "trial" : "plan"} credits and credit
+						packs.
+					</Text>
+				)}
 			</div>
 			<p className="type-tedix-caption text-kumo-subtle">
 				Credit value used {trial ? "during this trial" : "this billing period"}:{" "}

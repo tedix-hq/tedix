@@ -218,7 +218,8 @@ export function InviteMemberDialog({
 				<DialogHeader>
 					<DialogTitle>Invite members</DialogTitle>
 					<DialogDescription>
-						Choose who to invite and what they can do when they join.
+						Everyone in this invitation gets the same role. Send a separate
+						invitation for each role you want to assign.
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>

@@ -85,6 +85,7 @@ const ORGANIZATION_SECTION_ITEMS = [
 
 const ORGANIZATION_OWNER_SECTION_ITEMS = [
 	...ORGANIZATION_SECTION_ITEMS,
+	["Guest links", "organization-guest-links"],
 	["Agent request approvals", "organization-agent-request-approvals"],
 	["Delegated approvals", "organization-delegated-approvals"],
 	["One-draft Gmail test", "organization-gmail-draft"],
