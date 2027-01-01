@@ -138,19 +138,22 @@ export function runReadWithoutFigures(value: unknown, live: boolean): unknown {
 		return value.map((item) => runReadWithoutFigures(item, live));
 	if (!isPlainRecord(value)) return value;
 	const isEvent = typeof value.kind === "string" && value.kind.includes(".");
+	// Assistant text was projected with the billing results before completion was saved.
+	if (
+		value.kind === "message.completed" &&
+		isPlainRecord(value.payload) &&
+		value.payload.billingFiguresProjected === true
+	) {
+		const { billingFiguresProjected: _projected, ...payload } = value.payload;
+		const event = { ...value, payload };
+		return live ? event : withoutHomeRunCosts(event);
+	}
 	if (
 		isEvent &&
 		live &&
 		/^(?:message\.|approval\.resolved$)/.test(String(value.kind))
 	)
 		return value;
-	// Assistant text was projected with the billing results before completion was saved.
-	if (
-		value.kind === "message.completed" &&
-		isPlainRecord(value.payload) &&
-		value.payload.billingFiguresProjected === true
-	)
-		return withoutHomeRunCosts(value);
 	const record = isEvent ? withoutHomeRunCosts(value) : value;
 	const next = Object.fromEntries(
 		Object.entries(record).map(([key, item]) => {

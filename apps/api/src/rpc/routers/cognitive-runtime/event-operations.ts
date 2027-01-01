@@ -162,7 +162,12 @@ export async function listRuntimeEvents({
 		tedi,
 		rows.map((row) => {
 			const event = normalizeRuntimeEvent(row);
-			if (receivesBilling || !event.payload) return event;
+			if (!event.payload) return event;
+			if (receivesBilling) {
+				const { billingFiguresProjected: _projected, ...payload } =
+					event.payload;
+				return { ...event, payload };
+			}
 			const results = childBillingReads(row).map(
 				({ result }) => structuredResultValue(result) ?? result,
 			);
