@@ -21,6 +21,10 @@ import {
 } from "@tanstack/react-query";
 import type { MemberRemovalPreviewItem } from "@tedix/api-contract/schemas/member-removal";
 import type {
+	RemovalSchedule,
+	RemovalScheduleChange,
+} from "@tedix/api-contract/schemas/member-removal";
+import type {
 	Member,
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
@@ -38,6 +42,10 @@ import {
 	type MemberFilters,
 } from "@/components/team-member-filters";
 import { TeamMemberRemovalList } from "@/components/team-member-removal-list";
+import {
+	removalScheduleKey,
+	TeamRemovalSchedules,
+} from "@/components/team-removal-schedules";
 import { TeamMemberList } from "@/components/team-member-list";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -308,7 +316,32 @@ function TeamMembersPanelBody({
 		gcTime: 0,
 		staleTime: 0,
 	});
+	const [scheduleReceipts, setScheduleReceipts] = useState<
+		Record<string, RemovalSchedule>
+	>({});
+	const scheduleMutation = useMutation({
+		mutationFn: ({
+			memberId,
+			change,
+		}: {
+			memberId: string;
+			change: RemovalScheduleChange;
+		}) =>
+			osApi.members.changeRemovalSchedule({ organizationId, memberId, change }),
+		onSuccess: async (result) => {
+			setAcceptedPartialInventory(null);
+			setScheduleReceipts((current) => ({
+				...current,
+				[removalScheduleKey(result)]: result,
+			}));
+			await removalPreview.refetch();
+		},
+	});
 	const inventory = removalPreview.data;
+	const repeatingTasks = new Map(Object.entries(scheduleReceipts));
+	for (const task of inventory?.repeatingTaskDetails ?? []) {
+		repeatingTasks.set(removalScheduleKey(task), task);
+	}
 	const uncheckedScheduleHosts = inventory?.uncheckedScheduleHosts ?? [];
 	const hasUncheckedSchedules = uncheckedScheduleHosts.length > 0;
 	const acceptUncheckedScheduleHosts =
@@ -662,6 +695,8 @@ function TeamMembersPanelBody({
 								setNewOwnerMemberId(null);
 								setAcceptedPartialInventory(null);
 								removeMutation.reset();
+								scheduleMutation.reset();
+								setScheduleReceipts({});
 								setMemberToRemove(member);
 							}}
 							sendingInvitation={inviteAgainMutation.isPending}
@@ -729,7 +764,7 @@ function TeamMembersPanelBody({
 			<ConfirmDialog
 				open={Boolean(memberToRemove)}
 				onOpenChange={(open) => {
-					if (open) return;
+					if (open || scheduleMutation.isPending) return;
 					removeMutation.reset();
 					setMemberToRemove(null);
 				}}
@@ -755,6 +790,7 @@ function TeamMembersPanelBody({
 				isPending={removeMutation.isPending}
 				confirmDisabled={
 					!memberToRemove ||
+					scheduleMutation.isPending ||
 					(!withdrawingInvitation &&
 						(!inventory?.items ||
 							removalPreview.isFetching ||
@@ -853,6 +889,47 @@ function TeamMembersPanelBody({
 										/>
 									</>
 								)}
+								{repeatingTasks.size > 0 && (
+									<TeamRemovalSchedules
+										key={memberToRemove.id}
+										rows={[...repeatingTasks.values()]}
+										busy={
+											scheduleMutation.isPending ||
+											removalPreview.isFetching ||
+											removeMutation.isPending
+										}
+										error={scheduleMutation.error}
+										onChange={(change) =>
+											scheduleMutation.mutate({
+												memberId: memberToRemove.id,
+												change,
+											})
+										}
+									/>
+								)}
+								{inventory.blockedByRepeatingTasks &&
+									repeatingTasks.size === 0 && (
+										<Alert>
+											<AlertDescription>
+												Some repeating tasks still need attention. Check the
+												inventory again.
+											</AlertDescription>
+										</Alert>
+									)}
+								{inventory.blockedByRepeatingTasks &&
+									!hasUncheckedSchedules && (
+										<Button
+											variant="secondary"
+											disabled={
+												scheduleMutation.isPending ||
+												removalPreview.isFetching ||
+												removeMutation.isPending
+											}
+											onClick={() => void removalPreview.refetch()}
+										>
+											Check repeating tasks again
+										</Button>
+									)}
 								{needsNewOwner && (
 									<>
 										<Text role="caption" tone="secondary">
@@ -885,14 +962,6 @@ function TeamMembersPanelBody({
 											</Text>
 										)}
 									</>
-								)}
-								{inventory.blockedByRepeatingTasks && (
-									<Alert>
-										<AlertDescription>
-											Some repeating tasks use this person’s authorization. They
-											need new authorization before this person can be removed.
-										</AlertDescription>
-									</Alert>
 								)}
 							</>
 						) : removalPreview.isFetching ? (

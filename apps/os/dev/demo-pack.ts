@@ -33,7 +33,11 @@ import workspaceData from "./demo-pack/workspaces.json";
 import opportunityCardsApp from "./demo-pack/opportunity-cards-app.json";
 import opportunityCardsManifest from "./demo-pack/opportunity-cards-manifest.json";
 import type { DeckCurationState } from "@tedix/api-contract/schemas/deck-curation";
-import type { HandoverItem } from "@tedix/api-contract/schemas/member-removal";
+import type {
+	HandoverItem,
+	RemovalSchedule,
+	RemovalScheduleChange,
+} from "@tedix/api-contract/schemas/member-removal";
 
 type Row = Record<string, unknown>;
 
@@ -1289,7 +1293,10 @@ export function applyDemoPack(
 		if (!member) throw new Error("Member not found");
 		return { data: member };
 	};
-	const removals: (Row & { items: HandoverItem[] })[] = [];
+	const removals: (Row & {
+		items: HandoverItem[];
+		scheduleChanges?: RemovalSchedule[];
+	})[] = [];
 	h["members/listRemovals"] = ({
 		limit,
 		offset,
@@ -1340,19 +1347,59 @@ export function applyDemoPack(
 			},
 		],
 	]);
+	const demoSchedules: RemovalSchedule[] = [
+		{
+			schedule: { kind: "tedi", host: "stock-assistant", id: "weekly-stock" },
+			title: "Weekly stock review",
+			source: "Stock assistant",
+			status: "needs_authorization",
+			nextRunAt: new Date(Date.now() + DAY_MS).toISOString(),
+			canAuthorize: true,
+		},
+		{
+			schedule: { kind: "skill", id: "supplier-digest" },
+			title: "Supplier digest",
+			source: "Skill schedule",
+			status: "needs_authorization",
+			nextRunAt: new Date(Date.now() + 2 * DAY_MS).toISOString(),
+			canAuthorize: false,
+		},
+	];
+	const departingMemberId = members[1]!.id;
 	h["members/removalPreview"] = (input: { memberId: string }) => {
 		const member = members.find((row) => row.id === input.memberId);
 		if (!member || member.status === "left")
 			throw new Error("Member not found");
+		const schedules = member.id === departingMemberId ? demoSchedules : [];
+		const outstanding = schedules.filter(
+			(row) => row.status === "needs_authorization",
+		);
+		const counts = demoOwnership.get(member.id);
 		return {
-			counts: demoOwnership.get(member.id) ?? {
-				openTasks: 0,
-				privateWorkspaces: 0,
-				privateFiles: 0,
-				tedis: 0,
-				connections: 0,
-				shareLinks: 0,
-				repeatingTasks: 0,
+			counts: counts
+				? { ...counts, repeatingTasks: outstanding.length }
+				: {
+						openTasks: 0,
+						privateWorkspaces: 0,
+						privateFiles: 0,
+						tedis: 0,
+						connections: 0,
+						shareLinks: 0,
+						repeatingTasks: 0,
+					},
+			items: {
+				transfers: counts
+					? [
+							...departureTasks
+								.filter((task) => task.accountableOwnerId === member.userId)
+								.map(({ id, title }) => ({ id, title, kind: "task" as const })),
+							{ id: "stock-tedi", title: "Stock assistant", kind: "tedi" },
+							{ kind: "workspace", hiddenCount: counts.privateWorkspaces },
+							{ kind: "file", hiddenCount: counts.privateFiles },
+							{ kind: "shareLink", hiddenCount: counts.shareLinks },
+						]
+					: [],
+				needsAccount: [],
 			},
 			reviewedInventory: `sample-${member.id}`,
 			recipients: members
@@ -1362,8 +1409,32 @@ export function applyDemoPack(
 					name: row.name ?? row.email,
 					email: row.email,
 				})),
-			blockedByRepeatingTasks: false,
+			blockedByRepeatingTasks: outstanding.length > 0,
+			repeatingTaskDetails: schedules,
 		};
+	};
+	h["members/changeRemovalSchedule"] = ({
+		memberId,
+		change,
+	}: {
+		memberId: string;
+		change: RemovalScheduleChange;
+	}) => {
+		const schedule =
+			memberId === departingMemberId
+				? demoSchedules.find((row) => row.schedule.id === change.schedule.id)
+				: undefined;
+		if (!schedule || schedule.status !== "needs_authorization")
+			throw new Error("This repeating task changed.");
+		if (
+			change.action === "authorize" &&
+			(!schedule.canAuthorize || !change.instructions)
+		)
+			throw new Error("Enter instructions for the new account.");
+		schedule.status = change.action === "pause" ? "paused" : "authorized";
+		if (change.action === "pause") schedule.nextRunAt = null;
+		schedule.canAuthorize = false;
+		return schedule;
 	};
 	h["members/removeMember"] = (input: {
 		memberId: string;
@@ -1377,6 +1448,13 @@ export function applyDemoPack(
 		if (member.role === "owner")
 			throw new Error(
 				"Cannot remove organization owner. Transfer ownership first.",
+			);
+		if (
+			member.id === departingMemberId &&
+			demoSchedules.some((row) => row.status === "needs_authorization")
+		)
+			throw new Error(
+				"Authorize or pause the repeating tasks before removing this member.",
 			);
 		const counts = demoOwnership.get(member.id);
 		const items: HandoverItem[] = [];
@@ -1452,6 +1530,7 @@ export function applyDemoPack(
 				removedAt: stamp(),
 				removedBy: owner.name ?? owner.email,
 				items,
+				scheduleChanges: member.id === departingMemberId ? demoSchedules : [],
 			});
 		}
 		if (member.status === "active" && counts) {

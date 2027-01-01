@@ -40,8 +40,10 @@ function ownershipInventory(
 			${lock}
 		),
 		owned_repeating_work AS (
-			SELECT id, title, workspace_id, project_id,
-				executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS needs_authorization
+			SELECT id, title, workspace_id, project_id, start_at AS next_run_at,
+				executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS person_authorized,
+				(metadata->'repeatsPaused') IS NOT DISTINCT FROM 'true'::jsonb AS paused,
+				id IN (SELECT id FROM owned_tasks) AS owned
 			FROM work_items
 			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
 				AND jsonb_typeof(metadata->'repeats') = 'object'
@@ -98,8 +100,13 @@ function ownershipInventory(
 			${lock}
 		),
 		owned_schedule_rows AS (
-			SELECT id, concat('Schedule for skill ', skill_id) AS title,
-				report_delivery->>'authorizedBy' = ANY(${person}::text[]) AS needs_authorization
+			SELECT id, skill_id, next_fire_at, NOT enabled AS paused,
+				(SELECT title FROM skill_entries WHERE skill_entries.id = skill_schedules.skill_id
+					AND skill_entries.organization_id = ${organizationId}
+					AND EXISTS (SELECT 1 FROM tedis WHERE tedis.id = skill_schedules.tedi_id
+						AND tedis.organization_id = ${organizationId} AND tedis.scope = 'organization')) AS title,
+				report_delivery->>'authorizedBy' = ANY(${person}::text[]) AS person_authorized,
+				tedi_id IN (SELECT id FROM owned_tedis) AS owned
 			FROM skill_schedules
 			WHERE organization_id = ${organizationId}
 				AND (tedi_id IN (SELECT id FROM owned_tedis) OR report_delivery->>'authorizedBy' = ANY(${person}::text[]))
@@ -113,9 +120,19 @@ function ownershipInventory(
 				(SELECT count(*)::int FROM owned_tedis) AS "tedis",
 				(SELECT count(*)::int FROM owned_connections) AS "connections",
 				(SELECT (count(*) + (SELECT count(*) FROM owned_workspace_links))::int FROM owned_links) AS "shareLinks",
-				(SELECT (count(*) + (SELECT count(*) FROM owned_repeating_work))::int FROM owned_schedule_rows) AS "repeatingTasks",
-				(EXISTS (SELECT 1 FROM owned_schedule_rows WHERE needs_authorization)
-					OR EXISTS (SELECT 1 FROM owned_repeating_work WHERE needs_authorization)) AS "needsScheduleAuthorization",
+				((SELECT count(*) FROM owned_schedule_rows WHERE owned OR (person_authorized AND NOT paused))
+					+ (SELECT count(*) FROM owned_repeating_work WHERE owned OR NOT paused))::int AS "repeatingTasks",
+				(EXISTS (SELECT 1 FROM owned_schedule_rows WHERE person_authorized AND NOT paused)
+					OR EXISTS (SELECT 1 FROM owned_repeating_work WHERE person_authorized AND NOT paused)) AS "needsScheduleAuthorization",
+				(SELECT coalesce(jsonb_agg(detail ORDER BY detail->>'title', detail->>'id'), '[]'::jsonb) FROM (
+					SELECT jsonb_build_object('kind', 'skill', 'id', skill_id, 'title', coalesce(title, 'Skill schedule'),
+						'paused', paused, 'nextRunAt', next_fire_at) AS detail
+					FROM owned_schedule_rows WHERE person_authorized
+					UNION ALL
+					SELECT jsonb_build_object('kind', 'work', 'id', id, 'title', title,
+						'paused', paused, 'nextRunAt', next_run_at, 'workspaceId', workspace_id, 'projectId', project_id) AS detail
+					FROM owned_repeating_work WHERE person_authorized
+				) schedule_details) AS "personSchedules",
 				md5(jsonb_build_array(
 					ARRAY(SELECT id FROM owned_tasks ORDER BY id),
 					ARRAY(SELECT id FROM owned_repeating_work ORDER BY id),
@@ -144,6 +161,15 @@ export async function readMemberRemovalInventory(
 		shareLinks: number;
 		repeatingTasks: number;
 		needsScheduleAuthorization: boolean;
+		personSchedules: Array<{
+			kind: "skill" | "work";
+			id: string;
+			title: string;
+			paused: boolean;
+			nextRunAt: string | null;
+			workspaceId?: string | null;
+			projectId?: string | null;
+		}>;
 		reviewedInventory: string;
 		items: {
 			kind: HandoverItem["kind"];
@@ -159,13 +185,14 @@ export async function readMemberRemovalInventory(
 		WITH ${ownershipInventory(scope)},
 		preview_items(kind, id, title, workspace_id, project_id, needs_account, check_sources, access_envelope) AS (
 			SELECT 'task'::text, id, title, workspace_id, project_id, false, false, NULL::text FROM owned_tasks
-			UNION ALL SELECT 'repeatingTask', id, title, workspace_id, project_id, needs_authorization, false, NULL FROM owned_repeating_work
+			UNION ALL SELECT 'repeatingTask', id, title, workspace_id, project_id, false, false, NULL FROM owned_repeating_work
+				WHERE owned OR NOT coalesce(person_authorized, false)
 			UNION ALL SELECT 'workspace', id, title, id, NULL, false, false, NULL FROM owned_workspaces
 			UNION ALL SELECT 'file', id, CASE WHEN named_upload IS DISTINCT FROM false THEN title END,
 				workspace_id, NULL, false, named_upload IS NULL, access_envelope FROM owned_files
 			UNION ALL SELECT 'tedi', id, CASE WHEN scope = 'organization' THEN title END, NULL, NULL, false, false, NULL FROM owned_tedis
 			UNION ALL SELECT 'connection', id, title, NULL, NULL, needs_account, false, NULL FROM owned_connections
-			UNION ALL SELECT 'repeatingTask', id, NULL, NULL, NULL, needs_authorization, false, NULL FROM owned_schedule_rows
+			UNION ALL SELECT 'repeatingTask', id, NULL, NULL, NULL, false, false, NULL FROM owned_schedule_rows WHERE owned
 			UNION ALL
 			SELECT 'workspaceLink', links.id,
 				CASE WHEN workspace.id IS NOT NULL THEN coalesce(nullif(links.label, ''), workspace.name) END,
@@ -229,7 +256,13 @@ export function listMemberRemovalScheduleHosts(
 	organizationId: string,
 ) {
 	return db
-		.select({ slug: tedis.slug, ownerUserId: tedis.ownerUserId })
+		.select({
+			slug: tedis.slug,
+			name: sql<string>`coalesce(${tedis.displayName}, ${tedis.name})`,
+			status: tedis.status,
+			scope: tedis.scope,
+			ownerUserId: tedis.ownerUserId,
+		})
 		.from(tedis)
 		.where(eq(tedis.organizationId, organizationId));
 }
@@ -376,7 +409,7 @@ export async function commitMemberRemoval(
 					updated_at = ${now}, version = version + 1
 				FROM handoff
 				WHERE id IN (SELECT id FROM owned_tasks)
-					OR id IN (SELECT id FROM owned_repeating_work)
+					OR id IN (SELECT id FROM owned_repeating_work WHERE owned OR NOT paused)
 				RETURNING id
 			),
 			moved_workspaces AS (
@@ -407,7 +440,7 @@ export async function commitMemberRemoval(
 				UNION ALL SELECT 'connection', id, title FROM owned_connections WHERE id IN (SELECT id FROM moved_connections)
 				UNION ALL SELECT 'shareLink', id, title FROM owned_links WHERE id IN (SELECT id FROM moved_links)
 				UNION ALL SELECT 'workspaceLink', id, title FROM owned_workspace_links WHERE id IN (SELECT id FROM moved_workspace_links)
-				UNION ALL SELECT 'repeatingTask', id, title FROM owned_schedule_rows WHERE EXISTS (SELECT 1 FROM moved_tedis)
+				UNION ALL SELECT 'repeatingTask', id, coalesce(title, 'Skill schedule') FROM owned_schedule_rows WHERE owned AND EXISTS (SELECT 1 FROM moved_tedis)
 				UNION ALL SELECT 'repeatingTask', id, title FROM owned_repeating_work WHERE id IN (SELECT id FROM moved_tasks)
 				UNION ALL SELECT kind, id, title FROM jsonb_to_recordset(${jsonParameter(scope.inheritedSchedules)})
 					AS schedule(kind text, id text, title text) WHERE EXISTS (SELECT 1 FROM moved_tedis)

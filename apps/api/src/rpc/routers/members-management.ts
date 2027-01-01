@@ -1,18 +1,17 @@
 import { assertDescopeOk } from "@tedix/auth/descope";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type {
 	HandoverItem,
 	MemberRemovalPreviewItem,
-	UncheckedScheduleHost,
 } from "@tedix/api-contract/schemas/member-removal";
+import { RemovalScheduleSchema } from "@tedix/api-contract/schemas/member-removal";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit/search";
 import {
 	commitMemberRemoval,
 	getMemberRemovalRecord,
 	listMemberRemovalRecords,
 	listMemberRemovalRecipients,
-	listMemberRemovalScheduleHosts,
 	readMemberRemovalInventory,
 } from "@tedix/db/queries/member-removal";
 import {
@@ -37,7 +36,6 @@ import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { descopeTenantRolesForMemberRole } from "../../services/membership-reconciliation";
 import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
-import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
@@ -48,7 +46,11 @@ import {
 } from "./members-common";
 import { requireOrganizationAccess } from "./members-guards";
 import { canReadDerivedRevision } from "./os-output-access";
-import { agentAdminFetch } from "./tedis/runtime-admin";
+import {
+	changeRemovalSchedule,
+	readRepeatingTasks,
+	removalScheduleDetails,
+} from "./member-removal-schedules";
 
 export const updateMemberRoleContract = authedMembersOs.updateMemberRole
 	.use(withAuthorization("team:manage", "team:write"))
@@ -254,114 +256,6 @@ async function memberRemovalTarget(
 	};
 }
 
-async function readScheduleHost(context: BaseContext, host: { slug: string }) {
-	try {
-		const result = await agentAdminFetch(context, host, "/__admin/schedules", {
-			method: "GET",
-			timeoutMs: 5_000,
-		});
-		if ("failure" in result) {
-			const reasons = {
-				no_provisioning_config: "No runtime is configured",
-				secrets_master_key_unavailable: "Runtime authentication is unavailable",
-				timeout: "The runtime did not respond in time",
-				transport_failure: "The runtime could not be reached",
-			};
-			return { reason: reasons[result.failure] };
-		}
-		if (!result.ok)
-			return { reason: `The runtime returned HTTP ${result.status}` };
-		const body = result.json;
-		if (!isRecord(body) || body.ok !== true || !Array.isArray(body.schedules)) {
-			return { reason: "The runtime did not return a schedule list" };
-		}
-		return {
-			schedules: body.schedules as unknown[],
-			reason:
-				body.error || body.scheduleError
-					? "The runtime could not read all schedules"
-					: undefined,
-		};
-	} catch {
-		return { reason: "The runtime schedule request failed" };
-	}
-}
-
-// The runtime stores person-bound jobs separately from skill schedules. The
-// scheduler's authorization is not an ownership field and must not be reassigned.
-async function readRepeatingTasks(
-	context: BaseContext,
-	{ organizationId, userIds }: { organizationId: string; userIds: string[] },
-) {
-	const inherited: Omit<HandoverItem, "newOwner">[] = [];
-	const uncheckedScheduleHosts: UncheckedScheduleHost[] = [];
-	let needsAuthorization = 0;
-	if (userIds.length === 0)
-		return { inherited, needsAuthorization, uncheckedScheduleHosts };
-	const hosts = await listMemberRemovalScheduleHosts(
-		context.db,
-		organizationId,
-	);
-	for (let offset = 0; offset < hosts.length; offset += 6) {
-		await Promise.all(
-			hosts.slice(offset, offset + 6).map(async (host) => {
-				const { schedules, reason } = await readScheduleHost(context, host);
-				if (reason) uncheckedScheduleHosts.push({ slug: host.slug, reason });
-				for (const job of schedules ?? []) {
-					if (
-						!isRecord(job) ||
-						job.callback !== "onCronFire" ||
-						(job.kind !== "cron" && job.kind !== "every") ||
-						job.source === "template" ||
-						(typeof job.expiresAt === "string" &&
-							Date.parse(job.expiresAt) <= Date.now())
-					)
-						continue;
-					if (typeof job.scheduledBy === "string") {
-						if (userIds.includes(job.scheduledBy)) needsAuthorization += 1;
-					} else if (
-						host.ownerUserId &&
-						userIds.includes(host.ownerUserId) &&
-						typeof job.id === "string"
-					) {
-						inherited.push({
-							kind: "repeatingTask",
-							id: `${host.slug}:${job.id}`,
-							title:
-								typeof job.name === "string" && job.name
-									? job.name
-									: `Schedule for ${host.slug}`,
-						});
-					}
-				}
-			}),
-		);
-	}
-
-	const runtime = requireWorkspaceRuntime(context.env);
-	for (const userId of userIds) {
-		const workspaceIds = await runtime.listPersonChatWorkspaces({
-			organizationId,
-			userId,
-		});
-		for (let offset = 0; offset < workspaceIds.length; offset += 6) {
-			await Promise.all(
-				workspaceIds.slice(offset, offset + 6).map(async (workspaceId) => {
-					const rows = await runtime.listPersonSchedules(
-						{ organizationId, workspaceId },
-						userId,
-					);
-					needsAuthorization += rows.filter(
-						(row) => row.repeatMinutes !== null || row.calendarRepeat !== null,
-					).length;
-				}),
-			);
-		}
-	}
-	uncheckedScheduleHosts.sort((a, b) => a.slug.localeCompare(b.slug));
-	return { inherited, needsAuthorization, uncheckedScheduleHosts };
-}
-
 export const listRemovalsContract = authedMembersOs.listRemovals
 	.use(withAuthorization("team:manage", "team:read"))
 	.handler(async ({ input, context }) => {
@@ -378,7 +272,29 @@ export const getRemovalContract = authedMembersOs.getRemoval
 		const record = await getMemberRemovalRecord(context.db, input);
 		if (!record)
 			throw createError(ErrorCodes.NOT_FOUND, "Removal record not found");
-		return record;
+		const events = await getAuditEventsByResource(
+			context.db,
+			input.organizationId,
+			"organization_member",
+			record.memberId,
+			100,
+			[
+				"member.removed",
+				"member.schedule_paused",
+				"member.schedule_reauthorized",
+			],
+		);
+		const scheduleChanges = [];
+		for (const event of events) {
+			if (event.timestamp.getTime() > Date.parse(record.removedAt)) continue;
+			if (event.action === "member.removed") {
+				if (event.timestamp.getTime() < Date.parse(record.removedAt)) break;
+				continue;
+			}
+			const receipt = RemovalScheduleSchema.safeParse(event.metadata?.schedule);
+			if (receipt.success) scheduleChanges.push(receipt.data);
+		}
+		return { ...record, scheduleChanges };
 	});
 
 async function repeatingTaskFingerprint(
@@ -468,7 +384,13 @@ async function previewHandoverItems(
 
 	return {
 		transfers: group(false, repeatingTasks.inherited.length),
-		needsAccount: group(true, repeatingTasks.needsAuthorization),
+		needsAccount: group(
+			true,
+			repeatingTasks.needsAuthorization -
+				repeatingTasks.details.filter(
+					({ status }) => status === "needs_authorization",
+				).length,
+		),
 	};
 }
 
@@ -477,7 +399,13 @@ export const removalPreviewContract = authedMembersOs.removalPreview
 	.handler(async ({ input, context }) => {
 		const { scope } = await memberRemovalTarget(context, input);
 		const [
-			{ reviewedInventory, needsScheduleAuthorization, items, ...counts },
+			{
+				reviewedInventory,
+				needsScheduleAuthorization,
+				items,
+				personSchedules,
+				...counts
+			},
 			recipients,
 			repeatingTasks,
 		] = await Promise.all([
@@ -501,11 +429,26 @@ export const removalPreviewContract = authedMembersOs.removalPreview
 			},
 			reviewedInventory: `${reviewedInventory}:${await repeatingTaskFingerprint(repeatingTasks, input.memberId)}`,
 			recipients,
+			repeatingTaskDetails: await removalScheduleDetails(
+				context,
+				scope.organizationId,
+				personSchedules,
+				repeatingTasks.details,
+				scope.userIds,
+			),
 			blockedByRepeatingTasks:
 				needsScheduleAuthorization || repeatingTasks.needsAuthorization > 0,
 			uncheckedScheduleHosts: repeatingTasks.uncheckedScheduleHosts,
 		};
 	});
+
+export const changeRemovalScheduleContract =
+	authedMembersOs.changeRemovalSchedule
+		.use(withAuthorization("team:manage", "team:write"))
+		.handler(async ({ input, context }) => {
+			const { scope } = await memberRemovalTarget(context, input);
+			return changeRemovalSchedule(context, scope, input.change);
+		});
 
 export const removeMemberContract = authedMembersOs.removeMember
 	.use(withAuthorization("team:manage", "team:write"))
@@ -526,7 +469,7 @@ export const removeMemberContract = authedMembersOs.removeMember
 		if (repeatingTasks.needsAuthorization) {
 			throw createError(
 				ErrorCodes.CONFLICT,
-				"This person has repeating tasks that need new authorization before removal.",
+				"Authorize or pause this person's repeating tasks before removal.",
 			);
 		}
 		const [coreInventory, inheritedFingerprint] =

@@ -1401,6 +1401,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "preview_member_removal",
 		scope: "mcp:settings.admin",
 	},
+	"members/changeRemovalSchedule": {
+		tool: "change_member_removal_schedule",
+		scope: "mcp:settings.admin",
+	},
 	"members/removeMember": { nameScopes: { remove_member: "mcp:settings" } },
 	"members/acceptInvitation": { scope: "mcp:settings.write" },
 	"memoryGraph/browse": {

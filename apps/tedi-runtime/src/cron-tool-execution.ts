@@ -29,6 +29,7 @@ import {
 	saveEditableCron,
 } from "./editable-cron-jobs";
 import type { CronToolInput } from "./cron-tool-input";
+import type { CronToolStamp } from "./cron-tool";
 import { cronPacingKey, type CronPacingState } from "./cron-pacing";
 import type { RuntimeCronHost } from "./runtime-cron";
 import { cronInventory, changeEditableCron } from "./editable-crons";
@@ -38,10 +39,7 @@ export async function executeCronTool(
 	input: CronToolInput,
 	boundSessionKey?: string,
 	canRemove?: (row: ScheduleLike | null | undefined) => boolean,
-	{
-		guestReminder,
-		scheduledBy,
-	}: Pick<CronFirePayload, "guestReminder" | "scheduledBy"> = {},
+	{ guestReminder, scheduledBy, expectedScheduledBy }: CronToolStamp = {},
 ): Promise<unknown> {
 	switch (input.action) {
 		case "list":
@@ -303,6 +301,21 @@ export async function executeCronTool(
 				return { ok: false, error: `no cron job with id ${id}` };
 			}
 			const payload = row.payload as CronFirePayload;
+			// Compare inside the serialized mutation so a stale removal preview
+			// cannot change someone else's job.
+			if (
+				expectedScheduledBy !== undefined &&
+				(payload.source !== "tool" ||
+					payload.scheduledBy !== expectedScheduledBy ||
+					payload.guestReminder ||
+					payload.sessionKey?.startsWith("workspace-reminder:") ||
+					(row.type !== "cron" && row.type !== "interval"))
+			)
+				return {
+					ok: false,
+					notApplied: true,
+					error: "The repeating task has changed.",
+				};
 			if (action === "run") {
 				if (editable?.paused)
 					return { ok: false, error: `cron job ${id} is paused` };

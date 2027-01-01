@@ -57,11 +57,18 @@ export async function guestReminderCron(
 	}
 }
 
+export type CronToolStamp = Pick<
+	CronFirePayload,
+	"guestReminder" | "scheduledBy"
+> & {
+	expectedScheduledBy?: string;
+};
+
 export async function cronTool(
 	host: RuntimeCronHost,
 	input: CronToolInput,
 	boundSessionKey?: string,
-	stamp: Pick<CronFirePayload, "guestReminder" | "scheduledBy"> = {},
+	stamp: CronToolStamp = {},
 ): Promise<unknown> {
 	if (
 		input.action === "run" ||

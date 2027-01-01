@@ -28,6 +28,7 @@ const schedules = vi.hoisted(() => ({
 	list: vi.fn(),
 	workspaces: vi.fn(),
 	chat: vi.fn(),
+	pauseChat: vi.fn(),
 }));
 vi.mock("./tedis/runtime-admin", () => ({ agentAdminFetch: schedules.list }));
 vi.mock("../../lib/descope-management", () => ({
@@ -108,6 +109,8 @@ async function fixture(role = "owner") {
 		organizationId: org,
 		name: "cmo",
 		slug: "cmo",
+		status: "active",
+		scope: "organization",
 		displayName: "CMO",
 		descopeUserId: "cmo-provider",
 		avatar: TEDI_AVATAR,
@@ -123,13 +126,14 @@ async function fixture(role = "owner") {
 			WORKSPACE_RUNTIME: {
 				listPersonChatWorkspaces: schedules.workspaces,
 				listPersonSchedules: schedules.chat,
+				changePersonSchedule: schedules.pauseChat,
 			},
 		},
 		url: new URL("https://api.example.test/rpc/members"),
 		user: {
 			sub: "river-provider",
 			roles: [role],
-			permissions: ["team:read", "team:manage"],
+			permissions: ["team:read", "team:manage", "tedis:update"],
 		},
 	} as BaseContext;
 	return {
@@ -620,47 +624,137 @@ describe("member removal handover", () => {
 		});
 	});
 
-	it("counts person-authorized jobs without revealing their prompts or removing the member", async () => {
+	it("requires a fresh tedi author and a separate chat pause before removal", async () => {
 		const { client, agentRow } = await fixture();
-		schedules.list.mockResolvedValue({
-			ok: true,
-			json: {
-				ok: true,
-				schedules: [
-					{
-						callback: "onCronFire",
-						kind: "every",
-						scheduledBy: "juniper",
-						message: "Private tedi instructions",
-					},
-				],
+		const nextRunAt = "2027-01-10T09:00:00.000Z";
+		const job = {
+			id: "weekly",
+			name: "Weekly stock review",
+			callback: "onCronFire",
+			source: "tool",
+			kind: "every",
+			scheduledBy: "juniper",
+			message: "Private tedi instructions",
+			nextRunAt,
+		};
+		schedules.list.mockImplementation(
+			async (_context, _tedi, path, request) => {
+				if (path === "/__admin/schedules/offboarding") {
+					expect(request.body).toEqual({
+						id: "weekly",
+						expectedScheduledBy: "juniper",
+						action: "authorize",
+						scheduledBy: "river-provider",
+						instructions: "Check the new stock list.",
+					});
+					job.scheduledBy = request.body.scheduledBy;
+					return { ok: true, json: { ok: true, nextRunAt } };
+				}
+				return { ok: true, json: { ok: true, schedules: [job] } };
 			},
-		});
+		);
+		const chat = {
+			id: "private-digest",
+			kind: "task",
+			repeatMinutes: 60,
+			calendarRepeat: null,
+			conversationTitle: "Private conversation",
+			text: "Private chat instructions",
+			nextRunAt,
+			paused: false,
+		};
 		schedules.workspaces.mockResolvedValue(["fixture-workspace"]);
 		schedules.chat.mockImplementation(async (_scope, userId) =>
-			userId === "juniper"
-				? [
-						{
-							repeatMinutes: 60,
-							calendarRepeat: null,
-							text: "Private chat instructions",
-						},
-					]
-				: [],
+			userId === "juniper" ? [chat] : [],
 		);
-		const target = { organizationId: org, memberId: agent };
-		const preview = await client.removalPreview(target);
+		schedules.pauseChat.mockImplementation(
+			async (scope, userId, id, change) => {
+				expect([scope, userId, id, change]).toEqual([
+					{ organizationId: org, workspaceId: "fixture-workspace" },
+					"juniper",
+					"private-digest",
+					{ action: "pause" },
+				]);
+				chat.paused = true;
+				return { updated: true };
+			},
+		);
+
+		const preview = await client.removalPreview(seat);
 		expect(preview.counts.repeatingTasks).toBe(2);
-		expect(preview.blockedByRepeatingTasks).toBe(true);
-		expect(JSON.stringify(preview)).not.toContain("instructions");
-		await expect(
-			client.removeMember({
-				...target,
-				newOwnerMemberId: person,
-				reviewedInventory: preview.reviewedInventory,
+		expect(preview.repeatingTaskDetails).toEqual([
+			expect.objectContaining({
+				title: "Repeating chat task",
+				canAuthorize: false,
 			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+			expect.objectContaining({
+				title: "Weekly stock review",
+				status: "needs_authorization",
+				nextRunAt,
+				canAuthorize: true,
+			}),
+		]);
+		expect(JSON.stringify(preview)).not.toMatch(
+			/instructions|Private conversation/,
+		);
+		await expect(client.removeMember(seat)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+
+		const tedi = preview.repeatingTaskDetails![1]!.schedule;
+		const authorize = {
+			...seat,
+			change: {
+				action: "authorize" as const,
+				schedule: tedi,
+				instructions: "Check the new stock list.",
+			},
+		};
+		await expect(
+			client.changeRemovalSchedule(authorize),
+		).resolves.toMatchObject({
+			status: "authorized",
+			nextRunAt,
+		});
+		await expect(client.changeRemovalSchedule(authorize)).rejects.toMatchObject(
+			{ code: "CONFLICT" },
+		);
+		await expect(client.removeMember(seat)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		expect(await agentRow()).toMatchObject({ status: "active" });
+		await expect(
+			client.changeRemovalSchedule({
+				...seat,
+				change: {
+					action: "pause",
+					schedule: preview.repeatingTaskDetails![0]!.schedule,
+				},
+			}),
+		).resolves.toMatchObject({ status: "paused", nextRunAt: null });
+		expect((await client.removalPreview(seat)).blockedByRepeatingTasks).toBe(
+			false,
+		);
+		await expect(client.removeMember(seat)).resolves.toMatchObject({
+			success: true,
+		});
+		const [removal] = (await client.listRemovals({ organizationId: org })).data;
+		expect(
+			await client.getRemoval({ organizationId: org, removalId: removal!.id }),
+		).toMatchObject({
+			scheduleChanges: expect.arrayContaining([
+				expect.objectContaining({
+					schedule: tedi,
+					status: "authorized",
+					nextRunAt,
+				}),
+				expect.objectContaining({
+					title: "Repeating chat task",
+					status: "paused",
+					nextRunAt: null,
+				}),
+			]),
+		});
 	});
 });
 

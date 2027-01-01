@@ -770,6 +770,7 @@ async function recordGenerationReady(
 
 const PAUSED_TEDI_SCHEDULE_PATHS = new Set([
 	"/__admin/schedules",
+	"/__admin/schedules/offboarding",
 	"/__admin/schedules/cancel",
 	"/__admin/dequeue",
 ]);

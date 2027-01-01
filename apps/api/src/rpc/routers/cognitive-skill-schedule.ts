@@ -82,6 +82,7 @@ async function controlSkillSchedule(
 	const client = createRouterClient({ improve: skillsImprove }, { context });
 	await client.improve({
 		id: skill.id,
+		expectedRevision: skill.revision,
 		content,
 		revisionReasoning: `${enabled ? "Resume" : "Pause"} the schedule of ${skill.slug}; only capabilities.schedule.enabled changed.`,
 	});

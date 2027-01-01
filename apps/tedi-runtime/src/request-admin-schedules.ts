@@ -19,6 +19,59 @@ export async function manageSchedules(
 	request: Request,
 	url: URL,
 ): Promise<Response> {
+	if (url.pathname === "/__admin/schedules/offboarding") {
+		if (request.method !== "POST")
+			return new Response("Method Not Allowed", { status: 405 });
+		const input = host.unknownRecord(await request.json().catch(() => null));
+		const authorizing = input?.action === "authorize";
+		if (
+			typeof input?.id !== "string" ||
+			!input.id ||
+			typeof input.expectedScheduledBy !== "string" ||
+			!input.expectedScheduledBy ||
+			(!authorizing && input.action !== "pause") ||
+			(authorizing &&
+				(typeof input.scheduledBy !== "string" ||
+					!input.scheduledBy ||
+					input.scheduledBy === input.expectedScheduledBy ||
+					typeof input.instructions !== "string" ||
+					!input.instructions.trim() ||
+					input.instructions.length > 16_000))
+		)
+			return Response.json({ ok: false }, { status: 400 });
+
+		const result = host.unknownRecord(
+			await host.cronTool(
+				authorizing
+					? {
+							action: "edit",
+							id: input.id,
+							job: {
+								message: input.instructions as string,
+								sessionTarget: `agent:main:schedule-handover-${crypto.randomUUID()}`,
+							},
+						}
+					: { action: "pause", id: input.id },
+				undefined,
+				authorizing ? (input.scheduledBy as string) : undefined,
+				input.expectedScheduledBy,
+			),
+		);
+		if (result?.ok !== true)
+			return Response.json({ ok: false }, { status: 409 });
+		const job = host.unknownRecord(result.job);
+		return Response.json({
+			ok: true,
+			paused: job?.paused === true,
+			nextRunAt:
+				typeof job?.nextRunIso === "string" &&
+				(typeof job.expiresAt !== "string" || job.nextRunIso < job.expiresAt) &&
+				job.paused !== true
+					? job.nextRunIso
+					: null,
+		});
+	}
+
 	const cancel = url.pathname === "/__admin/schedules/cancel";
 	if (cancel || url.pathname === "/__admin/schedules/control") {
 		if (request.method !== "POST")

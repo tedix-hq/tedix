@@ -28,7 +28,7 @@ import {
 	memberQueryOptions,
 	MEMBERS_PAGE_SIZE,
 } from "@/lib/query-options/admin";
-import { absoluteTime } from "@/lib/time";
+import { absoluteTime, formatScheduleTimestamp } from "@/lib/time";
 import { workOwnerName } from "@/lib/work-display";
 import { workItemHref } from "./work-items-row-facts";
 import { useWorkPrincipalNames } from "./work-operations-hooks";
@@ -317,6 +317,30 @@ export function TeamMemberRemovalList({
 								/>
 							</>
 						)}
+						{detail.data?.scheduleChanges &&
+							detail.data.scheduleChanges.length > 0 && (
+								<section className="space-y-2">
+									<Text as="h3" role="section">
+										Repeating task changes
+									</Text>
+									<ul className="grid gap-2">
+										{detail.data.scheduleChanges.map((row, index) => (
+											<li key={index} className="min-w-0 wrap-anywhere">
+												<Text role="label">{row.title}</Text>
+												<Text role="body">
+													{row.status === "paused"
+														? "Paused"
+														: "Authorized by a colleague"}
+													{" · "}
+													{row.nextRunAt
+														? `Next run when saved: ${formatScheduleTimestamp(row.nextRunAt)}`
+														: "No run scheduled when saved"}
+												</Text>
+											</li>
+										))}
+									</ul>
+								</section>
+							)}
 					</DialogBody>
 				</DialogContent>
 			</Dialog>

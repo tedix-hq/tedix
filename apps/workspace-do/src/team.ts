@@ -76,6 +76,7 @@ const ACTION_LABELS: Record<string, string> = {
 	giveFeedback: "Saving your feedback",
 	inviteMember: "Inviting a person to the organization",
 	changeMemberRole: "Changing a person's role",
+	pauseRemovalSchedule: "Pausing a repeating task before removal",
 	removeMember: "Removing a person from the organization",
 	createTedi: "Creating a tedi",
 	assignApp: "Giving a tedi access to an app",
@@ -110,6 +111,10 @@ function accessLabel(input: unknown): string | undefined {
 		changeMemberRole: [
 			["memberEmail", "role"],
 			`Changing ${named("memberEmail")}'s role to ${named("role")}`,
+		],
+		pauseRemovalSchedule: [
+			["memberEmail", "scheduleTitle"],
+			`Pausing ${named("scheduleTitle")} before removing ${named("memberEmail")}`,
 		],
 		removeMember: [
 			["memberEmail"],

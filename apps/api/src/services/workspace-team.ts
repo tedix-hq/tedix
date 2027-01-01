@@ -722,6 +722,21 @@ async function changeAccess(
 			);
 			return memberView(data);
 		}
+		case "pauseRemovalSchedule": {
+			await namedMember(input.memberId, input.memberEmail);
+			return call(
+				(await routers.members()).changeRemovalSchedule,
+				{
+					organizationId,
+					memberId: input.memberId,
+					change: {
+						action: "pause",
+						schedule: input.schedule,
+					},
+				},
+				rpc,
+			);
+		}
 		case "removeMember": {
 			await namedMember(input.memberId, input.memberEmail);
 			if (input.transfer) {

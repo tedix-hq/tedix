@@ -25,6 +25,33 @@ const UncheckedScheduleHostSchema = z.object({
 	reason: z.string(),
 });
 
+export const RemovalScheduleRefSchema = z.strictObject({
+	kind: z.enum(["tedi", "chat", "skill", "work"]),
+	id: z.string().min(1).max(512),
+	host: z.string().min(1).max(512).optional(),
+});
+
+export const RemovalScheduleChangeSchema = z.discriminatedUnion("action", [
+	z.strictObject({
+		action: z.literal("pause"),
+		schedule: RemovalScheduleRefSchema,
+	}),
+	z.strictObject({
+		action: z.literal("authorize"),
+		schedule: RemovalScheduleRefSchema,
+		instructions: z.string().trim().min(1).max(16_000).optional(),
+	}),
+]);
+
+export const RemovalScheduleSchema = z.object({
+	schedule: RemovalScheduleRefSchema,
+	title: z.string(),
+	source: z.string(),
+	status: z.enum(["needs_authorization", "paused", "authorized"]),
+	nextRunAt: z.string().nullable(),
+	canAuthorize: z.boolean(),
+});
+
 const HandoverItemSchema = z.object({
 	id: z.string(),
 	kind: z.enum([
@@ -58,6 +85,7 @@ export const MemberRemovalPreviewSchema = z.object({
 		z.object({ memberId: z.string(), name: z.string(), email: z.string() }),
 	),
 	blockedByRepeatingTasks: z.boolean(),
+	repeatingTaskDetails: z.array(RemovalScheduleSchema).optional(),
 	uncheckedScheduleHosts: z.array(UncheckedScheduleHostSchema).optional(),
 });
 
@@ -74,6 +102,7 @@ export const MemberRemovalSummarySchema = z.object({
 export const MemberRemovalRecordSchema = MemberRemovalSummarySchema.extend({
 	// Older removals can have an audit entry without a recorded handover.
 	items: z.array(HandoverItemSchema).nullable(),
+	scheduleChanges: z.array(RemovalScheduleSchema).optional(),
 });
 
 export type MemberRemovalSummary = z.infer<typeof MemberRemovalSummarySchema>;
@@ -82,3 +111,6 @@ export type MemberRemovalPreviewItem = z.infer<
 	typeof MemberRemovalPreviewItemSchema
 >;
 export type UncheckedScheduleHost = z.infer<typeof UncheckedScheduleHostSchema>;
+
+export type RemovalSchedule = z.infer<typeof RemovalScheduleSchema>;
+export type RemovalScheduleChange = z.infer<typeof RemovalScheduleChangeSchema>;

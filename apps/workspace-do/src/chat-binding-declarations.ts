@@ -232,7 +232,10 @@ interface Settings {
  * name or email from read(); a name that does not match the ID is refused.
  * Before removeMember, use read({ what: "memberRemoval", memberId }). Show the counts, ask who should
  * take ownership, and use that recipient and the reviewedInventory value in transfer. Do not offer
- * removal when the preview says repeating tasks still need authorization. If the preview lists
+ * removal when the preview says repeating tasks still need authorization. Show repeatingTaskDetails and their
+ * next runs. For an explicit pause, use pauseRemovalSchedule with the schedule reference and title from the
+ * preview, then read the preview again. For fresh authorization, send the colleague to Team > Members >
+ * Remove member; they must authorize using their own signed-in account. If the preview lists
  * uncheckedScheduleHosts, show their slugs and reasons and explain that their repeating tasks may need
  * follow-up. Include uncheckedScheduleReview with that reviewedInventory when asking to approve partial removal.
  * For removal history, read memberRemovals and open a result with memberHandover. Both require admin access.
@@ -282,6 +285,7 @@ interface Team {
     | { action: "giveFeedback"; verdict: "accepted" | "edited" | "rejected"; targetType: "tedi" | "skill" | "skill_run" | "work_item"; targetId: string; tediId?: string; note: string }): Promise<any>;
   changeAccess(input: { action: "inviteMember"; email: string; role: "owner" | "admin" | "member" | "viewer" }
     | { action: "changeMemberRole"; memberId: string; memberEmail: string; role: "owner" | "admin" | "member" | "viewer" }
+    | { action: "pauseRemovalSchedule"; memberId: string; memberEmail: string; scheduleTitle: string; schedule: { kind: "tedi" | "chat" | "skill" | "work"; id: string; host?: string } }
     | { action: "removeMember"; memberId: string; memberEmail: string; transfer?: { newOwnerMemberId: string; newOwnerEmail: string; reviewedInventory: string }; uncheckedScheduleReview?: { reviewedInventory: string } }
     | { action: "createTedi"; name: string; personality?: string; scope: "personal" | "organization" }
     | { action: "assignApp"; tediId: string; tediName: string; appId: string; appName: string; role: "operator" | "observer" }

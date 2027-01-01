@@ -151,8 +151,12 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		input: CronToolInput,
 		boundSessionKey?: string,
 		scheduledBy?: string,
+		expectedScheduledBy?: string,
 	): Promise<unknown> {
-		return cronTool(this.cronHost(), input, boundSessionKey, { scheduledBy });
+		return cronTool(this.cronHost(), input, boundSessionKey, {
+			scheduledBy,
+			expectedScheduledBy,
+		});
 	}
 
 	protected async stampCronExecution(stamp: {

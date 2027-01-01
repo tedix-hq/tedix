@@ -18,6 +18,7 @@ import {
 } from "./editable-cron-jobs";
 import { cronToolInput } from "./cron-tool-input";
 import { CRON_TURN_MAX_STEPS } from "./cron-turn-outcome";
+import { manageSchedules } from "./request-admin-schedules";
 import {
 	WORKFLOW_TERMINAL_MAX_REDRIVES,
 	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
@@ -970,6 +971,49 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 			/Europe\/Berlin/,
 		);
 
+		const offboardingUrl = new URL(
+			"https://runtime.invalid/__admin/schedules/offboarding",
+		);
+		const scheduleHost = Object.assign(agent, {
+			unknownRecord: (value: unknown) =>
+				value && typeof value === "object"
+					? (value as Record<string, unknown>)
+					: null,
+		}) as unknown as Parameters<typeof manageSchedules>[0];
+		const takeOver = (expectedScheduledBy: string) =>
+			manageSchedules(
+				scheduleHost,
+				new Request(offboardingUrl, {
+					method: "POST",
+					body: JSON.stringify({
+						id,
+						action: "authorize",
+						expectedScheduledBy,
+						scheduledBy: "new-colleague",
+						instructions: "Review stock with the new account.",
+					}),
+				}),
+				offboardingUrl,
+			);
+		assert.equal((await takeOver("stale-person")).status, 409);
+		const outdatedWake = [...wakes.values()][0]!;
+		const receipt = await takeOver("person-example");
+		assert.deepEqual(await receipt.json(), {
+			ok: true,
+			paused: false,
+			nextRunAt: "2026-03-31T07:00:00.000Z",
+		});
+		await agent.onEditableCronWake(outdatedWake);
+		assert.equal(dispatched.length, 2);
+		await fire("2026-03-31T07:00:00.000Z");
+		const handedOver = dispatched[2]![1] as {
+			sessionKey: string;
+			userText: string;
+		};
+		assert.match(handedOver.sessionKey, /^agent:main:schedule-handover-/);
+		assert.match(handedOver.userText, /Review stock with the new account/);
+		assert.equal(scheduledBy(2), "new-colleague");
+
 		const stale = [...wakes.values()][0]!;
 		const paused = await agent.cronTool(
 			cronToolInput.parse({ action: "pause", id }),
@@ -995,19 +1039,19 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		);
 		assert.equal(wakes.size, 0);
 		await agent.onEditableCronWake(stale);
-		assert.equal(dispatched.length, 2);
+		assert.equal(dispatched.length, 3);
 
-		Date.now = () => Date.parse("2026-03-30T12:00:00Z");
+		Date.now = () => Date.parse("2026-03-31T12:00:00Z");
 		const resumed = await agent.cronTool(
 			cronToolInput.parse({ action: "resume", id }),
 		);
 		assert.equal(resumed.job.id, id);
-		await fire("2026-03-31T06:00:00.000Z");
-		assert.equal(dispatched.length, 3);
-		const last = dispatched[2]![1] as { sessionKey: string; userText: string };
+		await fire("2026-04-01T06:00:00.000Z");
+		assert.equal(dispatched.length, 4);
+		const last = dispatched[3]![1] as { sessionKey: string; userText: string };
 		assert.equal(last.sessionKey, "night-shadow-edited");
 		assert.match(last.userText, /Review the new queue/);
-		assert.equal(scheduledBy(2), undefined);
+		assert.equal(scheduledBy(3), undefined);
 	} finally {
 		Date.now = clock;
 	}

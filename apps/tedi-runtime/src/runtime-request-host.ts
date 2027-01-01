@@ -263,6 +263,7 @@ export interface RuntimeRequestHost {
 		input: CronToolInput,
 		boundSessionKey?: string,
 		scheduledBy?: string,
+		expectedScheduledBy?: string,
 	) => Promise<unknown>;
 	repoCommitProposeTool: (
 		input: {

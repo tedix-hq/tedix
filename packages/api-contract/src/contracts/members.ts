@@ -21,6 +21,8 @@ import {
 	MemberRemovalPreviewSchema,
 	MemberRemovalRecordSchema,
 	MemberRemovalSummarySchema,
+	RemovalScheduleChangeSchema,
+	RemovalScheduleSchema,
 } from "../schemas/member-removal";
 import {
 	MembershipReconciliationSchema,
@@ -358,6 +360,26 @@ export const membersContract = oc
 			})
 			.input(OrgIdParamSchema.extend(MemberIdParamSchema.shape))
 			.output(MemberRemovalPreviewSchema),
+
+		changeRemovalSchedule: oc
+			.route({
+				method: "POST",
+				path: "/{organizationId}/members/{memberId}/removal-schedule",
+				summary: "Pause or authorize a repeating task before member removal",
+				description:
+					"Use a schedule from the member removal preview. An authorized admin can pause a task. Fresh authorization requires the signed-in colleague and never transfers the departing person's grant.",
+				mcp: {
+					tool: "change_member_removal_schedule",
+					scope: "mcp:settings.admin",
+				},
+			})
+			.input(
+				OrgIdParamSchema.extend({
+					...MemberIdParamSchema.shape,
+					change: RemovalScheduleChangeSchema,
+				}).strict(),
+			)
+			.output(RemovalScheduleSchema),
 
 		/**
 		 * Remove a member from the organization

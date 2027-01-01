@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { RemovalScheduleRefSchema } from "./member-removal";
 import { MemberRoleSchema } from "./organization";
 import {
 	CancelOsTediScheduleInputSchema,
@@ -211,6 +212,13 @@ export const WorkspaceTeamAccessSchema = z.discriminatedUnion("action", [
 		memberId: id,
 		memberEmail: z.email(),
 		role: MemberRoleSchema,
+	}),
+	z.strictObject({
+		action: action("pauseRemovalSchedule"),
+		memberId: id,
+		memberEmail: z.email(),
+		schedule: RemovalScheduleRefSchema,
+		scheduleTitle: name,
 	}),
 	z.strictObject({
 		action: action("removeMember"),
