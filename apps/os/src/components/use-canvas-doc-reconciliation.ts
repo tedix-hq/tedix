@@ -29,12 +29,16 @@ import {
 	resolveCanvasDocEditor,
 } from "./canvas-doc-tabs";
 import { archiveMatchesDoc, nextCanvasDocAfterClose } from "./canvas-docs";
+import { READ_ONLY_OUTPUT_VIEW } from "@/lib/output-navigation";
 import type { QueryClient } from "@tanstack/react-query";
+import type { UseNavigateResult } from "@tanstack/react-router";
+import type { MissingWorkpiece } from "./use-canvas-stage-state";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
 import { useCanvasWorkspaceEntry } from "./use-canvas-workspace-entry";
 
 export function useCanvasDocReconciliation({
 	queryClient,
+	navigate,
 	canvasSearch,
 	requestedView,
 	requestedPane,
@@ -69,12 +73,13 @@ export function useCanvasDocReconciliation({
 	gadgets,
 	outputs,
 	tabDetailsPending,
-	outsideWorkspaceOutputIds,
+	outputLinks,
 	linkedOutputEditors,
 	outputEditors,
 	outputEditorsReady,
 }: {
 	queryClient: QueryClient;
+	navigate: UseNavigateResult<"/workspace/$workspaceId">;
 	canvasSearch: CanvasSearch;
 	requestedView: CanvasWorkpieceMode | undefined;
 	requestedPane: CanvasMobilePane | undefined;
@@ -83,12 +88,7 @@ export function useCanvasDocReconciliation({
 	requestedDocs: CanvasWorkpieceSelection[];
 	selectedDoc: CanvasWorkpieceSelection | null;
 	setSelectedDoc: Dispatch<SetStateAction<CanvasWorkpieceSelection | null>>;
-	setMissingWorkpiece: Dispatch<
-		SetStateAction<{
-			workspaceId: string;
-			doc: CanvasWorkpieceSelection;
-		} | null>
-	>;
+	setMissingWorkpiece: Dispatch<SetStateAction<MissingWorkpiece | null>>;
 	setResourceRailOpen: Dispatch<SetStateAction<boolean>>;
 	setFocusMode: Dispatch<SetStateAction<boolean>>;
 	setMobilePane: Dispatch<SetStateAction<CanvasMobilePane>>;
@@ -118,7 +118,7 @@ export function useCanvasDocReconciliation({
 	gadgets: ReturnType<typeof useCanvasWorkspaceData>["gadgets"];
 	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"];
 	tabDetailsPending: boolean;
-	outsideWorkspaceOutputIds: readonly string[];
+	outputLinks: ReturnType<typeof useCanvasWorkspaceData>["outputLinks"];
 	linkedOutputEditors: Map<string, string>;
 	outputEditors: Map<string, string>;
 	outputEditorsReady: boolean;
@@ -277,16 +277,37 @@ export function useCanvasDocReconciliation({
 		}
 
 		if (tabDetailsPending) return;
+		const outputLink =
+			requestedDoc.type === "output" ? outputLinks[requestedDoc.id] : undefined;
+		if (outputLink === "archived") {
+			searchBeingReplaced.current = canvasSearch;
+			void navigate({
+				to: "/outputs/$outputId",
+				params: { outputId: requestedDoc.id },
+				search: {
+					view: READ_ONLY_OUTPUT_VIEW,
+					passage: canvasSearch.passage,
+					page: canvasSearch.page,
+				},
+				replace: true,
+			});
+			return;
+		}
 		const lists = { gadgets: gadgets.data, outputs: outputs.data };
 		const isUnavailable = (doc: CanvasWorkpieceSelection) =>
-			canvasDocIsUnavailable(doc, lists, outsideWorkspaceOutputIds);
+			canvasDocIsUnavailable(doc, lists, outputLinks);
 		const candidates =
 			requestedDoc.type === "gadget" ? gadgets.data : outputs.data;
 		if (requestedDoc.type !== "repository" && !candidates) return;
 		if (isUnavailable(requestedDoc)) {
 			// Keep the request so the stage can explain why the link did not open.
 			const pane = requestedPane === "resources" ? "resources" : "workpiece";
-			if (workspaceId) setMissingWorkpiece({ workspaceId, doc: requestedDoc });
+			if (workspaceId)
+				setMissingWorkpiece({
+					workspaceId,
+					doc: requestedDoc,
+					reason: outputLink,
+				});
 			setSelectedDoc(null);
 			updateOpenedDocs(() => []);
 			setWorkpieceMode("workpiece");
@@ -375,10 +396,11 @@ export function useCanvasDocReconciliation({
 		canvasSearch,
 		gadgets.data,
 		linkedOutputEditors,
+		navigate,
 		openStagePane,
 		outputEditors,
 		outputEditorsReady,
-		outsideWorkspaceOutputIds,
+		outputLinks,
 		outputs.data,
 		requestedDoc,
 		requestedDocs,

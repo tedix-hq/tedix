@@ -121,7 +121,7 @@ export function useCanvasDocuments({
 		gadgets,
 		outputs,
 		tabDetailsPending,
-		outsideWorkspaceOutputIds,
+		outputLinks,
 		uploadedFiles,
 		mediaFiles,
 		linkedOutputEditors,
@@ -149,6 +149,7 @@ export function useCanvasDocuments({
 
 	const { removeUnavailableDocs } = useCanvasDocReconciliation({
 		queryClient,
+		navigate,
 		canvasSearch,
 		requestedView,
 		requestedPane,
@@ -183,7 +184,7 @@ export function useCanvasDocuments({
 		gadgets,
 		outputs,
 		tabDetailsPending,
-		outsideWorkspaceOutputIds,
+		outputLinks,
 		linkedOutputEditors,
 		outputEditors,
 		outputEditorsReady,

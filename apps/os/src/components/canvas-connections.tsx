@@ -103,10 +103,33 @@ export function WorkspaceConnectionsBody({
  * archived, or lives in another workspace. Saying "Pick a document" there
  * renders a populated project as an empty one.
  */
-export function missingWorkpieceCopy(doc: CanvasWorkpieceSelection): {
+export function missingWorkpieceCopy({
+	doc,
+	reason,
+}: {
+	doc: CanvasWorkpieceSelection;
+	reason?: import("@/lib/use-workspace-tab-details").OutputLinkFailure;
+}): {
 	title: string;
 	description: string;
 } {
+	if (reason === "moved")
+		return {
+			title: "This file has moved",
+			description:
+				"It is no longer in this workspace. Find it in All files or ask for a new link.",
+		};
+	if (reason === "no-access")
+		return {
+			title: "You don’t have access to this file",
+			description: "Ask the person who sent the link to check your access.",
+		};
+	if (reason === "missing")
+		return {
+			title: "File not found",
+			description:
+				"The file may have been removed, or the link may no longer be accessible to you. Ask the person who sent it to check the link.",
+		};
 	const noun =
 		doc.type === "gadget"
 			? "app"

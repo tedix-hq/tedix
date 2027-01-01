@@ -14,11 +14,12 @@ import {
 } from "@/lib/query-options/workspaces";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 import { sitesQueryOptions } from "@/lib/query-options/sites";
+import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 
 function OutputBreadcrumbs({ pathname, id }: { pathname: string; id: string }) {
-	const { data } = useQuery(outputDetailQueryOptions(id));
+	const { data, error } = useQuery(outputDetailQueryOptions(id));
 	const context = resolveOsShellRouteContext(pathname, {
-		output: data?.output.title,
+		output: isWorkspaceAccessDenied(error) ? undefined : data?.output.title,
 	});
 	return <RouteBreadcrumbs context={context} pathname={pathname} />;
 }

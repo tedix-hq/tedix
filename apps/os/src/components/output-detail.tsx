@@ -52,6 +52,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";
 import { relativeTime } from "@/lib/time";
 import { isNotFoundError } from "@/lib/orpc-error";
+import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 import { SheetSourceFileView } from "@/components/sheet-source-file-view";
 import { sheetSourceSearch } from "@/lib/sheet-source-link";
 
@@ -114,9 +115,11 @@ function OutputDetail({
 	const detail = useQuery({
 		...outputDetailQueryOptions(outputId),
 		throwOnError: (error, query) =>
-			query.state.data === undefined && !isNotFoundError(error),
+			query.state.data === undefined && !isWorkspaceAccessDenied(error),
 	});
-	const workspaceId = detail.data?.output.workspaceId ?? "";
+	const accessDenied = isWorkspaceAccessDenied(detail.error);
+	const data = accessDenied ? undefined : detail.data;
+	const workspaceId = data?.output.workspaceId ?? "";
 	const workspace = useQuery({
 		...workspaceDetailQueryOptions(workspaceId),
 		enabled: workspaceId.length > 0,
@@ -127,9 +130,7 @@ function OutputDetail({
 			: null;
 	const navigate = useNavigate();
 	const openInWorkspace =
-		!readOnly &&
-		activeWorkspace !== null &&
-		detail.data?.output.status === "active";
+		!readOnly && activeWorkspace !== null && data?.output.status === "active";
 	useEffect(() => {
 		if (!openInWorkspace || !activeWorkspace) return;
 		void navigate({
@@ -155,7 +156,6 @@ function OutputDetail({
 			retrying={detail.isFetching}
 		/>
 	) : null;
-	const data = detail.data;
 	const revision = data?.currentRevision;
 
 	return (
@@ -168,7 +168,13 @@ function OutputDetail({
 					<Empty
 						appearance="quiet"
 						title="File not found"
-						description="It may still wait to be accepted in the chat that made it, or it was removed. Go to All files to find another file."
+						description="The file may have been removed, or the link may no longer be accessible to you. Ask the person who sent it to check the link."
+					/>
+				) : accessDenied ? (
+					<Empty
+						appearance="quiet"
+						title="You don’t have access to this file"
+						description="Ask the person who sent the link to check your access."
 					/>
 				) : (
 					error
@@ -190,6 +196,9 @@ function OutputDetail({
 						<DetailFact label="Type">
 							{outputWorkshopKindLabel(data.output.kind)}
 						</DetailFact>
+						{data.output.status === "archived" && (
+							<DetailFact label="Status">Archived · Read-only</DetailFact>
+						)}
 						<DetailFact label="Version">{revision.revision}</DetailFact>
 						<DetailFact label="Updated">
 							{relativeTime(revision.createdAt)}
@@ -306,21 +315,24 @@ function OutputDetailActions({
 		},
 	);
 	const entries = archiveEntry ? [...file.entries, archiveEntry] : file.entries;
-	const workspaceLink = activeWorkspaceId ? (
-		<Link
-			to="/workspace/$workspaceId"
-			params={{ workspaceId: activeWorkspaceId }}
-			search={{ workpiece: `output:${output.id}`, pane: "workpiece" }}
-		/>
-	) : null;
+	const workspaceLink =
+		activeWorkspaceId && output.status === "active" ? (
+			<Link
+				to="/workspace/$workspaceId"
+				params={{ workspaceId: activeWorkspaceId }}
+				search={{ workpiece: `output:${output.id}`, pane: "workpiece" }}
+			/>
+		) : null;
 	return (
 		<>
-			<ShareControls
-				outputId={output.id}
-				outputKind={output.kind}
-				currentRevisionId={currentRevision.id}
-				resourceName={output.title}
-			/>
+			{output.status === "active" && (
+				<ShareControls
+					outputId={output.id}
+					outputKind={output.kind}
+					currentRevisionId={currentRevision.id}
+					resourceName={output.title}
+				/>
+			)}
 			{workspaceLink ? (
 				<Button
 					render={workspaceLink}

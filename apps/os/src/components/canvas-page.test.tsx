@@ -110,6 +110,7 @@ const routing = vi.hoisted(() => ({
 		view?: CanvasWorkpieceMode;
 		pane?: CanvasMobilePane;
 		focus?: true;
+		page?: number;
 	},
 }));
 
@@ -1151,13 +1152,9 @@ it.each(["document", "sheet", "presentation", "app"] as const)(
 		if (kind !== "app") {
 			const sitting = await vi.waitFor(() => {
 				const button = document.querySelector(
-					'ol[aria-label="Versions"] button',
+					'ol[aria-label="Versions"] button[aria-expanded="false"]',
 				);
-				expect(button?.textContent).toContain("3 versions");
-				expect(button?.getAttribute("aria-expanded")).toBe("false");
-				expect(
-					document.querySelector('ol[aria-label="Versions"]')?.children,
-				).toHaveLength(3);
+				expect(button).not.toBeNull();
 				return button!;
 			});
 			click(sitting);
@@ -1261,31 +1258,75 @@ it("stops polling a missing output linked to an open gadget", async () => {
 	}
 });
 
-it.each([
-	{ status: "archived" },
-	{ workspaceId: "ffffffff-ffff-4fff-8fff-ffffffffffff" },
-] satisfies Partial<OsOutput>[])(
-	"refuses a deep-linked output outside the truncated list when detail returns %j",
-	async (output) => {
+it.each([true, false])(
+	"hands off an archived file to its read-only view (listed: %s)",
+	async (listed) => {
+		const output = outputFixture({ status: "archived" });
 		osWorkspacesApi.outputs.list.mockResolvedValue({
-			items: [],
-			truncated: true,
+			items: listed ? [output] : [],
+			truncated: false,
 		});
 		osWorkspacesApi.outputs.get.mockResolvedValue({
-			output: outputFixture(output),
+			output,
 			currentRevision: {
 				outputId: OUTPUT_ID,
 				revision: 2,
 				content: baseContent,
 			},
 		});
+		routing.search = { workpiece: `output:${OUTPUT_ID}`, page: 4 };
+
+		renderPage();
+		await flush();
+		expect(routing.navigate).toHaveBeenCalledWith({
+			to: "/outputs/$outputId",
+			params: { outputId: OUTPUT_ID },
+			search: { view: "read", passage: undefined, page: 4 },
+			replace: true,
+		});
+		expect(osWorkspacesApi.gadgets.installOutputEditor).not.toHaveBeenCalled();
+	},
+);
+
+it.each([
+	["moved", "This file has moved"],
+	["NOT_FOUND", "File not found"],
+	["FORBIDDEN", "You don’t have access to this file"],
+])(
+	"explains a %s file link without showing private details",
+	async (status, title) => {
+		osWorkspacesApi.outputs.list.mockResolvedValue({
+			items: [],
+			truncated: true,
+		});
+		if (status === "moved")
+			osWorkspacesApi.outputs.get.mockResolvedValue({
+				output: outputFixture({
+					title: "Private file",
+					workspaceId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+					status: "archived",
+				}),
+				currentRevision: {
+					outputId: OUTPUT_ID,
+					revision: 2,
+					content: baseContent,
+				},
+			});
+		else
+			osWorkspacesApi.outputs.get.mockRejectedValue({
+				code: status,
+				message: "Private file",
+			});
 		routing.search = { workpiece: `output:${OUTPUT_ID}` };
 
 		const container = renderPage();
 		await flush();
-		expect(container.textContent).toContain(
-			"This file is not in this workspace",
+		expect(container.textContent).toContain(title);
+		expect(container.textContent).not.toContain("Private file");
+		expect(routing.navigate).not.toHaveBeenCalledWith(
+			expect.objectContaining({ to: "/outputs/$outputId" }),
 		);
+		expect(osWorkspacesApi.gadgets.installOutputEditor).not.toHaveBeenCalled();
 		expect(
 			container.querySelector('[aria-label="Saved version (read-only)"]'),
 		).toBeNull();

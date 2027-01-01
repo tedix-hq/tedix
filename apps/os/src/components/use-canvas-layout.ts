@@ -195,14 +195,14 @@ export function useCanvasStageLayout({
 
 	const unresolvedWorkpiece =
 		missingWorkpiece && missingWorkpiece.workspaceId === workspaceId
-			? missingWorkpiece.doc
+			? missingWorkpiece
 			: null;
 	const simpleMode = isCanvasSimpleMode({
 		documentsLoaded,
 		documentCount,
 		requestedDoc,
 		requestedPane,
-		unresolvedWorkpiece,
+		unresolvedWorkpiece: unresolvedWorkpiece?.doc ?? null,
 	});
 
 	const workspaceMissing =

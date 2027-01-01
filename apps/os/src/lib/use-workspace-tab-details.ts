@@ -3,6 +3,7 @@ import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { CanvasWorkpieceSelection } from "@/lib/canvas-search";
+import { isAuthorizationError } from "@/lib/orpc-error";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
@@ -11,6 +12,8 @@ import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 type Page<T> = { items: T[]; truncated: boolean };
 type Detail<T> = { data: T | undefined; isPending: boolean; error: unknown };
 type WorkspaceItem = { id: string; workspaceId: string | null };
+export type OutputLinkFailure = "missing" | "moved" | "no-access";
+type OutputLinkStatus = OutputLinkFailure | "archived";
 
 function missingIds(
 	page: Page<WorkspaceItem> | undefined,
@@ -37,9 +40,6 @@ function withTabDetails<T extends WorkspaceItem>(
 			page && items.length
 				? { ...page, items: [...page.items, ...items] }
 				: page,
-		outsideWorkspaceIds: details.flatMap(({ data }) =>
-			data && data.workspaceId !== workspaceId ? [data.id] : [],
-		),
 		pending: details.some(({ isPending }) => isPending),
 	};
 }
@@ -98,24 +98,45 @@ export function useWorkspaceTabDetails({
 	const editors = workspaceOutputEditors(resources, gadgets.data?.items ?? []);
 	for (const [outputId, editorId] of editors)
 		if (gadgetIds.has(editorId)) outputIds.add(outputId);
+	// A list may contain archived rows. Use the authorized file detail before
+	// opening one, just as for a link to a file outside the list.
+	const activeOutputPage = outputPage && {
+		...outputPage,
+		items: outputPage.items.filter((output) => output.status === "active"),
+	};
+	const unlistedOutputIds = workspaceId
+		? missingIds(activeOutputPage, outputIds)
+		: [];
 	const outputs = useQueries({
-		queries: workspaceId
-			? missingIds(outputPage, outputIds).map((id) => ({
-					...outputDetailQueryOptions(id),
-					select: (data: { output: OsOutput }) => data.output,
-					// A stale tab or editor link can outlive its Output.
-					refetchInterval: (query: { state: { error: unknown } }) =>
-						isWorkspaceAccessDenied(query.state.error)
-							? false
-							: refetchInterval,
-				}))
-			: [],
-		combine: (details) => withTabDetails(outputPage, details, workspaceId),
+		queries: unlistedOutputIds.map((id) => ({
+			...outputDetailQueryOptions(id),
+			select: (data: { output: OsOutput }) => data.output,
+			// A stale tab or editor link can outlive its Output.
+			refetchInterval: (query: { state: { error: unknown } }) =>
+				isWorkspaceAccessDenied(query.state.error) ? false : refetchInterval,
+		})),
+		combine: (details) => {
+			const links: Partial<Record<string, OutputLinkStatus>> = {};
+			for (const [index, id] of unlistedOutputIds.entries()) {
+				const { data, error } = details[index]!;
+				if (isWorkspaceAccessDenied(error)) {
+					links[id] = isAuthorizationError(error) ? "no-access" : "missing";
+					continue;
+				}
+				if (!data || error) continue;
+				if (data.workspaceId !== workspaceId) links[id] = "moved";
+				else if (data.status === "archived") links[id] = "archived";
+			}
+			return {
+				...withTabDetails(activeOutputPage, details, workspaceId),
+				links,
+			};
+		},
 	});
 	return {
 		gadgets: gadgets.data,
 		outputs: outputs.data,
-		outsideWorkspaceOutputIds: outputs.outsideWorkspaceIds,
+		outputLinks: outputs.links,
 		pending: gadgets.pending || outputs.pending,
 	};
 }

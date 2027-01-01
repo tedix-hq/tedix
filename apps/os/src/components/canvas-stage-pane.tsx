@@ -59,6 +59,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import type { useCanvasWorkspaceData } from "./use-canvas-workspace-data";
+import type { MissingWorkpiece } from "./use-canvas-stage-state";
 import type { useWorkspacePresence } from "@/lib/workspace-presence";
 import type {
 	canvasColumnView,
@@ -254,7 +255,7 @@ export function CanvasStagePane({
 	openNewOfficeEditor: (gadgetId: string) => void;
 	openAgentRun: (conversationId: string) => void;
 	selectWorkpieceMode: (mode: CanvasWorkpieceMode) => void;
-	unresolvedWorkpiece: CanvasWorkpieceSelection | null;
+	unresolvedWorkpiece: MissingWorkpiece | null;
 	/** The lists a linked item opens from could not be read. */
 	itemLoadError: { error: Error | null; retry: () => void } | null;
 	simpleMode: boolean;
@@ -728,13 +729,13 @@ export function CanvasStagePane({
 									<Button onClick={showCanvasResources} size="sm">
 										Browse this workspace
 									</Button>
-									{unresolvedWorkpiece.type === "output" ? (
+									{unresolvedWorkpiece.doc.type === "output" ? (
 										<Button
 											onClick={() => void navigate({ to: "/outputs" })}
 											size="sm"
 											variant="secondary"
 										>
-											Search all documents
+											All files
 										</Button>
 									) : null}
 								</div>

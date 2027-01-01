@@ -5,10 +5,17 @@ import {
 	type CanvasWorkpieceMode,
 	type CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
+import type { OutputLinkFailure } from "@/lib/use-workspace-tab-details";
 import {
 	persistCanvasStageClosed,
 	restoreCanvasStageClosed,
 } from "./canvas-layout-state";
+
+export type MissingWorkpiece = {
+	workspaceId: string;
+	doc: CanvasWorkpieceSelection;
+	reason?: OutputLinkFailure;
+};
 
 export function useCanvasStageState(
 	requestedWorkspaceId: string,
@@ -21,10 +28,8 @@ export function useCanvasStageState(
 	const [newEditorId, setNewEditorId] = useState<string | null>(null);
 	// An unresolvable URL selection, remembered against the workspace it failed
 	// in so that switching workspaces cannot leave a stale notice behind.
-	const [missingWorkpiece, setMissingWorkpiece] = useState<{
-		workspaceId: string;
-		doc: CanvasWorkpieceSelection;
-	} | null>(null);
+	const [missingWorkpiece, setMissingWorkpiece] =
+		useState<MissingWorkpiece | null>(null);
 	const [addSourceOpen, setAddSourceOpen] = useState(false);
 	// The open app's status and actions render into the tab row, so the app
 	// view keeps one toolbar instead of stacking a second one under the tabs.

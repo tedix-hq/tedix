@@ -5,6 +5,7 @@ import {
 	type CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
 import type { WorkspaceArchiveTarget } from "@/lib/workspace-item-archive";
+import type { useWorkspaceTabDetails } from "@/lib/use-workspace-tab-details";
 
 type CanvasDocLists = {
 	gadgets:
@@ -24,11 +25,10 @@ type CanvasDocLists = {
 export function canvasDocIsUnavailable(
 	doc: CanvasWorkpieceSelection,
 	{ gadgets, outputs }: CanvasDocLists,
-	outsideWorkspaceOutputIds: readonly string[],
+	outputLinks: ReturnType<typeof useWorkspaceTabDetails>["outputLinks"],
 ) {
 	if (doc.type === "repository") return false;
-	if (doc.type === "output" && outsideWorkspaceOutputIds.includes(doc.id))
-		return true;
+	if (doc.type === "output" && outputLinks[doc.id]) return true;
 	const list = doc.type === "gadget" ? gadgets : outputs;
 	const item = list?.items.find((candidate) => candidate.id === doc.id);
 	return item ? item.status === "archived" : list?.truncated === false;
