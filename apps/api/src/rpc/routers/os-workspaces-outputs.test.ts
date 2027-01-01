@@ -234,6 +234,85 @@ describe("outputs", () => {
 		expect(onPurpose.output.id).not.toBe(first.output.id);
 	});
 
+	it("fences a new-year Sheet copy to the previewed revision and retries the same new file", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const outputs = c.org1.outputs;
+		const content = {
+			kind: "sheet",
+			columns: ["Date", "Entry"],
+			rows: [["2026-03-01", "Old entry"]],
+		} as const;
+		const { output } = await outputs.create({
+			workspaceId,
+			kind: "sheet",
+			title: "Absence 2026",
+			content: {
+				...content,
+				columns: [...content.columns],
+				rows: content.rows.map((row) => [...row]),
+			},
+		});
+		const { outputId } = { outputId: output.id };
+		const source = await outputs.get({ outputId });
+		expect(source.currentRevision.content.kind).toBe("sheet");
+		if (source.currentRevision.content.kind !== "sheet")
+			throw new Error("Expected a Sheet");
+		const plan = {
+			fromYear: 2026,
+			toYear: 2027,
+			alignment: "date",
+			links: "keep",
+			calendarFilters: "keep",
+			tabs: [
+				{
+					id: source.currentRevision.content.workbook.activeSheetId,
+					clear: "B1",
+					balances: "",
+				},
+			],
+		} as const;
+		const copyPlan = { ...plan, tabs: [...plan.tabs] };
+		const preview = await outputs.previewSheetYearCopy({
+			outputId,
+			plan: copyPlan,
+		});
+		expect(preview).toMatchObject({ datesMoved: 1, cleared: 1 });
+		const request = {
+			outputId,
+			title: "Absence 2027",
+			idempotencyKey: "new-year",
+			yearCopy: { revisionId: preview.revisionId, plan: copyPlan },
+		};
+		await outputs.setSheetRange({
+			outputId,
+			startRow: 0,
+			startColumn: 1,
+			cells: [["New entry"]],
+		});
+		await expect(outputs.duplicate(request)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		const refreshed = await outputs.previewSheetYearCopy({
+			outputId,
+			plan: copyPlan,
+		});
+		const confirmed = {
+			...request,
+			yearCopy: { ...request.yearCopy, revisionId: refreshed.revisionId },
+		};
+		const copy = await outputs.duplicate(confirmed);
+		expect(copy.output.id).not.toBe(outputId);
+		expect(copy.revision.content).toMatchObject({
+			kind: "sheet",
+			rows: [["2027-03-01", null]],
+		});
+		expect((await outputs.get({ outputId })).currentRevision).toMatchObject({
+			id: refreshed.revisionId,
+			content: { rows: [["2026-03-01", "New entry"]] },
+		});
+		expect((await outputs.duplicate(confirmed)).output.id).toBe(copy.output.id);
+	});
+
 	it("only makes a translated copy from reviewed text of the exact source revision", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const outputs = c.org1.outputs;

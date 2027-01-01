@@ -2685,6 +2685,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "outputs_delete_folder",
 		endpointScope: "mcp:apps.write",
 	},
+	"osWorkspaces/outputs/previewSheetYearCopy": {
+		tool: "preview_sheet_year_copy",
+		kind: "read",
+		scope: "mcp:apps.read",
+	},
 	"osWorkspaces/outputs/duplicate": {
 		tool: "duplicate_os_output",
 		kind: "write",

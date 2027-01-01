@@ -5,6 +5,7 @@ import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { openSheetCleanup } from "./sheet-cleanup";
 import { openMonthlySheets } from "./sheet-monthly";
+import { openSheetYearCopy } from "./sheet-year-copy";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
 import type { MenuAction, MenuItem } from "./sheet-menu-popover";
@@ -365,6 +366,19 @@ export function createSheetMenuDefinitions(
 		openFormatting: () => void,
 		openShortcuts: () => void,
 	): MenuItem[] => [
+		...(state.historyAvailable
+			? [
+					{
+						label: germanCopy(
+							"Copy into a new year…",
+							"In ein neues Jahr kopieren …",
+						),
+						action: "copy-into-new-year",
+						run: () => openSheetYearCopy(ctx),
+						disabled: !ctx.editable(),
+					},
+				]
+			: []),
 		...section(germanCopy("Edit", "Bearbeiten"), [
 			{
 				label: germanCopy("Find in sheet", "In Tabelle suchen"),

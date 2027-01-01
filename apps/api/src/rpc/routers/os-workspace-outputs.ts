@@ -8,6 +8,7 @@ import {
 import {
 	outputsCreate,
 	outputsDuplicate,
+	outputsPreviewSheetYearCopy,
 	outputsRevise,
 } from "./os-output-content-writes";
 import {
@@ -59,6 +60,7 @@ export const osOutputProcedures = {
 	renameFolder: outputsRenameFolder,
 	deleteFolder: outputsDeleteFolder,
 	duplicate: outputsDuplicate,
+	previewSheetYearCopy: outputsPreviewSheetYearCopy,
 	revise: outputsRevise,
 	patch: outputsPatch,
 	changes: outputsChanges,

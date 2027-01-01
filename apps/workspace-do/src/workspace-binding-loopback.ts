@@ -392,6 +392,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 		return this.#call("duplicate", args);
 	}
 
+	previewSheetYearCopy(...args: unknown[]) {
+		return this.#call("previewSheetYearCopy", args);
+	}
+
 	draftAgenda(...args: unknown[]) {
 		return this.#call("draftAgenda", args);
 	}

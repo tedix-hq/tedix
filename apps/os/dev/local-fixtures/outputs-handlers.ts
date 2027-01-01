@@ -1,6 +1,8 @@
 /** Local fixture handlers: Output and collaboration-proposal procedures. */
 
 import { yearlyBudgetSheet } from "@tedix/api-contract/utils/yearly-budget-sheet";
+import type { SheetYearCopyPlan } from "@tedix/api-contract/schemas/os-sheet-year-copy";
+import type { prepareSheetYearCopy } from "@tedix/api-contract/utils/sheet-year-copy";
 import { documentTranslationInput } from "@tedix/api-contract/schemas/os-document-translation";
 import { translatedDocument } from "@tedix/api-contract/utils/document-translation";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
@@ -118,6 +120,12 @@ function archiveFile(output: OsOutput) {
 	output.status = "archived";
 	output.updatedAt = now();
 	return { output };
+}
+
+let loadYearCopy: () => Promise<typeof prepareSheetYearCopy>;
+
+export function configureLocalSheetYearCopy(load: typeof loadYearCopy) {
+	loadYearCopy = load;
 }
 
 export const outputHandlers = {
@@ -552,13 +560,35 @@ export const outputHandlers = {
 		}
 		return { output, previousWorkspaceId };
 	},
-	"osWorkspaces/outputs/duplicate": (input: {
+	"osWorkspaces/outputs/previewSheetYearCopy": async (input: {
+		outputId: string;
+		plan: SheetYearCopyPlan;
+	}) => {
+		const source = findOutput(input.outputId);
+		const current = latestRevision(
+			state.outputRevisions.filter((row) => row.outputId === source.id),
+		);
+		if (current?.content.kind !== "sheet" || source.status !== "active")
+			throw new RpcError(
+				"BAD_REQUEST",
+				"Choose an active Sheet to copy into a new year.",
+			);
+		const result = (await loadYearCopy())(
+			current.content.workbook,
+			input.plan,
+			current.id,
+		);
+		if ("error" in result) throw new RpcError("BAD_REQUEST", result.error);
+		return result.preview;
+	},
+	"osWorkspaces/outputs/duplicate": async (input: {
 		outputId: string;
 		title?: string;
 		fields?: Record<string, string>;
 		lookOutputId?: string;
 		savedAs?: "look" | "template";
 		translation?: unknown;
+		yearCopy?: { plan: SheetYearCopyPlan; revisionId: string };
 	}) => {
 		const source = findOutput(input.outputId);
 		const current = latestRevision(
@@ -568,6 +598,25 @@ export const outputHandlers = {
 		const createdAt = now();
 		let content = structuredClone(current.content);
 		const translation = input.translation !== undefined;
+		if (input.yearCopy) {
+			if (content.kind !== "sheet" || source.status !== "active")
+				throw new RpcError(
+					"BAD_REQUEST",
+					"Choose an active Sheet to copy into a new year.",
+				);
+			if (current.id !== input.yearCopy.revisionId)
+				throw new RpcError(
+					"CONFLICT",
+					"The source Sheet changed. Preview the copy again before saving.",
+				);
+			const result = (await loadYearCopy())(
+				content.workbook,
+				input.yearCopy.plan,
+				current.id,
+			);
+			if ("error" in result) throw new RpcError("BAD_REQUEST", result.error);
+			content = result.content;
+		}
 		if (translation) {
 			const request = documentTranslationInput.safeParse(input.translation);
 			if (

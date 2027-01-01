@@ -21,6 +21,12 @@ interface Documents {
   edit(input: { outputId: string; expectedRevision: number; lookOutputId?: string; orientation?: "portrait" | "landscape"; ops?: Array<{op:"insert" | "replace"; index:number; block:DocumentBlock} | {op:"delete"; index:number}> }): Promise<DocumentDetail>;
 }`.trim(),
 	outputs: `
+/** Explicit choices for a saved Sheet copy. clear is a comma-separated list of A1 ranges. balances is a comma-separated list of closing=opening pairs, such as Summary!C12=B2. */
+type SheetYearCopyPlan = {
+  fromYear: number; toYear: number; alignment: "date" | "weekday";
+  links: "keep" | "remove"; calendarFilters: "keep" | "remove";
+  tabs: Array<{ id: string; clear: string; balances: string }>;
+};
 /** Documents, sheets and presentations that belong to this workspace. */
 interface Outputs {
   /** Rename a file. Its contents and revision history stay intact. */
@@ -38,8 +44,11 @@ interface Outputs {
    * To make a document from a template: outputId is the template, title the new document's name and fields its values by name, written as they should read, for example { Customer: "Example Ltd", Date: "29 December 2026" }. lookOutputId puts the copy in another saved look.
    * savedAs keeps the copy as a template or a look for new documents, when the person asks. In a template, fields are written in the text as {{Name}} or {{Name|date}}.
    * To save an English translation, first show the draft and any changed names, dates or amounts for review. After review pass translation with the exact saved revision ID, current workspace ID, protected names and replacement text for each nonblank richText text node in order. The operation keeps structure and never runs a model.
+   * To copy a Sheet into a new year, use previewSheetYearCopy and show the person its result first. Then pass the preview's revisionId and unchanged plan in yearCopy.
    */
-  duplicate(input: { outputId: string; title?: string; fields?: Record<string, string>; lookOutputId?: string; savedAs?: "look" | "template"; translation?: { workspaceId: string; sourceRevisionId: string; protectedNames: string[]; text: string[] } }): Promise<WorkspaceFileActionResult>;
+  duplicate(input: { outputId: string; title?: string; fields?: Record<string, string>; lookOutputId?: string; savedAs?: "look" | "template"; translation?: { workspaceId: string; sourceRevisionId: string; protectedNames: string[]; text: string[] }; yearCopy?: { revisionId: string; plan: SheetYearCopyPlan } }): Promise<WorkspaceFileActionResult>;
+  /** Preview changes from a saved Sheet. Ask which inputs to clear, balances to carry, how to align dates, and what to do with links. Show the returned changes and remaining references before making the copy. Tab IDs come from sheets.read. */
+  previewSheetYearCopy(input: { outputId: string; plan: SheetYearCopyPlan }): Promise<{ revisionId: string; cleared: number; datesMoved: number; balances: Array<{ from: string; to: string; amount: number }>; review: Array<{ kind: "link" | "filter" | "reference" | "date"; location: string; detail: string; removed?: boolean }> }>;
   /** When asked to start the next meeting agenda, use the previous notes' outputId. Creates a Doc linking those notes and their current accepted open tasks, owners and due dates. */
   draftAgenda(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
   /**

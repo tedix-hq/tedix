@@ -18,6 +18,7 @@ import {
 	OutputZipTargetSchema,
 } from "./os-output-bulk";
 import { AcknowledgeDependentsSchema } from "./common";
+import { ConfirmSheetYearCopySchema } from "./os-sheet-year-copy";
 
 const id = z.uuid();
 const name = z.string().trim().min(1).max(120);
@@ -77,6 +78,7 @@ export const WorkspaceFileActionSchema = z.union([
 		method: z.literal("duplicate"),
 		id,
 		title: name.optional(),
+		yearCopy: ConfirmSheetYearCopySchema.optional(),
 		...duplicateDocumentInput,
 	}),
 	z.object({

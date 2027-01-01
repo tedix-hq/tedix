@@ -35,6 +35,7 @@ import {
 } from "./local-fixtures/core";
 import { followLocalFileSaves, localFileCursor } from "./local-fixtures/state";
 import { configureLocalStarterApps } from "./local-fixtures/starter-apps";
+import { configureLocalSheetYearCopy } from "./local-fixtures/outputs-handlers";
 import { taskPresenceFixtureUpgrade } from "./task-presence-fixture";
 
 const SSE_STREAM_PATH =
@@ -357,6 +358,14 @@ export function localApiPlugin(): Plugin {
 		name: "tedix-os-local-api",
 		apply: "serve",
 		configureServer(server) {
+			configureLocalSheetYearCopy(
+				async () =>
+					(
+						await server.ssrLoadModule(
+							`/@fs${fileURLToPath(new URL("../../../packages/api-contract/src/utils/sheet-year-copy.ts", import.meta.url))}`,
+						)
+					).prepareSheetYearCopy,
+			);
 			configureLocalOutputDownloads(
 				async () =>
 					(

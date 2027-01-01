@@ -232,6 +232,11 @@ export const OS_WORKSPACE_CONTENT_AUDIT: OsAuditRegistry = {
 			};
 		},
 	},
+	"outputs.previewSheetYearCopy": {
+		action: "os.output.year_copy_previewed",
+		resourceType: "os_output",
+		resourceId: ({ input }) => optionalString(input.outputId),
+	},
 	"outputs.duplicate": {
 		action: "os.output.duplicated",
 		resourceType: "os_output",

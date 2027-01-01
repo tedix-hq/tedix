@@ -53,6 +53,11 @@ export const OUTPUT_TOOLS = [
 		kind: "read",
 	},
 	{
+		toolId: "preview_sheet_year_copy",
+		endpoint: "osWorkspaces/outputs/previewSheetYearCopy",
+		kind: "read",
+	},
+	{
 		toolId: "duplicate_os_output",
 		endpoint: "osWorkspaces/outputs/duplicate",
 		kind: "write",

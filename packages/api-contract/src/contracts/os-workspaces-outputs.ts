@@ -5,6 +5,11 @@ import * as z from "zod";
 import { WorkspaceFileStandingSchema } from "../schemas/workspace-file-standing";
 import { SearchCreationSchema } from "../schemas/search-creation";
 import {
+	ConfirmSheetYearCopySchema,
+	SheetYearCopyPlanSchema,
+	SheetYearCopyPreviewSchema,
+} from "../schemas/os-sheet-year-copy";
+import {
 	AcknowledgeDependentsSchema,
 	idempotencyKeySchema,
 } from "../schemas/common";
@@ -627,6 +632,20 @@ export const outputsContract = oc.router({
 			}),
 		)
 		.output(z.object({ moved: z.number().int().nonnegative() })),
+	previewSheetYearCopy: oc
+		.route({
+			method: "POST",
+			summary: "Preview copying a Sheet into a new year",
+			description:
+				"Checks saved Sheet inputs, dates, balance mappings, links, and calendar filters without writing. Review the changes and remaining old-year references with the person, then pass the same plan and returned revisionId to duplicate_os_output.",
+			mcp: {
+				tool: "preview_sheet_year_copy",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
+		.input(outputIdInput.extend({ plan: SheetYearCopyPlanSchema }))
+		.output(SheetYearCopyPreviewSchema),
 	duplicate: oc
 		.route({
 			method: "POST",
@@ -647,6 +666,9 @@ export const outputsContract = oc.router({
 					.optional()
 					.describe('Title of the copy; defaults to "<title> copy"'),
 				idempotencyKey: idempotencyKeySchema("file"),
+				yearCopy: ConfirmSheetYearCopySchema.optional().describe(
+					"Copy a Sheet into a new year. First call preview_sheet_year_copy with the plan, review the result with the person, and use the preview's revisionId and unchanged plan.",
+				),
 				...duplicateDocumentInput,
 			}),
 		)

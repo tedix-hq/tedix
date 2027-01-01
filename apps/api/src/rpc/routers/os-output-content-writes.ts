@@ -2,6 +2,7 @@ import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import { yearlyBudgetSheet } from "@tedix/api-contract/utils/yearly-budget-sheet";
+import type { SheetYearCopyPlan } from "@tedix/api-contract/schemas/os-sheet-year-copy";
 import { cellPlaceAt } from "@tedix/api-contract/utils/cell-place";
 import { requireSavableText } from "../../lib/savable-text";
 import {
@@ -87,6 +88,7 @@ const LOOK_NEEDS_DOCUMENT =
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
+const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
 
 /**
@@ -600,6 +602,39 @@ export async function openFieldsOfCopy(
 	return copy?.openFields ?? [];
 }
 
+async function sheetYearCopy(
+	content: OsOutputContent,
+	plan: SheetYearCopyPlan,
+	revisionId: string,
+) {
+	if (content.kind !== "sheet")
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Choose a Sheet to copy into a new year.",
+		);
+	const { prepareSheetYearCopy } =
+		await import("@tedix/api-contract/utils/sheet-year-copy");
+	const result = prepareSheetYearCopy(content.workbook, plan, revisionId);
+	if ("error" in result)
+		throw createError(ErrorCodes.BAD_REQUEST, result.error);
+	return result;
+}
+
+export const outputsPreviewSheetYearCopy =
+	readOs.outputs.previewSheetYearCopy.handler(async ({ input, context }) => {
+		const source = await requireOutput(context, input.outputId);
+		if (source.kind !== "sheet" || source.status !== "active")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Choose an active Sheet to copy into a new year.",
+			);
+		const current = await requireCurrentOutputRevision(context, source);
+		const content = canonicalizeOutputContent(
+			OsOutputContentSchema.parse(JSON.parse(current.content)),
+		);
+		return (await sheetYearCopy(content, input.plan, current.id)).preview;
+	});
+
 export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 	async ({ input, context }) => {
 		requireSavableText(input);
@@ -608,7 +643,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 			? await requireWorkspace(context, source.workspaceId)
 			: undefined;
 		const current = await requireCurrentOutputRevision(context, source);
-		const { translation } = input;
+		const { translation, yearCopy } = input;
 		const keyedId = input.idempotencyKey
 			? await keyedRowId(
 					context,
@@ -619,13 +654,31 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 			: undefined;
 		const repeated = () =>
 			savedForKey(context, source.organizationId, source.workspaceId, keyedId);
-		if (translation) {
-			requireTranslationSource(source, translation, input);
+		if (translation || yearCopy) {
+			if (translation) requireTranslationSource(source, translation, input);
+			if (
+				yearCopy &&
+				(source.kind !== "sheet" ||
+					source.status !== "active" ||
+					translation ||
+					input.fields ||
+					input.savedAs ||
+					input.lookOutputId)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Choose an active Sheet to copy into a new year.",
+				);
 			const saved = await repeated();
 			if (saved) {
 				await attachSavedEditor(context, workspace, saved);
 				return { ...createResult(saved), openFields: [] };
 			}
+			if (yearCopy && current.id !== yearCopy.revisionId)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"The source Sheet changed. Preview the copy again before saving.",
+				);
 		}
 		// A copy is new bytes of the same sources: it needs what the revision
 		// it was made from needs, plus whatever its author adds.
@@ -637,6 +690,14 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		// store its own, so neither file depends on the other.
 		let content = await parseOutputContentWithImages(current);
 		if (translation) content = translationOf(current.id, content, translation);
+		if (yearCopy)
+			content = (
+				await sheetYearCopy(
+					canonicalizeOutputContent(OsOutputContentSchema.parse(content)),
+					yearCopy.plan,
+					current.id,
+				)
+			).content;
 		if (
 			source.kind === "presentation" &&
 			current.content.includes('"sheetLinkProof"')
@@ -680,9 +741,11 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				kind: source.kind,
 				title:
 					input.title ??
-					(translation
-						? `${source.title.slice(0, 110).trimEnd()} (English)`
-						: copyTitle(source.title)),
+					(yearCopy
+						? `${source.title.slice(0, 113).trimEnd()} ${yearCopy.plan.toYear}`
+						: translation
+							? `${source.title.slice(0, 110).trimEnd()} (English)`
+							: copyTitle(source.title)),
 				status: "active",
 				savedAs,
 				currentRevisionId: revisionId,
@@ -694,9 +757,11 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				outputId,
 				revision: 1,
 				content: JSON.stringify(content),
-				note: translation
-					? `English translation of “${source.title}” (revision ${current.revision})`
-					: `Copy of “${source.title}”`,
+				note: yearCopy
+					? `New-year copy of “${source.title}” (revision ${current.revision})`
+					: translation
+						? `English translation of “${source.title}” (revision ${current.revision})`
+						: `Copy of “${source.title}”`,
 				...resolveProducer(context),
 				accessEnvelope,
 			},

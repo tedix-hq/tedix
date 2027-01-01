@@ -26,6 +26,10 @@ export const SHEET_MONTHLY_CSS = `
 .sheet-monthly [role=alert]{color:var(--danger)}
 .sheet-monthly ul{margin:0 0 8px;padding-inline-start:20px}
 .sheet-monthly li{padding:4px 0}
+.sheet-year-copy details{padding:6px 0}
+.sheet-year-copy details label{margin:6px 0}
+.sheet-year-copy summary{cursor:pointer;padding:6px 0}
+.sheet-year-copy h3{margin:8px 0 0}
 @media(pointer:coarse){.sheet-monthly select,.sheet-monthly button,.sheet-monthly label:has(input[type=checkbox]){min-height:44px}}
 `;
 

@@ -765,10 +765,15 @@ export function AppRuntimeSandbox({
 						args,
 					);
 				}
-				if (typeof method === "string" && method.startsWith("sheet.monthly.")) {
+				if (
+					(typeof method === "string" && method.startsWith("sheet.monthly.")) ||
+					method === "sheet.yearCopy.preview" ||
+					method === "sheet.yearCopy.save"
+				) {
 					const client = files["client.js"];
 					if (
 						!historySlot ||
+						!historyOutput ||
 						boundContent?.kind !== "sheet" ||
 						!appRuntimePermission({
 							role,
@@ -780,6 +785,24 @@ export function AppRuntimeSandbox({
 						!isKnownOfficeEditorClient("sheet", await sha256Hex(client))
 					)
 						return { ok: false, error: "not_permitted" };
+					if (
+						method === "sheet.yearCopy.preview" ||
+						method === "sheet.yearCopy.save"
+					) {
+						const { callSheetYearCopy } =
+							await import("@/lib/app-runtime-sheet-year-copy");
+						const result = await callSheetYearCopy(
+							workspaceId,
+							historyOutput.id,
+							method,
+							args,
+						);
+						if (method === "sheet.yearCopy.save" && result.ok)
+							void queryClient.invalidateQueries({
+								queryKey: osQueryKeys.outputs(),
+							});
+						return result;
+					}
 					const { callMonthlySheets } =
 						await import("@/lib/app-runtime-monthly-sheets");
 					const result = await callMonthlySheets(workspaceId, method, args);

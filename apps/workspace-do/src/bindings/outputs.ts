@@ -30,6 +30,8 @@ import {
 } from "../file-text";
 import { readFileSource } from "../file-source";
 import { bindingCommon, fileActionFor } from "./common";
+import { SheetYearCopyPlanSchema } from "@tedix/api-contract/schemas/os-sheet-year-copy";
+import { z } from "zod";
 
 const DATA_URL = /^data:(image\/[a-z.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i;
 // Leave space for three small files and their metadata in one code result.
@@ -165,6 +167,28 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			);
 	};
 	const outputs = {
+		previewSheetYearCopy: async (raw: unknown) => {
+			const { outputId, plan } = parseInput(
+				z.object({ outputId: z.uuid(), plan: SheetYearCopyPlanSchema }),
+				raw,
+			);
+			const source = await data.getOutput(outputId);
+			if (
+				source?.content?.kind !== "sheet" ||
+				source.status !== "active" ||
+				!source.revisionId
+			)
+				throw new CallNotApplied("Choose an active Sheet in this workspace.");
+			const { prepareSheetYearCopy } =
+				await import("@tedix/api-contract/utils/sheet-year-copy");
+			const result = prepareSheetYearCopy(
+				source.content.workbook,
+				plan,
+				source.revisionId,
+			);
+			if ("error" in result) throw new CallNotApplied(result.error);
+			return result.preview;
+		},
 		sourceStatus: async (input?: { outputId?: string }) => {
 			const items = (await data.fileSourceStatus?.()) ?? [];
 			return input?.outputId
@@ -494,6 +518,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				restore: fileActionWrite,
 				move: fileActionWrite,
 				duplicate: fileActionWrite,
+				previewSheetYearCopy: { riskTier: "read", blastRadius: "none" },
 				draftAgenda: fileActionWrite,
 				setFolder: fileActionWrite,
 				renameFolder: fileActionWrite,
