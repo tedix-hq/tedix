@@ -404,7 +404,7 @@ func identity(_ request: Request, _ label: inout String?, capture: (AXUIElement)
     guard AXUIElementGetPid(hit, &pid) == .success else { fail("Missing target") }
     // A system prompt may cover an approved window without changing the front app.
     if pid != request.pid {
-        if keyboard || request.window != nil { fail("Focus changed") }
+        if keyboard || request.window != nil { fail("Focus changed: control belongs to another app") }
         // Keep cross-app planning possible, but never perform the foreign click.
         if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
     }

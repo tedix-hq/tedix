@@ -469,8 +469,10 @@ if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "destination"
           let expected = UInt32(args[5]), AXIsProcessTrusted() else { fail("Missing display") }
     let area = CGDisplayBounds(display)
     let point = CGPoint(x: area.minX + x * area.width/1000, y: area.minY + y * area.height/1000)
+    // Tedix's own windows are never where a task is heading.
     guard area.contains(point), let hit = windows().first(where: {
-        guard let box = $0[kCGWindowBounds as String] as? [String:Any],
+        guard $0[kCGWindowOwnerPID as String] as? Int32 != getppid(),
+              let box = $0[kCGWindowBounds as String] as? [String:Any],
               let frame = CGRect(dictionaryRepresentation: box as CFDictionary) else { return false }
         return frame.contains(point)
     }), let id = hit[kCGWindowNumber as String] as? UInt32,
@@ -950,7 +952,7 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> String?)? {
               AXValueGetValue(selected as! AXValue, .cfRange, &range) else { return nil }
         return NSRange(location: range.location, length: range.length)
     }
-    guard focused() else { fail("Focus changed") }
+    guard focused() else { fail("Focus changed: field lost focus before typing") }
     var item = Reads(field, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
     item.allowFailedTextAreaDescription()
     guard let role = item.text(kAXRoleAttribute),
@@ -959,7 +961,7 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> String?)? {
           let before = read(field, kAXValueAttribute) as? String,
           let edit = TextInsertion(before, replacing: selected, with: r.text) else { return nil }
     let canQuote = !secretField(item)
-    guard focused() else { fail("Focus changed") }
+    guard focused() else { fail("Focus changed: field lost focus before writing") }
     if r.exactText == true {
         // Replace the current selection once, without sending a word boundary
         // as a key event or changing the app's spelling settings.
@@ -970,7 +972,7 @@ func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> String?)? {
         guard selection() == selected,
               let current = read(field, kAXValueAttribute) as? String,
               current.utf8.elementsEqual(before.utf8), focused() else { fail("Control changed") }
-        if let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
+        if let owner = keyboardOwner(), owner != r.pid { fail("Focus changed: keys go to another app before typing") }
         checkDeadline()
         guard cancelled == 0 else { fail("Interrupted") }
         guard AXUIElementSetAttributeValue(field, attribute, r.text as CFString) == .success
@@ -1014,7 +1016,7 @@ if CommandLine.arguments.last == "inspect" {
     exit(0)
 }
 guard let target = r.target, target == fingerprint else { fail("Control changed") }
-if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
+if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed: keys go to another app") }
 if let field = pointedField(r),
    !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
 if r.action == "type", r.exactText != true, noteEditor == nil, let field = typingTarget {
@@ -1033,7 +1035,7 @@ if let editor = noteEditor {
     let item = Reads(editor, [kAXFocusedAttribute, kAXNumberOfCharactersAttribute])
     guard item[kAXFocusedAttribute] as? Bool == true,
           item[kAXNumberOfCharactersAttribute] as? Int == 0, cancelled == 0,
-          NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("Focus changed") }
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("Focus changed: app not in front for keys") }
     AXUIElementSetAttributeValue(editor, attribute, r.text as CFString)
     for _ in 0..<10 {
         var value: CFTypeRef?
@@ -1053,7 +1055,7 @@ if let timing = r.timing {
           let window = r.window, frontWindow(r.pid) == window,
           let frame = rect(window),
           [frame.minX,frame.minY,frame.width,frame.height].map({ String(Double($0)) }).joined(separator:",") == timing.bounds
-    else { fail("Focus changed") }
+    else { fail("Focus changed: focused control is not the checked one") }
 }
 guard cancelled == 0 else { fail("Interrupted") }
 let pointed = ["click", "double_click", "right_click"].contains(r.action) ? clicked(r) : nil
@@ -1069,7 +1071,7 @@ if r.action == "type", r.exactText == true {
     guard inserted != nil else { fail("Exact text is not supported in this field") }
 } else {
     if let changed = stillInFront(r) { fail(changed) }
-    if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
+    if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed: keys go to another app at send") }
     checkDeadline()
     if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
         fail(error)

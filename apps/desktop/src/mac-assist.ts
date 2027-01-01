@@ -2511,6 +2511,9 @@ export function createMacAssist(
 						hiding.has(`window:${id}`)
 					)
 						return { message: "This window is hidden or unavailable." };
+					log(
+						`Control Mac click is on another window: ${destination.pid === pid ? "same app" : "another app"}`,
+					);
 				}
 				if (signal.aborted || !grant) return;
 			}
@@ -3153,7 +3156,11 @@ export function createMacAssist(
 						: "Target changed. Check the window and ask again.";
 				}
 				if (String(error).includes("Focus changed")) {
-					log("Control Mac action refused: focus changed at dispatch");
+					// A fixed reason from the helper: no name, title or text.
+					const why = /Focus changed: ([a-z ]+)/.exec(String(error))?.[1];
+					log(
+						`Control Mac action refused: focus changed at dispatch (${a.action}${request.destination ? " to another window" : ""}: ${why ?? "unknown"})`,
+					);
 					return resettle(true)
 						? "Moved. Check the latest screen."
 						: "Target changed. Check the window and ask again.";
