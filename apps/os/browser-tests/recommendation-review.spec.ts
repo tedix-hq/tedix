@@ -41,7 +41,7 @@ try {
 				...options,
 				extraHTTPHeaders: { "x-tedix-sample-person": "demo-alex" },
 			});
-			const question = `Should we buy from Alder Supply (${width})?`;
+			const question = `Should we buy from Alder Supply (${width}) and confirm the five-day delivery for the next order, based on the prices and terms in the saved comparison and the recommendation?`;
 			const docTitle = `Alder recommendation ${width}`;
 			const sheetTitle = `Supplier comparison ${width}`;
 			const doc = (text: string) => ({
@@ -83,9 +83,18 @@ try {
 			await choose(maya, "Choose a reviewer", "Alex");
 			await choose(maya, "Choose recommendation document", docTitle);
 			await choose(maya, "Choose comparison sheet", sheetTitle);
-			await maya
-				.getByRole("textbox", { name: "Decision question" })
-				.fill(question);
+			const questionField = maya.getByRole("textbox", {
+				name: "Decision question",
+			});
+			await questionField.fill(question);
+			assert(
+				await questionField.evaluate(
+					(field) =>
+						field.scrollWidth <= field.clientWidth &&
+						field.scrollHeight <= field.clientHeight,
+				),
+				`The full decision question is visible at ${width} px`,
+			);
 			assert(await fits(maya));
 			const sent = maya.waitForResponse(
 				(response) =>

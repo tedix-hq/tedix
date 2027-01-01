@@ -9,7 +9,7 @@ import {
 } from "@/lib/query-options/workspaces";
 import { CitedOutput } from "./cited-output";
 import { Button } from "./kumo/button";
-import { Input } from "./kumo/input";
+import { Textarea } from "./kumo/textarea";
 import { OperationPicker } from "./operation-picker";
 import { usePrincipalOptions } from "./work-form-pickers";
 import { WorkReadFailure } from "./work-surface-primitives";
@@ -166,14 +166,13 @@ export function RecommendationReviewForm({
 			<label id={`${questionId}-label`} htmlFor={questionId}>
 				Decision question
 			</label>
-			<Input
+			<Textarea
 				id={questionId}
 				aria-labelledby={`${questionId}-label`}
 				required
 				maxLength={300}
 				value={question}
 				onChange={(event) => setQuestion(event.target.value)}
-				placeholder="Should we buy from the recommended supplier?"
 			/>
 			<p>
 				The reviewer opens both saved versions with their existing workspace
