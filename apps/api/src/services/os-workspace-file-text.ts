@@ -33,7 +33,13 @@ function pdfConverter(
 	env: CloudflareEnv,
 	organizationId: string,
 ): PdfToMarkdown {
-	if (localPdfReader && isCredentialFreeLocalDemo(env)) return localPdfReader;
+	const readLocal = localPdfReader;
+	if (readLocal && isCredentialFreeLocalDemo(env)) {
+		const port = (
+			env as CloudflareEnv & { TEDIX_LOCAL_SCAN_READER_PORT?: string }
+		).TEDIX_LOCAL_SCAN_READER_PORT;
+		return (blob, _name, signal) => readLocal(blob, signal, port);
+	}
 	return async (blob, name, signal) => {
 		try {
 			const converted = await convertDocumentToMarkdown(

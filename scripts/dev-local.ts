@@ -411,6 +411,7 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 	alignLocalServiceIdentities(config);
 	// Service identities have been normalized to the local Worker names.
 	const isApi = config.name === LOCAL_API_WORKER_NAME;
+	const scanReaderPort = isApi && process.env.TEDIX_LOCAL_SCAN_READER_PORT;
 	if (config.name === LOCAL_WORKSPACE_WORKER_NAME) {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
@@ -434,6 +435,7 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
 		vars.SECRETS_MASTER_KEY = localMasterKey(dirname(configPath));
+		if (scanReaderPort) vars.TEDIX_LOCAL_SCAN_READER_PORT = scanReaderPort;
 		// Signs what a tedi shows the local MCP gateway. Without the launcher
 		// there is no key, and a tedi then has no tools.
 		if (process.env.TEDIX_LOCAL_TEDI_KEY)
@@ -472,11 +474,11 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 		vars.TEDIX_LOCAL_FOLDER_URL = localFolder.url;
 		vars.TEDIX_LOCAL_FOLDER_KEY = localFolder.key;
 	}
-	// Both answer on this computer's own address.
+	// These opt-in services answer on this computer's own address.
 	if (
 		((localModel && callsLocalModel) ||
-			(localFolder &&
-				(isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME))) &&
+			(localFolder && (isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME)) ||
+			scanReaderPort) &&
 		Array.isArray(config.compatibility_flags)
 	)
 		config.compatibility_flags = config.compatibility_flags.filter(
