@@ -71,6 +71,14 @@ test("a proposal picture tolerates only noise, a text cursor and a small running
 		"changed",
 	);
 
+	// Two levels are not visible; a faint hairline is a window edge. A dark
+	// line of the same shape is an underline or a rule that was drawn.
+	expect(state([...eight, ...spinner(0), [20, 100, 30, 6, 238]])).toBe("same");
+	expect(state([...eight, ...spinner(0), [20, 100, 90, 1, 233]])).toBe("same");
+	expect(state([...eight, ...spinner(0), [20, 100, 90, 1, 120]])).toBe(
+		"changed",
+	);
+
 	// A wide text cursor that is gone a moment later was blinking.
 	expect(
 		state(

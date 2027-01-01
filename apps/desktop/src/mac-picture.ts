@@ -351,6 +351,13 @@ export function proposalPictureState(
 	// A few single pixels far from each other are capture noise: anything
 	// drawn, down to a dot or a thin stroke, changes pixels side by side.
 	if (changed.count <= 64 && !touching(planned, now, width)) return "same";
+	// So is a difference too faint to see, and a faint solid hairline across,
+	// like the edge a window draws when it comes to the front. Text, a digit
+	// or a selection differs by far more levels.
+	const most = largestDifference(planned, now);
+	if (most <= 3) return "same";
+	if (high <= 2 && wide >= 16 && most <= 12 && changed.count === wide * high)
+		return "same";
 	if (!later.length) return "unsettled";
 	// Cells of 8 by 8 pixels where anything moved between two looks.
 	const across = Math.ceil(width / 8);
