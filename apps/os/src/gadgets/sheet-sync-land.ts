@@ -4,6 +4,11 @@ import type {
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
+	buildOsWorkbookPivotRows,
+	omittedPivotRows,
+	refreshOsWorkbookPivots,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
+import {
 	allowsSheetInput,
 	SHEET_CHOICE_ERROR,
 } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -50,6 +55,7 @@ export interface SheetLand {
 	edit(change: () => void): void;
 	rangeWorkbook(change: (workbook: OsWorkbook) => OsWorkbook): void;
 	workbook(change: (workbook: OsWorkbook) => OsWorkbook): void;
+	extendPivot(expectedRange: string): boolean;
 	arrive(before: Content, after: Content): void;
 	rebaseHistory(before: Content, after: Content): void;
 	history(from: Step[], to: Step[]): void;
@@ -120,8 +126,8 @@ export function createSheetLand(s: SheetSync): SheetLand {
 	}
 	const ensure = (row: number, column: number): void =>
 		pad(sheet(), row, column);
-	function edit(change: () => void) {
-		if (!s.editable()) return;
+	function edit(change: () => void, canEdit = s.editable) {
+		if (!canEdit()) return;
 		s.ctx.commitCell();
 		s.ctx.commitFormula();
 		const before = step();
@@ -185,6 +191,25 @@ export function createSheetLand(s: SheetSync): SheetLand {
 		edit(() => {
 			state.draft!.workbook = change(state.draft!.workbook!);
 		});
+	}
+	function extendPivot(expectedRange: string) {
+		if (!s.canSave()) return false;
+		const { id, pivot } = sheet();
+		if (!pivot) return false;
+		const workbook = state.draft!.workbook;
+		const omitted = omittedPivotRows(workbook, pivot);
+		if (!omitted || omitted.extendedRange !== expectedRange) return false;
+		const updated = { ...pivot, sourceRange: expectedRange };
+		if (!buildOsWorkbookPivotRows(workbook, updated)) return false;
+		edit(() => {
+			state.draft!.workbook = refreshOsWorkbookPivots({
+				...workbook,
+				sheets: workbook.sheets.map((tab) =>
+					tab.id === id ? { ...tab, pivot: updated } : tab,
+				),
+			});
+		}, s.canSave);
+		return true;
 	}
 
 	const step = (): Step => ({
@@ -410,6 +435,7 @@ export function createSheetLand(s: SheetSync): SheetLand {
 		edit,
 		rangeWorkbook,
 		workbook,
+		extendPivot,
 		arrive,
 		rebaseHistory,
 		history,

@@ -497,6 +497,10 @@ export function AppRuntimeSandbox({
 			: undefined;
 	const canCompareFigures =
 		!!sourceTasksOutput && (role === "build" || role === "owner");
+	const figureSource =
+		canCompareFigures && boundContent?.kind === "document"
+			? boundContent.figureSource
+			: undefined;
 	const canCompareSlideFigures =
 		officeEditor &&
 		!!legacyResource &&
@@ -942,6 +946,15 @@ export function AppRuntimeSandbox({
 			translation={translation}
 			colorMode={effectiveColorMode}
 			outputRevisions={outputRevisions}
+			figureSources={
+				figureSource && {
+					workspaceId,
+					outputIds: [
+						figureSource.outputId,
+						...(figureSource.additional ?? []).map(({ outputId }) => outputId),
+					],
+				}
+			}
 			comments={comments.message}
 			liveWorkspaceId={liveChannelKey}
 			liveAppId={draftScopeId ? undefined : gadget.id}

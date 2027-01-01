@@ -42,7 +42,7 @@ export function mountFigureReview<D extends Difference>(
 					ranges: DocFigureRange[],
 					results: HTMLUListElement,
 					close: () => void,
-				) => string;
+				) => { summary: string; matches: boolean };
 		  }
 		| {
 				namespace: "slides.figures";
@@ -150,6 +150,7 @@ export function mountFigureReview<D extends Difference>(
 			rows: string[][];
 			revisionId: string;
 			detail?: DocFigureRange;
+			pivot?: { omittedRows: number };
 		}>(`${namespace}.${detail ? "review" : "check"}`, {
 			kind: "table",
 			outputId,
@@ -290,14 +291,32 @@ export function mountFigureReview<D extends Difference>(
 					revisionId: reads[index]!.revisionId,
 				}));
 				const [primary, ...others] = updated;
-				status.textContent = options.render(details, results, () =>
+				const { summary, matches } = options.render(details, results, () =>
 					dialog.close(),
 				);
-				remember({
-					...primary!,
-					...(others.length ? { additional: others } : {}),
-				});
-				if (
+				status.textContent = summary;
+				const excluded = reads.some(({ pivot }) => !!pivot?.omittedRows);
+				const changedPivot = reads.some(
+					({ pivot, revisionId }, index) =>
+						pivot &&
+						previous.some(
+							(old) =>
+								sameRange(old, selections[index]!) &&
+								old.revisionId !== revisionId,
+						),
+				);
+				if (!saved || (!excluded && (!changedPivot || matches)))
+					remember({
+						...primary!,
+						...(others.length ? { additional: others } : {}),
+					});
+				if (excluded) {
+					changed.textContent = germanCopy(
+						"Needs review: there are rows outside a pivot’s source range.",
+						"Prüfung nötig: Zeilen liegen außerhalb des Quellbereichs einer Pivot-Tabelle.",
+					);
+					changed.hidden = false;
+				} else if (
 					updated.some((entry) =>
 						previous.some(
 							(old) =>

@@ -114,12 +114,15 @@ export async function startEditorTabs(options: {
 				);
 			});
 		});
-		const announce = (revision: { id: string; revision: number }) => {
+		const announce = (
+			target: string,
+			revision: { id: string; revision: number },
+		) => {
 			for (const socket of rooms)
 				socket.send(
 					JSON.stringify({
 						t: "output",
-						outputId,
+						outputId: target,
 						revisionId: revision.id,
 						revision: revision.revision,
 					}),
@@ -129,7 +132,11 @@ export async function startEditorTabs(options: {
 			"**/api/rpc/osWorkspaces/outputs/{patch,setSheetRange}",
 			async (route) => {
 				const response = await route.fetch();
-				if (response.ok()) announce((await response.json()).json.revision);
+				if (response.ok())
+					announce(
+						route.request().postDataJSON().json.outputId,
+						(await response.json()).json.revision,
+					);
 				await route.fulfill({ response });
 			},
 		);
@@ -143,6 +150,8 @@ export async function startEditorTabs(options: {
 			};
 		return {
 			outputId,
+			workspaceId,
+			rpc,
 			createOutput: (kind: EditorKind, title: string, content: unknown) =>
 				rpc("osWorkspaces/outputs/create", {
 					workspaceId,
@@ -172,11 +181,14 @@ export async function startEditorTabs(options: {
 					baseRevision: current.revision,
 					patch,
 				});
-				announce(result.revision);
+				announce(outputId, result.revision);
 				return result;
 			},
 			/** Another tab on the file, with its editor ready. */
-			async open(observePage?: (page: Page) => void | Promise<void>): Promise<{
+			async open(
+				observePage?: (page: Page) => void | Promise<void>,
+				target = { id: outputId, ready: options.ready ?? ".tiptap" },
+			): Promise<{
 				page: Page;
 				frame: ReturnType<Page["frameLocator"]>;
 				editor: ReturnType<Page["locator"]>;
@@ -185,14 +197,14 @@ export async function startEditorTabs(options: {
 				await observePage?.(page);
 				page.setDefaultNavigationTimeout(120_000);
 				await page.goto(
-					`${server.origin}/workspace/${workspaceId}?workpiece=output%3A${outputId}&pane=workpiece`,
+					`${server.origin}/workspace/${workspaceId}?workpiece=output%3A${target.id}&pane=workpiece`,
 					{ waitUntil: "domcontentloaded" },
 				);
 				const frame = page
 					.frameLocator('iframe[title]:not([title=""])')
 					.first()
 					.frameLocator("iframe");
-				const editor = frame.locator(options.ready ?? ".tiptap");
+				const editor = frame.locator(target.ready);
 				await editor
 					.first()
 					.waitFor({ timeout: 60_000, state: options.readyState ?? "visible" });

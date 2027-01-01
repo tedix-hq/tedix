@@ -118,8 +118,6 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 		else if (state.busy) setStatus("loading", "Loading…");
 		else if (state.available && !s.canEdit)
 			setStatus("readonly", canComment() ? "Can comment" : "View only");
-		else if (state.available && activeIsPivot())
-			setStatus("readonly", "Pivot table. Edit source data to refresh it.");
 		else setStatus("idle");
 	}
 	function refreshAccessStatus() {
@@ -149,6 +147,8 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 		for (const id of ["#more", "#download"])
 			q<HTMLButtonElement>(id).disabled = state.busy || !state.available;
 		grid.hidden = !state.available;
+		if (!state.available) q("#pivot-range-notice").hidden = true;
+		q<HTMLButtonElement>("#extend-pivot").disabled = !canSave();
 		table.setAttribute("aria-readonly", String(!on));
 	}
 
@@ -295,7 +295,7 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 		state.closeMenu?.();
 		// Finished changes are saved on the way out; text still being typed is
 		// kept as a draft for the next visit.
-		if (editable() && unsaved()) {
+		if (canSave() && unsaved()) {
 			s.closing = {
 				content: s.snapshotDraft(),
 				raw: !!state.editing || state.formulaDirty,
@@ -335,6 +335,9 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 		undo: s.undo,
 		redo: s.redo,
 		landed: s.landed,
+		get canEdit() {
+			return s.canEdit;
+		},
 		editable,
 		note,
 		refreshAccessStatus,
@@ -346,6 +349,7 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 		edit: s.edit,
 		rangeWorkbook: s.rangeWorkbook,
 		workbook: s.workbook,
+		extendPivot: s.extendPivot,
 		history: s.history,
 		undoLanded: s.undoLanded,
 		external: s.external,

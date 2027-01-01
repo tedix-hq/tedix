@@ -117,6 +117,37 @@ const display = (cell: OsWorkbookCell | null | undefined): string => {
 	return String(cell.value);
 };
 
+/** Populated rows below the fixed range, within its source columns. */
+export function omittedPivotRows(workbook: OsWorkbook, pivot: OsWorkbookPivot) {
+	const source = workbook.sheets.find(({ id }) => id === pivot.sourceSheetId);
+	const range = parseWorkbookRange(pivot.sourceRange);
+	if (!source || !range) return;
+	const groups: { first: number; last: number }[] = [];
+	let count = 0;
+	for (let index = range.rowEnd + 1; index < source.rows.length; index++) {
+		const row = source.rows[index];
+		if (
+			!row?.some(
+				(cell, column) =>
+					column >= range.columnStart &&
+					column <= range.columnEnd &&
+					!!cell?.input,
+			)
+		)
+			continue;
+		count++;
+		const last = groups.at(-1);
+		if (last?.last === index - 1) last.last = index;
+		else groups.push({ first: index, last: index });
+	}
+	if (!count) return;
+	const extendedRange = workbookRangeText({
+		...range,
+		rowEnd: groups.at(-1)!.last,
+	});
+	return { source, groups, count, extendedRange };
+}
+
 function numericValue(cell: OsWorkbookCell | null | undefined): number | null {
 	const value = cell?.value;
 	if (typeof value === "number") return Number.isFinite(value) ? value : null;

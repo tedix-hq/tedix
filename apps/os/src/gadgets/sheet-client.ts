@@ -1,5 +1,7 @@
 import { errorMessage } from "@/lib/orpc-error";
 import { invisibleRows } from "@tedix/api-contract/utils/workbook-filter";
+import { omittedPivotRows } from "@tedix/api-contract/utils/os-workbook-pivot";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	workbookCellLink,
 	workbookLinkLocation,
@@ -64,6 +66,7 @@ const css = [
 	`:root{--bg:var(--tedix-bg,Canvas);--fg:var(--tedix-fg,CanvasText);--line:var(--tedix-border,color-mix(in srgb,var(--fg) 14%,transparent));--surface:var(--tedix-surface,color-mix(in srgb,var(--fg) 3%,var(--bg)));--muted:var(--tedix-muted,color-mix(in srgb,var(--fg) 6%,var(--bg)));--muted-fg:var(--tedix-muted-fg,color-mix(in srgb,var(--fg) 62%,var(--bg)));--primary:var(--tedix-primary,Highlight);--on-primary:var(--tedix-on-primary,HighlightText);--danger:var(--tedix-danger,#d92d20);--success:var(--tedix-success,#16a34a);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--ease:cubic-bezier(.23,1,.32,1);font:13px var(--tedix-font,system-ui,sans-serif);color:var(--fg);background:var(--bg)}`,
 	`*{box-sizing:border-box}html,body{height:100%}body{margin:0;padding:0!important;overflow:hidden}[hidden]{display:none!important}`,
 	`button,input,select{font:inherit;color:inherit}`,
+	`#pivot-range-notice{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--surface);overflow-wrap:anywhere}#pivot-range-notice span{max-height:5em;overflow:auto}#extend-pivot{min-height:32px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}#extend-pivot:hover:not(:disabled){background:var(--hover)}@media(pointer:coarse){#extend-pivot{min-height:44px}}`,
 	`#pivot-dialog,#csv-dialog,#sort-dialog,#duplicate-dialog{width:min(360px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg)}#pivot-dialog::backdrop,#csv-dialog::backdrop,#sort-dialog::backdrop,#duplicate-dialog::backdrop{background:rgb(0 0 0 / .3)}`,
 	`#csv-form{display:grid;gap:10px}#csv-form h2,#csv-form p{margin:0}#csv-form h2{font-size:16px}#csv-form p,#csv-form small{color:var(--muted-fg);overflow-wrap:anywhere}#csv-form button{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);text-align:start;cursor:pointer}#csv-form button:hover:not(:disabled){background:var(--hover)}#csv-form button:disabled{opacity:.5;cursor:default}#csv-form small{display:block;margin-top:2px}#csv-form .csv-cancel{justify-self:end}`,
 	`.sheet-cleanup{width:min(520px,calc(100% - 24px));max-height:calc(100% - 24px);padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);overflow-wrap:anywhere}.sheet-cleanup::backdrop{background:rgb(0 0 0 / .3)}.sheet-cleanup h2,.sheet-cleanup h3,.sheet-cleanup p{margin:0 0 8px}.sheet-cleanup h2{font-size:16px}.sheet-cleanup h3{font-size:14px}.sheet-cleanup p{color:var(--muted-fg)}.cleanup-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:12px 0}.sheet-cleanup label{display:grid;gap:4px;min-width:0}.sheet-cleanup label:has(input){display:flex;align-items:center;gap:8px;min-height:32px}.sheet-cleanup section>div{padding:8px 0;border-top:1px solid var(--line)}.sheet-cleanup summary{cursor:pointer;padding:8px 0}.sheet-cleanup details label{margin-bottom:8px}.sheet-cleanup select,.sheet-cleanup button{min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.sheet-cleanup select{width:100%;min-width:0}.sheet-cleanup footer{position:sticky;bottom:-16px;background:var(--surface);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:8px 0 12px}.sheet-cleanup button{cursor:pointer}.sheet-cleanup button:last-child:not(:disabled){background:var(--primary);color:var(--on-primary)}.sheet-cleanup button:disabled{opacity:.55}@media(pointer:coarse){.sheet-cleanup select,.sheet-cleanup button,.sheet-cleanup label:has(input){min-height:44px}}`,
@@ -324,6 +327,7 @@ export async function mountSheetClient(
 		`<h1 class="sr">Sheet</h1>
 <div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1" data-menu-group="edit">${iconButton('id="undo"', "Undo", "undo")}${iconButton('id="redo"', "Redo", "redo")}</span><span class="group" data-priority="1" data-menu-group="format">${formatButtons}</span><span class="group" data-priority="3" data-menu-group="format"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4" data-menu-group="format"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2" data-menu-group="format"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5" data-menu-group="data">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Lock reference" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down", "fillDown")}${iconButton('id="fill-right"', "Fill right", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Create a shared filter" aria-label="Create a shared filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add chart" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Add pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6" data-menu-group="edit">${iconButton('id="add-row" data-menu-group="rows"', "Add row", "addRow")}${iconButton('id="add-column" data-menu-group="columns"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span></div><div class="bar-end">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false">${pivotRowsButton}</div>
+<div id="pivot-range-notice" hidden><span role="status"></span><button id="extend-pivot" type="button"></button></div>
 <div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
 <span class="sr" id="grid-keyboard-help">Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.</span>
 <dialog id="csv-dialog" aria-labelledby="csv-title" aria-describedby="csv-sheet csv-headers">
@@ -663,6 +667,52 @@ ${pivotRowsMarkup}`,
 				.catch(() => undefined);
 		});
 	}
+	function syncPivotRange() {
+		const notice = q("#pivot-range-notice");
+		const pivot = sheet().pivot;
+		notice.hidden = !state.available || !pivot;
+		if (!pivot || notice.hidden) return;
+		const s = state.draft!.workbook;
+		const source = s.sheets.find(({ id }) => id === pivot.sourceSheetId);
+		const omitted = omittedPivotRows(s, pivot);
+		const extend = q<HTMLButtonElement>("#extend-pivot");
+		const label = source
+			? `${source.name} · ${pivot.sourceRange}`
+			: pivot.sourceRange;
+		const rows = omitted?.groups
+			.map(({ first, last }) =>
+				first === last ? `${first + 1}` : `${first + 1}–${last + 1}`,
+			)
+			.join(", ");
+		const text = notice.querySelector("span")!;
+		const message = omitted
+			? germanCopy(
+					`${label} · Rows outside the pivot range (${omitted.count}): ${rows}.`,
+					`${label} · Zeilen außerhalb des Pivot-Bereichs (${omitted.count}): ${rows}.`,
+				)
+			: germanCopy(`Pivot source: ${label}`, `Pivot-Quelle: ${label}`);
+		if (text.textContent !== message) text.textContent = message;
+		extend.hidden = !omitted || !sheetSync.canEdit;
+		extend.onclick = null;
+		if (extend.hidden || !omitted) return;
+		const { extendedRange } = omitted;
+		extend.textContent = germanCopy(
+			`Extend range to ${extendedRange}`,
+			`Bereich auf ${extendedRange} erweitern`,
+		);
+		extend.onclick = () => {
+			if (sheetSync.extendPivot(extendedRange))
+				table.focus({ preventScroll: true });
+			else
+				note(
+					germanCopy(
+						"Could not extend this pivot range.",
+						"Der Pivot-Bereich konnte nicht erweitert werden.",
+					),
+					true,
+				);
+		};
+	}
 	/** Redraw after the sheet itself changed. Scroll and selection stay put. */
 	function syncGrid() {
 		if (!state.draft) return;
@@ -693,6 +743,7 @@ ${pivotRowsMarkup}`,
 		syncFilterState();
 		historyButtons();
 		controls();
+		syncPivotRange();
 		renderCharts();
 		renderPictures();
 		syncPrint();

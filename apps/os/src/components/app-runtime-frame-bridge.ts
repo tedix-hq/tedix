@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	APP_RUNTIME_CALL_METHOD,
 	APP_RUNTIME_ERROR_METHOD,
+	APP_RUNTIME_FIGURE_SOURCE_CHANGED_METHOD,
 	APP_RUNTIME_FOCUS_METHOD,
 	APP_RUNTIME_LANGUAGE_METHOD,
 	APP_RUNTIME_LEAVING_METHOD,
@@ -40,6 +41,7 @@ import {
 	outputLiveChannel,
 	subscribeOutputLive,
 } from "@/lib/output-live-channel";
+import { subscribeOutputRevisionNotices } from "@/lib/output-revision-notices";
 import { showUnsavedWords } from "@/lib/unsaved-words-notice";
 import { widgetSandboxUrl } from "@/lib/widget-sandbox-url";
 import {
@@ -79,6 +81,7 @@ export interface AppRuntimeBridgeOptions {
 	/** Light/dark mode scoped to this gadget frame, independent of the OS shell. */
 	colorMode?: "light" | "dark";
 	outputRevisions?: readonly AppRuntimeOutputRevision[];
+	figureSources?: { workspaceId: string; outputIds: readonly string[] };
 	/**
 	 * The workspace whose live room carries other people's changes to the
 	 * files in `outputRevisions`; they are passed into the app as they arrive.
@@ -156,6 +159,7 @@ export function useAppRuntimeFrameBridge({
 	visitorLocale,
 	colorMode,
 	outputRevisions = [],
+	figureSources,
 	liveWorkspaceId,
 	liveAppId,
 	comments,
@@ -172,6 +176,7 @@ export function useAppRuntimeFrameBridge({
 		visitorLocale,
 		colorMode,
 		outputRevisions,
+		figureSources,
 		onError,
 		onFocusChange,
 	});
@@ -183,6 +188,7 @@ export function useAppRuntimeFrameBridge({
 		visitorLocale,
 		colorMode,
 		outputRevisions,
+		figureSources,
 		onError,
 		onFocusChange,
 	};
@@ -594,6 +600,22 @@ export function useAppRuntimeFrameBridge({
 			});
 		});
 	}, [liveAppId, liveWorkspaceId, state]);
+
+	const figureWorkspaceId = figureSources?.workspaceId;
+	useEffect(() => {
+		if (state !== "ready" || !figureWorkspaceId) return;
+		return subscribeOutputRevisionNotices(figureWorkspaceId, (event) => {
+			if (
+				event.type === "revision" &&
+				!latest.current.figureSources?.outputIds.includes(event.outputId)
+			)
+				return;
+			postToAppRuntimeProxy(container.current?.querySelector("iframe"), {
+				jsonrpc: "2.0",
+				method: APP_RUNTIME_FIGURE_SOURCE_CHANGED_METHOD,
+			});
+		});
+	}, [figureWorkspaceId, state]);
 
 	useEffect(() => {
 		if (state !== "ready") return;

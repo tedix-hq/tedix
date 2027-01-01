@@ -9,6 +9,9 @@ export const APP_RUNTIME_EXPORT_RESULT_METHOD = "tedix/export-result";
 export const APP_RUNTIME_OUTPUTS_CHANGED_METHOD = "tedix/outputs-changed";
 /** Live document changes for a bound file; see `@/lib/output-live-channel`. */
 export const APP_RUNTIME_OUTPUT_LIVE_METHOD = "tedix/output-live";
+/** A saved figure source changed. Read it again through the access-checked host call. */
+export const APP_RUNTIME_FIGURE_SOURCE_CHANGED_METHOD =
+	"tedix/figure-source-changed";
 /** The Doc editor hears about the comments on its file. */
 export const APP_RUNTIME_COMMENTS_METHOD = "tedix/comments";
 /** Host to app: the app's own server state changed, or may have while disconnected. */

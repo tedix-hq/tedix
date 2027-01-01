@@ -1,6 +1,7 @@
 import { OsSlideSheetSourceSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { OS_SLIDE_TABLE_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import {
+	omittedPivotRows,
 	parseWorkbookRange,
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
@@ -84,7 +85,12 @@ export async function readReportFigures(
 	| { ok: false; error: "bad_arguments" | "not_permitted" }
 	| {
 			ok: true;
-			value: { rows: string[][]; revisionId: string; detail?: DocFigureRange };
+			value: {
+				rows: string[][];
+				revisionId: string;
+				detail?: DocFigureRange;
+				pivot?: { omittedRows: number };
+			};
 	  }
 > {
 	const request = OsSlideSheetSourceSchema.safeParse(args);
@@ -172,7 +178,13 @@ export async function readReportFigures(
 				}),
 			}
 		: undefined;
-	return { ok: true, value: { rows, revisionId: currentRevision.id, detail } };
+	const pivot = sheet.pivot && {
+		omittedRows: omittedPivotRows(workbook, sheet.pivot)?.count ?? 0,
+	};
+	return {
+		ok: true,
+		value: { rows, revisionId: currentRevision.id, detail, pivot },
+	};
 }
 
 // Only direct refs in a plain SUM are contributors. An arbitrary formula may

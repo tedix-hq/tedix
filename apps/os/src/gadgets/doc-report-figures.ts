@@ -125,9 +125,68 @@ export function mountDocReportFigures(
 				item.append(jump);
 				results.append(item);
 			}
-			return docFigureSummary(claims);
+			const checked = claims.filter((claim) => claim.status === "checked");
+			return {
+				summary: docFigureSummary(claims),
+				matches: checked.length > 0 && checked.every((claim) => claim.matches),
+			};
 		},
 	});
+	const notice = document.createElement("div");
+	notice.className = "doc-figure-notice";
+	notice.hidden = true;
+	const message = document.createElement("span");
+	message.setAttribute("role", "status");
+	const recheck = document.createElement("button");
+	recheck.type = "button";
+	recheck.textContent = germanCopy(
+		"Recheck figures",
+		"Zahlen erneut abgleichen",
+	);
+	recheck.onclick = () => void show(true);
+	notice.append(message, recheck);
+	root.querySelector(".doc-top")!.after(notice);
+
+	let lastSource = "";
+	let noticeRequest = 0;
+	async function refreshNotice(force = false) {
+		const saved = canCompare && getEditor() ? source() : undefined;
+		const key = saved ? JSON.stringify(saved) : "";
+		if (!force && key === lastSource) return;
+		if (key !== lastSource) notice.hidden = true;
+		lastSource = key;
+		const id = ++noticeRequest;
+		if (!saved) return;
+		const selections = [saved, ...(saved.additional ?? [])];
+		const reads = await Promise.allSettled(
+			selections.map((entry) => readRange(entry)),
+		);
+		if (id !== noticeRequest || !getEditor()) return;
+		const excluded = reads.some(
+			(read) => read.status === "fulfilled" && !!read.value.pivot?.omittedRows,
+		);
+		const changed = reads.some(
+			(read, index) =>
+				read.status === "fulfilled" &&
+				read.value.pivot &&
+				read.value.revisionId !== selections[index]!.revisionId,
+		);
+		notice.hidden = !excluded && !changed;
+		message.textContent = excluded
+			? germanCopy(
+					"Needs review: some rows are outside the pivot’s source range.",
+					"Prüfung nötig: Einige Zeilen liegen außerhalb des Pivot-Quellbereichs.",
+				)
+			: germanCopy(
+					"Needs review: the pivot’s workbook changed since these figures were checked.",
+					"Prüfung nötig: Die Arbeitsmappe der Pivot-Tabelle wurde seit dem Zahlenabgleich geändert.",
+				);
+	}
+	const refreshOnReturn = () => {
+		if (!document.hidden) void refreshNotice(true);
+	};
+	window.addEventListener("focus", refreshOnReturn);
+	document.addEventListener("visibilitychange", refreshOnReturn);
 	let request = 0;
 	const reminder = document.createElement("dialog");
 	reminder.className = "office-figures";
@@ -146,6 +205,7 @@ export function mountDocReportFigures(
 	root.append(reminder);
 	return {
 		show,
+		refreshNotice,
 		async beforePdf() {
 			const saved = source();
 			if (!saved) return true;
@@ -161,7 +221,8 @@ export function mountDocReportFigures(
 					if (id !== request || !getEditor()) return false;
 					if (
 						reads.every(
-							({ revisionId }, index) =>
+							({ revisionId, pivot }, index) =>
+								!pivot?.omittedRows &&
 								revisionId === selections[index]!.revisionId,
 						)
 					)
@@ -191,6 +252,10 @@ export function mountDocReportFigures(
 		},
 		stop() {
 			++request;
+			++noticeRequest;
+			window.removeEventListener("focus", refreshOnReturn);
+			document.removeEventListener("visibilitychange", refreshOnReturn);
+			notice.remove();
 			if (reminder.open) reminder.close();
 			reminder.remove();
 			stop();

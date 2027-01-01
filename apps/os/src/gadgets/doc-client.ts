@@ -5,6 +5,7 @@ import {
 	type DocTaskDraft,
 } from "../lib/doc-task-draft";
 import { showTaskProgress } from "./doc-task-progress";
+import { APP_RUNTIME_FIGURE_SOURCE_CHANGED_METHOD } from "../lib/app-runtime-protocol";
 import { checklistTaskTitle, selectedTaskRows } from "./doc-task-rows";
 import { documentColorCss } from "@tedix/api-contract/utils/os-document-colors";
 import { duplicateDocumentBlock } from "@tedix/document-model/formatting";
@@ -197,6 +198,14 @@ export async function mountDocClient(
 			controls();
 			return;
 		}
+		if (
+			event.source === window.parent &&
+			event.data?.jsonrpc === "2.0" &&
+			event.data.method === APP_RUNTIME_FIGURE_SOURCE_CHANGED_METHOD
+		) {
+			void reportFigures.refreshNotice(true);
+			return;
+		}
 		onSessionMessage(event);
 	}
 	let printedDoc: Editor["state"]["doc"] | undefined;
@@ -206,6 +215,7 @@ export async function mountDocClient(
 		frame = 0;
 		const { editor, available, destroyed } = session;
 		if (destroyed) return;
+		void reportFigures.refreshNotice();
 		if (editor && available && !visitor && commentedEditor !== editor) {
 			comments?.stop();
 			commentedEditor = editor;
