@@ -622,6 +622,7 @@ async function replay(
 			| "takeover"
 			| "changedTarget"
 			| "pauseTimeout"
+			| "lateContent"
 			| "neverFocus";
 	},
 	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
@@ -641,6 +642,8 @@ async function replay(
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
 	fixtureFocus = delayed?.change === "neverFocus" ? "-" : "field-a";
 	let shade = 160;
+	/** Another control now sits where the click goes. */
+	let replaced = false;
 	let freeze = false;
 	let frameTimer: (() => void) | undefined;
 	activation =
@@ -759,15 +762,23 @@ async function replay(
 			public width: number,
 			public height: number,
 		) {}
+		private replaced = false;
 		getContext() {
 			return {
-				drawImage: noop,
-				getImageData: () => ({
-					data:
+				drawImage: (source: { replaced?: boolean }) => {
+					this.replaced = !!source?.replaced;
+				},
+				getImageData: () => {
+					const data =
 						noteCase === "unverified"
 							? pixels(this.width, this.height).fill(shade)
-							: screenPixels(this.width, this.height),
-				}),
+							: screenPixels(this.width, this.height);
+					// Upright stripes: outlines the planned picture didn't have.
+					if (this.replaced)
+						for (let i = 0; i < data.length; i += 4)
+							if ((i / 4) % 4 < 2) data.fill(0, i, i + 3);
+					return { data };
+				},
 			};
 		}
 	}
@@ -784,6 +795,7 @@ async function replay(
 				Object.assign(element, {
 					getContext: () => ({
 						drawImage: () => {
+							Object.assign(element, { replaced });
 							image.fill(picture() === noteFrame ? 96 : shade, 400, 656);
 						},
 						getImageData: () => ({ data: image }),
@@ -1401,7 +1413,12 @@ async function replay(
 			const schedule = globalThis.setTimeout;
 			let expireReview: (() => void) | undefined;
 			let expirePause: (() => void) | undefined;
+			/** Quiet waits that started on a still screen. */
+			let stills = 0;
 			replace(globalThis, "setTimeout", (callback: () => void, ms: number) => {
+				if (delayed?.change === "lateContent" && freeze && ms === 300) {
+					stills++;
+				}
 				if (freeze && ms === 8000) frameTimer = callback;
 				if (ms === 60_000) expirePause = callback;
 				if (ms === 30_000 && !element("review").hidden) expireReview = callback;
@@ -1640,6 +1657,25 @@ async function replay(
 				await until(() => plans.length === 1, "inference in flight");
 				expect([frontPid, frontWindow]).toEqual([42, 31]);
 				expect(expireReview).toBeUndefined();
+				if (delayed.change === "lateContent") {
+					// A still screen. The control is replaced after one quiet wait
+					// has ended, while dispatch is still watching.
+					await Bun.sleep(100);
+					freeze = true;
+					oldPlan.resolve();
+					await until(
+						() => stills === 2 || inputs.length > 0,
+						"second quiet wait",
+					);
+					expect(inputs).toHaveLength(0);
+					replaced = true;
+					freeze = false;
+					presentFrame();
+					freeze = true;
+					await until(() => calls("drop") === 1, "replaced control dropped");
+					expect(inputs).toHaveLength(0);
+					return;
+				}
 				if (delayed.change === "noFocus") fixtureFocus = "-";
 				freeze = delayed.change === "noFrame" || delayed.change === "stopFrame";
 				if (delayed.change === "focus") fixtureFocus = "field-b";
@@ -2673,3 +2709,6 @@ test("two windows: text is noted before a click covers the window that shows it"
 		cloudPlan = undefined;
 	}
 });
+
+test("a control replaced late on a still screen is not clicked", () =>
+	replay("panel", { step: "click", change: "lateContent" }, "runs"));
