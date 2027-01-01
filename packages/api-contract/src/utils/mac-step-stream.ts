@@ -1,20 +1,33 @@
-import { ScreenRecordSchema } from "../schemas/mac-control";
-import { FOLLOW_UPS, recallAction } from "./mac-control";
+import {
+	ScreenActionRecordSchema,
+	type ScreenRecordSchema,
+} from "../schemas/mac-control";
+import {
+	FOLLOW_UPS,
+	MAX_DRAWING_COMMANDS,
+	recallAction,
+	screenDrawingSchema,
+	type ScreenContext,
+} from "./mac-control";
 import type { z } from "zod";
 
 type ScreenRecord = z.infer<typeof ScreenRecordSchema>;
+type ActionRecord = z.infer<typeof ScreenActionRecordSchema>;
+type DrawingContext = Pick<ScreenContext, "drawings" | "width" | "height">;
 
 /** More blanks in a row between records than any layout of a plan has. */
 const ENDLESS_BLANKS = 200;
 
 /**
  * Finds each closed record in a plan while its text still arrives. `framed`
- * text is `{"step":{…},"then":[{…},…]}`, otherwise it is one action. Text that
- * has any other shape ends the search: no later record is given out.
+ * text wraps the first action in `step` and has a `then` array. With drawings
+ * enabled the plan is also wrapped and has a `drawings` array before `then`
+ * (or no `then` for one-step and teaching plans).
  */
-export function closedRecords(framed: boolean) {
+export function closedRecords(framed: boolean, drawings = false) {
 	// What has to come next outside a record, without spaces.
-	let expected = framed ? '{"step":' : "";
+	let expected = framed || drawings ? '{"step":' : "";
+	let arrayType: "drawing" | "then" = drawings ? "drawing" : "then";
 	let stage: "step" | "first" | "more" | "item" | "end" | "bad" = "step";
 	let record = "";
 	let depth = 0;
@@ -45,12 +58,12 @@ export function closedRecords(framed: boolean) {
 					else if (c === "{" || c === "[") depth++;
 					else if ((c === "}" || c === "]") && --depth === 0) {
 						found.push({
-							type: stage === "step" ? "step" : "then",
+							type: stage === "step" ? "step" : arrayType,
 							json: record,
 						});
 						if (stage !== "step") stage = "more";
-						else if (framed) {
-							expected = ',"then":[';
+						else if (framed || drawings) {
+							expected = drawings ? ',"drawings":[' : ',"then":[';
 							stage = "first";
 						} else stage = "end";
 					}
@@ -63,8 +76,14 @@ export function closedRecords(framed: boolean) {
 					depth = 1;
 				} else if (c === "," && stage === "more") stage = "item";
 				else if (c === "]" && (stage === "first" || stage === "more")) {
-					expected = "}";
-					stage = "end";
+					if (arrayType === "drawing" && framed) {
+						arrayType = "then";
+						expected = ',"then":[';
+						stage = "first";
+					} else {
+						expected = "}";
+						stage = "end";
+					}
 				} else stage = "bad";
 			}
 			return found;
@@ -74,7 +93,7 @@ export function closedRecords(framed: boolean) {
 
 /**
  * The records of a plan that the model streams, each given out once it is
- * closed and has the shape of an action. Ends normally only after the model
+ * closed and valid for this request. Ends normally only after the model
  * finished a whole plan; anything else throws `incomplete` after the records
  * that were already whole. A part of the text that arrives again is read once,
  * and a whole text that differs from its parts throws too. `incomplete` is told when reading stopped early on
@@ -88,10 +107,28 @@ export function macStepRecords(
 	response: Response,
 	framed: boolean,
 	incomplete: (endless?: boolean) => Error,
+	timed?: boolean,
+	trackRead?: (read: Promise<void>) => void,
+	recall?: boolean,
+): AsyncGenerator<ActionRecord, void, void>;
+export function macStepRecords(
+	response: Response,
+	framed: boolean,
+	incomplete: (endless?: boolean) => Error,
+	timed: boolean,
+	trackRead: ((read: Promise<void>) => void) | undefined,
+	recall: boolean,
+	context: DrawingContext,
+): AsyncGenerator<ScreenRecord, void, void>;
+export function macStepRecords(
+	response: Response,
+	framed: boolean,
+	incomplete: (endless?: boolean) => Error,
 	timed = false,
 	trackRead?: (read: Promise<void>) => void,
 	/** The request offered earlier evidence, so the first action may recall it. */
 	recall = false,
+	context?: DrawingContext,
 ): AsyncGenerator<ScreenRecord, void, void> {
 	const queue: ScreenRecord[] = [];
 	let ended: { error?: unknown } | undefined;
@@ -99,12 +136,16 @@ export function macStepRecords(
 	const reader = response.body?.getReader();
 	const read = (async () => {
 		if (!reader) throw incomplete();
-		const records = closedRecords(framed);
+		const drawings = context?.drawings
+			? screenDrawingSchema(context)
+			: undefined;
+		const records = closedRecords(framed, !!drawings);
 		const decoder = new TextDecoder();
 		let buffer = "";
 		let completed = false;
 		let valid = true;
 		let followUps = 0;
+		let drawingCount = 0;
 		let sequence = -1;
 		let text = "";
 		events: for (;;) {
@@ -158,13 +199,23 @@ export function macStepRecords(
 				}
 				text += event.delta;
 				for (const { type, json } of records.push(event.delta)) {
-					let step: unknown;
+					let value: unknown;
 					try {
-						step = JSON.parse(json);
+						value = JSON.parse(json);
 					} catch {}
-					const checked = ScreenRecordSchema.safeParse({
+					if (type === "drawing") {
+						const checked = drawings?.safeParse(value);
+						if (!checked?.success || ++drawingCount > MAX_DRAWING_COMMANDS) {
+							valid = false;
+							break;
+						}
+						queue.push({ type, drawing: checked.data });
+						wake?.();
+						continue;
+					}
+					const checked = ScreenActionRecordSchema.safeParse({
 						type,
-						step: recallAction(step, recall && type === "step"),
+						step: recallAction(value, recall && type === "step"),
 					});
 					// Read on without it: the usage of the call is still to come.
 					if (!checked.success || (checked.data.step.timing && !timed)) {

@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 export const actions = [
 	"open_app",
 	"move",
@@ -116,7 +118,7 @@ function followUp(
 		additionalProperties: false,
 	};
 }
-export function screenStepFormat(context: ScreenContext, timed = false) {
+function actionFormat(context: ScreenContext, timed = false) {
 	const step = stepSchema;
 	const verifiedCompletion = !!context.verifiedCompletion && !context.teach;
 	const copies = !!context.checksCopies && !context.teach;
@@ -133,12 +135,116 @@ export function screenStepFormat(context: ScreenContext, timed = false) {
 	};
 }
 
+export const MAX_DRAWING_COMMANDS = 8;
+export const MAX_DRAWING_POINTS = 24;
+export const MAX_DRAWING_LABEL_LENGTH = 160;
+export const MAX_SCREEN_DIMENSION = 1920;
+
+/** Shape IDs are overlay keys: a new shape with the same ID replaces the old one. */
+export function screenDrawingSchema(
+	{ width, height } = {
+		width: MAX_SCREEN_DIMENSION,
+		height: MAX_SCREEN_DIMENSION,
+	},
+	local = false,
+) {
+	const maxX = local ? 999 : width - 1;
+	const maxY = local ? 999 : height - 1;
+	const x = z.int().min(0).max(maxX);
+	const y = z.int().min(0).max(maxY);
+	const point = { x, y };
+	const bounds = { ...point, x2: x, y2: y };
+	const id = z.string().min(1).max(48);
+	const style = {
+		id,
+		colour: z
+			.string()
+			.regex(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/)
+			.nullish(),
+		width: z.int().min(1).max(16).nullish(),
+	};
+	const radial = {
+		...point,
+		radius: z
+			.int()
+			.min(1)
+			.max(Math.max(maxX, maxY, 1)),
+	};
+	return z.union([
+		z.strictObject({
+			kind: z.enum(["box", "fill", "rect", "platter", "line"]),
+			...style,
+			...bounds,
+		}),
+		z.strictObject({ kind: z.literal("circle"), ...style, ...radial }),
+		z.strictObject({
+			kind: z.literal("arc"),
+			...style,
+			...radial,
+			startAngle: z.number().min(0).max(360),
+			endAngle: z.number().min(0).max(360),
+		}),
+		z.strictObject({
+			kind: z.literal("polyline"),
+			...style,
+			points: z.array(z.strictObject(point)).min(2).max(MAX_DRAWING_POINTS),
+		}),
+		z.strictObject({
+			kind: z.literal("label"),
+			...style,
+			...point,
+			text: z.string().min(1).max(MAX_DRAWING_LABEL_LENGTH),
+			textStyle: z.enum(["plain", "bold", "monospace"]).nullish(),
+		}),
+		z.strictObject({ kind: z.literal("remove"), id }),
+		z.strictObject({ kind: z.literal("clear") }),
+	]);
+}
+
+export type ScreenDrawing = z.infer<ReturnType<typeof screenDrawingSchema>>;
+
+function drawingsFormat(context: ScreenContext, local: boolean) {
+	const schema = z.toJSONSchema(
+		z.array(screenDrawingSchema(context, local)).max(MAX_DRAWING_COMMANDS),
+		{
+			// The hosted planner's strict format requires every property; null
+			// is equivalent to omitting an optional style.
+			override: ({ jsonSchema }) => {
+				if (jsonSchema.properties)
+					jsonSchema.required = Object.keys(jsonSchema.properties);
+			},
+		},
+	);
+	delete schema.$schema;
+	return schema;
+}
+
+export function screenStepFormat(
+	context: ScreenContext,
+	timed = false,
+	local = false,
+) {
+	const step = actionFormat(context, timed);
+	if (!context.drawings) return step;
+	return {
+		...step,
+		properties: {
+			...step.properties,
+			drawings: drawingsFormat(context, local),
+		},
+		required: [...step.required, "drawings"],
+	};
+}
+
 /** One action and the few that may follow it. Only asked for with `steps`. */
-export function screenSequenceFormat(context: ScreenContext) {
+export function screenSequenceFormat(context: ScreenContext, local = false) {
 	const timed = !!context.timedSteps;
 	const verifiedCompletion = !!context.verifiedCompletion && !context.teach;
 	const copies = !!context.checksCopies && !context.teach;
-	const step = screenStepFormat(context, timed);
+	const step = actionFormat(context, timed);
+	const drawings = context.drawings
+		? { drawings: drawingsFormat(context, local) }
+		: {};
 	const then = {
 		type: "array",
 		maxItems: FOLLOW_UPS,
@@ -168,20 +274,22 @@ export function screenSequenceFormat(context: ScreenContext) {
 	return {
 		flat: {
 			...step,
-			properties: { ...step.properties, then },
-			required: [...step.required, "then"],
+			properties: { ...step.properties, ...drawings, then },
+			required: [...step.required, ...Object.keys(drawings), "then"],
 		},
 		// In a streamed reply the first action closes before the follow-ups start.
 		framed: {
 			type: "object",
-			properties: { step, then },
-			required: ["step", "then"],
+			properties: { step, ...drawings, then },
+			required: ["step", ...Object.keys(drawings), "then"],
 			additionalProperties: false,
 		},
 	};
 }
 /** One closed record of a plan that arrives in parts. The Mac checks each. */
-export type ScreenRecord = { type: "step" | "then"; step: unknown };
+export type ScreenRecord =
+	| { type: "step" | "then"; step: unknown }
+	| { type: "drawing"; drawing: ScreenDrawing };
 
 export type ScreenEvidence =
 	| { kind: "frame"; at: number; frame: string; text?: never }
@@ -201,6 +309,8 @@ export interface ScreenContext {
 	notes?: boolean;
 	/** This client checks text declared as copied against its source. */
 	checksCopies?: boolean;
+	/** The client can show drawings separately from the Mac's actions. */
+	drawings?: boolean;
 	/** Older Desktop clients still send previousSteps and recent images. */
 	history?: string[];
 	timeline?: {
@@ -252,6 +362,7 @@ export function screenInstructions(
 		verifiedCompletion,
 		notes,
 		checksCopies,
+		drawings,
 		history,
 		recent,
 	}: ScreenContext,
@@ -262,6 +373,12 @@ export function screenInstructions(
 	const coordinates = local
 		? "normalized x,y from 0 to 999"
 		: `pixel x,y in the ${width} by ${height} screenshot`;
+	const drawingInstructions = drawings
+		? ` Use drawings only to show guidance on the current screenshot; they send no input. Return up to ${MAX_DRAWING_COMMANDS} complete commands in drawings, or [] if none. Use ${coordinates} from the upper left. For box, fill, rect and platter, x,y and x2,y2 are opposite corners; for line they are endpoints. A circle or arc uses a center and radius; arc angles are in clockwise degrees from the right. A polyline has up to ${MAX_DRAWING_POINTS} points. Label text is plain text, at most ${MAX_DRAWING_LABEL_LENGTH} characters. Use null for default styling. The same id replaces a shape; remove erases that id and clear erases all drawings.` +
+			(framed
+				? " Put the action in step first, drawings second, and then last if present."
+				: "")
+		: "";
 	if (timeline?.checking && !teach) {
 		return (
 			screenSafety +
@@ -273,7 +390,8 @@ export function screenInstructions(
 			targetNaming +
 			relativeTargets +
 			" Zero unused coordinates. Set completes to false, timing to null and then to [] if present." +
-			(steps && framed ? " Put the action in step." : "")
+			(steps && framed && !drawings ? " Put the action in step." : "") +
+			drawingInstructions
 		);
 	}
 	const compact =
@@ -328,7 +446,8 @@ export function screenInstructions(
 				(timedSteps
 					? ` Set timing to null unless a click, type, press or plain drag must start at a specific time. Use integer offsetMs and expiryMs measured from capture of the current picture, never from the previous action. offsetMs is at most ${MAX_SEQUENCE_OFFSET_MS} and expiryMs must be greater than offsetMs by at most ${MAX_ACTION_LATENESS_MS}. An expired action and the rest of its sequence are dropped.`
 					: "")
-			: "")
+			: "") +
+		drawingInstructions
 	);
 }
 
@@ -381,8 +500,22 @@ export function screenRequest(
 	const { frame } = context;
 	const recent = context.recent?.slice().sort((a, b) => b.ageMs - a.ageMs);
 	const sequence = context.steps && !context.teach;
-	const step = screenStepFormat(context);
-	const formats = screenSequenceFormat(context);
+	const formats = sequence ? screenSequenceFormat(context) : undefined;
+	const schema = formats
+		? stream
+			? formats.framed
+			: formats.flat
+		: stream && context.drawings
+			? {
+					type: "object",
+					properties: {
+						step: actionFormat(context),
+						drawings: drawingsFormat(context, false),
+					},
+					required: ["step", "drawings"],
+					additionalProperties: false,
+				}
+			: screenStepFormat(context);
 	const instructions =
 		screenInstructions(context, false, stream) +
 		(recent?.length
@@ -394,7 +527,7 @@ export function screenRequest(
 		store: false,
 		// Astra has no setting below "low".
 		reasoning: { effort: model === "gpt-6.1-terra" ? "none" : "low" },
-		max_output_tokens: 1000,
+		max_output_tokens: context.drawings ? 4096 : 1000,
 		instructions,
 		input: [
 			{
@@ -430,7 +563,7 @@ export function screenRequest(
 				type: "json_schema",
 				name: "step",
 				strict: true,
-				schema: !sequence ? step : stream ? formats.framed : formats.flat,
+				schema,
 			},
 		},
 	};

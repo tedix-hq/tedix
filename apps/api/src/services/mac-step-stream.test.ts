@@ -4,7 +4,10 @@ import {
 	closedRecords,
 	macStepRecords,
 } from "@tedix/api-contract/utils/mac-step-stream";
-import { stepSchema } from "@tedix/api-contract/utils/mac-control";
+import {
+	MAX_DRAWING_COMMANDS,
+	stepSchema,
+} from "@tedix/api-contract/utils/mac-control";
 
 const click = {
 	routineEdit: true,
@@ -59,9 +62,22 @@ async function all(
 	framed = true,
 	finish = completed,
 	timed = false,
+	drawings = false,
 ) {
 	const { response, send, end, report } = model();
-	const records = macStepRecords(response, framed, incomplete, timed);
+	const records = macStepRecords(
+		response,
+		framed,
+		incomplete,
+		timed,
+		undefined,
+		false,
+		{
+			drawings,
+			width: 80,
+			height: 60,
+		},
+	);
 	// Parts that split inside a record, a string and an event.
 	const wire = delta(text.slice(0, 9)) + delta(text.slice(9)) + finish;
 	send(wire.slice(0, 70));
@@ -76,6 +92,118 @@ async function all(
 	}
 	return { seen, error, report };
 }
+
+it.each([true, false])(
+	"streams only closed drawings after the first action (follow-ups: %s)",
+	async (framed) => {
+		const { response, send } = model();
+		const records = macStepRecords(
+			response,
+			framed,
+			incomplete,
+			false,
+			undefined,
+			false,
+			{
+				drawings: true,
+				width: 80,
+				height: 60,
+			},
+		);
+		const label = {
+			kind: "label",
+			id: "target",
+			x: 79,
+			y: 59,
+			text: 'Here "} ] \\',
+		};
+		const polyline = {
+			kind: "polyline",
+			id: "target",
+			points: [
+				{ x: 1, y: 2 },
+				{ x: 3, y: 4 },
+			],
+		};
+		const remove = { kind: "remove", id: "target" };
+		const clear = { kind: "clear" };
+		const plan = JSON.stringify({
+			step: click,
+			drawings: [label, polyline, remove, clear],
+			...(framed ? { then: [key] } : {}),
+		});
+		const labelEnd = plan.indexOf('},{"kind":"polyline"') + 1;
+		const pointsEnd = plan.indexOf(']},{"kind":"remove"') + 2;
+		send(delta(plan.slice(0, labelEnd - 1)));
+		expect((await records.next()).value).toEqual({ type: "step", step: click });
+		send(delta(plan.slice(labelEnd - 1, labelEnd)));
+		expect((await records.next()).value).toEqual({
+			type: "drawing",
+			drawing: label,
+		});
+		send(delta(plan.slice(labelEnd, pointsEnd)));
+		expect((await records.next()).value).toEqual({
+			type: "drawing",
+			drawing: polyline,
+		});
+		send(delta(plan.slice(pointsEnd)) + completed);
+		expect((await records.next()).value).toEqual({
+			type: "drawing",
+			drawing: remove,
+		});
+		expect((await records.next()).value).toEqual({
+			type: "drawing",
+			drawing: clear,
+		});
+		if (framed)
+			expect((await records.next()).value).toEqual({ type: "then", step: key });
+		expect((await records.next()).done).toBe(true);
+	},
+);
+
+it("rejects unsupported, out-of-bounds, or action-bearing drawings without losing the action", async () => {
+	const first = { type: "step", step: click };
+	const label = { kind: "label", id: "target", x: 40, y: 30, text: "Here" };
+	const plan = (drawings: object[]) =>
+		JSON.stringify({ step: click, drawings, then: [key] });
+	const disabled = await all(plan([label]));
+	expect(disabled.seen).toEqual([first]);
+	expect(disabled.error).toEqual(incomplete());
+
+	for (const invalid of [
+		{ ...label, kind: "unknown" },
+		{ ...label, y: 60 },
+		{ ...label, action: "click" },
+		{ ...label, routineEdit: true },
+		{ ...label, timing: null },
+	]) {
+		const result = await all(
+			plan([invalid, label]),
+			true,
+			completed,
+			false,
+			true,
+		);
+		expect(result.seen).toEqual([first]);
+		expect(result.error).toEqual(incomplete());
+	}
+
+	const excess = await all(
+		plan(Array.from({ length: MAX_DRAWING_COMMANDS + 1 }, () => label)),
+		true,
+		completed,
+		false,
+		true,
+	);
+	expect(excess.seen).toEqual([
+		first,
+		...Array.from({ length: MAX_DRAWING_COMMANDS }, () => ({
+			type: "drawing",
+			drawing: label,
+		})),
+	]);
+	expect(excess.error).toEqual(incomplete());
+});
 
 it("reads every field the model is told to return", async () => {
 	const values = { boolean: false, integer: 1, string: "click" };

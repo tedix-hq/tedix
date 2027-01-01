@@ -184,6 +184,7 @@ export const voiceContractRouter = voiceOs.router({
 					Boolean(input.steps && input.timedSteps && !input.teach),
 					trackCoreStoreWork,
 					Boolean(input.timeline?.recallRange),
+					input,
 				),
 			);
 		}),

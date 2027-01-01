@@ -3,7 +3,9 @@ import {
 	actions,
 	followUpActions,
 	MAX_ACTION_LATENESS_MS,
+	MAX_SCREEN_DIMENSION,
 	MAX_SEQUENCE_OFFSET_MS,
+	screenDrawingSchema,
 } from "../utils/mac-control";
 
 export const StepTimingSchema = z
@@ -44,8 +46,8 @@ export const ScreenContextSchema = z.strictObject({
 		)
 		.max(7)
 		.optional(),
-	width: z.int().min(1).max(1920),
-	height: z.int().min(1).max(1920),
+	width: z.int().min(1).max(MAX_SCREEN_DIMENSION),
+	height: z.int().min(1).max(MAX_SCREEN_DIMENSION),
 	history: z.array(z.string().max(5000)).max(24).optional(),
 	timeline: z
 		.strictObject({
@@ -63,6 +65,7 @@ export const ScreenContextSchema = z.strictObject({
 	verifiedCompletion: z.boolean().optional(),
 	notes: z.boolean().optional(),
 	checksCopies: z.boolean().optional(),
+	drawings: z.boolean().optional(),
 });
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),
@@ -76,8 +79,7 @@ const record = {
 	timing: StepTimingSchema.nullish(),
 	completes: z.boolean().optional(),
 };
-/** One closed record of a plan that arrives in parts. */
-export const ScreenRecordSchema = z.discriminatedUnion("type", [
+export const ScreenActionRecordSchema = z.discriminatedUnion("type", [
 	z.strictObject({
 		type: z.literal("step"),
 		step: z.strictObject({
@@ -100,5 +102,14 @@ export const ScreenRecordSchema = z.discriminatedUnion("type", [
 			x2: z.int().optional(),
 			y2: z.int().optional(),
 		}),
+	}),
+]);
+
+/** One closed record of a plan that arrives in parts. */
+export const ScreenRecordSchema = z.discriminatedUnion("type", [
+	...ScreenActionRecordSchema.options,
+	z.strictObject({
+		type: z.literal("drawing"),
+		drawing: screenDrawingSchema(),
 	}),
 ]);
