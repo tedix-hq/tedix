@@ -603,6 +603,21 @@ html:has(.canvas-route-shell) {
 	white-space: nowrap;
 }
 
+/* A phone has no hover: long workspace and file names wrap instead. */
+@media (max-width: 639px) {
+	.topbar {
+		height: auto;
+		min-height: 56px;
+		padding-block: 4px;
+	}
+
+	.topbar-context .truncate {
+		overflow-wrap: anywhere;
+		white-space: normal;
+		hyphens: auto;
+	}
+}
+
 .topbar-actions {
 	display: flex;
 	flex-shrink: 0;

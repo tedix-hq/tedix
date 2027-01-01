@@ -1026,6 +1026,29 @@
 		padding: 0;
 	}
 
+	/* Open tabs show their whole name, so similar names stay apart. A tab and
+	   its Close fit between the two 48px scroll arrows. */
+	.canvas-workpiece-tabs .canvas-workpiece-tab,
+	.canvas-workpiece-tabs .canvas-workpiece-tab[data-selected] {
+		max-width: max(148px, calc(100cqi - 96px));
+	}
+
+	.canvas-workpiece-tabs [role="tablist"],
+	.canvas-workpiece-tabs [role="tab"] {
+		height: auto;
+	}
+
+	.canvas-workpiece-tabs [role="tab"] {
+		padding-block: 4px;
+		text-align: start;
+	}
+
+	.canvas-workpiece-tabs [role="tab"] .truncate {
+		overflow-wrap: anywhere;
+		white-space: normal;
+		hyphens: auto;
+	}
+
 	.canvas-stage button[data-share-button] {
 		min-height: 44px;
 	}

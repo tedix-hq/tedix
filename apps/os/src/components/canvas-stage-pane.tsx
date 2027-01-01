@@ -371,7 +371,9 @@ export function CanvasStagePane({
 						className="canvas-workpiece-bar @container/file-bar"
 						data-wraps={
 							canvasView === "doc" &&
+							// On a phone, several tabs get a row of their own.
 							((selectedFileEditorKind ? !phone : showSelectedGadget) ||
+								(phone && openedDocs.length > 1) ||
 								personBrowser.available ||
 								(rail && panel.tabs.length > 0))
 								? ""

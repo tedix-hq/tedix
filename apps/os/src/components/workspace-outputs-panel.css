@@ -186,6 +186,14 @@
 	white-space: nowrap;
 }
 
+@media (max-width: 639px) {
+	.workspace-outputs-title {
+		overflow-wrap: anywhere;
+		white-space: normal;
+		hyphens: auto;
+	}
+}
+
 .workspace-outputs-meta {
 	overflow: hidden;
 	color: var(--text-color-kumo-subtle);
