@@ -5,6 +5,10 @@ import {
 } from "@tedix/db/queries/member-join-notices";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
 import {
+	listUnreadChatCorrections,
+	markChatCorrectionsRead,
+} from "@tedix/db/queries/workspace-chat-corrections";
+import {
 	inboxUpdateKey,
 	unreadItemAsks,
 	type ReaderToday,
@@ -96,6 +100,7 @@ const WORK_MENTION_LIMIT = 50;
 const FILE_COMMENT_LIMIT = 50;
 const SHARE_LIMIT = 50;
 const MEMBER_JOIN_LIMIT = 50;
+const CHAT_CORRECTION_LIMIT = 50;
 
 /** One comment on a file as an Inbox row. */
 function commentItem(
@@ -261,6 +266,7 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 		shares,
 		accessRequests,
 		joins,
+		corrections,
 	] = await Promise.all([
 		unreadByWorkspace(context),
 		canReadTaskNews(context)
@@ -278,7 +284,22 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 			{ ...scope, readerIds },
 			MEMBER_JOIN_LIMIT + 1,
 		),
+		listUnreadChatCorrections(
+			queryDb(context),
+			scope,
+			CHAT_CORRECTION_LIMIT + 1,
+		),
 	]);
+	const chatCorrections = corrections
+		.slice(0, CHAT_CORRECTION_LIMIT)
+		.map(({ id, occurredAt }) => ({
+			id,
+			kind: "chat_correction" as const,
+			byAgent: false,
+			actorId: "",
+			occurredAt: occurredAt ?? "",
+			path: `/chat?correction=${id}`,
+		}));
 	const memberJoins = joins.slice(0, MEMBER_JOIN_LIMIT).map((join) => ({
 		id: join.id,
 		kind: "member_joined" as const,
@@ -301,6 +322,7 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 			comments.onSharedFiles.length +
 			accessRequests.length +
 			memberJoins.length +
+			chatCorrections.length +
 			comments.groups.reduce((sum, group) => sum + group.comments.length, 0),
 	);
 	return {
@@ -312,11 +334,13 @@ async function readUnreadNotices(context: BaseContext, today?: ReaderToday) {
 		shares: [...comments.onSharedFiles, ...shares.items],
 		accessRequests,
 		memberJoins,
+		chatCorrections,
 		partial:
 			partial ||
 			comments.partial ||
 			shares.partial ||
 			joins.length > MEMBER_JOIN_LIMIT ||
+			corrections.length > CHAT_CORRECTION_LIMIT ||
 			mentions.length > WORK_MENTION_LIMIT ||
 			news.length > TASK_NEWS_LIMIT,
 	};
@@ -358,6 +382,7 @@ export const workspaceUnreadRouter = os.router({
 			shares,
 			accessRequests,
 			memberJoins,
+			chatCorrections,
 		} = await readUnreadNotices(context, input.today);
 		const groups: WorkspaceUnreadList["groups"] = [];
 		for (const entry of entries) {
@@ -423,6 +448,7 @@ export const workspaceUnreadRouter = os.router({
 			...(shares.length && { shares: shares.map(named) }),
 			...(accessRequests.length && { accessRequests }),
 			...(memberJoins.length && { memberJoins }),
+			...(chatCorrections.length && { chatCorrections }),
 			...(partial && { partial: true as const }),
 		};
 	}),
@@ -634,8 +660,14 @@ export const workspaceUnreadRouter = os.router({
 			const seen = (item: WorkspaceUnreadItem, workspaceId?: string) =>
 				!unreadItemAsks(item) &&
 				selected.has(inboxUpdateKey({ ...item, workspaceId }));
-			const { entries, taskUpdates, fileComments, shares, memberJoins } =
-				await readUnreadNotices(context);
+			const {
+				entries,
+				taskUpdates,
+				fileComments,
+				shares,
+				memberJoins,
+				chatCorrections,
+			} = await readUnreadNotices(context);
 			const feedReads = new Map<string, Record<string, number>>();
 			for (const { workspace, unread } of entries) {
 				const positions = Object.fromEntries(
@@ -694,6 +726,11 @@ export const workspaceUnreadRouter = os.router({
 					person,
 					memberJoins.filter((item) => seen(item)).map(({ id }) => id),
 				),
+				markChatCorrectionsRead(
+					db,
+					scope,
+					chatCorrections.filter((item) => seen(item)).map(({ id }) => id),
+				),
 			]);
 			return { ok: true as const };
 		},
@@ -747,6 +784,7 @@ export const workspaceUnreadRouter = os.router({
 			shares(),
 			team(),
 			markOutputCommentNoticesRead(db, scope),
+			markChatCorrectionsRead(db, scope),
 		]);
 		return { ok: true as const };
 	}),

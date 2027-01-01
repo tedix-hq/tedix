@@ -77,6 +77,11 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 			targetWorkspaceId: optionalString(input.targetWorkspaceId),
 		}),
 	},
+	"conversations.sendCorrection": {
+		action: "os.conversation.correction_sent",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+	},
 	"conversations.move": {
 		action: "os.conversation.moved",
 		resourceType: "os_workspace",

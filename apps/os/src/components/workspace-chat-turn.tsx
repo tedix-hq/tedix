@@ -38,6 +38,7 @@ import { AgentRunCard } from "@/components/agent-run-card";
 import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
 import { ChatQuestionCard } from "@/components/chat-question";
 import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions";
+import { WorkspaceChatCorrection } from "@/components/workspace-chat-correction";
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
 import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
@@ -732,6 +733,12 @@ export function TurnView({
 								{turn.status === "done" &&
 								(!reviewResult || replyAfterReview) ? (
 									<>
+										{workspaceId && !turn.plainNotice && turn.replyDone ? (
+											<WorkspaceChatCorrection
+												workspaceId={workspaceId}
+												turnId={turn.turnId}
+											/>
+										) : null}
 										{onToggleReply ? (
 											<ChatReplyDisclosure
 												folded={foldedReply}

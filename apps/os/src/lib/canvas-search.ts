@@ -211,6 +211,8 @@ export type ChatSearch = CarriedAnswerSearch & {
 	/** Durable Home conversation open on `/chat`; absent = the new-thread state. */
 	conversation?: string;
 	message?: string;
+	correction?: string;
+	correctionDraft?: string;
 	workspace?: string;
 	details?: string;
 	branch?: string;
@@ -269,9 +271,15 @@ export function validateChatSearch(
 	const message = conversation
 		? optionalRunIdSearchParam(search.message)
 		: undefined;
+	const correction = optionalUuidSearchParam(search.correction);
+	const correctionDraft = message
+		? optionalUuidSearchParam(search.correctionDraft)
+		: undefined;
 	return {
 		...(conversation ? { conversation } : {}),
 		...(message ? { message } : {}),
+		...(correction ? { correction } : {}),
+		...(correctionDraft ? { correctionDraft } : {}),
 		...(workspace ? { workspace } : {}),
 		...(details ? { details } : {}),
 		...(branch ? { branch } : {}),

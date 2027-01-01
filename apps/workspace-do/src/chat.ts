@@ -1,4 +1,4 @@
-import { CallNotApplied } from "./call-failure";
+import { CallNotApplied, parseInput } from "./call-failure";
 import type {
 	WorkspaceChatDestination,
 	WorkspaceChatDestinationsInput,
@@ -10,6 +10,11 @@ import {
 	ChatQuestionSchema,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import type { ParentChat } from "./workspace-side-chat";
+import { WorkspaceChatCorrectionDraftSchema } from "@tedix/api-contract/schemas/workspace-chat-turn";
+
+const CorrectionInput = WorkspaceChatCorrectionDraftSchema.omit({
+	workspaceId: true,
+}).partial({ turnId: true });
 
 export const CHAT_UNAVAILABLE =
 	"Handing the conversation to a tedi works only in a turn a signed-in person sent themself, once per message. It is not available in a turn that was itself handed over, in scheduled turns, or in turns a tedi, an app or a share link started.";
@@ -73,8 +78,20 @@ export function workspaceChat(deps: {
 	showQuestion?: (question: ChatQuestion) => void;
 	/** A chat the sender linked; throws a refusal. */
 	readChat?: (link: unknown) => Promise<ParentChat>;
+	prepareCorrection?: (input: {
+		turnId?: string;
+		outputId: string;
+		note: string;
+	}) => Promise<{ form: string }>;
 }) {
 	return {
+		async prepareCorrection(input: unknown) {
+			if (!deps.prepareCorrection)
+				throw new CallNotApplied(
+					"A correction can be prepared only for the person who sent this message.",
+				);
+			return deps.prepareCorrection(parseInput(CorrectionInput, input));
+		},
 		async readChat(input: { link?: unknown }) {
 			if (!deps.readChat) throw new CallNotApplied(READ_UNAVAILABLE);
 			const chat = await deps.readChat(input?.link);

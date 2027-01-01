@@ -371,6 +371,17 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Prepare a private draft as the person who sent the workspace chat turn. */
+	async prepareWorkspaceChatCorrection(
+		input: import("@tedix/api-contract/schemas/workspace-chat-turn").PrepareWorkspaceChatCorrection,
+	) {
+		return this.withStore(async () => {
+			const { prepareWorkspaceChatCorrection } =
+				await import("./rpc/routers/os-workspace-chat-corrections");
+			return prepareWorkspaceChatCorrection(this.env, input);
+		});
+	}
+
 	/** The sender's own read state and notification controls. */
 	async workspaceChatAttention(
 		input: import("@tedix/api-contract/schemas/workspace-chat-attention").WorkspaceChatAttentionInput,

@@ -2,6 +2,7 @@ import * as z from "zod";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
+import { workspaceChatCorrectionProcedures } from "./os-workspace-chat-corrections";
 import { osWorkspaceMemoryPolicyProcedures } from "./os-workspace-memory-policy";
 import { readWorkApps } from "../../services/work-apps";
 import { env } from "cloudflare:workers";
@@ -356,6 +357,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 	conversations: {
 		...osAgentBrowserChatProcedures,
 		...osWorkspaceChatTurnProcedures,
+		...workspaceChatCorrectionProcedures,
 		confirmImport,
 		findImport,
 		refreshImport,

@@ -5,6 +5,7 @@ import {
 	Suspense,
 	useContext,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -15,8 +16,13 @@ import { ChatReadingLayout } from "@/components/chat-reading-layout";
 import { useChatPanelConnections } from "@/components/chat-panel-connections";
 import { SaveAsWorkspaceButton } from "@/components/chat-save-as-workspace-button";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
+import {
+	ChatCorrectionDraft,
+	ReceivedChatCorrection,
+} from "@/components/workspace-chat-correction";
 import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { useChatListRows } from "@/components/use-chat-list-rows";
 import { useChatPersonalWorkspace } from "@/components/use-chat-personal-workspace";
@@ -63,6 +69,23 @@ export function ChatConversations() {
 	useOsLocale();
 	const navigate = useNavigate();
 	const search: ChatSearch = useSearch({ from: "/_session/_tenant/chat" });
+	const correctionDraft = useQuery({
+		...osQuery.osWorkspaces.conversations.readCorrectionDraft.queryOptions({
+			input: { id: search.correctionDraft ?? "" },
+		}),
+		enabled: !!search.correctionDraft,
+		retry: false,
+		gcTime: 0,
+	});
+	const preparedCorrection = useMemo(() => {
+		if (
+			correctionDraft.isError ||
+			!correctionDraft.data ||
+			!search.correctionDraft
+		)
+			return null;
+		return { ...correctionDraft.data, id: search.correctionDraft };
+	}, [correctionDraft.isError, correctionDraft.data, search.correctionDraft]);
 	const profileDraftKey = useLocation({
 		select: (location) => (search.tedi ? location.state.__TSR_key : undefined),
 	});
@@ -128,6 +151,7 @@ export function ChatConversations() {
 				!access.isPending &&
 				!readOnly &&
 				activeConversationId === null &&
+				!search.correction &&
 				!search.workspace,
 		});
 	const {
@@ -312,7 +336,7 @@ export function ChatConversations() {
 				}
 			: undefined;
 
-	return (
+	const page = (
 		<ChatExecutionDetailsProvider
 			runId={search.details}
 			branchId={search.branch}
@@ -374,6 +398,23 @@ export function ChatConversations() {
 					data-list-open={mobileListOpen || undefined}
 					className={`${mobileListOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}
 				>
+					{search.correction ? (
+						<ReceivedChatCorrection
+							id={search.correction}
+							onClose={() =>
+								void navigate({
+									to: "/chat",
+									search: { ...search, correction: undefined },
+									replace: true,
+								})
+							}
+						/>
+					) : null}
+					{correctionDraft.isError ? (
+						<Text className="p-2" role="body">
+							This correction draft is unavailable.
+						</Text>
+					) : null}
 					<ChatReadingLayout
 						chatKey={activeConversationId}
 						panelConnections={panelConnections}
@@ -604,5 +645,10 @@ export function ChatConversations() {
 				</section>
 			</Page>
 		</ChatExecutionDetailsProvider>
+	);
+	return (
+		<ChatCorrectionDraft.Provider value={preparedCorrection}>
+			{page}
+		</ChatCorrectionDraft.Provider>
 	);
 }

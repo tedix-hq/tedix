@@ -16,6 +16,7 @@ import {
 	type ChatGroup,
 } from "@tedix/api-contract/schemas/chat-groups";
 import type { WorkspaceWorkInboxInput } from "@tedix/api-contract/schemas/workspace-work-inbox";
+import type { PrepareWorkspaceChatCorrection } from "@tedix/api-contract/schemas/workspace-chat-turn";
 import { OTHER_MOVE_UNAVAILABLE, workspaceChat, type OtherChat } from "./chat";
 import { readReferencedChat } from "./workspace-chat-reference";
 import { chatSchedules } from "./chat-schedules";
@@ -415,6 +416,40 @@ export function workspaceChatBindingDeps(
 							: undefined,
 						handPart: host.mayHandOff(turn.turnId)
 							? (input) => host.startChatPart(scope, turn, input)
+							: undefined,
+						prepareCorrection: directMessage
+							? async ({ turnId, outputId, note }) => {
+									const original =
+										turnId ??
+										host.store.exec<{ turn_id: string }>(
+											"SELECT turn_id FROM turns WHERE conversation_id = ? AND status = 'finished' AND length(trim(text)) > 0 AND turn_id != ? ORDER BY first_seq DESC LIMIT 1",
+											turn.conversationId,
+											turn.turnId,
+										)[0]?.turn_id;
+									if (!original)
+										throw new CallNotApplied(
+											"There is no completed answer to correct in this chat.",
+										);
+									const api = host.env.API_SERVICE as unknown as {
+										prepareWorkspaceChatCorrection(
+											input: PrepareWorkspaceChatCorrection,
+										): Promise<{ form: string }>;
+									};
+									try {
+										return await api.prepareWorkspaceChatCorrection({
+											...scope,
+											senderSubject: accountActor.id,
+											conversationId: turn.conversationId,
+											turnId: original,
+											outputId,
+											note,
+										});
+									} catch {
+										throw new CallNotApplied(
+											"Could not prepare the correction. Check that the original answer is in this chat and the person can open the current source.",
+										);
+									}
+								}
 							: undefined,
 						readChat: (link) =>
 							readReferencedChat(host, scope, {

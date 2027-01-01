@@ -111,6 +111,8 @@ interface Chat {
   handTo(input: { tedi: string; message: string }): Promise<{ handedTo: string; message: string }>;
   handPart(input: { tedi: string; part: string }): Promise<{ started: string; message: string }>;
   readChat(input: { link: string }): Promise<{ title: string | null; summary: string | null; messages: Array<{ role: "user" | "assistant"; text: string }> }>;
+  /** On request, prepare a private correction to an earlier answer in this chat. Pass the corrected Tedix Output id and a short note. Omit turnId only for the most recent completed answer. Link the returned form as [Review correction](form). The person chooses the recipient and sends it. */
+  prepareCorrection(input: { turnId?: string; outputId: string; note: string }): Promise<{ form: string }>;
   destinations(input?: { name?: string }): Promise<Array<{ id: string; name: string; description: string | null; updatedAt: string; visibilityNotice: string | null }>>;
   proposeMove(input: { workspaceId: string; reason: string; chatId?: string }): Promise<{ proposed: true; message: string }>;
 }`.trim(),

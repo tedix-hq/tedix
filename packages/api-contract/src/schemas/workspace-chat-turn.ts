@@ -59,3 +59,30 @@ export const WORKSPACE_CHAT_TURN_TOOL = {
 	name: "read_workspace_chat_turn",
 	endpoint: "osWorkspaces/conversations/readChatTurn",
 } as const;
+
+export const WorkspaceChatCorrectionSourceSchema =
+	WorkspaceChatTurnReadInputSchema.extend({ outputId: z.uuid() });
+
+export const WorkspaceChatCorrectionDraftSchema =
+	WorkspaceChatCorrectionSourceSchema.extend({
+		note: z.string().trim().min(1).max(2000),
+	});
+
+export const WorkspaceChatCorrectionSendSchema =
+	WorkspaceChatCorrectionDraftSchema.extend({
+		requestId: z.uuid(),
+		recipientId: z.string().min(1).max(255),
+	});
+
+export const WorkspaceChatCorrectionLinksSchema = z.object({
+	answer: z.string(),
+	source: z.string(),
+});
+
+export type PrepareWorkspaceChatCorrection = z.infer<
+	typeof WorkspaceChatCorrectionDraftSchema
+> & {
+	organizationId: string;
+	senderSubject: string;
+	conversationId: string;
+};

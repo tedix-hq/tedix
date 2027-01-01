@@ -61,6 +61,7 @@ export const WorkspaceUnreadKindSchema = z.enum([
 	"access_given",
 	"access_declined",
 	"member_joined",
+	"chat_correction",
 ]);
 export type WorkspaceUnreadKind = z.infer<typeof WorkspaceUnreadKindSchema>;
 
@@ -196,6 +197,7 @@ export const WorkspaceUnreadListSchema = z.object({
 	taskNews: z.array(WorkspaceUnreadItemSchema).optional(),
 	shares: z.array(WorkspaceUnreadItemSchema).optional(),
 	memberJoins: z.array(WorkspaceUnreadItemSchema).optional(),
+	chatCorrections: z.array(WorkspaceUnreadItemSchema).optional(),
 	/** People asking the reader for access; each waits for an answer. */
 	accessRequests: z.array(OsAccessRequestSchema).optional(),
 });
@@ -244,6 +246,7 @@ export function routineInboxUpdates(
 			...(list.taskNews ?? []),
 			...(list.shares ?? []),
 			...(list.memberJoins ?? []),
+			...(list.chatCorrections ?? []),
 		]
 			.filter((item) => !unreadItemAsks(item))
 			.map((item) => inboxUpdateRef(item)),

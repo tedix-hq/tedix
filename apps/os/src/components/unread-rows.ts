@@ -66,6 +66,10 @@ const UNNAMED: Record<WorkspaceUnreadItem["kind"], [string, string]> = {
 	file: ["A file was changed", "Eine Datei wurde geändert"],
 	shared: ["Something was shared with you", "Etwas wurde mit dir geteilt"],
 	member_joined: ["New team member", "Neues Teammitglied"],
+	chat_correction: [
+		"Correction to a chat answer",
+		"Korrektur zu einer Chatantwort",
+	],
 	access_given: [
 		"You have the access you asked for",
 		"Du hast den angeforderten Zugriff erhalten",
@@ -127,6 +131,11 @@ export function unreadRowPreview({ item, count }: UnreadRow): string {
 			? germanCopy("An agent", "Ein Agent")
 			: germanCopy("Someone", "Jemand"));
 	switch (item.kind) {
+		case "chat_correction":
+			return germanCopy(
+				"Open to see what changed.",
+				"Öffne die Korrektur, um die Änderung zu sehen.",
+			);
 		case "member_joined":
 			return germanCopy(
 				"Accepted your invitation and joined the team",

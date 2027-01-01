@@ -179,6 +179,7 @@ const postgresTests = [
 	"src/rpc/routers/os-workspaces-gadget-dispatch.test.ts",
 	"src/rpc/routers/os-workspaces-outputs.test.ts",
 	"src/rpc/routers/os-workspaces.authz.test.ts",
+	"src/rpc/routers/os-workspaces.chat-corrections.test.ts",
 	"src/rpc/routers/os-workspaces.private.test.ts",
 	"src/rpc/routers/os-workspaces.test.ts",
 	"src/rpc/routers/personal-agent-discovery.test.ts",

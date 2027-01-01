@@ -112,3 +112,24 @@ describe("chat questions", () => {
 		);
 	});
 });
+
+it("prepares a correction form through the chat binding without a recipient", async () => {
+	const prepareCorrection = mock(async () => ({
+		form: "/chat?correctionDraft=draft",
+	}));
+	const api = workspaceChat({ prepareCorrection });
+	const input = {
+		turnId: crypto.randomUUID(),
+		outputId: crypto.randomUUID(),
+		note: "The current sheet includes two more responses.",
+	};
+	await expect(api.prepareCorrection(input)).resolves.toEqual({
+		form: "/chat?correctionDraft=draft",
+	});
+	expect(prepareCorrection).toHaveBeenCalledWith(input);
+	await expect(
+		api.prepareCorrection({ ...input, recipientId: "alex" }),
+	).rejects.toThrow();
+	await expect(workspaceChat({}).prepareCorrection(input)).rejects.toThrow();
+	expect(prepareCorrection).toHaveBeenCalledTimes(1);
+});

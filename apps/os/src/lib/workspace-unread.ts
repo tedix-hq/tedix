@@ -102,6 +102,7 @@ export const TASK_NEWS_GROUP = "work";
 /** The group id of files, apps and workspaces shared with the person. */
 export const SHARES_GROUP = "shared";
 export const TEAM_GROUP = "team";
+const CHAT_CORRECTIONS_GROUP = "chat-corrections";
 
 export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	const groups = (list?.groups ?? []).flatMap((group) => {
@@ -113,7 +114,18 @@ export function unreadNoticeGroups(list: WorkspaceUnreadList | undefined) {
 	);
 	const shares = list?.shares ?? [];
 	const joins = list?.memberJoins ?? [];
+	const corrections = list?.chatCorrections ?? [];
 	return [
+		...(corrections.length
+			? [
+					{
+						workspaceId: CHAT_CORRECTIONS_GROUP,
+						workspaceName: germanCopy("Chat corrections", "Chatkorrekturen"),
+						latestAt: corrections[0]!.occurredAt,
+						items: corrections,
+					},
+				]
+			: []),
 		...(joins.length
 			? [
 					{
@@ -256,7 +268,12 @@ export function inboxUpdateRefs(
 			.map((item) =>
 				inboxUpdateRef(
 					item,
-					[TASK_NEWS_GROUP, SHARES_GROUP, TEAM_GROUP].includes(workspaceId)
+					[
+						TASK_NEWS_GROUP,
+						SHARES_GROUP,
+						TEAM_GROUP,
+						CHAT_CORRECTIONS_GROUP,
+					].includes(workspaceId)
 						? undefined
 						: workspaceId,
 				),

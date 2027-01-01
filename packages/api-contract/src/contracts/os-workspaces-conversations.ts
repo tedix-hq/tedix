@@ -11,6 +11,10 @@ import {
 	AgentBrowserChatTurnSchema,
 } from "../schemas/agent-browser-chat";
 import {
+	WorkspaceChatCorrectionDraftSchema,
+	WorkspaceChatCorrectionLinksSchema,
+	WorkspaceChatCorrectionSendSchema,
+	WorkspaceChatCorrectionSourceSchema,
 	WorkspaceChatTurnReadInputSchema,
 	WorkspaceChatTurnSchema,
 } from "../schemas/workspace-chat-turn";
@@ -30,6 +34,32 @@ import {
 } from "../schemas/os-workspaces";
 
 export const conversationsContract = oc.router({
+	readCorrectionDraft: oc
+		.route({ method: "GET" })
+		.input(z.object({ id: z.uuid() }))
+		.output(WorkspaceChatCorrectionDraftSchema),
+	correctionRecipients: oc
+		.route({ method: "GET" })
+		.input(
+			WorkspaceChatCorrectionSourceSchema.extend({
+				query: z.string().trim().min(2).max(120),
+			}),
+		)
+		.output(
+			z.object({
+				people: z.array(
+					z.object({ id: z.string(), name: z.string(), email: z.string() }),
+				),
+			}),
+		),
+	sendCorrection: oc
+		.route({ method: "POST" })
+		.input(WorkspaceChatCorrectionSendSchema)
+		.output(z.object({ delivered: z.literal(true) })),
+	readCorrection: oc
+		.route({ method: "GET" })
+		.input(z.object({ id: z.uuid() }))
+		.output(WorkspaceChatCorrectionLinksSchema.extend({ note: z.string() })),
 	confirmImport: oc
 		.route({ method: "POST" })
 		.input(ChatImportConfirmInputSchema)
