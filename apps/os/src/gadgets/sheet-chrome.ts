@@ -3,6 +3,10 @@ import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-work
 import type { AppRuntimeFormatters } from "../lib/app-runtime-formatting";
 import { rangeLabel, selectionStats, type Bounds } from "../lib/sheet-grid";
 import { germanCopy } from "@/shared/os-copy-de";
+import {
+	filteredRows,
+	filterEnd,
+} from "@tedix/api-contract/utils/workbook-filter";
 import { errorHelp, hoursFormula } from "../lib/workbook-table";
 import type { SheetState } from "./sheet-state";
 
@@ -17,6 +21,7 @@ interface SheetChromeContext {
 		| "formulaDirty"
 		| "editing"
 		| "destroyed"
+		| "hiddenRows"
 	>;
 	q: <T extends HTMLElement = HTMLElement>(selector: string) => T;
 	sheet: () => OsWorkbookSheet;
@@ -216,7 +221,7 @@ export function createSheetChrome({
 					: problem;
 				return;
 			}
-			const stats = selectionStats(sheet(), b),
+			const stats = selectionStats(sheet(), b, state.hiddenRows),
 				show = (value: number | null) =>
 					display.number(value, { maximumFractionDigits: 2 });
 			statsBox.textContent = stats.numbers
@@ -225,6 +230,29 @@ export function createSheetChrome({
 					? `Count ${display.count(stats.count)}`
 					: "";
 		});
+	}
+
+	/** Say that a filter leaves rows out: everyone who opens the sheet has it. */
+	function syncFilterState() {
+		const s = sheet(),
+			{ filter } = s,
+			button = q<HTMLButtonElement>("#filter-state");
+		const left = filter ? filteredRows(s).size : 0;
+		button.hidden = !left;
+		if (!filter || !left) return;
+		const all = filterEnd(s.rows.length, filter) - filter.row,
+			rows = germanCopy(
+				`${display.count(all - left)} of ${display.count(all)} rows`,
+				`${display.count(all - left)} von ${display.count(all)} Zeilen`,
+			);
+		button.disabled = !editable();
+		button.textContent = button.disabled
+			? rows
+			: `${rows} · ${germanCopy("Show all", "Alle anzeigen")}`;
+		button.title = germanCopy(
+			"A filter hides rows for everyone in this sheet",
+			"Ein Filter blendet für alle Zeilen in dieser Tabelle aus",
+		);
 	}
 
 	/** Hide the least needed tool groups until the toolbar fits on one row. */
@@ -238,5 +266,12 @@ export function createSheetChrome({
 		}
 	}
 
-	return { touched, markTabs, renderTabs, syncChrome, fitToolbar };
+	return {
+		touched,
+		markTabs,
+		renderTabs,
+		syncChrome,
+		syncFilterState,
+		fitToolbar,
+	};
 }

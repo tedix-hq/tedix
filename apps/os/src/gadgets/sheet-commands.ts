@@ -179,9 +179,12 @@ export function createSheetCommands(ctx: CommandsContext) {
 		commitCell();
 		const b = bounds();
 		edit(() => {
-			for (let row = b.rowStart; row <= b.rowEnd; row++)
+			for (let row = b.rowStart; row <= b.rowEnd; row++) {
+				// Nobody means to clear a row they cannot see.
+				if (state.hiddenRows.has(row)) continue;
 				for (let col = b.columnStart; col <= b.columnEnd; col++)
 					if (sheet().rows[row]?.[col]) put(row, col, "");
+			}
 		});
 	}
 	function switchTab(id: string) {
@@ -275,7 +278,13 @@ export function createSheetCommands(ctx: CommandsContext) {
 				});
 			} else
 				rangeWorkbook((w) =>
-					fillRange(w, sheet().id, bounds(), key === "d" ? "down" : "right"),
+					fillRange(
+						w,
+						sheet().id,
+						bounds(),
+						key === "d" ? "down" : "right",
+						state.hiddenRows,
+					),
 				);
 			return;
 		}
@@ -641,9 +650,13 @@ export function createSheetCommands(ctx: CommandsContext) {
 	tabs.onchange = () => switchTab(tabs.value);
 	q("#sum").onclick = () => workbook((w) => autoSum(w, sheet().id, bounds()));
 	q("#fill-down").onclick = () =>
-		rangeWorkbook((w) => fillRange(w, sheet().id, bounds(), "down"));
+		rangeWorkbook((w) =>
+			fillRange(w, sheet().id, bounds(), "down", state.hiddenRows),
+		);
 	q("#fill-right").onclick = () =>
-		rangeWorkbook((w) => fillRange(w, sheet().id, bounds(), "right"));
+		rangeWorkbook((w) =>
+			fillRange(w, sheet().id, bounds(), "right", state.hiddenRows),
+		);
 	const sortDialog = q<HTMLDialogElement>("#sort-dialog");
 	const sortForm = q<HTMLFormElement>("#sort-form");
 	const sortHeaders = q<HTMLInputElement>("#sort-headers");

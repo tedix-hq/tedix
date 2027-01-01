@@ -8,6 +8,10 @@ import type {
 	OsRichTextNode,
 } from "@tedix/api-contract/schemas/os-output-document";
 import { blocksFromRichText } from "@tedix/api-contract/utils/os-document";
+import {
+	type SheetChange,
+	sheetChanges,
+} from "@tedix/api-contract/utils/sheet-changes";
 import { documentSchema } from "@tedix/document-model/schema";
 import { canonicalJsonText } from "@/lib/diff/canonical-json";
 import {
@@ -26,6 +30,7 @@ export type DocumentVersionChange = {
 
 export type VersionChanges =
 	| { kind: "document"; parts: DocumentVersionChange[]; context: string[][] }
+	| { kind: "sheet"; changes: SheetChange[] }
 	| { kind: "summary"; sentences: string[] }
 	| { kind: "none" };
 
@@ -228,7 +233,7 @@ const plural = (count: number, one: string, many: string) =>
 
 /**
  * What restoring would change, from the current version back to the earlier
- * one. Documents compare rich blocks; sheets and slides get a plain summary.
+ * one. Documents compare rich blocks, sheets their cells; slides get a summary.
  */
 export function describeVersionChanges(
 	current: OsOutputContent,
@@ -238,66 +243,8 @@ export function describeVersionChanges(
 	if (current.kind === "document" && earlier.kind === "document")
 		return documentChanges(current, earlier);
 	if (current.kind === "sheet" && earlier.kind === "sheet") {
-		const sentences: string[] = [];
-		if (current.rows.length !== earlier.rows.length)
-			sentences.push(
-				`This version has ${plural(earlier.rows.length, "row", "rows")}; the current version has ${current.rows.length}.`,
-			);
-		if (current.columns.length !== earlier.columns.length)
-			sentences.push(
-				`This version has ${plural(earlier.columns.length, "column", "columns")}; the current version has ${current.columns.length}.`,
-			);
-		const shared = Math.min(current.rows.length, earlier.rows.length);
-		let cells = 0;
-		for (let r = 0; r < shared; r++) {
-			const a = current.rows[r]!;
-			const b = earlier.rows[r]!;
-			for (let c = 0; c < Math.max(a.length, b.length); c++)
-				if (a[c] !== b[c]) cells++;
-		}
-		if (cells > 0)
-			sentences.push(
-				`${plural(cells, "cell differs", "cells differ")} in the rows both versions share.`,
-			);
-		const sharedColumns = Math.min(
-			current.columns.length,
-			earlier.columns.length,
-		);
-		let renamed = 0;
-		for (let c = 0; c < sharedColumns; c++)
-			if (current.columns[c] !== earlier.columns[c]) renamed++;
-		if (renamed > 0)
-			sentences.push(
-				`${plural(renamed, "column name differs", "column names differ")}.`,
-			);
-		// The grid above mirrors only the active sheet; the workbook also holds
-		// other sheets, formulas and formats.
-		if (JSON.stringify(current.workbook) !== JSON.stringify(earlier.workbook)) {
-			const activeId = current.workbook.activeSheetId;
-			const nowSheets = new Map(
-				current.workbook.sheets.map((sheet) => [sheet.id, sheet]),
-			);
-			const thenSheets = new Map(
-				earlier.workbook.sheets.map((sheet) => [sheet.id, sheet]),
-			);
-			const differs = (id: string) =>
-				JSON.stringify(nowSheets.get(id)) !==
-				JSON.stringify(thenSheets.get(id));
-			let otherSheets = 0;
-			for (const id of new Set([...nowSheets.keys(), ...thenSheets.keys()]))
-				if (id !== activeId && differs(id)) otherSheets++;
-			if (sentences.length === 0 && differs(activeId))
-				sentences.push("Formulas or formatting differ on this sheet.");
-			if (otherSheets > 0)
-				sentences.push(
-					`${plural(otherSheets, "other sheet differs", "other sheets differ")}.`,
-				);
-			if (sentences.length === 0)
-				sentences.push(
-					"Workbook settings differ, such as the open sheet, locale or currency.",
-				);
-		}
-		return sentences.length ? { kind: "summary", sentences } : { kind: "none" };
+		const changes = sheetChanges(current, earlier);
+		return changes.length ? { kind: "sheet", changes } : { kind: "none" };
 	}
 	if (current.kind === "presentation" && earlier.kind === "presentation") {
 		// `slides` is only the text projection of `deck`, so compare the canvas

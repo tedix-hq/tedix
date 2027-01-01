@@ -15,12 +15,19 @@ import { SavedOutputContentView } from "@/components/saved-output-content";
 import { CopyFileVersionLink } from "@/components/sheet-source-file-view";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
+import { absoluteTime } from "@/lib/time";
 import type { DocumentVersionChange } from "@/lib/version-changes";
 
 // Comparing documents reads them with the editor's schema, which only someone
 // who opens an earlier version needs to load.
 const VersionChanges = lazy(
 	() => import("@/components/output-version-changes"),
+);
+
+const SheetVersionEdit = lazy(() =>
+	import("@/components/output-version-changes").then((module) => ({
+		default: module.SheetVersionEdit,
+	})),
 );
 
 export type RestoreRequest = {
@@ -35,6 +42,10 @@ export function VersionView({
 	revision,
 	isCurrent,
 	note,
+	saved,
+	older,
+	newer,
+	onView,
 	onBack,
 	onRestore,
 }: {
@@ -42,6 +53,11 @@ export function VersionView({
 	revision: number;
 	isCurrent: boolean;
 	note?: string | null;
+	saved?: { by: string; at: string };
+	/** The versions saved just before and after this one. */
+	older?: number;
+	newer?: number;
+	onView: (revision: number) => void;
 	onBack: () => void;
 	onRestore: (request: RestoreRequest) => void;
 }) {
@@ -56,9 +72,16 @@ export function VersionView({
 			enabled: !isCurrent,
 		}),
 	);
+	const content = version.data?.revisions[0]?.content;
+	const previous = useQuery(
+		osQuery.osWorkspaces.outputs.history.queryOptions({
+			input: { outputId, revision: older },
+			enabled: older !== undefined && content?.kind === "sheet",
+		}),
+	);
+	const before = previous.data?.revisions[0]?.content;
 	const base =
 		!isCurrent && !current.isError ? current.data?.currentRevision : undefined;
-	const content = version.data?.revisions[0]?.content;
 	return (
 		<>
 			<div className="flex flex-wrap items-center gap-2">
@@ -73,7 +96,28 @@ export function VersionView({
 						Restore this version
 					</Button>
 				)}
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={older === undefined}
+					onClick={() => older !== undefined && onView(older)}
+				>
+					Older
+				</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={newer === undefined}
+					onClick={() => newer !== undefined && onView(newer)}
+				>
+					Newer
+				</Button>
 			</div>
+			{saved && (
+				<Text as="p" role="label" tone="secondary" className="wrap-anywhere">
+					{saved.by} · <time dateTime={saved.at}>{absoluteTime(saved.at)}</time>
+				</Text>
+			)}
 			{note && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>Version note</CollapsibleDefaultTrigger>
@@ -98,6 +142,11 @@ export function VersionView({
 				/>
 			) : (
 				<div className="grid gap-4">
+					{content.kind === "sheet" && before?.kind === "sheet" && (
+						<Suspense fallback={<ListSkeleton rows={1} rowClassName="h-4" />}>
+							<SheetVersionEdit before={before} after={content} />
+						</Suspense>
+					)}
 					{!isCurrent &&
 						!(content.kind === "document" && content.file) &&
 						(current.isPending ? (

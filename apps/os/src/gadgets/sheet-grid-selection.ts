@@ -9,6 +9,7 @@ import {
 	parseRangeLabel,
 	selectedBounds,
 } from "../lib/sheet-grid";
+import { germanCopy } from "@/shared/os-copy-de";
 import { COLUMN, ROW } from "./sheet-grid-metrics";
 import type { SheetState } from "./sheet-state";
 
@@ -71,12 +72,12 @@ export function createSheetGridSelection({
 	function clampSelection() {
 		const d = dimensions();
 		const columns = new Set(sheet().hiddenColumns);
-		const visible = (point: typeof state.selection.focus) => {
+		const visible = (point: typeof state.selection.focus, step = 1) => {
 			const { row, column } = clampCoordinate(point, d.rows, d.columns);
 			return {
 				row:
-					visibleIndex(row, state.hiddenRows, d.rows, 1) ??
-					visibleIndex(row, state.hiddenRows, d.rows, -1) ??
+					visibleIndex(row, state.hiddenRows, d.rows, step) ??
+					visibleIndex(row, state.hiddenRows, d.rows, -step) ??
 					row,
 				column:
 					visibleIndex(column, columns, d.columns, 1) ??
@@ -91,10 +92,18 @@ export function createSheetGridSelection({
 				columnStart: Math.min(state.tabBounds.columnStart, d.columns - 1),
 				columnEnd: Math.min(state.tabBounds.columnEnd, d.columns - 1),
 			};
-		state.selection = {
-			anchor: visible(state.selection.anchor),
-			focus: visible(state.selection.focus),
+		const { anchor, focus } = state.selection;
+		// A range ends on its last row in view, not on the row after it, which
+		// may be a total.
+		const ends = {
+			anchor: visible(anchor, anchor.row > focus.row ? -1 : 1),
+			focus: visible(focus, focus.row > anchor.row ? -1 : 1),
 		};
+		const crossed =
+			(focus.row - anchor.row) * (ends.focus.row - ends.anchor.row) < 0;
+		state.selection = crossed
+			? { anchor: visible(anchor), focus: visible(focus) }
+			: ends;
 	}
 
 	function selectAll() {
@@ -195,6 +204,19 @@ export function createSheetGridSelection({
 			const next = parseRangeLabel(label, MAX_ROWS, MAX_COLUMNS);
 			if (!next) {
 				note("Enter a cell or range such as A1, A1:C5, C:C or 3:3.", true);
+				return;
+			}
+			const last = Math.max(next.anchor.row, next.focus.row),
+				first = Math.min(next.anchor.row, next.focus.row);
+			if (visibleIndex(first, state.hiddenRows, last + 1, 1) === undefined) {
+				// The next row in view would take what was meant for this one.
+				note(
+					germanCopy(
+						`Row ${last + 1} is hidden. Show all rows to go there.`,
+						`Zeile ${last + 1} ist ausgeblendet. Zuerst alle Zeilen anzeigen.`,
+					),
+					true,
+				);
 				return;
 			}
 			state.tabBounds = undefined;

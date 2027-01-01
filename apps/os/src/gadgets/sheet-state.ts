@@ -22,9 +22,7 @@ export interface SheetState {
 	tabBounds: Bounds | undefined;
 	tabStartColumn?: number;
 	formulaDirty: boolean;
-	copied:
-		| { data: CopiedCells; row: number; column: number; cut?: boolean }
-		| undefined;
+	copied: { data: CopiedCells; column: number; cut?: boolean } | undefined;
 	lit: Map<string, Set<string>>;
 	offering: boolean;
 	tabsShown: string;

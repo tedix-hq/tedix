@@ -54,6 +54,13 @@ export function createSheetFilters(ctx: FiltersContext) {
 			return ctx.note("Choose a range that includes column headings", true);
 		setFilter(found);
 	}
+	/** Show every row again, for everyone; the filter's headings stay. */
+	function showAllRows() {
+		const { filter } = sheet();
+		if (!filter || !ctx.editable()) return;
+		const { conditions: _rules, ...rest } = filter;
+		setFilter({ ...rest, criteria: {} });
+	}
 	/** One column's filter: sort, and choose which values show. */
 	function openFilter(anchor: HTMLElement, column: number) {
 		const s = sheet(),
@@ -134,7 +141,7 @@ export function createSheetFilters(ctx: FiltersContext) {
 				mode.setAttribute("aria-label", "Filter by");
 				mode.add(new Option("Choose values", "values"));
 				mode.add(new Option("Date before", "dateBefore"));
-				mode.add(new Option("Open balance", "openBalance"));
+				mode.add(new Option("More than…", "openBalance"));
 				mode.value = condition?.kind ?? "values";
 				const day = document.createElement("input");
 				day.type = "date";
@@ -149,7 +156,7 @@ export function createSheetFilters(ctx: FiltersContext) {
 					"Missing or unrecognized dates stay visible for review.";
 				dateField.append(document.createElement("br"), hint);
 				const paid = document.createElement("select");
-				paid.add(new Option("None (already a balance)", ""));
+				paid.add(new Option("0", ""));
 				for (const index of filterColumns(s, filter)) {
 					if (index === column) continue;
 					const label =
@@ -164,7 +171,7 @@ export function createSheetFilters(ctx: FiltersContext) {
 				)
 					paid.value = String(condition.paidColumn);
 				const balanceField = document.createElement("label");
-				balanceField.append("Subtract payments in ", paid);
+				balanceField.append("More than ", paid);
 				const values = document.createElement("div");
 				panel.append(mode, dateField, balanceField, values);
 				const showFields = () => {
@@ -280,5 +287,5 @@ export function createSheetFilters(ctx: FiltersContext) {
 		);
 	}
 
-	return { toggleFilter, openFilter };
+	return { toggleFilter, openFilter, showAllRows };
 }

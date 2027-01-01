@@ -30,18 +30,18 @@ function sheet(header: string, otherValue: string): Sheet {
 it("reports a renamed column header", () => {
 	expect(
 		describeVersionChanges(sheet("Total", "x"), sheet("Amount", "x")),
-	).toEqual({
-		kind: "summary",
-		sentences: ["1 column name differs."],
+	).toMatchObject({
+		kind: "sheet",
+		changes: [{ kind: "column", before: "Total", after: "Amount" }],
 	});
 });
 
 it("reports a change on a sheet that is not active", () => {
 	expect(
 		describeVersionChanges(sheet("Total", "x"), sheet("Total", "y")),
-	).toEqual({
-		kind: "summary",
-		sentences: ["1 other sheet differs."],
+	).toMatchObject({
+		kind: "sheet",
+		changes: [{ tab: "other", cell: "A1", before: "x", after: "y" }],
 	});
 });
 
@@ -49,9 +49,9 @@ it("reports a formula change on the active sheet", () => {
 	const current = sheet("Total", "x");
 	const earlier = sheet("Total", "x");
 	earlier.workbook.sheets[0]!.rows[0]![0] = { input: "=1", value: "1" };
-	expect(describeVersionChanges(current, earlier)).toEqual({
-		kind: "summary",
-		sentences: ["Formulas or formatting differ on this sheet."],
+	expect(describeVersionChanges(current, earlier)).toMatchObject({
+		kind: "sheet",
+		changes: [{ tab: "main", cell: "A1", before: "1", after: "=1" }],
 	});
 });
 

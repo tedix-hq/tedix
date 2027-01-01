@@ -142,6 +142,12 @@ sheet to Excel to keep those settings and the rows hidden by the filter. Tedix
 tells you before copying if it cannot keep a filter, such as a Top 10 or color
 filter.
 
+A filter hides rows for everyone who has the sheet open. Below the sheet you
+see how many rows show, such as **34 of 80 rows**, with **Show all** to clear
+it. Totals of selected cells, copying, filling and clearing leave hidden rows
+out. To list what to reorder, open the filter on the minimum column, choose
+**More than…** and pick the stock column.
+
 Merged Excel cells appear separate in Tedix. Exporting to Excel restores the
 merge if it fits in the copy and the covered cells are still empty. Inserting
 or deleting rows or columns inside a merge removes it.
@@ -433,6 +439,10 @@ the workspace agent for reads **You, through the workspace agent**. Select a
 version to see **Changes from the current version**, which lists the changed
 parts. In a document, the unchanged text in between is folded away; select it
 to read it.
+
+In a sheet, a version also shows **Changed in this version**: each cell with
+its old and new value, and who saved it when. Use **Older** and **Newer** to
+step through the versions, for example to find a wrong number from yesterday.
 
 To go back to an earlier version, choose **Restore this version** and
 confirm. Restoring does not delete anything. The old content is saved as a

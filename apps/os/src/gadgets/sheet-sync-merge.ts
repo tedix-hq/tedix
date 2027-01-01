@@ -16,6 +16,8 @@ const RACE_WINDOW_MS = 60_000;
 const REPLACED_MS = 20_000;
 /** A save touching more cells than this (a paste) is not followed cell by cell. */
 const RACE_NOTICE_CELLS = 100;
+/** Most replaced cells the notice names one by one. */
+const MAX_NAMED = 5;
 
 export interface SheetMerge {
 	banner(value?: string, actions?: [string, string, () => void][]): void;
@@ -358,15 +360,19 @@ export function createSheetMerge(s: SheetSync): SheetMerge {
 			);
 		if (!cells.length) return;
 		const first = cells[0]!,
-			ref = cellLabel({ row: first.row, column: first.column }),
-			name = first.sheet.id === sheet().id ? ref : `${first.sheet.name}!${ref}`;
+			names = cells.slice(0, MAX_NAMED).map((cell) => {
+				const ref = cellLabel({ row: cell.row, column: cell.column });
+				return cell.sheet.id === sheet().id ? ref : `${cell.sheet.name}!${ref}`;
+			}),
+			name = names[0]!,
+			more = cells.length - names.length;
 		clearTimeout(replacedTimer);
 		replacedTimer = setTimeout(forgetReplaced, REPLACED_MS);
 		replaced = {
 			cells: cells.map((cell) => ({ ...cell, sheet: cell.sheet.id })),
 			text:
 				cells.length > 1
-					? `Someone else changed ${cells.length} cells you just edited.`
+					? `Someone else wrote over ${cells.length} cells you just edited: ${names.join(", ")}${more ? ` and ${more} more` : ""}.`
 					: first.theirs
 						? `${name}: someone else wrote “${short(first.theirs)}” over your ${first.input ? `“${short(first.input)}”` : "empty cell"}.`
 						: `${name}: someone else cleared your “${short(first.input)}”.`,

@@ -145,6 +145,16 @@ export function OutputVersionHistoryDialog({
 	);
 	const versions = history.data?.pages.flatMap((page) => page.revisions) ?? [];
 	const currentRevision = versions[0];
+	const viewedAt = versions.findIndex(
+		(version) => version.revision === viewing,
+	);
+	const viewed = versions[viewedAt];
+	const openVersion = (revision: number) => {
+		// The next older version says what this one changed.
+		if (revision === versions.at(-1)?.revision && history.hasNextPage)
+			void history.fetchNextPage();
+		setViewing(revision);
+	};
 	const restore = useMutation({
 		mutationFn: (request: RestoreRequest) => restoreVersion(outputId, request),
 		onError: async (error) => {
@@ -202,9 +212,16 @@ export function OutputVersionHistoryDialog({
 						outputId={outputId}
 						revision={viewing}
 						isCurrent={viewing === currentRevision?.revision}
-						note={
-							versions.find((version) => version.revision === viewing)?.note
+						note={viewed?.note}
+						saved={
+							viewed && {
+								by: versionSavedBy(viewed),
+								at: viewed.createdAt,
+							}
 						}
+						older={versions[viewedAt + 1]?.revision}
+						newer={versions[viewedAt - 1]?.revision}
+						onView={openVersion}
 						onBack={() => setViewing(null)}
 						onRestore={askRestore}
 					/>
@@ -263,7 +280,7 @@ export function OutputVersionHistoryDialog({
 												variant="outline"
 												size="sm"
 												aria-label={`View version ${version.revision}`}
-												onClick={() => setViewing(version.revision)}
+												onClick={() => openVersion(version.revision)}
 											>
 												View
 											</Button>

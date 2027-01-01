@@ -160,10 +160,12 @@ function boundsToTsv(
 	sheet: OsWorkbookSheet,
 	bounds: Bounds,
 	formatComputed: (value: number) => string,
+	hiddenRows?: ReadonlySet<number>,
 ): string {
 	const lines: string[] = [];
 	const isPivot = Boolean(sheet.pivot);
 	for (let row = bounds.rowStart; row <= bounds.rowEnd; row++) {
+		if (hiddenRows?.has(row)) continue;
 		const fields: string[] = [];
 		for (let column = bounds.columnStart; column <= bounds.columnEnd; column++)
 			fields.push(
@@ -180,15 +182,21 @@ function boundsToTsv(
 export interface CopiedCells {
 	tsv: string;
 	cells: { input: string; format?: OsWorkbookCellFormat }[][];
+	/** The sheet row each copied line came from: hidden rows are left out. */
+	rows: number[];
 }
 
 export function copyBounds(
 	sheet: OsWorkbookSheet,
 	bounds: Bounds,
 	formatComputed: (value: number) => string,
+	hiddenRows?: ReadonlySet<number>,
 ): CopiedCells {
 	const cells: CopiedCells["cells"] = [];
+	const rows: number[] = [];
 	for (let row = bounds.rowStart; row <= bounds.rowEnd; row++) {
+		if (hiddenRows?.has(row)) continue;
+		rows.push(row);
 		const line: CopiedCells["cells"][number] = [];
 		for (
 			let column = bounds.columnStart;
@@ -203,7 +211,11 @@ export function copyBounds(
 		}
 		cells.push(line);
 	}
-	return { tsv: boundsToTsv(sheet, bounds, formatComputed), cells };
+	return {
+		tsv: boundsToTsv(sheet, bounds, formatComputed, hiddenRows),
+		cells,
+		rows,
+	};
 }
 
 /** Find the next CSV separator outside formula arguments and quoted text. */
@@ -319,6 +331,7 @@ export interface SelectionStats {
 export function selectionStats(
 	sheet: OsWorkbookSheet,
 	bounds: Bounds,
+	hiddenRows?: ReadonlySet<number>,
 ): SelectionStats {
 	let count = 0;
 	let numbers = 0;
@@ -326,6 +339,7 @@ export function selectionStats(
 	let min: number | null = null;
 	let max: number | null = null;
 	for (let row = bounds.rowStart; row <= bounds.rowEnd; row++) {
+		if (hiddenRows?.has(row)) continue;
 		for (
 			let column = bounds.columnStart;
 			column <= bounds.columnEnd;

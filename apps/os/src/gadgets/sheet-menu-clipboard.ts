@@ -62,7 +62,7 @@ export function bindSheetClipboard(ctx: MenusContext) {
 								? source.input
 								: offsetFormula(
 										source.input,
-										origin.row - internal!.row,
+										origin.row + row - internal!.data.rows[row]!,
 										origin.column - internal!.column,
 									)
 							: (typed?.input ?? cells[row]![col]!),
@@ -82,18 +82,27 @@ export function bindSheetClipboard(ctx: MenusContext) {
 	}
 	function copySelection(cut = false) {
 		const b = bounds(),
-			data = copyBounds(sheet(), b, formatComputedWorkbookNumber);
-		state.copied = { data, row: b.rowStart, column: b.columnStart, cut };
+			data = copyBounds(
+				sheet(),
+				b,
+				formatComputedWorkbookNumber,
+				state.hiddenRows,
+			);
+		state.copied = { data, column: b.columnStart, cut };
 		return data.tsv;
 	}
 	function selectionLink() {
 		if (!state.loaded || !state.draft) return undefined;
 		const tab = sheet();
+		const b = bounds();
+		// A linked table would bring back the rows that are hidden here.
+		for (let row = b.rowStart; row <= b.rowEnd; row++)
+			if (state.hiddenRows.has(row)) return undefined;
 		const source = {
 			kind: "table" as const,
 			outputId: state.loaded.output.id,
 			sheetId: tab.id,
-			range: workbookRangeText(bounds()),
+			range: workbookRangeText(b),
 		};
 		const values = slideSheetValues(state.draft.workbook, tab, source);
 		return values ? { source, values } : undefined;

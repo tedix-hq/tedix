@@ -14,16 +14,19 @@ import type { WorkbookRange } from "./workbook-structure";
 /**
  * Fill a range from its first row (down) or first column (right): inputs and
  * formats copy across, formulas keep pointing at the same relative cells.
+ * Hidden rows keep what they hold.
  */
 export function fillRange(
 	workbook: OsWorkbook,
 	sheetId: string,
 	range: WorkbookRange,
 	direction: "down" | "right",
+	hiddenRows?: ReadonlySet<number>,
 ): OsWorkbook {
 	return changeSheet(workbook, sheetId, (sheet) => {
 		const rows = sheet.rows.map((row) => [...row]);
 		for (let r = range.rowStart; r <= range.rowEnd; r++) {
+			if (hiddenRows?.has(r)) continue;
 			for (let c = range.columnStart; c <= range.columnEnd; c++) {
 				const fromRow = direction === "down" ? range.rowStart : r;
 				const fromColumn = direction === "right" ? range.columnStart : c;
@@ -207,13 +210,14 @@ export function fillSeries(
  * one direction (up, down, left or right). Each line along that direction
  * continues its series when it has one; otherwise the source block repeats,
  * formulas keep pointing at the same relative cells, formats copy, and an
- * empty source cell clears its target.
+ * empty source cell clears its target. Hidden rows keep what they hold.
  */
 export function dragFill(
 	workbook: OsWorkbook,
 	sheetId: string,
 	source: WorkbookRange,
 	target: WorkbookRange,
+	hiddenRows?: ReadonlySet<number>,
 ): OsWorkbook {
 	return changeSheet(workbook, sheetId, (sheet) => {
 		const rows = sheet.rows.map((row) => [...row]);
@@ -241,6 +245,7 @@ export function dragFill(
 				const r = vertical ? place : source.rowStart + line,
 					c = vertical ? source.columnStart + line : place;
 				if (r >= OS_SHEET_MAX_ROWS) break;
+				if (hiddenRows?.has(r)) continue;
 				while (rows.length <= r) rows.push([]);
 				const row = rows[r]!;
 				while (row.length <= c) row.push(null);

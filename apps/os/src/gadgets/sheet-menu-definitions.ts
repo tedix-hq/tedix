@@ -318,6 +318,11 @@ export function createSheetMenuDefinitions(
 		openShortcuts: () => void,
 	): MenuItem[] => [
 		{
+			label: germanCopy("Find", "Suchen"),
+			action: "find",
+			run: () => ctx.openFind(),
+		},
+		{
 			label: germanCopy("Clean up columns…", "Spalten bereinigen …"),
 			action: "clean-up-columns",
 			run: () => openSheetCleanup(ctx),

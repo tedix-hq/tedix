@@ -1,6 +1,9 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import type { SheetContent } from "@tedix/api-contract/schemas/os-output-content";
+import { sheetChanges } from "@tedix/api-contract/utils/sheet-changes";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
+import { SheetChangeList } from "@/components/sheet-change-list";
 import {
 	describeVersionChanges,
 	type DocumentVersionChange,
@@ -105,6 +108,31 @@ function VersionChangeText({ part }: { part: DocumentVersionChange }) {
 	);
 }
 
+/** What the person who saved a sheet version changed in it, cell by cell. */
+export function SheetVersionEdit({
+	before,
+	after,
+}: {
+	before: SheetContent;
+	after: SheetContent;
+}) {
+	const changes = useMemo(() => sheetChanges(before, after), [before, after]);
+	return (
+		<section data-version-edit aria-label="Changed in this version">
+			<Text as="h3" role="body" className="font-medium">
+				Changed in this version
+			</Text>
+			{changes.length ? (
+				<SheetChangeList changes={changes} className="max-h-60 overflow-auto" />
+			) : (
+				<Text as="p" role="label" tone="secondary">
+					No cells changed.
+				</Text>
+			)}
+		</section>
+	);
+}
+
 /**
  * What restoring would change: the current version against this one. Marked
  * with words and symbols as well as colour.
@@ -118,7 +146,10 @@ export default function VersionChanges({
 	earlier: Parameters<typeof describeVersionChanges>[1];
 	onRestorePart: (part: DocumentVersionChange) => void;
 }) {
-	const changes = describeVersionChanges(current, earlier);
+	const changes = useMemo(
+		() => describeVersionChanges(current, earlier),
+		[current, earlier],
+	);
 	return (
 		<section data-version-changes aria-label="Changes from the current version">
 			<Text as="h3" role="body" className="font-medium">
@@ -128,6 +159,12 @@ export default function VersionChanges({
 				<Text as="p" role="label" tone="secondary">
 					Nothing differs from the current version.
 				</Text>
+			)}
+			{changes.kind === "sheet" && (
+				<SheetChangeList
+					changes={changes.changes}
+					className="max-h-60 overflow-auto"
+				/>
 			)}
 			{changes.kind === "summary" && (
 				<ul className="list-disc pl-5">

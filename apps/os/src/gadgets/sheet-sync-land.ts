@@ -16,7 +16,7 @@ import {
 import type { Content } from "./sheet-state";
 import type { SheetSync } from "./sheet-sync-types";
 
-/** How long an agent's change marks a tab out of view. */
+/** How long someone else's change marks a tab out of view. */
 const TOUCH_MS = 1500;
 /** Undo steps kept per editor. */
 const UNDO_DEPTH = 200;
@@ -301,7 +301,8 @@ export function createSheetLand(s: SheetSync): SheetLand {
 
 	/**
 	 * Light up the cells that differ from `before` on screen. Someone who is
-	 * only watching is taken to the first of them, on its tab.
+	 * only watching is taken to the first of them. Only an agent's change opens
+	 * another tab: a colleague's would put the next entry on the wrong one.
 	 */
 	function light(before: Content, agent = false) {
 		const old = new Map(
@@ -335,16 +336,14 @@ export function createSheetLand(s: SheetSync): SheetLand {
 		}
 		if (!first) return;
 		state.lit = found;
-		// An agent's change to a tab out of view marks it for a moment.
-		if (agent) {
-			for (const id of found.keys()) if (id !== sheet().id) touched.add(id);
-			markTabs();
-			clearTimeout(touchTimer);
-			touchTimer = setTimeout(() => {
-				touched.clear();
-				if (!state.destroyed && state.draft) markTabs();
-			}, TOUCH_MS);
-		}
+		// A change to a tab out of view marks it for a moment.
+		for (const id of found.keys()) if (id !== sheet().id) touched.add(id);
+		markTabs();
+		clearTimeout(touchTimer);
+		touchTimer = setTimeout(() => {
+			touched.clear();
+			if (!state.destroyed && state.draft) markTabs();
+		}, TOUCH_MS);
 		clearTimeout(s.litTimer);
 		s.litTimer = setTimeout(() => {
 			state.lit = new Map();
@@ -355,6 +354,7 @@ export function createSheetLand(s: SheetSync): SheetLand {
 			? [...found.get(sheet().id)!][0]!.split(":").map(Number)
 			: [first.row, first.column];
 		if (!found.has(sheet().id)) {
+			if (!agent) return;
 			state.tabBounds = undefined;
 			state.draft!.workbook!.activeSheetId = first.id;
 		}

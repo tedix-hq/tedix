@@ -10,7 +10,13 @@ import type { SheetState } from "./sheet-state";
 interface GridRangeContext {
 	state: Pick<
 		SheetState,
-		"draft" | "selection" | "tabBounds" | "editing" | "slots" | "headCells"
+		| "draft"
+		| "selection"
+		| "tabBounds"
+		| "editing"
+		| "slots"
+		| "headCells"
+		| "hiddenRows"
 	>;
 	grid: HTMLElement;
 	table: HTMLTableElement;
@@ -220,7 +226,9 @@ export function createSheetGridRanges({
 				anchor: { row: range.rowStart, column: range.columnStart },
 				focus: { row: range.rowEnd, column: range.columnEnd },
 			};
-			rangeWorkbook((w) => dragFill(w, sheet().id, start, range));
+			rangeWorkbook((w) =>
+				dragFill(w, sheet().id, start, range, state.hiddenRows),
+			);
 		};
 	};
 

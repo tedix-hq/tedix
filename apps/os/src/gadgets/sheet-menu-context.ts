@@ -19,6 +19,7 @@ export interface MenusContext {
 		| "tabBounds"
 		| "editing"
 		| "copied"
+		| "hiddenRows"
 		| "headCells"
 		| "closeMenu"
 	>;
@@ -51,6 +52,7 @@ export interface MenusContext {
 	commitCell: () => void;
 	commitFormula: () => void;
 	clear: () => void;
+	openFind: () => void;
 	openReplace: () => void;
 	comments: {
 		readonly available: boolean;

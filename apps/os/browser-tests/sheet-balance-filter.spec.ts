@@ -37,9 +37,7 @@ for (const width of [1280, 375]) {
 		await activate(apply);
 		await activate(frame.getByRole("button", { name: "Filter column B" }));
 		await mode.selectOption("openBalance");
-		await frame
-			.getByLabel("Subtract payments in")
-			.selectOption({ label: "C: Paid" });
+		await frame.getByLabel(/^More than/).selectOption({ label: "C: Paid" });
 		const box = await apply.boundingBox();
 		assert(box && box.x >= 0 && box.x + box.width <= width);
 		await activate(apply);
@@ -89,8 +87,32 @@ for (const width of [1280, 375]) {
 		});
 		await cell(2, 0).waitFor();
 		assert(!(await cell(3, 0).isVisible()));
+		// Clearing what is in view must not clear what the filter hides.
+		const range = frame.getByRole("textbox", { name: "Cell or range" });
+		await range.fill("B3:B5");
+		await range.press("Enter");
+		assert.equal(await range.inputValue(), "B3");
+		await range.fill("B3:B6");
+		await range.press("Enter");
+		const amounts = (content: SheetContent) =>
+			[2, 3, 4, 5].map(
+				(row) => content.workbook?.sheets[0]?.rows[row]?.[1]?.input ?? "",
+			);
+		await Promise.all([
+			tabs.waitForSave(
+				page,
+				(content) => amounts(content as SheetContent)[0] === "",
+			),
+			page.keyboard.press("Delete"),
+		]);
+		assert.deepEqual(amounts((await tabs.saved()).content), [
+			"",
+			"100",
+			"100",
+			"",
+		]);
 		console.log(
-			`PASS ${width}px: due-day boundary, payment edit, review rows and saved filters`,
+			`PASS ${width}px: due-day boundary, payment edit, review rows, saved filters and hidden cells`,
 		);
 	} finally {
 		await tabs.stop();

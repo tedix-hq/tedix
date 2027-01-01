@@ -30,7 +30,15 @@ export function sheetCsvText(
 			.map((row) =>
 				row
 					.map((value) => {
-						let text = value === null ? "" : String(value);
+						// 2.1 × 9 is stored as 18.900000000000002; 15 digits are exact.
+						let text =
+							value === null
+								? ""
+								: String(
+										typeof value === "number" && Number.isFinite(value)
+											? Number(value.toPrecision(15))
+											: value,
+									);
 						if (
 							typeof value === "string" &&
 							/^[\s\p{Cc}]*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(value)
