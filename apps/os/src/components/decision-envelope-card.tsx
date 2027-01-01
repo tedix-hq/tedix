@@ -80,10 +80,15 @@ export function DecisionEnvelopeCard({
 		decision.kind !== "outbound" &&
 		decision.options.some((option) => option.intent === "delegate");
 	const preview = decision.preview && !delegation ? decision.preview.body : "";
+	// The card already shows its title. Keep the rest of the request verbatim.
+	const prompt = question === decision.preview?.body ? "" : (question ?? "");
+	const [firstParagraph, , ...questionBody] = prompt.split(/(\r?\n\s*\r?\n)/);
+	const requestText =
+		firstParagraph?.trim() === decision.proposal.trim()
+			? questionBody.join("")
+			: prompt;
 	const shownQuestion =
-		question && ![decision.proposal, decision.preview?.body].includes(question)
-			? question
-			: "";
+		requestText === decision.preview?.body ? "" : requestText;
 	// A request often quotes its own preview; show that text once.
 	const previewInQuestion =
 		shownQuestion !== "" &&

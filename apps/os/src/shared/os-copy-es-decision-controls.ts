@@ -199,6 +199,7 @@ export const SPANISH_DECISION_CONTROLS: Record<string, string> = {
 	"Your answer was not saved, because the task got a newer note after you were asked.":
 		"Tu respuesta no se guardó, porque la tarea recibió una nota más reciente después de la pregunta.",
 	"Save my answer": "Guardar mi respuesta",
+	"Continue to reply": "Continuar para responder",
 	"Read the card again, then answer it.": "Lee la tarjeta otra vez y responde.",
 	"Your answer was not saved. Still waiting for you:":
 		"Tu respuesta no se guardó. Todavía te espera:",

@@ -50,7 +50,7 @@ it("shows the exact source reply before approving its effect and keeps edits out
 	}
 });
 
-it("shows a preview once when the request already quotes it", async () => {
+it("shows the title and preview once when the request already quotes them", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -62,7 +62,7 @@ it("shows a preview once when the request already quotes it", async () => {
 			root.render(
 				<DecisionEnvelopeCard
 					decision={decision}
-					question={"Return RT-14 · €560\n\nNo credit note arrived."}
+					question={`${decision.proposal}\n\nReturn RT-14 · €560\n\nNo credit note arrived.`}
 					askedBy="Reconciler"
 					defaultLowStakesToDelegate={false}
 					onDecision={vi.fn()}

@@ -26,7 +26,7 @@ export function DecisionFooter({ view }: { view: DecisionCardView }) {
 	const { footer, saved, secureConnection, deckHelpers, disabled } = view;
 	if (saved || secureConnection) return null;
 	return (
-		<CardFooter ref={footer} className="grid gap-3">
+		<CardFooter ref={footer} tabIndex={-1} className="grid gap-3">
 			<DecisionWhy view={view} />
 			{deckHelpers?.panel}
 			<DecisionFooterActions view={view}>
