@@ -167,6 +167,7 @@ export async function runAppRuntimeCall(
 		/** Files travel only for a draft; the host reads a published revision's code itself. */
 		code: Pick<AppRuntimeRevision, "revision" | "grants"> & {
 			files?: AppRuntimeRevision["files"];
+			config: AppRuntimeRevision["config"];
 		};
 		role: AppRuntimeRole;
 		session: string;
@@ -196,6 +197,7 @@ export async function runAppRuntimeCall(
 	const executionId = input.executionId ?? crypto.randomUUID();
 	const started = Date.now();
 	const receiptScope = { organizationId: input.organizationId, executionId };
+	const privateCallData = input.code.config.privateCallData === true;
 	const declaredRead =
 		input.declaredRead === true && !input.recordBeforeCalling;
 	let receipt: Promise<void> | undefined;
@@ -210,7 +212,9 @@ export async function runAppRuntimeCall(
 			status: "running",
 			input: JSON.stringify({
 				method: input.method,
-				...(input.privateArguments ? {} : { args: input.args }),
+				...(privateCallData || input.privateArguments
+					? {}
+					: { args: input.args }),
 			}),
 			grantedCapabilities: JSON.stringify(["app.call"]),
 			policyDecision: JSON.stringify({
@@ -237,7 +241,7 @@ export async function runAppRuntimeCall(
 	};
 	const settle = (
 		outcome:
-			| { status: "completed"; output: string }
+			| { status: "completed"; output?: string }
 			| { status: "failed"; error: string },
 	) =>
 		record().then(() =>
@@ -292,13 +296,13 @@ export async function runAppRuntimeCall(
 	} catch (error) {
 		await settle({
 			status: "failed",
-			error: failureReason,
+			error: privateCallData ? "Workspace app call failed" : failureReason,
 		}).catch(() => {});
 		throw error;
 	}
 	const settled = settle({
 		status: "completed",
-		output: JSON.stringify(result),
+		output: privateCallData ? undefined : JSON.stringify(result),
 	});
 	if (input.waitUntil) input.waitUntil(settled);
 	else await settled;

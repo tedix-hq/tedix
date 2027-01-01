@@ -7,6 +7,7 @@ import monthClose from "./month-close/manifest.json";
 import receiptReconciliation from "./receipt-reconciliation/manifest.json";
 import receiptReview from "./receipt-review/manifest.json";
 import replyCollection from "./reply-collection/manifest.json";
+import teamAbsences from "./team-absences/manifest.json";
 import weeklyTasks from "./weekly-tasks/manifest.json";
 import workOutcomes from "./work-outcomes/manifest.json";
 import workProgress from "./work-progress/manifest.json";
@@ -22,6 +23,7 @@ describe("bundled runtime app manifests", () => {
 		["receipt-reconciliation", receiptReconciliation],
 		["receipt-review", receiptReview],
 		["reply-collection", replyCollection],
+		["team-absences", teamAbsences],
 		["weekly-tasks", weeklyTasks],
 		["work-outcomes", workOutcomes],
 		["work-progress", workProgress],

@@ -344,6 +344,12 @@ export type AppRuntimeExportFormat = z.infer<
 /** Non-secret settings of a runtime app; the code reads them as `env.CONFIG`. */
 export const AppRuntimeConfigSchema = z.strictObject({
 	version: z.literal(1),
+	privateCallData: z
+		.boolean()
+		.optional()
+		.describe(
+			"Keep method arguments, results and error details out of app run receipts",
+		),
 	exports: z
 		.array(AppRuntimeExportFormatSchema)
 		.max(10)

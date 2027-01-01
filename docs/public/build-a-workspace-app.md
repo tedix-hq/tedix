@@ -882,6 +882,11 @@ an app's claimed effect cannot lower that tool's access checks. The one thing
 `"effect": "read"` changes is the **Runs** tab: a read that only read is not
 listed there, see [Keep open screens up to date](#keep-open-screens-up-to-date).
 
+For apps that handle private input, set `config.privateCallData` to `true` in
+the manifest. Runs still record the method, caller and status. They omit
+arguments, results and detailed errors. The app still needs to enforce access
+in its server methods and keep private values out of its logs.
+
 ### Browser and server contract
 
 `client.tsx`, `client.ts` or `client.js` renders into `#app` in an isolated

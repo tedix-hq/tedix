@@ -1,0 +1,187 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Request time off, review staffing, and see the approved team plan.",
+	"capabilities": [],
+	"operations": [
+		{
+			"name": "teamPlan",
+			"description": "List approved absences and closures for the team, with no reasons or request history.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {},
+				"required": [],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "read",
+			"description": "Read your requests and their history. Configured managers also see requests and staffing for review.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {},
+				"required": [],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "save",
+			"description": "Submit your request, or change your pending request using its ID and current version.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"through": {
+						"type": "string"
+					},
+					"period": {
+						"type": "string",
+						"enum": ["full", "am", "pm"]
+					},
+					"reason": {
+						"type": "string",
+						"maxLength": 500
+					},
+					"from": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					}
+				},
+				"required": ["through", "period", "reason", "from"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "withdraw",
+			"description": "Withdraw your pending request using its ID and current version.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					}
+				},
+				"required": ["id", "version"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "decide",
+			"description": "Record an approval or decline by the signed-in manager using the request ID and current version.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"status": {
+						"type": "string",
+						"enum": ["approved", "declined"]
+					}
+				},
+				"required": ["id", "version", "status"],
+				"additionalProperties": false
+			}
+		}
+	],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"exports": [
+			{
+				"name": "Team plan CSV",
+				"mimeType": "text/csv",
+				"handler": "teamPlanCsv"
+			}
+		],
+		"settings": {
+			"locale": "en",
+			"roster": [],
+			"workingDays": [1, 2, 3, 4, 5],
+			"closures": [],
+			"minimumPresent": 2,
+			"copy": {
+				"title": "Team absences",
+				"request": "Request time off",
+				"mine": "My requests",
+				"review": "Review requests",
+				"answered": "Past requests",
+				"plan": "Team plan",
+				"from": "First day",
+				"through": "Last day",
+				"period": "Time away",
+				"reason": "Private reason (optional)",
+				"privacy": "Visible to you and the managers who review requests.",
+				"send": "Send request",
+				"save": "Save changes",
+				"edit": "Change",
+				"editing": "Change request",
+				"cancel": "Cancel changes",
+				"withdraw": "Withdraw",
+				"withdrawQuestion": "Withdraw this pending request? It will stop counting in the staffing view.",
+				"approve": "Approve",
+				"decline": "Decline",
+				"history": "Request history",
+				"retry": "Reload",
+				"loading": "Loading team absences…",
+				"saved": "Saved.",
+				"loadError": "Could not load team absences. Reload to try again.",
+				"writeError": "Could not save. Reload to check whether the change went through.",
+				"noRequests": "You have no requests yet.",
+				"noPending": "No requests to review.",
+				"noPlan": "No approved absences or closures.",
+				"planHint": "Approved absences and closures.",
+				"floor": "Minimum people present",
+				"present": "Present now",
+				"ifApproved": "If approved",
+				"ifAllApproved": "If all pending are approved",
+				"overlaps": "Other absences",
+				"none": "None",
+				"day": "Date",
+				"name": "Name",
+				"details": "Details",
+				"statuses": {
+					"pending": "Pending",
+					"approved": "Approved",
+					"declined": "Declined",
+					"withdrawn": "Withdrawn",
+					"requested": "Requested",
+					"changed": "Changed"
+				},
+				"periods": {
+					"full": "Full day",
+					"am": "Morning (AM)",
+					"pm": "Afternoon (PM)",
+					"closed": "Closed"
+				},
+				"errors": {
+					"denied": "You don’t have access to this action.",
+					"stale": "This request changed. Reload before trying again.",
+					"invalidDates": "Choose a valid date range of up to 31 days.",
+					"noWorkingDays": "Choose at least one working day outside team closures.",
+					"duplicate": "You already have a request for some of this time.",
+					"staffingSettings": "Set a minimum number of people present before approving requests.",
+					"staffingFloor": "Approving would leave fewer people than the minimum.",
+					"calendarChanged": "The working days changed. Ask the requester to update these dates before approving."
+				}
+			}
+		}
+	}
+}

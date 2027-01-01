@@ -545,6 +545,33 @@ describe("workspace app runtime API admission", () => {
 			1 + failures.length,
 		);
 	});
+	it("keeps private call data out of receipts while returning it to the caller", async () => {
+		const { client, db, fetch } = await fixture({
+			config: { version: 1, privateCallData: true },
+		});
+		const { session } = await client.open(scope);
+		const call = { ...countCall(session), args: [{ reason: "Private input" }] };
+		fetch.mockResolvedValueOnce(Response.json({ reason: "Private result" }));
+		expect(await client.call(call)).toEqual({
+			result: { reason: "Private result" },
+		});
+		fetch.mockResolvedValueOnce(
+			Response.json(
+				{ error: { code: "CONFLICT", message: "Private failure" } },
+				{ status: 409 },
+			),
+		);
+		await expectErrorCode(client.call(call), "CONFLICT");
+		const receipts = await db.select().from(osGadgetExecutions);
+		expect(receipts).toHaveLength(2);
+		for (const { input, output } of receipts) {
+			expect(JSON.parse(input!)).toEqual({ method: "count" });
+			expect(output).toBeNull();
+		}
+		expect(receipts.find(({ status }) => status === "failed")?.error).toBe(
+			"Workspace app call failed",
+		);
+	});
 	it("lists and deletes server.js storage only for a signed-in builder, and audits the delete", async () => {
 		const { router, env, client, fetch, db } = await fixture();
 		fetch.mockResolvedValueOnce(Response.json({ items: [], nextAfter: null }));
