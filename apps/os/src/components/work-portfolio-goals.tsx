@@ -24,8 +24,8 @@ import {
 import { Text } from "@/components/kumo/text";
 import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
 import {
-	DeleteGoalDialog,
 	GoalFormDialog,
+	RetireGoalDialog,
 } from "@/components/work-goal-dialogs";
 import { WorkEmpty } from "@/components/work-surface-primitives";
 import { sentenceCase } from "@/lib/format";
@@ -59,7 +59,7 @@ function GoalLinks({
 type GoalDialog =
 	| { kind: "create" }
 	| { kind: "edit"; goal: Objective }
-	| { kind: "delete"; goal: Objective };
+	| { kind: "retire"; goal: Objective };
 
 export function GoalsOverview({
 	onRetry,
@@ -78,7 +78,7 @@ export function GoalsOverview({
 	epics: readonly WorkCase[];
 	pending?: boolean;
 	error?: unknown;
-	/** Set for a member who may write goals; it shows create, edit and delete. */
+	/** Set for a member who may create, edit and retire goals. */
 	organizationId?: string;
 }) {
 	const directory = useContext(WorkActorDirectoryContext);
@@ -131,10 +131,10 @@ export function GoalsOverview({
 								<Button
 									size="sm"
 									variant="outline"
-									aria-label={`Delete goal ${goal.title}`}
-									onClick={() => setDialog({ kind: "delete", goal })}
+									aria-label={`Retire goal ${goal.title}`}
+									onClick={() => setDialog({ kind: "retire", goal })}
 								>
-									Delete
+									Retire
 								</Button>
 							</>
 						) : null}
@@ -234,8 +234,8 @@ export function GoalsOverview({
 					onClose={() => setDialog(null)}
 				/>
 			) : null}
-			{dialog?.kind === "delete" ? (
-				<DeleteGoalDialog goal={dialog.goal} onClose={() => setDialog(null)} />
+			{dialog?.kind === "retire" ? (
+				<RetireGoalDialog goal={dialog.goal} onClose={() => setDialog(null)} />
 			) : null}
 		</PageSection>
 	);

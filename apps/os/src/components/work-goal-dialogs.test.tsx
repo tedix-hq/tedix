@@ -3,7 +3,7 @@ import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { DeleteGoalDialog, GoalFormDialog } from "./work-goal-dialogs";
+import { GoalFormDialog, RetireGoalDialog } from "./work-goal-dialogs";
 
 const { createGoal, deleteGoal } = vi.hoisted(() => ({
 	createGoal: vi.fn(),
@@ -50,7 +50,7 @@ it.each([
 		write: createGoal,
 		input: { orgId: goal.orgId, title: goal.title },
 	},
-	{ label: "Delete goal", write: deleteGoal, input: { id: goal.id } },
+	{ label: "Retire goal", write: deleteGoal, input: { id: goal.id } },
 ])(
 	"$label cannot be submitted twice while the list refreshes",
 	async ({ label, write, input }) => {
@@ -71,7 +71,7 @@ it.each([
 			return isCreate ? (
 				<GoalFormDialog organizationId={goal.orgId} onClose={onClose} />
 			) : (
-				<DeleteGoalDialog goal={goal} onClose={onClose} />
+				<RetireGoalDialog goal={goal} onClose={onClose} />
 			);
 		}
 

@@ -24,7 +24,7 @@ import {
 } from "@/lib/query-options/work";
 import { osQueryKeys } from "@/lib/os-query-options";
 
-/** The statuses a person sets; deleting a goal retires it as failed. */
+/** The statuses a person sets in the form; retirement is a separate action. */
 const GOAL_STATUS_CHOICES = [
 	{ value: "active", label: "Active" },
 	{ value: "paused", label: "Paused" },
@@ -134,12 +134,20 @@ export function GoalFormDialog({
 						<Textarea
 							id="goal-success"
 							aria-label="Success criteria"
+							aria-describedby="goal-success-help"
 							value={successCriteria}
 							onChange={(event) => setSuccessCriteria(event.target.value)}
 							maxLength={5000}
 							disabled={write.isPending}
-							placeholder="How will you know this goal is met?"
 						/>
+						<p
+							id="goal-success-help"
+							className="type-tedix-caption text-kumo-subtle"
+						>
+							Include the target, when it’s due, and where you’ll get the
+							number. For example: Hold 12 customer interviews by March 31,
+							counted in the interview log.
+						</p>
 					</div>
 					{goal && (
 						<KumoSelect
@@ -187,7 +195,7 @@ export function GoalFormDialog({
 	);
 }
 
-export function DeleteGoalDialog({
+export function RetireGoalDialog({
 	goal,
 	onClose,
 }: {
@@ -212,10 +220,10 @@ export function DeleteGoalDialog({
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title="Delete this goal?"
-			description={`“${goal.title}” leaves the Goals list. Its projects and work groups keep their history.`}
-			confirmLabel="Delete goal"
-			pendingLabel="Deleting…"
+			title="Retire this goal?"
+			description={`“${goal.title}” moves to Retired goals and is marked Failed. Its projects and work groups keep their history.`}
+			confirmLabel="Retire goal"
+			pendingLabel="Retiring…"
 			retryLabel="Try again"
 			destructive
 			isPending={remove.isPending}
