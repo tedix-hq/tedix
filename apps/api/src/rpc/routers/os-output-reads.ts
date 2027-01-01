@@ -8,7 +8,10 @@ import {
 	listOsOutputRevisions,
 	listOsOutputs,
 } from "../../services/workspace-output-storage-reads";
-import { readFullOutputRevision } from "../../services/workspace-output-revisions";
+import {
+	readFullOutputRevision,
+	readOutputRevisionCell,
+} from "../../services/workspace-output-revisions";
 import { suggestionAuthorName } from "../../services/suggested-changes";
 import {
 	buildOsOutputLibrary,
@@ -207,6 +210,13 @@ export const outputsHistory = readOs.outputs.history.handler(
 			organizationId: output.organizationId,
 			outputId: output.id,
 		};
+		const cell = input.cell;
+		if (cell && (output.kind !== "sheet" || input.revision || input.revisionId))
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Choose either a sheet cell or an exact version.",
+			);
+		const limit = cell ? 20 : 50;
 		const selected = input.revisionId
 			? await readFullOutputRevision(queryDb(context), {
 					organizationId: output.organizationId,
@@ -230,14 +240,18 @@ export const outputsHistory = readOs.outputs.history.handler(
 				? [exact]
 				: []
 			: await listOsOutputRevisions(queryDb(context), scope, {
-					limit: 50,
+					limit,
 					beforeRevision: input.beforeRevision,
 				});
 		await requireDerivedRevisionsAccess(context, rows);
 		const { factoryCardRevisionRequests } =
 			await import("../../services/factory-card-revisions");
 		const newest =
-			output.kind === "sheet" && !pinned && !input.beforeRevision && rows[0]
+			output.kind === "sheet" &&
+			!cell &&
+			!pinned &&
+			!input.beforeRevision &&
+			rows[0]
 				? await readFullOutputRevision(queryDb(context), {
 						organizationId: output.organizationId,
 						revisionId: rows[0].id,
@@ -303,12 +317,36 @@ export const outputsHistory = readOs.outputs.history.handler(
 				...(byAgent.has(revision.id) ? { throughAgent: true as const } : {}),
 			};
 		};
+		const snapshots: Awaited<ReturnType<typeof readOutputRevisionCell>>[] = [];
+		if (cell) {
+			// A large sheet's manifest may span many rows even when we read just one.
+			for (let start = 0; start < rows.length; start += 4) {
+				const cells = await Promise.all(
+					rows.slice(start, start + 4).map((row) =>
+						readOutputRevisionCell(
+							queryDb(context),
+							{
+								organizationId: scope.organizationId,
+								workspaceId: output.workspaceId ?? undefined,
+								revisionId: row.id,
+							},
+							output.id,
+							cell,
+						),
+					),
+				);
+				snapshots.push(...cells);
+			}
+		}
 		return {
 			revisions: exact
 				? [named(mapOsOutputRevisionRow(exact))]
-				: rows.map((row) => named(mapOsOutputRevisionMetadata(row))),
+				: rows.map((row, index) => ({
+						...named(mapOsOutputRevisionMetadata(row)),
+						...(cell ? { cell: snapshots[index] } : {}),
+					})),
 			nextBeforeRevision:
-				!pinned && rows.length === 50 ? rows.at(-1)!.revision : null,
+				!pinned && rows.length === limit ? rows.at(-1)!.revision : null,
 			pending,
 		};
 	},

@@ -13,6 +13,7 @@ export interface MenusContext {
 		| "draft"
 		| "numberContext"
 		| "loaded"
+		| "historyAvailable"
 		| "visitor"
 		| "available"
 		| "selection"

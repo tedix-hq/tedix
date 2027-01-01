@@ -11,6 +11,8 @@ import { TEDIS } from "./tedis";
 import memberData from "../demo-pack/members.json";
 import { localSharePeople } from "./sharing";
 import { SAMPLE_FILE_CREATOR } from "./search-sample";
+import type { SheetHistoryCell } from "@tedix/api-contract/schemas/os-output-workbook";
+import { sheetCellHistoryValue } from "@tedix/api-contract/utils/sheet-changes";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	blocksFromRichText,
@@ -508,6 +510,7 @@ export const outputHandlers: Record<
 		input: {
 			outputId: string;
 			beforeRevision?: number;
+			cell?: SheetHistoryCell;
 			revision?: number;
 			revisionId?: string;
 		},
@@ -515,6 +518,7 @@ export const outputHandlers: Record<
 		userId = "dev-operator",
 	) => {
 		const output = findOutput(input.outputId);
+		const limit = input.cell ? 20 : 50;
 		const rows = state.outputRevisions
 			.filter(
 				(row) =>
@@ -524,26 +528,47 @@ export const outputHandlers: Record<
 					(input.beforeRevision === undefined ||
 						row.revision < input.beforeRevision),
 			)
-			.sort((left, right) => right.revision - left.revision);
+			.sort((left, right) => right.revision - left.revision)
+			.slice(0, limit);
 		return {
-			revisions: rows.map(({ content, ...metadata }) => ({
-				...metadata,
-				...(input.revision === undefined && !input.revisionId
-					? {}
-					: { content }),
-				...(metadata.createdByKind === "user"
-					? {
-							author: {
-								name:
-									localSharePeople.find(
-										(person) => person.userId === metadata.createdById,
-									)?.name ?? "Local Owner",
-								self: userId === metadata.createdById,
-							},
-						}
-					: {}),
-			})),
-			nextBeforeRevision: null,
+			revisions: rows.map(({ content, ...metadata }) => {
+				const cell = input.cell;
+				const workbook =
+					content.kind === "sheet" ? content.workbook : undefined;
+				const tab = workbook?.sheets.find(({ id }) => id === cell?.sheetId);
+				return {
+					...metadata,
+					...(cell
+						? {
+								cell:
+									tab && workbook
+										? sheetCellHistoryValue(
+												tab.rows[cell.row]?.[cell.column],
+												workbook,
+											)
+										: null,
+							}
+						: {}),
+					...(input.revision === undefined && !input.revisionId
+						? {}
+						: { content }),
+					...(metadata.createdByKind === "user"
+						? {
+								author: {
+									name:
+										localSharePeople.find(
+											(person) => person.userId === metadata.createdById,
+										)?.name ?? "Local Owner",
+									self: userId === metadata.createdById,
+								},
+							}
+						: {}),
+				};
+			}),
+			nextBeforeRevision:
+				!input.revision && !input.revisionId && rows.length === limit
+					? rows.at(-1)!.revision
+					: null,
 			pending: [],
 		};
 	},

@@ -15,6 +15,23 @@ import {
 	type SheetBlockManifest,
 } from "./sheet-block-manifest";
 
+/** Reads only the chunk containing the requested row. */
+export async function readSheetBlockRow(
+	bucket: SheetBlockBucket,
+	organizationId: string,
+	manifest: SheetBlockManifest,
+	tableId: string,
+	row: number,
+) {
+	const table = manifest.tables.find(({ id }) => id === tableId);
+	const chunk = table?.chunks.find(
+		({ start, count }) => row >= start && row < start + count,
+	);
+	if (!table || !chunk) return [];
+	const blocks = await readChunk(bucket, organizationId, chunk);
+	return decodeRow(blocks[row - chunk.start]!, table.columns);
+}
+
 /** A selection leaves other rows empty, for applying a cell patch without fetching them. */
 export async function readSheetBlocks(
 	bucket: SheetBlockBucket,

@@ -48,6 +48,7 @@ export function VersionView({
 	onView,
 	onBack,
 	onRestore,
+	backLabel = "All versions",
 }: {
 	outputId: string;
 	revision: number;
@@ -59,7 +60,8 @@ export function VersionView({
 	newer?: number;
 	onView: (revision: number) => void;
 	onBack: () => void;
-	onRestore: (request: RestoreRequest) => void;
+	onRestore?: (request: RestoreRequest) => void;
+	backLabel?: string;
 }) {
 	const version = useQuery(
 		osQuery.osWorkspaces.outputs.history.queryOptions({
@@ -69,7 +71,7 @@ export function VersionView({
 	const current = useQuery(
 		osQuery.osWorkspaces.outputs.get.queryOptions({
 			input: { outputId },
-			enabled: !isCurrent,
+			enabled: !isCurrent && !!onRestore,
 		}),
 	);
 	const content = version.data?.revisions[0]?.content;
@@ -86,12 +88,12 @@ export function VersionView({
 		<>
 			<div className="flex flex-wrap items-center gap-2">
 				<Button variant="outline" size="sm" onClick={onBack}>
-					<ArrowLeft size={14} /> All versions
+					<ArrowLeft size={14} /> {backLabel}
 				</Button>
 				{!version.isError && content?.kind === "document" && content.file && (
 					<CopyFileVersionLink outputId={outputId} revision={revision} />
 				)}
-				{!version.isError && content && base?.content && (
+				{onRestore && !version.isError && content && base?.content && (
 					<Button size="sm" onClick={() => onRestore({ revision, base })}>
 						Restore this version
 					</Button>
@@ -147,7 +149,8 @@ export function VersionView({
 							<SheetVersionEdit before={before} after={content} />
 						</Suspense>
 					)}
-					{!isCurrent &&
+					{onRestore &&
+						!isCurrent &&
 						!(content.kind === "document" && content.file) &&
 						(current.isPending ? (
 							<ListSkeleton rows={2} rowClassName="h-4" />

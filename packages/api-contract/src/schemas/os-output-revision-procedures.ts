@@ -6,6 +6,10 @@ import {
 	OsOutputSavedAsSchema,
 	OsOutputSchema,
 } from "./os-output-content";
+import {
+	OsSheetCellSchema,
+	SheetHistoryCellSchema,
+} from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
 
 /** What a copy of a document may change: templates and looks start here. */
@@ -29,6 +33,9 @@ export const duplicateDocumentInput = {
 
 export const outputHistoryInput = z.strictObject({
 	outputId: z.uuid(),
+	cell: SheetHistoryCellSchema.optional().describe(
+		"Project this sheet tab and cell address in each saved version, with its value, formula, author and time.",
+	),
 	beforeRevision: z.coerce.number().int().positive().optional(),
 	revision: z.coerce.number().int().positive().optional(),
 	revisionId: z
@@ -44,6 +51,18 @@ export const outputHistoryResult = z.strictObject({
 				.optional()
 				.describe(
 					"Present for an exact revision request; history pages contain metadata only",
+				),
+			cell: z
+				.strictObject({
+					input: z.string(),
+					value: OsSheetCellSchema,
+					display: z.string(),
+					formula: z.boolean(),
+				})
+				.nullable()
+				.optional()
+				.describe(
+					"With a cell selection, the saved cell at that address. Null means the tab did not exist.",
 				),
 			savedBy: z
 				.strictObject({

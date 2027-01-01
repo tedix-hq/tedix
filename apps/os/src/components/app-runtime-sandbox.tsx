@@ -16,6 +16,10 @@ import {
 	type AppRuntimeExportFormat,
 	type AppRuntimeFiles,
 } from "@tedix/api-contract/schemas/os-app-runtime";
+import {
+	SheetHistoryCellSchema,
+	type SheetHistoryCell,
+} from "@tedix/api-contract/schemas/os-output-workbook";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
 import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -86,6 +90,8 @@ import type { AppRuntimeTranslationChannel } from "@/lib/app-runtime-translation
 import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 
 import { DOC_TASK_DRAFT_MAX, type DocTaskDraft } from "@/lib/doc-task-draft";
+
+const SheetCellHistory = lazy(() => import("@/components/sheet-cell-history"));
 
 const DocumentPdfPreview = lazy(() =>
 	import("./document-pdf-preview").then((module) => ({
@@ -222,6 +228,10 @@ export function AppRuntimeSandbox({
 		outputId: string;
 		deck: z.infer<typeof OsPresentationDeckSchema>;
 	}>();
+	const [cellHistory, setCellHistory] = useState<{
+		outputId: string;
+		cell: SheetHistoryCell;
+	}>();
 	const [sheetPrint, setSheetPrint] =
 		useState<z.infer<typeof sheetPrintContent>>();
 	const [filePickerOpen, setFilePickerOpen] = useState(false);
@@ -242,6 +252,7 @@ export function AppRuntimeSandbox({
 		setPdfPreview(undefined);
 		setPrintDeck(undefined);
 		setSheetPrint(undefined);
+		setCellHistory(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
 		setTaskDraft(undefined);
@@ -419,10 +430,37 @@ export function AppRuntimeSandbox({
 	const legacyResource = boundOutputs.find(
 		(row) => row.slot === context.settings.slot,
 	);
-	const boundContent = legacyResource
-		? outputReads[boundOutputs.indexOf(legacyResource)]?.data?.currentRevision
-				.content
+	const boundFile = legacyResource
+		? outputReads[boundOutputs.indexOf(legacyResource)]?.data
 		: undefined;
+	const boundContent = boundFile?.currentRevision.content;
+	const historySlot =
+		!sourceDenied &&
+		!sharedFile &&
+		!draftScopeId &&
+		legacyResource?.slot &&
+		manifest.operations?.some(
+			(operation) =>
+				operation.name === "readSheet" &&
+				operation.outputSlot === legacyResource.slot,
+		) &&
+		appRuntimePermission({
+			role,
+			grants: context.grants,
+			slot: legacyResource.slot,
+			operation: "outputs.read",
+		}).allowed
+			? legacyResource.slot
+			: undefined;
+	const historyOutput =
+		historySlot && legacyResource && boundContent?.kind === "sheet"
+			? {
+					id: legacyResource.providerResourceId,
+					content: boundContent,
+					title: boundFile?.output.title ?? "",
+					slot: historySlot,
+				}
+			: undefined;
 	const attachedFile =
 		portableDoc && boundContent?.kind === "document"
 			? boundContent.file
@@ -541,6 +579,8 @@ export function AppRuntimeSandbox({
 					: undefined
 			}
 			onCall={async (method, args) => {
+				if (method === "context" && historySlot)
+					return { ok: true, value: { ...context, canOpenCellHistory: true } };
 				if (
 					method === "context" &&
 					portableDoc &&
@@ -646,6 +686,20 @@ export function AppRuntimeSandbox({
 						method,
 						args,
 					);
+				}
+				if (method === "sheet.openCellHistory") {
+					const cell = SheetHistoryCellSchema.safeParse(args);
+					if (!cell.success) return { ok: false, error: "bad_arguments" };
+					if (
+						!historyOutput ||
+						navigator.userActivation?.isActive === false ||
+						!historyOutput.content.workbook.sheets.some(
+							({ id }) => id === cell.data.sheetId,
+						)
+					)
+						return { ok: false, error: "not_permitted" };
+					setCellHistory({ outputId: historyOutput.id, cell: cell.data });
+					return { ok: true, value: null };
 				}
 				if (method === "sheet.printContent") {
 					if (
@@ -823,6 +877,29 @@ export function AppRuntimeSandbox({
 	);
 	return (
 		<>
+			{cellHistory && historyOutput?.id === cellHistory.outputId && (
+				<Suspense fallback={null}>
+					<SheetCellHistory
+						{...cellHistory}
+						workspaceId={workspaceId}
+						title={historyOutput.title}
+						tabName={
+							historyOutput.content.workbook.sheets.find(
+								({ id }) => id === cellHistory.cell.sheetId,
+							)?.name
+						}
+						canRestore={
+							appRuntimePermission({
+								role,
+								grants: context.grants,
+								slot: historyOutput.slot,
+								operation: "outputs.patch",
+							}).allowed
+						}
+						onClose={() => setCellHistory(undefined)}
+					/>
+				</Suspense>
+			)}
 			{sourceTasksOutput && (
 				<DocumentSourceTasks
 					key={sourceTasksOutput}

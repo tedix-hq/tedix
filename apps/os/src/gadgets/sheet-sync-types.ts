@@ -22,6 +22,7 @@ export interface SyncContext {
 		| "loaded"
 		| "draft"
 		| "visitor"
+		| "historyAvailable"
 		| "busy"
 		| "dirty"
 		| "available"

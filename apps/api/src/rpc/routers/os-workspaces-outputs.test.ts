@@ -3590,6 +3590,17 @@ describe("output patch verbs", () => {
 		const history = (revision: number) =>
 			c.org1.outputs.history({ outputId: output.id, revision });
 		expect((await history(1)).revisions).toMatchObject([{ content }]);
+		const projected = await c.org1.outputs.history({
+			outputId: output.id,
+			cell: { sheetId: "sheet-1", row: 74, column: 0 },
+		});
+		expect(projected.revisions).toMatchObject([
+			{ revision: 2, cell: { value: "Edited", formula: false } },
+			{ revision: 1, cell: { value: "Row 74", formula: false } },
+		]);
+		expect(
+			projected.revisions.every(({ content }) => content === undefined),
+		).toBe(true);
 		await c.org1.outputs.revise({
 			outputId: output.id,
 			expectedRevision: 2,

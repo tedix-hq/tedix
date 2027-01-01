@@ -262,6 +262,7 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 		try {
 			const context = await bridge.call<{
 				role: string;
+				canOpenCellHistory?: boolean;
 				workspaceId: string;
 				grants: { slot: string; operations: string[] }[];
 				settings?: { slot?: string };
@@ -270,6 +271,7 @@ export function createSheetSync(ctx: SyncContext, canComment: () => boolean) {
 			s.slot = context.settings?.slot ?? "";
 			s.sync = createOutputSync<Content, Saved>(bridge, s.slot);
 			state.visitor = context.role === "edit";
+			state.historyAvailable = context.canOpenCellHistory === true;
 			s.canEdit =
 				(context.role === "owner" ||
 					context.role === "build" ||

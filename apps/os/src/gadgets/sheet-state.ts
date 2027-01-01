@@ -14,6 +14,7 @@ export interface SheetState {
 	draft: Content | undefined;
 	readonly numberContext: WorkbookNumberContext;
 	visitor: boolean;
+	historyAvailable: boolean;
 	busy: boolean;
 	dirty: boolean;
 	available: boolean;
@@ -63,6 +64,7 @@ export function createSheetState(
 		},
 		// Invited through a link to edit: that page cannot build an Excel file.
 		visitor: false,
+		historyAvailable: false,
 		// Only the first load and an explicit reload block the grid.
 		busy: false,
 		dirty: false,

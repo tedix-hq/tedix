@@ -11,6 +11,14 @@ import type { OsOutputRevisionRow } from "@tedix/db/tenant-store/outputs-schema"
 import { notifyOutputRevision } from "@tedix/workspace-feed/output-revision-notice";
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import {
+	OsWorkbookCellSchema,
+	type SheetHistoryCell,
+} from "@tedix/api-contract/schemas/os-output-workbook";
+import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { sheetCellHistoryValue } from "@tedix/api-contract/utils/sheet-changes";
+import { readSheetBlockRow } from "@tedix/workspace-feed/sheet-blocks";
+import { sheetBlockManifest } from "@tedix/workspace-feed/sheet-block-manifest";
 import { env, waitUntil } from "cloudflare:workers";
 import { followOutputComments } from "./os-output-comments";
 import { indexWorkspaceFileRevision } from "./os-workspace-file-text";
@@ -65,6 +73,40 @@ export async function readFullOutputRevision(
 	const row = await outputs.readOutputRevisionRow(db, params);
 	lap?.("baseLookupMs");
 	return row ? hydrateOutputRevision(row, bucket, lap) : undefined;
+}
+
+export async function readOutputRevisionCell(
+	db: DbQueryClient,
+	params: outputs.OutputRevisionSelector,
+	outputId: string,
+	{ sheetId, row, column }: SheetHistoryCell,
+) {
+	const stored = await readStoredOutputRevision(db, params);
+	if (!stored || stored.outputId !== outputId)
+		throw new Error("The saved sheet revision is unavailable.");
+	const manifest = sheetBlockManifest(stored.content);
+	if (manifest?.content.workbook) {
+		const { workbook } = manifest.content;
+		if (!workbook.sheets.some(({ id }) => id === sheetId)) return null;
+		const cells = await readSheetBlockRow(
+			env.R2_BUCKET,
+			stored.organizationId,
+			manifest,
+			sheetId,
+			row,
+		);
+		return sheetCellHistoryValue(
+			OsWorkbookCellSchema.nullish().parse(cells[column]),
+			workbook,
+		);
+	}
+	const body = manifest ? await hydrateOutputRevision(stored) : stored;
+	const content = OsOutputContentSchema.parse(JSON.parse(body.content));
+	if (content.kind !== "sheet") return null;
+	const tab = content.workbook.sheets.find(({ id }) => id === sheetId);
+	return tab
+		? sheetCellHistoryValue(tab.rows[row]?.[column], content.workbook)
+		: null;
 }
 
 export async function readActiveSheet(

@@ -208,6 +208,19 @@ function shownText(cell: Cell, { locale, currency }: Context): string {
 	);
 }
 
+/** Value and input are both significant, including cached formula results. */
+export function sheetCellHistoryValue(cell: Cell, context: Context) {
+	return {
+		input: cell?.input ?? "",
+		value: cell?.value ?? null,
+		display:
+			isFormula(cell) && (cell.value === null || cell.value === "")
+				? ""
+				: shownText(cell, context),
+		formula: isFormula(cell),
+	};
+}
+
 function cellType(cell: Cell): CellType {
 	const value = cell?.value ?? cell?.input;
 	if (typeof value === "boolean") return "boolean";

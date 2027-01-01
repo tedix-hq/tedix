@@ -27,6 +27,21 @@ export const OsSheetCellSchema = z.union([
 	z.null(),
 ]);
 
+export const SheetHistoryCellSchema = z.strictObject({
+	sheetId: z.string().min(1).max(200),
+	row: z
+		.number()
+		.int()
+		.nonnegative()
+		.max(OS_SHEET_MAX_ROWS - 1),
+	column: z
+		.number()
+		.int()
+		.nonnegative()
+		.max(OS_SHEET_MAX_COLUMNS - 1),
+});
+export type SheetHistoryCell = z.infer<typeof SheetHistoryCellSchema>;
+
 const WorkbookBorderSchema = z.object({
 	style: z.enum(workbookBorderStyles),
 	color: z
