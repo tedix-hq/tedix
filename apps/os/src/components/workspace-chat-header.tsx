@@ -6,6 +6,7 @@ import {
 	ChatCircleDots,
 	DownloadSimple,
 	Info,
+	Repeat,
 	ShareNetwork,
 	UserPlus,
 } from "@phosphor-icons/react";
@@ -60,6 +61,7 @@ export function WorkspaceChatHeader({
 	running,
 	onShare,
 	onHandOff,
+	onSaveAsTask,
 	onOpenDetails,
 }: {
 	workspaceId: string;
@@ -80,6 +82,8 @@ export function WorkspaceChatHeader({
 	onShare?: () => void;
 	/** Absent where this chat cannot be handed to a teammate. */
 	onHandOff?: () => void;
+	/** Absent for people who cannot save skills for the team. */
+	onSaveAsTask?: () => void;
 	/** Absent where the chat page's own menu opens the details. */
 	onOpenDetails?: () => void;
 }) {
@@ -135,6 +139,16 @@ export function WorkspaceChatHeader({
 								label: "Share with teammate…",
 								icon: <UserPlus aria-hidden />,
 								onSelect: onHandOff,
+							},
+						]
+					: []),
+				...(onSaveAsTask
+					? [
+							{
+								label: "Save as repeatable task…",
+								icon: <Repeat aria-hidden />,
+								disabled: running,
+								onSelect: onSaveAsTask,
 							},
 						]
 					: []),

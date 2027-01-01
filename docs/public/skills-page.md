@@ -196,6 +196,30 @@ tab and pick the tedi that does the runs.
 To stop all scheduled runs and keep the skill, open **More skill actions** and
 choose **Turn off**. The skill becomes a draft until you turn it back on.
 
+## Save a finished chat as a repeatable task
+
+After a chat that went well, such as a monthly cost overview, an owner or admin
+can save it so teammates run the same thing with other values.
+
+1. In the chat, open the chat menu (**⋯**) and choose
+   **Save as repeatable task…**.
+2. Tedix suggests a name, what the task produces, the steps, and what changes
+   each time, such as a month, a customer or a file. Change, add or remove
+   anything. The value this chat used is shown next to each input for you only.
+3. Choose **Preview what is shared**. The preview is the whole of what gets
+   saved. Marked words also appear in your chat, so check them. A name that
+   starts a line may not be marked, so read the whole text.
+4. Choose **Save for the team**. The task is saved as a skill and turned on.
+
+The chat itself, its files and its results are not saved with the task. To
+suggest a task, Tedix sends the chat's messages to a model your organization
+uses. A chat that used a model on a computer is not sent, and you write the
+task yourself. A chat that read a personal account cannot be saved as a task.
+
+A teammate opens the task under **Skills**, chooses **Use in chat**, fills in
+the values and chooses **Open chat**. The new chat has the task and the values
+written but not sent. They attach any file the task asks for, then send.
+
 ## Move a skill to a folder
 
 Folders keep a long list tidy. They do not change what a skill does.

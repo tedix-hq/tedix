@@ -74,14 +74,14 @@ function turnMessages(
 	});
 }
 
-/** Every message of a workspace chat, also the ones no tab has loaded. */
-export async function readWorkspaceChatMessages(
-	{
-		workspaceId,
-		conversationId,
-	}: { workspaceId: string; conversationId: string },
-	nameOf: AuthorName,
-) {
+/** Every turn of a workspace chat, also the ones no tab has loaded. */
+export async function readWorkspaceChatTurns({
+	workspaceId,
+	conversationId,
+}: {
+	workspaceId: string;
+	conversationId: string;
+}) {
 	const pages: Page["events"][] = [];
 	let viewerId = "";
 	let before: number | null = Number.MAX_SAFE_INTEGER;
@@ -102,6 +102,15 @@ export async function readWorkspaceChatMessages(
 		initialWorkspaceChatState(conversationId),
 		pages.flat(),
 	);
+	return { turns, viewerId };
+}
+
+/** Every message of a workspace chat, with who wrote it. */
+export async function readWorkspaceChatMessages(
+	chat: { workspaceId: string; conversationId: string },
+	nameOf: AuthorName,
+) {
+	const { turns, viewerId } = await readWorkspaceChatTurns(chat);
 	return turnMessages(turns, viewerId, nameOf);
 }
 

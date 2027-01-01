@@ -6,6 +6,8 @@ import { SkillEntrySchema } from "@tedix/api-contract/schemas/cognitive";
 import {
 	SkillImproveInputSchema,
 	SkillMutationWarningsSchema,
+	SkillChatProposalInputSchema,
+	SkillChatProposalSchema,
 	SkillRecordInputSchema,
 	SkillSavedVersionSourceSchema,
 	SkillValidationIssueSchema,
@@ -66,6 +68,19 @@ export const skillAuthoringProcedures = {
 				warnings: SkillMutationWarningsSchema,
 			}),
 		),
+
+	proposeFromChat: oc
+		.route({
+			description:
+				"Suggest a name, steps and changing inputs for a repeatable task from chat messages. Saves nothing.",
+			method: "POST",
+			path: "/skills/propose-from-chat",
+			// An agent writes its own suggestion and saves it with record.
+			mcp: { hidden: true },
+			tags: ["cognitive"],
+		})
+		.input(SkillChatProposalInputSchema)
+		.output(z.object({ proposal: SkillChatProposalSchema.nullable() })),
 
 	record: oc
 		.route({

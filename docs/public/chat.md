@@ -614,6 +614,8 @@ Each chat's menu also has these actions:
   workspace chat.
 - **Pin** or **Unpin** to keep a chat at the top.
 - **Copy link** to copy a link that opens that chat.
+- **Save as repeatable task…** (owners and admins) to turn a finished chat into
+  [a task teammates run with other values](./skills-page.md#save-a-finished-chat-as-a-repeatable-task).
 - **Download as Markdown** to save a copy of all the messages in the chat, with
   who wrote each one. Files are listed by name.
 - **Move to…** to move a workspace chat to another workspace you can use. In

@@ -1,5 +1,6 @@
 import { ArrowCounterClockwise, Play } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
+import { SkillUseInChat } from "@/components/skill-use-in-chat";
 import type { SkillActions } from "@/components/use-skill-actions";
 
 export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
@@ -53,6 +54,16 @@ export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
 				<Play size={15} /> Run now
 			</Button>
 		);
+	}
+	const skill = actions.skill;
+	if (
+		skill?.slug &&
+		["active", "proven", "crystallized"].includes(skill.lifecycleState ?? "") &&
+		skill.visibility !== "private" &&
+		!skill.tediId &&
+		actions.runFields.length > 0
+	) {
+		return <SkillUseInChat key={skill.id} skill={skill} />;
 	}
 	return undefined;
 }

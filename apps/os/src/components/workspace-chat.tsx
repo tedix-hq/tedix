@@ -28,6 +28,7 @@ import {
 } from "@tedix/api-contract/schemas/model-fallback";
 import { OWN_AI_LINK } from "@/lib/out-of-credits-links";
 import { Text } from "@/components/kumo/text";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { OwnPlanCheckedFiles } from "./own-plan-checked-files";
 import { ChatUploadsContext } from "./chat-pdf-page-link";
 import { ComposerQuestion } from "./chat-question";
@@ -107,6 +108,9 @@ const WorkspaceChatDetails = lazy(async () => ({
 	default: (await import("./workspace-chat-details")).WorkspaceChatDetails,
 }));
 
+const ChatTaskDialog = lazy(async () => ({
+	default: (await import("./chat-task-dialog")).ChatTaskDialog,
+}));
 const ChatHandoffDialog = lazy(async () => ({
 	default: (await import("./chat-handoff-dialog")).ChatHandoffDialog,
 }));
@@ -485,6 +489,10 @@ export function WorkspaceChat({
 	const [movingChat, setMovingChat] = useState(false);
 	const [sharingChat, setSharingChat] = useState(false);
 	const [handingOff, setHandingOff] = useState(false);
+	const [savingTask, setSavingTask] = useState(false);
+	const role = useOsOperationalContext().data?.authority.role;
+	// Saving a skill and turning it on for the team stays with owners and admins.
+	const canSaveTask = !viewOnly && (role === "owner" || role === "admin");
 	const [detailsFor, setDetailsFor] = useState<string | null>(null);
 	const poppedChat = conversationId
 		? tediChatConversationId(workspaceId, conversationId)
@@ -794,6 +802,11 @@ export function WorkspaceChat({
 						running={running !== null}
 						onShare={viewOnly ? undefined : () => setSharingChat(true)}
 						onHandOff={viewOnly ? undefined : () => setHandingOff(true)}
+						onSaveAsTask={
+							canSaveTask && currentConversation
+								? () => setSavingTask(true)
+								: undefined
+						}
 						onOpenDetails={
 							embedded || viewOnly
 								? undefined
@@ -838,6 +851,17 @@ export function WorkspaceChat({
 						conversationId={conversationId}
 						title={title}
 						onClose={() => setHandingOff(false)}
+					/>
+				</Suspense>
+			) : null}
+			{savingTask && conversationId ? (
+				<Suspense fallback={null}>
+					<ChatTaskDialog
+						key={`task:${conversationId}`}
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						title={title}
+						onClose={() => setSavingTask(false)}
 					/>
 				</Suspense>
 			) : null}

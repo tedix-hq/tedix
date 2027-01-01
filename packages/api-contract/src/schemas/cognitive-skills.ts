@@ -153,6 +153,37 @@ export const SkillRecordInputSchema = z.object({
 		),
 });
 
+export const SkillChatProposalInputSchema = z.object({
+	messages: z
+		.array(
+			z.object({
+				role: z.enum(["user", "assistant"]),
+				content: z.string().min(1).max(4_000),
+			}),
+		)
+		.min(1)
+		.max(40)
+		.describe("The chat messages to suggest a repeatable task from"),
+});
+
+export const SkillChatProposalSchema = z.object({
+	title: z.string().describe("Short name of the task"),
+	summary: z.string().describe("One sentence on what the task produces"),
+	steps: z.array(z.string()).describe("Steps to repeat, without chat values"),
+	inputs: z
+		.array(
+			z.object({
+				label: z.string().describe("For example Month, Customer or File"),
+				kind: z.enum(["text", "file"]),
+				description: z.string().describe("What to give, without chat values"),
+				valueInChat: z
+					.string()
+					.describe("The value this chat used; shown to its owner only"),
+			}),
+		)
+		.describe("What changes each time the task is run"),
+});
+
 /**
  * P5 decision hygiene: Klein-2007 premortem note required when a promotion
  * enters the record pace layer (crystallized) or mutates record-layer

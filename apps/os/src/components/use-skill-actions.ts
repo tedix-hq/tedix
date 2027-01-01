@@ -262,6 +262,7 @@ export function useSkillActions({
 
 	return {
 		skillId,
+		skill,
 		roster,
 		dialogOpen,
 		setDialogOpen,

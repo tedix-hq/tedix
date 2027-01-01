@@ -3739,6 +3739,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "restore_saved_skill_version",
 		kind: "write",
 	},
+	"skills/proposeFromChat": { hidden: true },
 	"skills/inspectDraftReadMark": { scope: "mcp:skills.write" },
 	"skills/sweepDraftTtl": { scope: "mcp:skills.write" },
 	"skills/listWorkspaceDraftProposals": {

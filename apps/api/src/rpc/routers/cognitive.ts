@@ -41,6 +41,7 @@ import {
 	skillsRecord,
 	skillsRestoreSavedVersion,
 } from "./cognitive-skill-authoring";
+import { skillsProposeFromChat } from "./cognitive-skill-chat-proposal";
 import {
 	skillsAuditLowQuality,
 	skillsInspectDraftReadMark,
@@ -154,6 +155,7 @@ export const skillsContractRouter = skillsOs.router({
 	getWorkspaceDraftProposal: skillsGetWorkspaceDraftProposal,
 	listWorkspaceDraftProposals: skillsListWorkspaceDraftProposals,
 	withdrawWorkspaceDraftProposal: skillsWithdrawWorkspaceDraftProposal,
+	proposeFromChat: skillsProposeFromChat,
 	record: skillsRecord,
 	improve: skillsImprove,
 	archive: skillsArchive,

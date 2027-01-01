@@ -1,3 +1,4 @@
+import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
 /**
  * Local fixture handlers: Skill, workflow, tedi, approval, memory and audit
  * procedures.
@@ -215,7 +216,60 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			total: entries.length,
 		};
 	},
+	// A suggestion written for the "Checkout comparison" sample chat; no model runs.
+	"skills/proposeFromChat": () => ({
+		proposal: {
+			title: "Checkout total check",
+			summary:
+				"Compare a shop's checkout total with its quote before ordering.",
+			steps: [
+				"Read the checkout total and note whether delivery is included.",
+				"Say whether the old quote still applies.",
+				"If it expired, ask for a new quote before ordering.",
+			],
+			inputs: [
+				{
+					label: "Shop",
+					kind: "text" as const,
+					description: "The shop whose basket you are checking",
+					valueInChat: "Cypress",
+				},
+				{
+					label: "Receipt",
+					kind: "file" as const,
+					description: "The checkout total or price audit",
+					valueInChat: "Cypress price audit.txt",
+				},
+			],
+		},
+	}),
+	"skills/record": (input: {
+		title: string;
+		description?: string;
+		content: string;
+		inputSchema?: SkillEntry["inputSchema"];
+	}) => {
+		const entry: SkillEntry = {
+			...fixtureSkillEntry(SKILLS[3]!),
+			id: fid("5d", localSkillDrafts.length + 1),
+			tediId: null,
+			appId: null,
+			slug: skillSlug(input.title),
+			title: input.title,
+			description: input.description ?? null,
+			summary: null,
+			content: input.content,
+			inputSchema: input.inputSchema,
+			lifecycleState: "draft",
+			visibility: "org",
+			revision: 1,
+		};
+		localSkillDrafts.push(entry);
+		return { entry };
+	},
 	"skills/get": (input: { id: string }) => {
+		const saved = localSkillDrafts.find((row) => row.id === input.id);
+		if (saved) return { entry: saved, usedBy: [] };
 		const entry = SKILLS.map(fixtureSkillEntry).find(
 			(row) => row.id === input.id,
 		);
@@ -224,7 +278,9 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			: { entry: null };
 	},
 	"skills/getRetrievalOutcomes": (input: { skillId: string }) => {
-		const skill = SKILLS.find((entry) => entry.id === input.skillId);
+		const skill = [...SKILLS, ...localSkillDrafts].find(
+			(entry) => entry.id === input.skillId,
+		);
 		if (!skill) throw new RpcError("NOT_FOUND", "Skill not found");
 		return skill === SKILLS[0]
 			? { succeeded: 3, failed: 1, unknown: 2, truncated: false }
@@ -235,6 +291,11 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		lifecycleState?: string;
 		revisionReasoning?: string;
 	}) => {
+		const saved = localSkillDrafts.find((row) => row.id === input.id);
+		if (saved && input.lifecycleState === "active") {
+			saved.lifecycleState = "active";
+			return { entry: saved };
+		}
 		const entry = SKILLS.find((entry) => entry.id === input.id);
 		if (!entry) throw new RpcError("NOT_FOUND", "Skill not found");
 		if (input.lifecycleState !== "active")

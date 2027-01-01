@@ -201,6 +201,12 @@ export const sharingHandlers = {
 	"osCollaborators/listShared": () => ({ items: [] }),
 	"osCollaborators/dismissShared": () => ({ dismissed: true }),
 	"osShares/shares/received": () => ({ items: [] }),
+	"osShares/shares/chats/get": () => ({
+		enabled: true,
+		refusal: null,
+		share: null,
+		requests: [],
+	}),
 	"osShares/shares/list": (input: {
 		resourceType: OsShareLink["resourceType"];
 		resourceId: string;
