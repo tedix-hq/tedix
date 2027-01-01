@@ -34,6 +34,7 @@ export interface WorkspaceMenuItem {
 export function useWorkspaceItemActions(
 	workspaceId: string,
 	item: WorkspaceMenuItem,
+	{ announceRename = true } = {},
 ) {
 	const queryClient = useQueryClient();
 	const outputsKey = canvasOutputsQueryOptions(workspaceId).queryKey;
@@ -85,7 +86,7 @@ export function useWorkspaceItemActions(
 			});
 		},
 		onSuccess: (_, name) => {
-			toast.message(`Renamed to “${name}”`);
+			if (announceRename) toast.message(`Renamed to “${name}”`);
 		},
 		onSettled: () => refreshWorkspaceItems(queryClient),
 	});
@@ -111,7 +112,10 @@ export function WorkspaceItemRenameInput({
 	item: WorkspaceMenuItem;
 	onFinish: (restoreFocus: boolean) => void;
 }) {
-	const { rename } = useWorkspaceItemActions(workspaceId, item);
+	// The inline title already shows the new name. A toast here covers Files → New.
+	const { rename } = useWorkspaceItemActions(workspaceId, item, {
+		announceRename: false,
+	});
 	const finished = useRef(false);
 	const field = useRef<HTMLInputElement>(null);
 	useEffect(() => {
