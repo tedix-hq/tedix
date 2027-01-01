@@ -11,7 +11,16 @@ export function projectWorkbookSheetRows(
 	content: OsOutputContent | Record<string, unknown> | null | undefined,
 	sheetTitle?: string,
 ): ProjectedSheetRow[] {
-	if (!content || !isRecord(content) || content.kind !== "sheet") return [];
+	return projectWorkbookSheetTable(content, sheetTitle).rows;
+}
+
+/** The headers remain available even when there are no data rows. */
+export function projectWorkbookSheetTable(
+	content: OsOutputContent | Record<string, unknown> | null | undefined,
+	sheetTitle?: string,
+): { columns: string[]; rows: ProjectedSheetRow[] } {
+	if (!content || !isRecord(content) || content.kind !== "sheet")
+		return { columns: [], rows: [] };
 
 	const wb = isRecord(content.workbook) ? content.workbook : null;
 	const wbSheets = Array.isArray(wb?.sheets) ? wb.sheets : [];
@@ -52,7 +61,7 @@ export function projectWorkbookSheetRows(
 			});
 			if (nonEmpty) out.push(row);
 		}
-		return out;
+		return { columns: headers, rows: out };
 	}
 
 	if (
@@ -68,14 +77,13 @@ export function projectWorkbookSheetRows(
 		);
 		return extractWorkbookGridRows(wbSheets[0].rows, colHeaders);
 	}
-	return [];
+	return { columns: [], rows: [] };
 }
 
 function extractWorkbookGridRows(
 	gridRows: readonly unknown[],
 	colHeaders: readonly string[],
-): ProjectedSheetRow[] {
-	if (gridRows.length === 0) return [];
+): { columns: string[]; rows: ProjectedSheetRow[] } {
 	const firstRow = Array.isArray(gridRows[0]) ? gridRows[0] : [];
 	const useFirstRowAsHeader =
 		colHeaders.length === 0 ||
@@ -86,7 +94,7 @@ function extractWorkbookGridRows(
 				const text = raw == null ? "" : String(raw).trim();
 				return text || `col_${idx + 1}`;
 			})
-		: colHeaders;
+		: [...colHeaders];
 	const startIdx = useFirstRowAsHeader ? 1 : 0;
 	const out: ProjectedSheetRow[] = [];
 	for (let r = startIdx; r < gridRows.length; r++) {
@@ -106,5 +114,5 @@ function extractWorkbookGridRows(
 		});
 		if (nonEmpty) out.push(row);
 	}
-	return out;
+	return { columns: headers, rows: out };
 }

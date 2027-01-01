@@ -2,6 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	CatalogAction,
+	CatalogDynamicValue,
 	CatalogSurfaceConfig,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
@@ -11,7 +12,7 @@ import {
 } from "@tedix/api-contract/utils/catalog-sheet-query";
 import {
 	type ProjectedSheetRow,
-	projectWorkbookSheetRows,
+	projectWorkbookSheetTable,
 } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import {
 	readStatePath,
@@ -92,6 +93,33 @@ const DEFAULT_DATE_PRESETS = [
 	{ value: "30d", label: "30d" },
 	{ value: "90d", label: "90d" },
 ] as const;
+
+function sheetQuery(value: CatalogDynamicValue | undefined) {
+	return isRecord(value) && "$sheet" in value && isRecord(value.$sheet)
+		? value.$sheet
+		: undefined;
+}
+
+function reconnectMessage(columns: string[]) {
+	const names = [...new Set(columns)].map((name) => `“${name}”`);
+	if (!names.length) return;
+	return `Reconnect ${names.join(", ")}. Restore ${names.length === 1 ? "this header" : "these headers"} in the source sheet, then reload the dashboard.`;
+}
+
+function CatalogColumnAlert({
+	label,
+	message,
+}: {
+	label: string;
+	message: string;
+}) {
+	return (
+		<Alert variant="warning">
+			<AlertTitle>{label}</AlertTitle>
+			<AlertDescription>{message}</AlertDescription>
+		</Alert>
+	);
+}
 
 export function CatalogSurfaceApp({
 	config,
@@ -185,21 +213,49 @@ export function CatalogSurfaceApp({
 				outputQueries[idx]?.data?.currentRevision.content.kind !== "sheet",
 		);
 
-	const sheetsBySource = useMemo(() => {
-		if (sampleRows) return sampleRows;
-		const map: Record<string, readonly ProjectedSheetRow[]> =
+	const { sheetsBySource, columnsBySource } = useMemo(() => {
+		const rows: Record<string, readonly ProjectedSheetRow[]> =
 			Object.create(null);
+		const columns: Record<string, ReadonlySet<string>> = Object.create(null);
+		if (sampleRows)
+			return { sheetsBySource: sampleRows, columnsBySource: columns };
 		resolvedOutputIds.forEach(({ sourceKey, source, outputId }, idx) => {
 			const query = outputQueries[idx];
 			const data = query?.isSuccess ? query.data : undefined;
 			if (!outputId || data?.output.status !== "active") return;
 			const content = data.currentRevision.content;
 			if (content.kind === "sheet") {
-				map[sourceKey] = projectWorkbookSheetRows(content, source.sheetTitle);
+				const table = projectWorkbookSheetTable(content, source.sheetTitle);
+				rows[sourceKey] = table.rows;
+				columns[sourceKey] = new Set(table.columns);
 			}
 		});
-		return map;
+		return { sheetsBySource: rows, columnsBySource: columns };
 	}, [resolvedOutputIds, outputQueries, sampleRows]);
+
+	const missingColumns = (
+		value: CatalogDynamicValue | undefined,
+		tableColumns: string[] = [],
+	) => {
+		const query = sheetQuery(value);
+		if (typeof query?.source !== "string") return [];
+		const columns = columnsBySource[query.source];
+		if (!columns) return [];
+		const dateColumn = config.dataSources?.[query.source]?.dateColumn;
+		const required: unknown[] = [...tableColumns];
+		if (query.dateFilterPath) required.push(dateColumn);
+		if (query.op === "groupBy") required.push(query.groupBy, query.column);
+		if (query.op === "series") {
+			required.push(query.groupBy ?? dateColumn);
+			if (query.column !== "__categories__") required.push(query.column);
+		}
+		if (query.op === "sum" || query.op === "avg" || query.op === "latest")
+			required.push(query.column);
+		return required.filter(
+			(column): column is string =>
+				typeof column === "string" && !columns.has(column),
+		);
+	};
 
 	const resolve = useCallback(
 		(val: Parameters<typeof resolveCatalogValue>[0]) =>
@@ -439,25 +495,28 @@ export function CatalogSurfaceApp({
 					<MetricGrid key={id} appearance="bounded" columns={cols}>
 						{el.metrics.map((metric, mIdx) => {
 							const key = `${metric.label}-${mIdx}`;
-							const sheet =
-								isRecord(metric.value) && "$sheet" in metric.value
-									? metric.value.$sheet
-									: undefined;
+							const sheet = sheetQuery(metric.value);
 							const source =
-								isRecord(sheet) && typeof sheet.source === "string"
-									? sheet.source
-									: undefined;
+								typeof sheet?.source === "string" ? sheet.source : undefined;
 							const rows =
 								source !== undefined && Object.hasOwn(sheetsBySource, source)
 									? sheetsBySource[source]
 									: undefined;
-							if (source !== undefined && !rows) {
+							const reconnect = reconnectMessage(
+								[metric.value, metric.description, metric.badge].flatMap(
+									(value) => missingColumns(value),
+								),
+							);
+							if (reconnect || (source !== undefined && !rows)) {
 								return (
 									<MetricItem
 										key={key}
 										label={metric.label}
 										value="Data unavailable"
-										description="Ask a workspace owner to check this metric’s data source, then reload the dashboard."
+										description={
+											reconnect ??
+											"Ask a workspace owner to check this metric’s data source, then reload the dashboard."
+										}
 									/>
 								);
 							}
@@ -468,8 +527,7 @@ export function CatalogSurfaceApp({
 							const emptyRange =
 								rows &&
 								dateColumn &&
-								isRecord(sheet) &&
-								typeof sheet.dateFilterPath === "string" &&
+								typeof sheet?.dateFilterPath === "string" &&
 								filterRowsByDateWindow(
 									rows,
 									dateColumn,
@@ -508,6 +566,14 @@ export function CatalogSurfaceApp({
 				);
 			}
 			case "Chart": {
+				const reconnect = reconnectMessage([
+					...missingColumns(el.categories),
+					...el.series.flatMap(({ values }) => missingColumns(values)),
+				]);
+				if (reconnect)
+					return (
+						<CatalogColumnAlert key={id} label={el.label} message={reconnect} />
+					);
 				const rawCats = resolve(el.categories);
 				const categories = Array.isArray(rawCats)
 					? rawCats.map((c) => String(c ?? ""))
@@ -536,6 +602,11 @@ export function CatalogSurfaceApp({
 				);
 			}
 			case "HorizontalBars": {
+				const reconnect = reconnectMessage(missingColumns(el.items));
+				if (reconnect)
+					return (
+						<CatalogColumnAlert key={id} label={el.label} message={reconnect} />
+					);
 				const rawItems = resolve(el.items);
 				const entries: Array<[string, number]> = Array.isArray(rawItems)
 					? rawItems.flatMap((entry) => {
@@ -592,6 +663,20 @@ export function CatalogSurfaceApp({
 				);
 			}
 			case "DataTable": {
+				const reconnect = reconnectMessage(
+					missingColumns(
+						el.data,
+						el.columns.map(({ key }) => key),
+					),
+				);
+				if (reconnect)
+					return (
+						<CatalogColumnAlert
+							key={id}
+							label={el.caption}
+							message={reconnect}
+						/>
+					);
 				const rawRows = resolve(el.data);
 				const rows = Array.isArray(rawRows)
 					? rawRows.filter((r): r is Record<string, unknown> => isRecord(r))
@@ -599,6 +684,8 @@ export function CatalogSurfaceApp({
 				return <CatalogDataTable key={id} element={el} rows={rows} />;
 			}
 			case "Text": {
+				const reconnect = reconnectMessage(missingColumns(el.text));
+				if (reconnect) return <Text key={id}>{reconnect}</Text>;
 				const textVal = resolve(el.text);
 				const role = el.variant ?? "body";
 				return (
@@ -614,12 +701,15 @@ export function CatalogSurfaceApp({
 					</Text>
 				);
 			}
-			case "Badge":
+			case "Badge": {
+				const reconnect = reconnectMessage(missingColumns(el.text));
+				if (reconnect) return <Text key={id}>{reconnect}</Text>;
 				return (
 					<Badge key={id} variant={el.variant ?? "secondary"}>
 						{String(resolve(el.text) ?? "")}
 					</Badge>
 				);
+			}
 			case "Alert":
 				return (
 					<Alert
