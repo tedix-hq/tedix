@@ -4,6 +4,7 @@ import {
 	closedRecords,
 	macStepRecords,
 } from "@tedix/api-contract/utils/mac-step-stream";
+import { stepSchema } from "@tedix/api-contract/utils/mac-control";
 
 const click = {
 	routineEdit: true,
@@ -72,6 +73,23 @@ async function all(
 	}
 	return { seen, error, report };
 }
+
+it("reads every field the model is told to return", async () => {
+	const values = { boolean: false, integer: 1, string: "click" };
+	const step = Object.fromEntries(
+		stepSchema.required.map((name) => {
+			const { type } =
+				stepSchema.properties[name as keyof typeof stepSchema.properties];
+			return [name, values[type as keyof typeof values]];
+		}),
+	);
+	const { seen, error } = await all(JSON.stringify({ step, then: [step] }));
+	expect(error).toBeUndefined();
+	expect(seen).toEqual([
+		{ type: "step", step },
+		{ type: "then", step },
+	]);
+});
 
 it("gives out the first action while the follow-ups still arrive, and reports the usage at the end", async () => {
 	const { response, send, report, cancelled } = model();
