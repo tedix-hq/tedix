@@ -7,11 +7,13 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { workspaceFileInlineMime } from "../../api/src/lib/workspace-file-validation";
 import {
 	searchFixtureWorkspaceChat,
 	workspaceChatFixtureUpgrade,
 } from "./workspace-chat-fixture";
 import { putLocalFile, readLocalFile } from "./local-fixtures/files";
+import { readLocalGuestUpload } from "./local-fixtures/file-guest-sharing";
 import { localWorkspaceChat } from "./local-fixtures/search-sample";
 import { parseWorkspaceChatPath } from "../src/lib/workspace-chat-path";
 import { SAMPLE_SHARE_SESSION_HEADER } from "../src/shared/sample-share-session";
@@ -233,6 +235,34 @@ async function serveLocalApi(
 			decodeURIComponent(publicBlueprint[1] ?? ""),
 		);
 		sendJson(res, result.status, result.body);
+		return;
+	}
+
+	const guestMedia = /^\/api\/os-shared\/file\/([\w-]+)\/([\w-]+)$/.exec(
+		location.pathname,
+	);
+	if (guestMedia && req.method === "GET") {
+		const file = readLocalGuestUpload(guestMedia[1]!, guestMedia[2]!);
+		res.setHeader("cache-control", "private, no-store");
+		if (!file) {
+			res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+			res.end("Share link not found");
+			return;
+		}
+		const inline = workspaceFileInlineMime(file.mimeType);
+		const filename = encodeURIComponent(file.filename).replace(
+			/['()*]/g,
+			(char) => `%${char.charCodeAt(0).toString(16)}`,
+		);
+		res.writeHead(200, {
+			"content-type": inline ?? "application/octet-stream",
+			"content-length": file.size,
+			"content-disposition": `${inline && !location.searchParams.has("download") ? "inline" : "attachment"}; filename*=UTF-8''${filename}`,
+			"referrer-policy": "no-referrer",
+			"x-content-type-options": "nosniff",
+			"content-security-policy": "sandbox; default-src 'none'",
+		});
+		res.end(file.bytes);
 		return;
 	}
 

@@ -6,6 +6,7 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { sharedSheetContent } from "../../../api/src/lib/os-share-sheet";
 import { RpcError } from "./core";
+import { readLocalFile } from "./files";
 import { latestRevision, localEditorDefinition } from "./lookups";
 import {
 	isLocalShareActive,
@@ -20,9 +21,11 @@ type FileGuestSession = {
 	access: OsShareLink["access"];
 	inviteeId?: string;
 	preview: boolean;
+	media?: { key: string; resourceId: string };
 };
 
 const sessions = new Map<string, FileGuestSession>();
+const mediaSessions = new Map<string, FileGuestSession>();
 const codes = new Map<string, { code: string; expiresAt: number }>();
 const organization = { name: "PricePilot", logoUrl: null };
 const refused = { status: 404, body: "Share link not found" };
@@ -30,6 +33,7 @@ const ok = (body: unknown) => ({ status: 200, body });
 
 export function resetLocalFileGuests() {
 	sessions.clear();
+	mediaSessions.clear();
 	codes.clear();
 }
 
@@ -129,7 +133,7 @@ export function localSharedFileEditor(workspaceId: string) {
 	};
 }
 
-function fileSharePayload(link: OsShareLink, invitee?: OsShareInvitee) {
+function sharedFileRevision(link: OsShareLink) {
 	const output = state.outputs.find(
 		(row) => row.id === link.resourceId && row.status === "active",
 	);
@@ -141,7 +145,13 @@ function fileSharePayload(link: OsShareLink, invitee?: OsShareInvitee) {
 		link.revisionMode === "pinned"
 			? revisions.find((row) => row.id === link.pinnedRevisionId)
 			: latestRevision(revisions);
-	if (!revision) return null;
+	return revision ? { output, revision } : null;
+}
+
+function fileSharePayload(link: OsShareLink, invitee?: OsShareInvitee) {
+	const shared = sharedFileRevision(link);
+	if (!shared) return null;
+	const { output, revision } = shared;
 	const content = revision.content;
 	return {
 		organization,
@@ -195,9 +205,62 @@ function openFile(
 	return ok({ ...payload, sessionToken });
 }
 
+function resolveGuestUpload(session: FileGuestSession, outputId: unknown) {
+	const link = findFileLink(session.publicId);
+	if (
+		!link ||
+		link.resourceId !== outputId ||
+		!isLocalShareActive(link) ||
+		link.access !== session.access ||
+		(link.access === "invited" &&
+			!localShareInvitees
+				.get(link.id)
+				?.some((person) => person.id === session.inviteeId))
+	)
+		return null;
+	const shared = sharedFileRevision(link);
+	const content = shared?.revision.content;
+	const upload = content?.kind === "document" ? content.file : undefined;
+	if (!upload || upload.workspaceId !== shared?.output.workspaceId) return null;
+	const file = readLocalFile(upload.workspaceId, upload.resourceId);
+	return file ? { file, resourceId: upload.resourceId } : null;
+}
+
+/** Resolve the link again on every byte request, including downloads. */
+export function readLocalGuestUpload(key: string, outputId: string) {
+	const session = mediaSessions.get(key);
+	if (!session) return null;
+	const upload = resolveGuestUpload(session, outputId);
+	return upload && upload.resourceId === session.media?.resourceId
+		? upload.file
+		: null;
+}
+
 /** Sample files use the actual fixture link and invite list, without mail or accounts. */
 export function handleLocalFileGuestShare(path: string, body: unknown) {
 	const input = asRecord(body);
+	if (path === "/api/os-shared/file") {
+		const outputId = input?.outputId;
+		const session =
+			typeof input?.sessionToken === "string"
+				? sessions.get(input.sessionToken)
+				: undefined;
+		if (!session || typeof outputId !== "string") return refused;
+		const upload = resolveGuestUpload(session, outputId);
+		if (!upload) return refused;
+		if (session.media?.resourceId !== upload.resourceId) {
+			if (session.media) mediaSessions.delete(session.media.key);
+			session.media = { key: localShareKey(), resourceId: upload.resourceId };
+			mediaSessions.set(session.media.key, session);
+		}
+		const { filename, mimeType, size } = upload.file;
+		return ok({
+			filename,
+			mimeType,
+			size,
+			url: `/api/os-shared/file/${session.media.key}/${encodeURIComponent(outputId)}`,
+		});
+	}
 	const preview = input?.preview === true;
 	const session =
 		path === "/api/os-shared/session" && typeof input?.sessionToken === "string"
