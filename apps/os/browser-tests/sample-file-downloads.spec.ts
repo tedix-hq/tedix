@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 const sheet = "Weekly Revenue Summary";
+const document = "Maya’s Reddit review";
 const original = "Cypress price audit.txt";
 const server = await startFixtureServer("/outputs", { shared: false });
 try {
@@ -51,6 +52,29 @@ try {
 						{ encoding: "utf8" },
 					),
 					/<v>412000<\/v>/,
+				);
+
+				await page.goto(`${server.origin}/outputs`);
+				await page
+					.getByRole("link", {
+						name: `Open ${document} in Reddit opportunities`,
+						exact: true,
+					})
+					.click();
+				await editor.getByRole("button", { name: "More", exact: true }).click();
+				const [word] = await Promise.all([
+					page.waitForEvent("download"),
+					editor.getByRole("menuitem", { name: "Word", exact: true }).click(),
+				]);
+				assert.match(
+					execFileSync(
+						"unzip",
+						["-p", await word.path(), "word/document.xml"],
+						{
+							encoding: "utf8",
+						},
+					),
+					/20 opportunities a day/,
 				);
 
 				await page.goto(`${server.origin}/outputs`);

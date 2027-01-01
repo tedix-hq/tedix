@@ -131,6 +131,7 @@ export async function exportLocalOutput(
 		sheetId?: string;
 		revisionHeader?: boolean;
 		includeComments?: boolean;
+		includeSuggestions?: boolean;
 	},
 	origin: string,
 ) {
@@ -171,6 +172,8 @@ export async function exportLocalOutput(
 			"PDF and PNG rendering are unavailable in the local sample. Choose an Office or text format.",
 		);
 	const { content } = revision;
+	const excludeSuggestions =
+		format === "docx" && input.includeSuggestions === false;
 	const stem = safeName(output.title);
 	let download: Download;
 	if (format === "docx" || format === "xlsx" || format === "pptx") {
@@ -178,7 +181,9 @@ export async function exportLocalOutput(
 			buildOsOutputOfficeExport,
 			format,
 			output,
-			revision,
+			excludeSuggestions && content.kind === "document"
+				? { ...revision, content: { ...content, suggested: undefined } }
+				: revision,
 		);
 	} else if (format === "csv" && content.kind === "sheet") {
 		if (
@@ -230,6 +235,7 @@ export async function exportLocalOutput(
 		revision: revision.revision,
 		sizeBytes: download.bytes.byteLength,
 		url: storeDownload(download, `/${key}`, origin),
+		...(excludeSuggestions && { suggestionsExcluded: true as const }),
 		...(input.includeComments && {
 			commentCounts: { included: 0, skipped: 0 },
 		}),
