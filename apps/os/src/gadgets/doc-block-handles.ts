@@ -368,7 +368,7 @@ export function mountDocBlockHandles(context: {
 					? blocks.duplicateSelected(context.editor!)
 					: duplicateUnit(context.editor!, unit),
 			),
-			action("Move up", `${alt}↑`, () =>
+			action("Move up", `Esc, ${alt}↑`, () =>
 				several || unit.depth === 1
 					? (blockSelection(context.editor!) ||
 							setBlockSelection(context.editor!, {
@@ -382,7 +382,7 @@ export function mountDocBlockHandles(context: {
 							context.editor!.state.doc.resolve(unit.pos).index() - 1,
 						),
 			),
-			action("Move down", `${alt}↓`, () =>
+			action("Move down", `Esc, ${alt}↓`, () =>
 				several || unit.depth === 1
 					? (blockSelection(context.editor!) ||
 							setBlockSelection(context.editor!, {

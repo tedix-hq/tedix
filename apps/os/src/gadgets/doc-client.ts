@@ -14,7 +14,6 @@ import type { DocClientBridge } from "./doc-client-types";
 import {
 	applyDocumentStyle,
 	currentDocumentStyle,
-	moveDocumentBlock,
 	type Editor,
 } from "./doc-engine";
 import { mountDocComments } from "./doc-comments";
@@ -830,13 +829,6 @@ export async function mountDocClient(
 			indentBlocks(editor!, key === "]" ? 1 : -1);
 		else if (mod && key === "d" && editor?.isEditable && !event.shiftKey)
 			duplicateDocumentBlock(editor, editor.state.selection.$from.index(0));
-		else if (
-			editor &&
-			event.altKey &&
-			event.shiftKey &&
-			(key === "arrowup" || key === "arrowdown")
-		)
-			moveDocumentBlock(editor, key === "arrowup" ? -1 : 1);
 		else return;
 		event.preventDefault();
 		// Handled here: the editor's own binding for the same keys must not run too.

@@ -110,7 +110,7 @@ export function mountDocToolbar(
 				row("Choose current block", combo("Esc")),
 				row("Choose more blocks", combo("shift", "↑"), combo("shift", "↓")),
 				row(
-					"Shift blocks up · down",
+					"Move chosen blocks up · down",
 					combo("alt", "shift", "↑"),
 					combo("alt", "shift", "↓"),
 				),

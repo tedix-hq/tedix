@@ -11,7 +11,6 @@ import { cleanPastedHtml, markdownSlice } from "./doc-paste";
 import { documentExtensions } from "@tedix/document-model/schema";
 
 export {
-	moveDocumentBlock,
 	applyDocumentStyle,
 	currentDocumentStyle,
 } from "@tedix/document-model/formatting";

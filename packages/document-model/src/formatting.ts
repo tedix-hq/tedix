@@ -18,44 +18,6 @@ import { INDENT_STEP_PX, MAX_INDENT } from "./indent";
 
 const INDENTABLE = ["paragraph", "heading", "codeBlock"];
 
-function canMoveDocumentBlock(editor: Editor, direction: -1 | 1): boolean {
-	const { $from, $to } = editor.state.selection;
-	const index = $from.index(0);
-	return (
-		editor.isEditable &&
-		$to.index(0) === index &&
-		index + direction >= 0 &&
-		index + direction < editor.state.doc.childCount
-	);
-}
-
-/** Move the complete top-level block, preserving its nested nodes and marks. */
-export function moveDocumentBlock(editor: Editor, direction: -1 | 1): boolean {
-	if (!canMoveDocumentBlock(editor, direction)) return false;
-	const { doc, selection, tr } = editor.state;
-	const index = selection.$from.index(0);
-	const node = doc.child(index),
-		adjacent = doc.child(index + direction);
-	let start = 0;
-	for (let i = 0; i < index; i++) start += doc.child(i).nodeSize;
-	const from = direction === -1 ? start - adjacent.nodeSize : start;
-	tr.replaceWith(
-		from,
-		from + node.nodeSize + adjacent.nodeSize,
-		direction === -1 ? [node, adjacent] : [adjacent, node],
-	);
-	const offset = direction * adjacent.nodeSize;
-	tr.setSelection(
-		TextSelection.between(
-			tr.doc.resolve(selection.from + offset),
-			tr.doc.resolve(selection.to + offset),
-		),
-	);
-	editor.view.dispatch(tr.scrollIntoView());
-	editor.view.focus();
-	return true;
-}
-
 /** Where top-level block `index` starts in the document. */
 export function documentBlockStart(editor: Editor, index: number): number {
 	let start = 0;
