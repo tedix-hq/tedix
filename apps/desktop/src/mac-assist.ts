@@ -1316,7 +1316,6 @@ export function createMacAssist(
 		const switches = switchAttempts();
 		/** Windows brought forward in a row without anything sent in between. */
 		const hops = switchAttempts(4);
-		const twice = switchAttempts(2);
 		const otherApps = switchAttempts(2);
 		const stayedBehind =
 			"I could not bring that window to the front. Bring it forward and ask again.";
@@ -3142,11 +3141,7 @@ export function createMacAssist(
 						return (
 							"Action sent. Brought " +
 							front.name +
-							" forward. No control clicked. Nothing selected or copied. Check the new screen." +
-							// What was read in the other window is gone with its picture.
-							(acts && twice.failed(request.taskId)
-								? " You switched windows twice without doing anything. Act in this window now. A value you need in the other window is not kept when you switch: take a note of it here if notes are offered, or select it and press cmd+c, before you switch."
-								: "")
+							" forward. No control clicked. Check the new screen."
 						);
 					}
 					log(
@@ -3164,7 +3159,6 @@ export function createMacAssist(
 				}
 				delivering = true;
 				hops.worked();
-				twice.worked();
 				log("Control Mac dispatch: " + a.action);
 				const target = current?.rect;
 				const sharedRect = selected ? target : display.bounds;
