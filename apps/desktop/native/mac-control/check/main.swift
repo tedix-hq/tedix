@@ -74,6 +74,23 @@ func answer(_ element: AXUIElement, _ key: String) -> (AXError, CFTypeRef?) {
 @discardableResult func AXUIElementSetAttributeValue(_ element: AXUIElement, _ key: CFString, _ value: CFTypeRef) -> AXError { .attributeUnsupported }
 @discardableResult func AXUIElementIsAttributeSettable(_ element: AXUIElement, _ key: CFString, _ can: UnsafeMutablePointer<DarwinBoolean>) -> AXError { .success }
 
+if CommandLine.arguments[1] == "insertion" {
+    let args = CommandLine.arguments
+    let selection = NSRange(location: Int(args[3])!, length: Int(args[4])!)
+    if let edit = TextInsertion(args[2], replacing: selection, with: args[5]),
+       let match = edit.verify(args[6], caret: { Int(args[7]) }, correction: { range in
+           // Stand in for NSSpellChecker; the verifier still checks the range
+           // it asks about and whether the suggestion exactly fits the field.
+           (edit.expected as NSString).substring(with: range) == "recieve" ? "receive" :
+               (edit.expected as NSString).substring(with: range) == "teh" ? "the" : nil
+       }) {
+        print(([String(match.end)] + match.substitutions.map { "\($0.from) → \($0.to)" }).joined(separator: " | "))
+    } else {
+        print("unverified")
+    }
+    exit(0)
+}
+
 for argument in CommandLine.arguments.dropFirst(2) {
     let pair = argument.split(separator: "=", maxSplits: 1).map(String.init)
     if pair[0] == "batch" { batch = pair[1]; continue }

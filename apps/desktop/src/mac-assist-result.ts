@@ -12,6 +12,12 @@ export const firstStepTimedOut =
 export const noOrganizationOpen =
 	"No organization is open. Open an organization in Tedix, then reopen Control Mac.";
 
+/** The substitution belongs in the result; the surrounding field stays with the planner. */
+export function typingAdjustment(receipt: string) {
+	if (receipt.startsWith("Text inserted. macOS changed "))
+		return receipt.split("\n", 1)[0]?.slice("Text inserted. ".length);
+}
+
 export const localPlanFailure = {
 	localTimeout:
 		"The local model didn’t finish screen analysis within 60 seconds. Check that the model is loaded and try again.",

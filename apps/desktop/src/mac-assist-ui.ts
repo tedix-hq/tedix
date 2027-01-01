@@ -5,6 +5,7 @@ import {
 	frameTimedOut,
 	reviewTimedOut,
 	turnResult,
+	typingAdjustment,
 } from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
 import { macTurn, stopsWatching } from "./mac-turns";
@@ -1225,6 +1226,7 @@ function runTask(
 			taskId: crypto.randomUUID(),
 			turns: 0,
 			lastDelivery: "",
+			typingAdjustments: new Set<string>(),
 		};
 		const firstVersion = version;
 		let result = await execute(
@@ -1243,6 +1245,9 @@ function runTask(
 			if (!proceed) break;
 			version = revision;
 			result = await execute(task, version, timing, progress, true);
+		}
+		for (const adjustment of progress.typingAdjustments) {
+			if (!result.includes(adjustment)) result += " " + adjustment;
 		}
 		void macVoice
 			.timing(timing.report(turnResult(result, stopped, revision !== version)))
@@ -1490,7 +1495,12 @@ async function execute(
 	task: string,
 	version: number,
 	timing: ReturnType<typeof macTurnTiming>,
-	progress: { taskId: string; turns: number; lastDelivery: string },
+	progress: {
+		taskId: string;
+		turns: number;
+		lastDelivery: string;
+		typingAdjustments?: Set<string>;
+	},
 	resuming = false,
 	speechHistory?: string,
 	partial?: string[],
@@ -1960,6 +1970,8 @@ async function execute(
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
 			const said = outcome.slice("Action sent.".length).trim();
+			const adjustment = typingAdjustment(said);
+			if (adjustment) progress.typingAdjustments?.add(adjustment);
 			verifiedChange =
 				said.startsWith("Text inserted.") || / (?:on|off) now\.$/.test(said)
 					? said

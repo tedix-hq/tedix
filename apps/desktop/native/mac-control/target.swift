@@ -265,7 +265,7 @@ func secretField(_ item: Reads) -> Bool {
 }
 /// What the control says now. The mouse pointer often covers a checkbox that
 /// was just clicked, so the next picture does not show it.
-func holds(_ node: AXUIElement, through end: Int? = nil) -> String? {
+func holds(_ node: AXUIElement, through end: Int? = nil, verifiedText: String? = nil) -> String? {
     var item = Reads(node, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
     item.allowFailedTextAreaDescription()
     guard let role = item.text(kAXRoleAttribute) else { return nil }
@@ -282,7 +282,7 @@ func holds(_ node: AXUIElement, through end: Int? = nil) -> String? {
     case kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXPopUpButtonRole:
         guard !secretField(item) else { return nil }
         // An empty note has no value at all, only a count of nothing.
-        guard let text = value() as? String ?? (role == kAXTextAreaRole && characters(node) == 0 ? "" : nil) else { return nil }
+        guard let text = verifiedText ?? value() as? String ?? (role == kAXTextAreaRole && characters(node) == 0 ? "" : nil) else { return nil }
         return name() + (quoted(text, through: end).map { " says " + $0 + " now." } ?? " is empty now.")
     default: return nil
     }

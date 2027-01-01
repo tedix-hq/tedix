@@ -897,38 +897,58 @@ func stillInFront(_ r: Request) -> String? {
 }
 if let changed = stillInFront(r) { fail(changed) }
 // Only confirm a change in the inspected editor, and never retry a possibly
-// partial write. Returns whether it happened and where the new text ends.
-func insertionCheck(_ field: AXUIElement, _ r: Request) -> (end: Int, done: () -> Bool)? {
+// partial write. Report the same field value that was verified.
+func insertionCheck(_ field: AXUIElement, _ r: Request) -> (() -> String?)? {
     let app = AXUIElementCreateApplication(r.pid)
     func read(_ item: AXUIElement, _ key: String) -> CFTypeRef? {
         var result: CFTypeRef?
         return AXUIElementCopyAttributeValue(item, key as CFString, &result) == .success ? result : nil
     }
     func focused() -> Bool {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid,
+        guard stillInFront(r) == nil,
               let current = read(app, kAXFocusedUIElementAttribute) else { return false }
         return CFEqual(current, field)
     }
+    func selection() -> NSRange? {
+        var range = CFRange()
+        guard let selected = read(field, kAXSelectedTextRangeAttribute),
+              CFGetTypeID(selected) == AXValueGetTypeID(),
+              AXValueGetValue(selected as! AXValue, .cfRange, &range) else { return nil }
+        return NSRange(location: range.location, length: range.length)
+    }
     guard focused() else { fail("Focus changed") }
-    var range = CFRange()
-    let item = Reads(field, [kAXRoleAttribute, kAXSelectedTextRangeAttribute])
+    var item = Reads(field, [kAXRoleAttribute] + textKeys + nameKeys + secretKeys.filter { !nameKeys.contains($0) })
+    item.allowFailedTextAreaDescription()
     guard let role = item.text(kAXRoleAttribute),
           [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(role),
-          let selected = item[kAXSelectedTextRangeAttribute],
-          CFGetTypeID(selected) == AXValueGetTypeID(),
-          AXValueGetValue(selected as! AXValue, .cfRange, &range),
+          let selected = selection(),
           let before = read(field, kAXValueAttribute) as? String,
-          before.utf16.count <= 65536,
-          range.location >= 0, range.length >= 0,
-          range.location <= before.utf16.count - range.length,
-          let span = Range(NSRange(location: range.location, length: range.length), in: before) else { return nil }
-    let expected = before.replacingCharacters(in: span, with: r.text)
+          let edit = TextInsertion(before, replacing: selected, with: r.text) else { return nil }
+    let canQuote = !secretField(item)
     guard focused() else { fail("Focus changed") }
-    guard !expected.utf8.elementsEqual(before.utf8) else { return nil }
-    return (range.location + r.text.utf16.count, {
-        guard focused(), let after = read(field, kAXValueAttribute) as? String else { return false }
-        return after.utf8.elementsEqual(expected.utf8) && focused()
-    })
+    return {
+        guard focused(), let after = read(field, kAXValueAttribute) as? String,
+              let match = edit.verify(after, caret: {
+                  guard let caret = selection(), caret.length == 0 else { return nil }
+                  return caret.location
+              }, correction: { range in
+                  guard canQuote else { return nil }
+                  let checker = NSSpellChecker.shared
+                  return checker.correction(forWordRange: range, in: edit.expected,
+                                            language: checker.language(), inSpellDocumentWithTag: 0)
+              }), canQuote || match.substitutions.isEmpty else { return nil }
+        let state = holds(field, through: match.end, verifiedText: after)
+        guard focused() else { return nil }
+        let changes = match.substitutions.compactMap { change -> String? in
+            guard let from = quoted(change.from), let to = quoted(change.to) else { return nil }
+            return "\(from) to \(to)"
+        }
+        let receipt = "Text inserted." + (changes.isEmpty ? "" : " macOS changed " + changes.joined(separator: ", ") + ".")
+        guard let state else {
+            return changes.isEmpty ? receipt : nil
+        }
+        return receipt + (changes.isEmpty ? " " : "\n") + state
+    }
 }
 var typingTarget: AXUIElement?
 var noteEditor: AXUIElement?
@@ -1005,8 +1025,8 @@ if let inserted {
         guard cancelled == 0 else { fail("Interrupted") }
         if attempt > 0 { usleep(30000) }
         guard cancelled == 0 else { fail("Interrupted") }
-        if inserted.done() {
-            print(["Text inserted.", typingTarget.flatMap { holds($0, through: inserted.end) }].compactMap { $0 }.joined(separator: " "))
+        if let receipt = inserted() {
+            print(receipt)
             exit(0)
         }
     }

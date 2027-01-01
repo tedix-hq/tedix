@@ -1,7 +1,10 @@
-import { turnResult } from "./mac-assist-result";
+import {
+	noOrganizationOpen,
+	turnResult,
+	typingAdjustment,
+} from "./mac-assist-result";
 import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
-import { noOrganizationOpen } from "./mac-assist-result";
 import { macCloud, type MacAccount } from "./mac-cloud";
 import { openMacLive } from "./mac-live";
 import { usesKeys, keyCycle, macInput, screenPlanner } from "./mac-control";
@@ -72,6 +75,10 @@ test("only verified standalone dictation ends the task", () => {
 	).toBe("");
 	expect(afterTyping("Type hello", "hello", "")).toBeUndefined();
 	expect(afterTyping("Type hello", "Hello", ok)).toBeUndefined();
+	const adjusted = `${ok} macOS changed “hello” to “Hello”.\nIt says “Hello” now.`;
+	expect(afterTyping("Type hello", "hello", adjusted)).toBe("");
+	expect(typingAdjustment(adjusted)).toBe("macOS changed “hello” to “Hello”.");
+	expect(typingAdjustment(`${ok} It says “hello” now.`)).toBeUndefined();
 	expect(afterTyping('Type "hello" then press Return', "hello", ok)).toBe(
 		"press Return",
 	);
@@ -1187,7 +1194,7 @@ test("completion and repeats need support from the recorded steps", async () => 
 // The bundled helper needs a desktop and permission to control it, so no other
 // check sees it let an unreadable password field or permission button through.
 test.skipIf(process.platform !== "darwin")(
-	"the Mac helper reads a control in one message and refuses what an app fails to answer",
+	"the Mac helper verifies text and refuses unreadable or unsafe controls",
 	() => {
 		const dir = mkdtempSync(join(tmpdir(), "tedix-mac-check-"));
 		try {
@@ -1198,6 +1205,7 @@ test.skipIf(process.platform !== "darwin")(
 				[
 					"swiftc",
 					join(native, "target.swift"),
+					join(native, "insertion.swift"),
 					join(native, "check/main.swift"),
 					"-o",
 					bin,
@@ -1207,6 +1215,56 @@ test.skipIf(process.platform !== "darwin")(
 			expect(build.status, build.stderr).toBe(0);
 			const check = (...args: string[]) =>
 				spawnSync(bin, args, { encoding: "utf8" }).stdout.trim().split("\n");
+			const insertion = (
+				before: string,
+				start: number,
+				length: number,
+				text: string,
+				after: string,
+				caret: number | "",
+			) =>
+				check(
+					"insertion",
+					before,
+					String(start),
+					String(length),
+					text,
+					after,
+					String(caret),
+				)[0];
+			expect(insertion("done", 4, 0, " again", "done again", 10)).toBe("10");
+			expect(insertion("aaa", 0, 0, "a", "aaaa", 4)).toBe("unverified");
+			expect(insertion("done", 4, 0, " again", "Done again", 10)).toBe(
+				"10 | done → Done",
+			);
+			expect(
+				insertion("🙂 OLD!", 3, 3, `"go" -- 'yes'`, "🙂 “go” — ‘yes’!", 15),
+			).toBe(`15 | " → “ | " → ” | -- → — | ' → ‘ | ' → ’`);
+			expect(insertion("teh", 3, 0, " word", "the word", 8)).toBe(
+				"8 | teh → the",
+			);
+			expect(insertion("", 0, 0, "recieve ", "receive ", 8)).toBe(
+				"8 | recieve → receive",
+			);
+			for (const [after, caret] of [
+				["Done. Later", 4],
+				["Done agai. Later", 9],
+				["Done again again. Later", 16],
+				["Done. Later again", 17],
+				["Done again. later", 10],
+				["Gone again. Later", 10],
+				["Done again. Later", 16],
+				["Done again. Later", ""],
+			] as const)
+				expect(
+					insertion("done. Later", 4, 0, " again", after, caret),
+					after,
+				).toBe("unverified");
+			expect(insertion("teh word", 8, 0, " here", "the word here", 13)).toBe(
+				"unverified",
+			);
+			expect(insertion(`a"`, 1, 0, "b", "ab”", 2)).toBe("unverified");
+			expect(insertion("the", 0, 3, "teh", "the", 3)).toBe("unverified");
 			const unreadable = "Control changed: it could not be read";
 			const field = "1.AXRole=AXTextField";
 			const form = [

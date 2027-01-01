@@ -7,6 +7,7 @@ import {
 	firstStepTimedOut,
 	screenRequestTimedOut,
 	sessionEndReason,
+	typingAdjustment,
 } from "./mac-assist-result";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
 import { macTakeover } from "./mac-takeover";
@@ -2829,14 +2830,16 @@ export function createMacAssist(
 					grant.expires = Date.now() + 120000;
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
-					if (last.remaining === "") return "done: Text inserted.";
 					if (
-						said.startsWith("Text inserted.") &&
-						(await request.completion) &&
-						!operation.aborted &&
-						request.revision === revision
-					)
-						return "done: Text inserted.";
+						last.remaining === "" ||
+						(said.startsWith("Text inserted.") &&
+							(await request.completion) &&
+							!operation.aborted &&
+							request.revision === revision)
+					) {
+						const adjustment = typingAdjustment(said);
+						return `done: Text inserted.${adjustment ? ` ${adjustment}` : ""}`;
+					}
 				}
 				if (
 					following &&
