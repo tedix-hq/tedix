@@ -13,8 +13,22 @@ ssh -o BatchMode=yes "$guest" "test \"\$(sysctl -n kern.hv_vmm_present)\" = 1 &&
 channel=local
 if [[ "$3" == --calculator ]]; then
   channel=nightly
-  if ! ssh "$guest" 'curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags >/dev/null'; then
-    echo 'Calculator replay requires a real Ollama vision model on guest port 11434.' >&2
+  if ! tags=$(ssh "$guest" 'curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags'); then
+    echo 'Cannot reach Ollama on port 11434 inside the guest.' >&2
+    exit 2
+  fi
+  if ! printf '%s' "$tags" | MODEL="$4" bun -e '
+    const { models } = await Bun.stdin.json();
+    if (!Array.isArray(models) || !models.some(m => m?.name === process.env.MODEL)) process.exit(1);
+  '; then
+    echo "Guest Ollama did not list the exact model tag $4 in /api/tags." >&2
+    exit 2
+  fi
+  # Send the selected name as JSON on stdin, never as remote shell input.
+  if ! MODEL="$4" bun -e 'process.stdout.write(JSON.stringify({model: process.env.MODEL}))' |
+    ssh "$guest" 'curl -fsS --max-time 10 -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:11434/api/show' |
+    bun -e 'const { capabilities } = await Bun.stdin.json(); if (!Array.isArray(capabilities) || !capabilities.includes("vision")) process.exit(1)'; then
+    echo "Guest Ollama did not confirm vision support for $4 in /api/show." >&2
     exit 2
   fi
 else

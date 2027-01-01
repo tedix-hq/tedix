@@ -67,8 +67,14 @@ From `apps/desktop` on the host, after compiling the helpers:
 bash scripts/replay-mac.sh test-mac /Applications/Electron.app --calculator qwen3-vl:4b-instruct
 ```
 
-Replace `qwen3-vl:4b-instruct` with the exact installed vision model tag. The runner
-first seeds and verifies `735` in Calculator. It speaks “Calculate thirty seven
+Replace `qwen3-vl:4b-instruct` with the exact installed vision model tag.
+Before launching Electron, the runner checks that the guest’s `/api/tags`
+lists that name and that `/api/show` reports `vision`. An empty model list
+means the server is reachable but has no models available. To inspect it,
+run `curl -fsS http://127.0.0.1:11434/api/tags` inside the guest.
+
+The runner opens Calculator before starting Electron in the background,
+then seeds and verifies `735` in Calculator. It speaks “Calculate thirty seven
 times nineteen in Calculator” and waits for the display to show `703` and
 Control Mac to return to listening. Then it speaks “Now add twenty one to that
 result in Calculator” and requires `724`. Each turn must have a transcript and
