@@ -19,10 +19,26 @@ export function languageQuestion(
 	name: string,
 	until: SpeechUntilThen,
 ): MessageBoxOptions {
+	// The first language of the Mac is also the one the question is asked in.
+	const german = name.split("-")[0] === "de";
 	const language =
-		new Intl.DisplayNames(["en"], { type: "language" }).of(
+		new Intl.DisplayNames([german ? "de" : "en"], { type: "language" }).of(
 			name.split("-")[0]!,
 		) ?? name;
+	if (german)
+		return {
+			type: "question",
+			message: `${language} laden, damit dieser Mac dich ohne Internet versteht?`,
+			detail:
+				"Die Sprache kommt von Apple und bleibt auf diesem Mac. Apple nennt die Größe nicht. Du kannst Control Mac während des Ladens nutzen. " +
+				"Danach wird deine Sprache hier in Text umgewandelt, und kurze Befehle wirken sofort.\n\n" +
+				(until === "cloud"
+					? `Bis dahin läuft ${language} über Tedix Cloud: Was du bei eingeschaltetem Mikrofon sagst, wird dorthin gesendet und in Text umgewandelt.`
+					: `Bis dahin braucht ${language} ein Spracherkennungsprogramm, das du selbst auf diesem Mac ausführst.`),
+			buttons: ["Laden", "Nicht jetzt"],
+			defaultId: 0,
+			cancelId: 1,
+		};
 	return {
 		type: "question",
 		message: `Download ${language} so this Mac understands you without the internet?`,

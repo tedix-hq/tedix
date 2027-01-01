@@ -596,7 +596,9 @@
 			}
 			body:has(#setup:not([hidden])) #label {
 				white-space: normal;
-				overflow-wrap: anywhere;
+				overflow-wrap: break-word;
+				/* Wraps between words, also beside longer German buttons. */
+				min-width: min-content;
 				max-height: 5lh;
 				overflow: auto;
 				-webkit-app-region: no-drag;
@@ -725,18 +727,24 @@
 		<input id="correction" type="text" maxlength="2000" dir="auto" hidden />
 		<div id="watch" hidden>
 			<span role="status" dir="auto"></span>
-			<button>Stop watching</button>
+			<button data-de="Nicht mehr beobachten">Stop watching</button>
 		</div>
 		<div id="hiddenLine" hidden></div>
 		<button id="continue" data-de="Fortsetzen" hidden>Continue</button>
 		<div id="caption" role="status" dir="auto"></div>
-		<button id="open-job" hidden>Open in Tedix</button>
+		<button id="open-job" data-de="In Tedix öffnen" hidden>
+			Open in Tedix
+		</button>
 		<section id="setup">
 			<div id="home">
-				<h1 id="agent-title" hidden>Agent request</h1>
+				<h1 id="agent-title" data-de="Anfrage eines Agenten" hidden>
+					Agent request
+				</h1>
 				<p id="shortcutNote" hidden></p>
 				<p id="info"></p>
-				<button id="start" disabled>Start voice</button>
+				<button id="start" data-de="Spracheingabe starten" disabled>
+					Start voice
+				</button>
 				<textarea
 					id="prompt"
 					rows="2"
@@ -868,7 +876,7 @@
 					<div id="offer" hidden>
 						<p id="offerText" role="status"></p>
 						<progress id="offerBar" aria-label="Download" hidden></progress>
-						<button id="offerGo">Download</button>
+						<button id="offerGo" data-de="Herunterladen">Download</button>
 					</div>
 					<div id="azure">
 						<label for="resource" data-de="Azure-Ressourcenname"
@@ -907,7 +915,9 @@
 			<label id="scopeChoice" hidden
 				><input type="checkbox" id="automatic" /> <span id="scopeName"></span
 			></label>
-			<p id="status" role="status">Checking Mac permissions…</p>
+			<p id="status" role="status" data-de="Mac-Berechtigungen werden geprüft…">
+				Checking Mac permissions…
+			</p>
 			<button id="resume" data-de="Anfrage prüfen" hidden>
 				Review request
 			</button>
@@ -921,7 +931,8 @@
 		<section id="lesson" hidden>
 			<p id="guide"></p>
 			<footer>
-				<button id="draw">Draw</button><button id="next">Next step</button>
+				<button id="draw" data-de="Zeichnen">Draw</button
+				><button id="next" data-de="Nächster Schritt">Next step</button>
 			</footer>
 		</section>
 		<section id="review" hidden>
@@ -941,8 +952,9 @@
 			></div>
 			<p id="description"></p>
 			<footer>
-				<button id="deny">Cancel</button><button id="allow">Allow once</button
-				><button id="task" hidden>Allow task</button>
+				<button id="deny" data-de="Abbrechen">Cancel</button
+				><button id="allow" data-de="Einmal erlauben">Allow once</button
+				><button id="task" data-de="Aufgabe erlauben" hidden>Allow task</button>
 			</footer>
 		</section>
 	</body>

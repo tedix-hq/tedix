@@ -2198,7 +2198,7 @@ export function createMacAssist(
 							).catch((error: unknown) => ({
 								action: undefined,
 								routineEdit: false,
-								message: screenPlanError(error, !!cloud, app.getLocale()),
+								message: screenPlanError(error, !!cloud),
 							}))));
 			timing.readyAt = sequenceNow();
 			if (signal.aborted) return;

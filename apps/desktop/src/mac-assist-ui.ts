@@ -60,6 +60,7 @@ import {
 	largestDifference,
 	type Place,
 } from "./mac-picture";
+import { inGerman, stepInGerman } from "./mac-german";
 import { follow, followedPosition, type Follow } from "./mac-follow";
 import { keepPointing } from "./mac-teach";
 import {
@@ -252,6 +253,11 @@ const german = navigator.language.split("-")[0] === "de";
 function wording(en: string, de: string) {
 	return german ? de : en;
 }
+/** Messages stay English inside; only what goes on screen is translated. */
+const onScreen = (text: string) => (german ? inGerman(text) : text);
+const shownStep = (step: string) => (german ? stepInGerman(step) : step);
+const withoutMark = (result: string) =>
+	onScreen(result).replace(/^(done|blocked):\s*/, "");
 if (german) {
 	setup.lang = "de";
 	document.querySelector<HTMLInputElement>("#resource")!.placeholder =
@@ -268,9 +274,20 @@ if (german) {
 	}
 	document.querySelector<HTMLTextAreaElement>("#prompt")!.placeholder =
 		"Oder tippe eine Aufgabe wie „Öffne den Rechner“\nEingabetaste sendet · mit ⇧ neue Zeile";
+	// The German example takes a third line in the narrow panel.
+	document.querySelector<HTMLTextAreaElement>("#prompt")!.rows = 3;
 	document
 		.getElementById("hide")!
 		.setAttribute("aria-label", "App oder Fenster ausblenden");
+	for (const [id, attribute, text] of [
+		["mute", "title", "Mikrofon stummschalten"],
+		["mute", "aria-label", "Mikrofon stummschalten"],
+		["stop", "title", "Freigabe beenden"],
+		["stop", "aria-label", "Freigabe beenden"],
+		["handoff", "aria-label", "Entwurf für den Chat"],
+		["offerBar", "aria-label", "Download"],
+	] as const)
+		document.getElementById(id)!.setAttribute(attribute, text);
 }
 const label = document.getElementById("label")!;
 const minimize = document.querySelector<HTMLButtonElement>("#minimize")!;
@@ -357,11 +374,12 @@ function ask(
 	document.getElementById("task")!.hidden = !whole;
 	document.getElementById("allow")!.hidden = whole;
 	document.getElementById("scope")!.textContent = whole
-		? "Allow task lets Tedix work on this request in this " +
-			app +
-			" window until it is done or you press Stop. It still asks before it sends, deletes, replaces or pays, and before it leaves this window."
-		: (reason ?? "");
-	document.getElementById("description")!.textContent = description;
+		? wording(
+				`Allow task lets Tedix work on this request in this ${app} window until it is done or you press Stop. It still asks before it sends, deletes, replaces or pays, and before it leaves this window.`,
+				`Mit „Aufgabe erlauben“ arbeitet Tedix in diesem Fenster von ${app} an der Anfrage, bis sie erledigt ist oder du Stopp drückst. Vor dem Senden, Löschen, Ersetzen, Bezahlen und vor dem Verlassen des Fensters fragt es trotzdem.`,
+			)
+		: onScreen(reason ?? "");
+	document.getElementById("description")!.textContent = shownStep(description);
 	review.hidden = false;
 	return new Promise<ReviewAnswer>((resolve) => {
 		const timer = setTimeout(() => {
@@ -389,7 +407,9 @@ mute.onclick = () => {
 		? wording("Unmute microphone", "Mikrofon einschalten")
 		: wording("Mute microphone", "Mikrofon stummschalten");
 	mute.setAttribute("aria-label", mute.title);
-	label.textContent = muted ? mutedStatus : "Listening · Screen shared";
+	label.textContent = muted
+		? mutedStatus
+		: onScreen("Listening · Screen shared");
 	state(muted ? "needs-you" : "listening");
 	hearMac(!muted);
 	if (muted) {
@@ -544,14 +564,15 @@ let agent = false,
 let cleanup: (() => void) | undefined, nextStep: (() => void) | undefined;
 draw.onclick = () => {
 	inking = !inking;
-	draw.textContent = inking ? "Clear drawing" : "Draw";
+	draw.textContent = onScreen(inking ? "Clear drawing" : "Draw");
 	void macVoice.ink(inking);
 };
 document.getElementById("next")!.onclick = () => nextStep?.();
 document.getElementById("draft")!.onclick = async () => {
 	if (!(await macVoice.draft(handoff.value)))
-		statusMessage.textContent =
-			"Could not fill chat. Copy this draft into a new conversation.";
+		statusMessage.textContent = onScreen(
+			"Could not fill chat. Copy this draft into a new conversation.",
+		);
 };
 const runList = document.getElementById("did")!;
 const settings = document.getElementById("settings")!;
@@ -610,7 +631,9 @@ async function download(offer: ModelOffer) {
 	offerModel(offer);
 	if (result === "cancelled") return;
 	if (result !== "done") {
-		offerText.textContent = `The download did not finish. ${result ?? "Try again."}`;
+		offerText.textContent = onScreen(
+			`The download did not finish. ${result ?? "Try again."}`,
+		);
 		return;
 	}
 	await findModels();
@@ -905,8 +928,7 @@ macVoice.acted(() => {
 	actedAt = performance.now();
 });
 macVoice.notice((text) => {
-	label.textContent = text;
-	label.title = text;
+	label.textContent = label.title = onScreen(text);
 });
 const start = document.querySelector<HTMLButtonElement>("#start")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
@@ -994,15 +1016,15 @@ function finish(message?: string, ready = false) {
 			currentRun.endedAt ??= performance.now();
 			currentRun.outcome ??= stoppedBy ?? message;
 			report = macReport(currentRun);
-			showReport(runList, report, wording);
+			showReport(runList, report, wording, german);
 		}
 		handoff.value = (
 			report
-				? reportText(report, wording)
+				? reportText(report, wording, german)
 				: wording("Task: ", "Aufgabe: ") +
 					goal +
 					wording("\nResult: ", "\nErgebnis: ") +
-					(answer || message)
+					onScreen(answer || message)
 		).slice(0, 4000);
 		document.getElementById("transfer")!.hidden = false;
 	}
@@ -1016,12 +1038,12 @@ function finish(message?: string, ready = false) {
 	decide?.(false);
 	setup.hidden = false;
 	mute.hidden = revise.hidden = true;
-	label.textContent = "Sharing stopped";
+	label.textContent = onScreen("Sharing stopped");
 	start.hidden = run.hidden = prompt.hidden = model.hidden = true;
 	document.getElementById("info")!.hidden = true;
 	document.getElementById("scopeChoice")!.hidden = true;
 	if (message) {
-		statusMessage.textContent = message;
+		statusMessage.textContent = onScreen(message);
 		void macVoice
 			.end(message, ready && !agent ? handoff.value : undefined, report)
 			.then(fit, () => {});
@@ -1099,6 +1121,7 @@ type LiveEvent = {
 	delegation?: { id: string; target?: string };
 };
 
+let resultsShown = 0;
 const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
@@ -1116,7 +1139,7 @@ const lookAt = (question: string, canvas: HTMLCanvasElement) =>
 function tell(news: string) {
 	// Stays until the next words: the person may be looking elsewhere.
 	delete caption.dataset.finished;
-	caption.textContent = news.replace(/^(done|blocked):\s*/, "");
+	caption.textContent = withoutMark(news);
 	sayAloud(caption.textContent);
 }
 macVoice.told((news) => {
@@ -1148,7 +1171,7 @@ async function watchFor(
 		look: (question, picture) => lookAt(question, picture),
 		show: (line) => {
 			if (watching !== watch) return;
-			watchLine.querySelector("span")!.textContent = line;
+			watchLine.querySelector("span")!.textContent = onScreen(line);
 			watchLine.hidden = false;
 		},
 	});
@@ -1168,17 +1191,17 @@ async function watchFor(
 			return result;
 		}
 		if (then === "tell" || muted) return result;
-		if (conversing) caption.textContent = result;
+		if (conversing) caption.textContent = onScreen(result);
 		const version = revision;
 		const outcome = await drive(then.task, version);
 		if (conversing && !stopped && !muted && revision === version) {
 			state("listening");
-			label.textContent = "Listening · Screen shared";
+			label.textContent = onScreen("Listening · Screen shared");
 		}
 		return outcome;
 	});
 	if (!conversing) {
-		label.textContent = "Watching · Screen shared";
+		label.textContent = onScreen("Watching · Screen shared");
 		const end = await watch.ended;
 		return end.type === "cannot" ? undefined : ended;
 	}
@@ -1373,7 +1396,7 @@ function runTask(
 			answer = result;
 			if (running === own) running = undefined;
 			if (version !== firstVersion && !mute.hidden && !muted && !stopped) {
-				caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+				caption.textContent = withoutMark(result);
 				state("listening");
 				label.textContent = wording("Listening", "Hört zu");
 			}
@@ -1388,10 +1411,7 @@ function refuseRoom(
 ): never {
 	if (ready === "gone")
 		throw Error(
-			wording(
-				"The window from your last request is closed. Bring the one you mean to the front and ask again.",
-				"Das Fenster deiner letzten Anfrage ist geschlossen. Hole das gewünschte Fenster nach vorne und frag noch einmal.",
-			),
+			"The window from your last request is closed. Bring the one you mean to the front and ask again.",
 		);
 	if (draft && !agent && !stopped) {
 		const resume = document.getElementById("resume")!;
@@ -1399,14 +1419,8 @@ function refuseRoom(
 		resume.onclick = () => void macVoice.resume(draft).catch(() => {});
 		throw Error(
 			ready === "wrongWindow"
-				? wording(
-						"Bring the shared window to the front, then review your request and select the window again.",
-						"Hole das geteilte Fenster nach vorne. Prüfe deine Anfrage und wähle das Fenster erneut aus.",
-					)
-				: wording(
-						"Select Review request. In Settings, use Choose a window… to select the app’s window. Select Done, then Run text.",
-						"Wähle „Anfrage prüfen“. Wähle in den Einstellungen unter „Fenster auswählen…“ das Fenster der App. Wähle „Fertig“ und dann „Ausführen“.",
-					),
+				? "Bring the shared window to the front, then review your request and select the window again."
+				: "Select Review request. In Settings, use Choose a window… to select the app’s window. Select Done, then Run text.",
 		);
 	}
 	if (ready === "wrongWindow") {
@@ -1737,7 +1751,7 @@ async function execute(
 			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
 			state("thinking");
-			label.textContent = "Working…";
+			label.textContent = onScreen("Working…");
 			const frameWait = timing.stage("frameWait");
 			const unchanged =
 				i &&
@@ -1806,11 +1820,11 @@ async function execute(
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
 				state("needs-you");
-				label.textContent = "Your turn · I wait until you did it";
+				label.textContent = onScreen("Your turn · I wait until you did it");
 				document.getElementById("guide")!.textContent = request.guide;
 				lesson.hidden = false;
 				inking = false;
-				draw.textContent = "Draw";
+				draw.textContent = onScreen("Draw");
 				if (request.guide === shown) repeats++;
 				else {
 					shown = request.guide;
@@ -1847,7 +1861,9 @@ async function execute(
 							const go = nextStep;
 							// Only while this step is still waiting for the person.
 							if (!go || watch.signal.aborted) return;
-							label.textContent = "That moved out of view · Looking again";
+							label.textContent = onScreen(
+								"That moved out of view · Looking again",
+							);
 							result =
 								"What this step pointed at is no longer visible there. Check in the picture whether the step is done. If not, point at where it is now, or at what leads back to it.";
 							setTimeout(
@@ -1918,7 +1934,7 @@ async function execute(
 					moving.forget(kept?.follow);
 					kept = { what: request.message.slice(6), follow: one };
 				}
-				label.textContent = "Waiting for the screen";
+				label.textContent = onScreen("Waiting for the screen");
 				const over = new AbortController();
 				stopScreenWait = () => over.abort();
 				const end = await waitForRegion(baseline, region, {
@@ -2084,8 +2100,8 @@ async function execute(
 				point && !second ? moving.target(point, request.own) : undefined;
 			state(request.automatic ? "acting" : "needs-you");
 			label.textContent = request.automatic
-				? request.description
-				: "Review action · Sharing";
+				? shownStep(request.description)
+				: onScreen("Review action · Sharing");
 			if (
 				request.automatic &&
 				!partial &&
@@ -2146,7 +2162,7 @@ async function execute(
 						return "The screen is moving near the target. Ask again when it is still.";
 					}
 					state("needs-you");
-					label.textContent = "Review action · Sharing";
+					label.textContent = onScreen("Review action · Sharing");
 					decision = await ask(
 						request.ticket,
 						request.description,
@@ -2180,7 +2196,7 @@ async function execute(
 			if (!decision) {
 				if (decision === null && current()) return reviewTimedOut;
 				if (current()) {
-					label.textContent = "Cancelled · Screen shared";
+					label.textContent = onScreen("Cancelled · Screen shared");
 					await interrupt("declined");
 					return approvalDeclined;
 				}
@@ -2198,7 +2214,9 @@ async function execute(
 						request.own,
 						() => {
 							if (!current()) return;
-							label.textContent = "Stopped repeating keys. No visible change.";
+							label.textContent = onScreen(
+								"Stopped repeating keys. No visible change.",
+							);
 							void interrupt("repeat-stopped");
 						},
 					)
@@ -2403,7 +2421,7 @@ async function pictureStream(names: string[]): Promise<MediaStream> {
 		early = undefined;
 	});
 	const line = document.getElementById("hiddenLine")!;
-	line.textContent = `Hidden: ${names.join(", ")}`;
+	line.textContent = onScreen(`Hidden: ${names.join(", ")}`);
 	line.hidden = false;
 	return canvas.captureStream(15);
 }
@@ -2641,11 +2659,13 @@ async function share(task?: string) {
 			await makeRoom();
 			if (stopped) return;
 			revise.disabled = revise.hidden = mute.hidden = false;
-			label.textContent = direct
-				? "Connecting live voice…"
-				: cloud
-					? "Listening"
-					: "Listening locally";
+			label.textContent = onScreen(
+				direct
+					? "Connecting live voice…"
+					: cloud
+						? "Listening"
+						: "Listening locally",
+			);
 			state("listening");
 			speechRevision = revision;
 			let remote = false,
@@ -2739,22 +2759,23 @@ async function share(task?: string) {
 			const startLive = async () => {
 				resetSpeech?.();
 				remote = true;
-				label.textContent = "Connecting live voice…";
+				label.textContent = onScreen("Connecting live voice…");
 				try {
 					if (cloud && sound.checked && !mixed)
 						streams.push((mixed = withSound(microphone)).stream);
 					await openPeer(mixed?.stream ?? microphone, screen, online);
 					hearMac(true);
 					if (!stopped && !muted && remote)
-						label.textContent = "Listening · Live";
+						label.textContent = onScreen("Listening · Live");
 				} catch (error) {
 					disconnect();
 					if (stopped) return;
 					if (!direct) await macVoice.disconnect();
 					if (!result.onDevice) throw error;
-					label.textContent = "Listening on this Mac";
-					caption.textContent =
-						error instanceof Error ? error.message : "Live voice unavailable.";
+					label.textContent = onScreen("Listening on this Mac");
+					caption.textContent = onScreen(
+						error instanceof Error ? error.message : "Live voice unavailable.",
+					);
 				}
 			};
 			const started = onSpeech(() => {
@@ -2787,11 +2808,13 @@ async function share(task?: string) {
 					if (stopped || muted || revision !== version) return;
 					tell(result);
 					state("listening");
-					label.textContent = remote
-						? "Listening · Live"
-						: cloud
-							? "Listening"
-							: "Listening locally";
+					label.textContent = onScreen(
+						remote
+							? "Listening · Live"
+							: cloud
+								? "Listening"
+								: "Listening locally",
+					);
 				});
 			};
 			const turn = async (input: Uint8Array | string) => {
@@ -2804,9 +2827,9 @@ async function share(task?: string) {
 				try {
 					state("thinking");
 					if (typeof input !== "string")
-						label.textContent = cloud
-							? "Transcribing…"
-							: "Transcribing locally…";
+						label.textContent = onScreen(
+							cloud ? "Transcribing…" : "Transcribing locally…",
+						);
 					const words =
 						typeof input === "string"
 							? input
@@ -2819,7 +2842,7 @@ async function share(task?: string) {
 					running = undefined;
 					if (words && macTurn(words) === "stop") {
 						state("listening");
-						label.textContent = "Cancelled · Listening";
+						label.textContent = onScreen("Cancelled · Listening");
 						watching?.stop();
 						return;
 					}
@@ -2887,17 +2910,19 @@ async function share(task?: string) {
 								running ??= paused;
 							return;
 						}
-						const result = response.replace(/^(done|blocked):\s*/, "");
+						const result = withoutMark(response);
 						caption.textContent = result;
 						sayAloud(result);
 						// A job stays until the next words, so there is time to open it.
 						if (!shownJob) caption.dataset.finished = "true";
 						state("listening");
-						label.textContent = remote
-							? "Listening · Live"
-							: cloud
-								? "Listening"
-								: "Listening locally";
+						label.textContent = onScreen(
+							remote
+								? "Listening · Live"
+								: cloud
+									? "Listening"
+									: "Listening locally",
+						);
 						if (paused && tasksRun === before) goOn(paused, v);
 						return response;
 					}
@@ -2906,9 +2931,12 @@ async function share(task?: string) {
 						return;
 					}
 					state("listening");
-					label.textContent = cloud ? "Listening" : "Listening locally";
-					caption.textContent =
-						"I couldn't make out the request. Please say it again.";
+					label.textContent = onScreen(
+						cloud ? "Listening" : "Listening locally",
+					);
+					caption.textContent = onScreen(
+						"I couldn't make out the request. Please say it again.",
+					);
 				} catch {
 					if (!stopped && !muted && revision === v)
 						finish(
@@ -2957,7 +2985,9 @@ async function share(task?: string) {
 						if (reason !== "idle") return finish(message);
 						resetSpeech?.();
 						wake = true;
-						label.textContent = muted ? mutedStatus : "Listening · Live paused";
+						label.textContent = muted
+							? mutedStatus
+							: onScreen("Listening · Live paused");
 					});
 				await startLive();
 				if (stopped) return;
@@ -2991,7 +3021,9 @@ async function share(task?: string) {
 								resetSpeech?.();
 								onDevice = false;
 								clearCaption();
-								label.textContent = "Speech service changed · Please repeat";
+								label.textContent = onScreen(
+									"Speech service changed · Please repeat",
+								);
 								return;
 							}
 							if (event.type === "speech_started") {
@@ -3042,8 +3074,8 @@ async function share(task?: string) {
 
 function stopRequest() {
 	if (stopped || !sharing) return macVoice.stop();
-	stoppedBy = wording("You pressed Stop.", "Du hast Stopp gedrückt.");
-	finish(wording("Stopped · Microphone off", "Gestoppt · Mikrofon aus"), true);
+	stoppedBy = "You pressed Stop.";
+	finish("Stopped · Microphone off", true);
 }
 document.querySelector("#stop")!.addEventListener("click", stopRequest);
 document.addEventListener("keydown", (event) => {
@@ -3125,7 +3157,7 @@ correction.addEventListener("keydown", (event) => {
 		if (stopped || latestCorrection !== version) return;
 		if (typedSession) finish(result, true);
 		else if (revision === version) {
-			caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+			caption.textContent = withoutMark(result);
 			state(muted ? "needs-you" : "listening");
 			label.textContent = muted ? mutedStatus : wording("Listening", "Hört zu");
 		}
@@ -3193,7 +3225,7 @@ async function access(request: boolean) {
 			: teach.checked
 				? wording(
 						"Follow the highlights, then choose Next step.",
-						"Folge den Markierungen und wähle dann „Next step“.",
+						"Folge den Markierungen und wähle dann „Nächster Schritt“.",
 					)
 				: background.checked
 					? wording(
@@ -3224,19 +3256,20 @@ void macVoice.options().then((options) => {
 	if (options.result) {
 		const result = document.getElementById("last-result")!;
 		// The step list ends with the same words.
-		if (options.report) showReport(runList, options.report, wording);
+		if (options.report) showReport(runList, options.report, wording, german);
 		result.hidden = !!options.report;
-		result.textContent =
-			options.result.replace(/^(done|blocked):\s*/, "").split("\n")[0] ?? "";
-		result.title = options.result;
+		result.textContent = withoutMark(options.result).split("\n")[0] ?? "";
+		result.title = german ? withoutMark(options.result) : options.result;
 		if (options.recap) {
 			handoff.value = options.recap;
 			document.getElementById("transfer")!.hidden = false;
 		}
 	}
 	if (options.hasShortcut) {
-		document.getElementById("stop")!.title =
-			`Stop sharing (${macVoice.keys}Space)`;
+		document.getElementById("stop")!.title = wording(
+			`Stop sharing (${macVoice.keys}Space)`,
+			`Freigabe beenden (${macVoice.keys}Leertaste)`,
+		);
 	} else {
 		const note = document.getElementById("shortcutNote")!;
 		note.textContent = wording(
@@ -3252,10 +3285,11 @@ void macVoice.options().then((options) => {
 			customize.hidden =
 				true;
 		run.hidden = run.disabled = false;
-		run.textContent = "Open Tedix";
+		run.textContent = onScreen("Open Tedix");
 		run.onclick = () => void macVoice.openTedix();
-		document.getElementById("info")!.textContent =
-			"Sign in to Tedix Cloud or choose On This Mac, then reopen Control Mac.";
+		document.getElementById("info")!.textContent = onScreen(
+			"Sign in to Tedix Cloud or choose On This Mac, then reopen Control Mac.",
+		);
 		return;
 	}
 	cloud = options.cloud;
@@ -3311,10 +3345,10 @@ void macVoice.options().then((options) => {
 		tour.hidden = true;
 		if (options.app) {
 			document.getElementById("scopeChoice")!.hidden = false;
-			document.getElementById("scopeName")!.textContent =
-				"Allow this task in the current " +
-				options.app +
-				" window. Steps that send, delete or replace still ask.";
+			document.getElementById("scopeName")!.textContent = wording(
+				`Allow this task in the current ${options.app} window. Steps that send, delete or replace still ask.`,
+				`Diese Aufgabe im aktuellen Fenster von ${options.app} erlauben. Vor dem Senden, Löschen oder Ersetzen wird trotzdem gefragt.`,
+			);
 		}
 		prompt.value = options.task;
 		prompt.readOnly = true;
@@ -3323,9 +3357,10 @@ void macVoice.options().then((options) => {
 			wording("Mac task", "Aufgabe für den Mac"),
 		);
 		document.getElementById("agent-title")!.hidden = false;
-		document.getElementById("info")!.textContent =
-			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.";
-		run.textContent = "Run request";
+		document.getElementById("info")!.textContent = onScreen(
+			"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.",
+		);
+		run.textContent = onScreen("Run request");
 	}
 	if (options.pickWindow) {
 		capture.value = "pick";

@@ -26,11 +26,7 @@ export type MacAccount =
 	| "local"
 	| "signed-out";
 
-export function screenPlanError(
-	error: unknown,
-	cloud: boolean,
-	locale: string,
-) {
+export function screenPlanError(error: unknown, cloud: boolean) {
 	if (error instanceof OsStreamTimeout)
 		return error.phase === "first-step"
 			? firstStepTimedOut
@@ -59,9 +55,7 @@ export function screenPlanError(
 			if (!denial.success)
 				return "Your workspace did not allow screen analysis.";
 			if (denial.data === "monthly_credit_limit_reached")
-				return locale.split("-")[0] === "de"
-					? "Das Tedix-Kreditlimit ist erreicht. Ein Inhaber der Organisation kann unter „Abrechnung“ das Limit erhöhen oder Guthaben hinzufügen."
-					: "The Tedix credit limit has been reached. An organization owner can raise the limit or add credits in Billing.";
+				return "The Tedix credit limit has been reached. An organization owner can raise the limit or add credits in Billing.";
 			return runtimeInferenceDenialReason(denial.data);
 		}
 		default:

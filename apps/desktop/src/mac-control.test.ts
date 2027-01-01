@@ -6,6 +6,11 @@ import {
 import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
 import { macCloud, type MacAccount, screenPlanError } from "./mac-cloud";
+import { DENIALS, inGerman } from "./mac-german";
+import {
+	type RuntimeEntitlementDenialCode,
+	runtimeInferenceDenialReason,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { openMacLive } from "./mac-live";
 import { usesKeys, keyCycle, macInput, screenPlanner } from "./mac-control";
 import { macTaskContext } from "./mac-task-context";
@@ -664,26 +669,26 @@ test("a refused Cloud screen plan distinguishes credit limits from workspace per
 	const creditLimit = await refusal(
 		"Inference blocked by billing policy: monthly_credit_limit_reached — The monthly pay-as-you-go limit of €10 is reached. An organization owner can raise the limit or buy a credit pack in Billing.",
 	);
-	expect(screenPlanError(creditLimit, true, "en-US")).toBe(
+	expect(screenPlanError(creditLimit, true)).toBe(
 		"The Tedix credit limit has been reached. An organization owner can raise the limit or add credits in Billing.",
 	);
-	expect(screenPlanError(creditLimit, true, "de-DE")).toBe(
+	expect(inGerman(screenPlanError(creditLimit, true))).toBe(
 		"Das Tedix-Kreditlimit ist erreicht. Ein Inhaber der Organisation kann unter „Abrechnung“ das Limit erhöhen oder Guthaben hinzufügen.",
 	);
 	const workspace = await refusal(
 		"Insufficient permissions. Required: home.use",
 	);
-	expect(screenPlanError(workspace, true, "en-US")).toBe(
+	expect(screenPlanError(workspace, true)).toBe(
 		"Your workspace did not allow screen analysis.",
 	);
 	const signIn = await refusal("Sign in to Tedix on this Mac.");
-	expect(screenPlanError(signIn, true, "en-US")).toBe(
+	expect(screenPlanError(signIn, true)).toBe(
 		"Sign in to Tedix and reopen Control Mac.",
 	);
 	const setAside = await refusal(
 		"Inference blocked by billing policy: credits_set_aside",
 	);
-	expect(screenPlanError(setAside, true, "en-US")).toContain(
+	expect(screenPlanError(setAside, true)).toContain(
 		"set aside for replies in progress",
 	);
 });
@@ -1708,4 +1713,11 @@ test("only Nightly and Local Build act without asking", async () => {
 	expect(controlMacApprovalFor("local")).toBe("log");
 	// Run from source there is no channel: that is Stable's value.
 	expect(controlMacApproval).toBe("ask");
+});
+
+test("each refusal of screen analysis has German for the API's own words", () => {
+	for (const [code, [english]] of Object.entries(DENIALS))
+		expect(english).toBe(
+			runtimeInferenceDenialReason(code as RuntimeEntitlementDenialCode),
+		);
 });

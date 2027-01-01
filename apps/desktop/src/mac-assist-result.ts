@@ -60,7 +60,7 @@ export function sessionEndReason(result: unknown) {
 	if (result === reviewTimedOut) return "approval timed out";
 	if (result === approvalExpired) return "approval expired";
 	if (result === approvalDeclined) return "approval declined";
-	if (/^(Sharing stopped|Stopped ·|Gestoppt ·)/.test(result)) return "stopped";
+	if (/^(Sharing stopped|Stopped ·)/.test(result)) return "stopped";
 	if (/^(Cancelled|Task cancelled|The request was interrupted)/.test(result))
 		return "task cancelled";
 	if (

@@ -46,6 +46,7 @@ test("downloads a language only after a yes and remembers a no", async () => {
 
 test("says how speech works until the language is there", () => {
 	const { message, detail } = languageQuestion("de-DE", "cloud");
-	expect(message).toContain("German");
-	expect(detail).toContain("Until then, German works through Tedix Cloud");
+	expect(message).toContain("Deutsch");
+	expect(detail).toContain("Bis dahin läuft Deutsch über Tedix Cloud");
+	expect(languageQuestion("es-ES", "cloud").message).toContain("Spanish");
 });

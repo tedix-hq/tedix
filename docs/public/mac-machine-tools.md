@@ -224,6 +224,12 @@ A tedi with machine writes enabled can request a task through
 what the model read. Linked requests also go through Tedix machine records.
 Direct voice and text sessions do not add a chat to your tedi.
 
+Control Mac follows the language of your Mac. With German, its bar, its
+approval card, its messages, the list of steps and your recent requests are in
+German. With any other language they are in English. What you typed and the
+model's own answers stay as written. The tour and what a program that sent a
+task gets back are in English.
+
 **Allow once** permits one action. **Allow task** lets the model continue
 routine edits in that window for up to two minutes. It can misjudge an
 action, so watch the screen. Stop if anything looks wrong. Agent requests

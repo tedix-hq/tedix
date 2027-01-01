@@ -523,6 +523,39 @@ async function until(check: () => boolean, description: string, limit = 2500) {
 	}
 }
 
+/** The language of the panel in the next replay. */
+let language = "en-US";
+/** What the panel showed at each stop of a German replay. */
+const seen: string[] = [];
+
+/** Every text a person can read or hear in the panel right now. */
+function visibleText(root: {
+	nodeType: number;
+	textContent: string | null;
+	childNodes: ArrayLike<unknown>;
+	getAttribute?: (name: string) => string | null;
+	hasAttribute?: (name: string) => boolean;
+	tagName?: string;
+}): string[] {
+	if (root.nodeType === 3) return [root.textContent ?? ""];
+	if (
+		root.hasAttribute?.("hidden") ||
+		["STYLE", "SCRIPT", "SVG"].includes(root.tagName?.toUpperCase() ?? "")
+	)
+		return [];
+	const own = ["title", "aria-label", "placeholder"].map(
+		(name) => root.getAttribute?.(name) ?? "",
+	);
+	return [
+		...own,
+		...Array.from(root.childNodes).flatMap((node) =>
+			visibleText(node as Parameters<typeof visibleText>[0]),
+		),
+	]
+		.map((text) => text.replace(/\s+/g, " ").trim())
+		.filter(Boolean);
+}
+
 async function replay(
 	mode:
 		| "voice"
@@ -613,6 +646,7 @@ async function replay(
 		"utf8",
 	);
 	browser.document.write(page);
+	Object.defineProperty(browser.navigator, "language", { value: language });
 	const globals = new Map<PropertyKey, PropertyDescriptor | undefined>();
 	function replace(target: object, key: string, value: unknown) {
 		const previous = Object.getOwnPropertyDescriptor(target, key);
@@ -1182,6 +1216,12 @@ async function replay(
 		browser.document.querySelector<InstanceType<typeof browser.HTMLElement>>(
 			`#${id}`,
 		)!;
+	const look = () =>
+		seen.push(
+			...visibleText(
+				browser.document.body as unknown as Parameters<typeof visibleText>[0],
+			),
+		);
 	const listed = () =>
 		[...element("did").querySelectorAll("h2, p, li")].map(
 			(line) => line.textContent,
@@ -1219,7 +1259,9 @@ async function replay(
 			(routineWindow ? "-routine-" + routineWindow : "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
-			(two ? `-${++twoRuns}` : "");
+			(two ? `-${++twoRuns}` : "") +
+			// The same import twice would not run the panel again.
+			(language === "en-US" ? "" : `-${language}`);
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (mode === "voiceDraft")
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
@@ -1737,8 +1779,10 @@ async function replay(
 				expect(panel.getBounds().height).toBe(290);
 				expect(toolbarCovers(500, 75)).toBe(false);
 				expect(inputs).toHaveLength(0);
+				look();
 				element("allow").click();
 				await until(() => calls("end") === 1, "covered click completed");
+				look();
 				expect(inputs).toMatchObject([{ x: 500 }]);
 				expect(element("status").textContent).toContain(
 					"The apple is selected.",
@@ -1763,8 +1807,10 @@ async function replay(
 				await until(() => !element("review").hidden, "run again asks first");
 				expect(plans[planned]?.task).toBe(typedTask);
 				expect(calls("approve")).toBe(1);
+				look();
 				element("deny").click();
 				await until(() => calls("end") === 2, "second run ended");
+				look();
 				return;
 			}
 			if (mode === "panel") {
@@ -1781,6 +1827,7 @@ async function replay(
 			await ipc("mac-assist:focus-prompt");
 			expect(panel.show).toHaveBeenCalledTimes(1);
 
+			look();
 			if (mode === "stop") element("stop").click();
 			else expireReview!();
 			await until(() => calls("end") === 1, "typed task ended");
@@ -1794,10 +1841,13 @@ async function replay(
 			expect(timing).toContain('"screenSetup"');
 			expect(timing).toContain('"review"');
 			expect(timing).not.toContain(apple);
+			look();
 			expect(element("status").textContent).toContain(
-				mode === "stop"
-					? "Microphone off"
-					: "within 30 seconds. Run the task again",
+				language === "de-DE"
+					? "Mikrofon aus"
+					: mode === "stop"
+						? "Microphone off"
+						: "within 30 seconds. Run the task again",
 			);
 			element("allow").click();
 			expect(calls("approve")).toBe(0);
@@ -2205,6 +2255,34 @@ test("capture that failed during the alert is retried after dismissal", () =>
 test("Return sends a typed task once and Stop cancels its open approval", () =>
 	replay("stop"));
 
+test("in German a finished, a stopped and a refused task show German only", async () => {
+	language = "de-DE";
+	try {
+		for (const mode of ["coveredClick", "stop"] as const) {
+			seen.length = 0;
+			await replay(mode);
+			// The request and the model's answer stay as they were written.
+			const ours = seen
+				.join("\n")
+				.replaceAll("Choose the apple", "")
+				.replaceAll("The apple is selected.", "")
+				.replaceAll("Control Mac", "");
+			expect(ours).toContain(
+				mode === "stop" ? "Du hast Stopp gedrückt." : "Abgebrochen. Du hast",
+			);
+			expect(ours).toContain(
+				"Was Control Mac getan hat".replace("Control Mac", ""),
+			);
+			expect(
+				ours.match(
+					/^.*\b(the|you|to|and|is|it|of|Run|Ask|Click(ed)?|Cancel(led)?|Press|Allow|Review|Settings|Sharing|Screen|Listening|Microphone|Stop|Stopped|Time|Result|Task|Done|Edit|Clear|Recent|Open|Next|Draw)\b.*$/gm,
+				),
+			).toBeNull();
+		}
+	} finally {
+		language = "en-US";
+	}
+}, 20000);
 test("Tedix still in front can retry the typed draft by choosing a window", () =>
 	replay("noTarget"));
 test("obscured selected window stops before review", () => replay("obscured"));

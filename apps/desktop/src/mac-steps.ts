@@ -3,6 +3,7 @@
  * It lives in memory like the recap: no pictures, and nothing is written.
  */
 import type { Action } from "./mac-control";
+import { inGerman, stepInGerman } from "./mac-german";
 
 export type MacRun = {
 	asked: string;
@@ -99,14 +100,19 @@ export const duration = (seconds: number) =>
 
 type Wording = (english: string, german: string) => string;
 
+/** A report keeps its steps in English; they are translated as shown. */
+const stepsShown = (report: MacReport, german: boolean) =>
+	german ? report.steps.map(stepInGerman) : report.steps;
+
 /** The lines under the steps: how long, and the result or why it stopped. */
-function ending(report: MacReport, wording: Wording) {
-	const last = report.steps.at(-1);
+function ending(report: MacReport, wording: Wording, german: boolean) {
+	const last = stepsShown(report, german).at(-1);
+	const outcome = german ? inGerman(report.outcome) : report.outcome;
 	return [
 		wording("Time: ", "Dauer: ") + duration(report.seconds),
 		report.done
-			? wording("Result: ", "Ergebnis: ") + report.outcome
-			: wording("Stopped: ", "Angehalten: ") + report.outcome,
+			? wording("Result: ", "Ergebnis: ") + outcome
+			: wording("Stopped: ", "Angehalten: ") + outcome,
 		...(report.done
 			? []
 			: [
@@ -121,11 +127,15 @@ function ending(report: MacReport, wording: Wording) {
 }
 
 /** The same record as text, for the chat draft. */
-export function reportText(report: MacReport, wording: Wording) {
+export function reportText(
+	report: MacReport,
+	wording: Wording,
+	german = false,
+) {
 	return [
 		wording("Task: ", "Aufgabe: ") + report.asked,
-		...report.steps.map((step, i) => `${i + 1}. ${step}`),
-		...ending(report, wording),
+		...stepsShown(report, german).map((step, i) => `${i + 1}. ${step}`),
+		...ending(report, wording, german),
 	].join("\n");
 }
 
@@ -133,6 +143,7 @@ export function showReport(
 	root: HTMLElement,
 	report: MacReport,
 	wording: Wording,
+	german = false,
 ) {
 	const make = (tag: string, text: string) => {
 		const node = root.ownerDocument.createElement(tag);
@@ -141,12 +152,12 @@ export function showReport(
 		return node;
 	};
 	const list = make("ol", "");
-	list.append(...report.steps.map((step) => make("li", step)));
+	list.append(...stepsShown(report, german).map((step) => make("li", step)));
 	root.replaceChildren(
 		make("h2", wording("What Control Mac did", "Was Control Mac getan hat")),
 		make("p", report.asked),
 		...(report.steps.length ? [list] : []),
-		...ending(report, wording).map((line) => make("p", line)),
+		...ending(report, wording, german).map((line) => make("p", line)),
 	);
 	root.hidden = false;
 }
