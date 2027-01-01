@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { createNamedProject } from "@/components/work-home-project-picker";
+import { ProjectGoalField } from "@/components/project-goal-field";
 import {
 	OperationPicker,
 	type PickerStatus,
@@ -955,6 +956,13 @@ export function NewTaskDialog({
 									value={projectId ?? (canFileInWorkspace ? "workspace" : "")}
 								/>
 							</div>
+						)}
+						{projectId && !first && (
+							<ProjectGoalField
+								key={projectId}
+								projectId={projectId}
+								disabled={create.isPending}
+							/>
 						)}
 					</fieldset>
 					{create.isError ? (

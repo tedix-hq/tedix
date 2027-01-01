@@ -289,7 +289,7 @@ const project = (
 	status,
 	leadTediId: extra.leadTediId ?? null,
 	ownerUserId: null,
-	objectiveId: null,
+	objectiveId: null as string | null,
 	targetDate: (extra.targetDate ?? null) as string | null,
 	metadata: extra.metadata ?? null,
 	createdAt: T0,

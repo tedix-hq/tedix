@@ -263,6 +263,8 @@ export const projectsContract = oc
 				method: "PATCH",
 				path: "/{id}",
 				summary: "Update project",
+				description:
+					"Set objectiveId to link the project to a goal. Eligible tasks inherit the first goal. A project with tasks cannot switch or clear an existing goal.",
 			})
 			.input(
 				z.object({

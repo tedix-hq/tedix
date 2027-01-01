@@ -244,6 +244,25 @@ async function run(
 			);
 			return { requestId: action.requestId, snoozedUntil: action.until };
 		}
+		case "project.listGoals": {
+			const { tediObjectivesContractRouter } =
+				await import("../rpc/routers/tedi-objectives");
+			const { data, pagination } = await call(
+				tediObjectivesContractRouter.list,
+				{ limit: 50, offset: action.offset },
+				rpc,
+			);
+			return {
+				goals: data.map(({ id, title, status }) => ({
+					id,
+					title: wrapUntrustedInput(title, "project_goal"),
+					status,
+				})),
+				nextOffset: pagination.hasMore
+					? pagination.offset + pagination.limit
+					: null,
+			};
+		}
 		case "project.create":
 		case "factory.create":
 		case "factory.archive":
@@ -284,6 +303,7 @@ async function run(
 						name: project.name,
 						description: project.description,
 						targetDate: project.targetDate,
+						objectiveId: project.objectiveId,
 					};
 				}
 				case "project.archive": {

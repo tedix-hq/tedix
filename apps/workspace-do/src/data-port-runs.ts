@@ -189,7 +189,7 @@ export async function listRunProjects(host: RunHost) {
 		)
 	)
 		.filter((project) => projectIds.includes(project.id) || accepts(project))
-		.map(({ id, key, name }) => ({ id, key, name }));
+		.map(({ id, key, name, objectiveId }) => ({ id, key, name, objectiveId }));
 }
 
 /** The longest goal text one area returns. */

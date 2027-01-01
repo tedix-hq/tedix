@@ -14,7 +14,6 @@ import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-case
 import type { CreateWorkItemInput } from "@tedix/api-contract/schemas/work-item-input";
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
-import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
 import {
 	attentionFixture,
 	getAttentionFixtureLayout,
@@ -65,37 +64,9 @@ import {
 } from "./repeating-work";
 import { machineHandlers } from "./work-machine-handlers";
 import { attemptHandlers } from "./work-attempt-handlers";
-import { projectHandlers } from "./work-project-handlers";
+import { projectHandlers, resetLocalGoalEdits } from "./work-project-handlers";
 import { ORG_MEMBERSHIP } from "./apps";
 import sampleMembers from "../demo-pack/members.json";
-
-const LOCAL_GOALS: Objective[] = [
-	{
-		id: fid("d5", 1),
-		tediId: null,
-		accountableOwnerType: "user" as const,
-		accountableOwnerId: "dev-operator",
-		orgId: ORG_ID,
-		purposeCharterId: null,
-		title: "Customers trust every recommendation",
-		description: null,
-		approach: null,
-		successCriteria:
-			"Every recommendation is timely, evidence-backed, and easy to act on.",
-		constraints: null,
-		type: "standing" as const,
-		status: "active" as const,
-		riskLevel: "medium" as const,
-		priority: 1,
-		gateConfig: null,
-		budgetConfig: null,
-		progress: null,
-		createdAt: T0,
-		updatedAt: null,
-		completedAt: null,
-	},
-];
-const localGoalEdits = new Map<string, Objective>();
 
 /** Wake times of proposals snoozed in this local session. */
 const LOCAL_SNOOZES = new Map<string, string>();
@@ -117,7 +88,7 @@ const workspaceTaskIntentPrefix = (workspaceId: string) =>
 
 export function resetLocalWorkItems(): void {
 	resetWorkItems();
-	localGoalEdits.clear();
+	resetLocalGoalEdits();
 	LOCAL_TASK_SENDS.clear();
 	LOCAL_TASK_DOCUMENTS.clear();
 	LOCAL_TASK_ARCHIVES.clear();
@@ -224,6 +195,8 @@ export function createLocalTask(
 		throw new RpcError("BAD_REQUEST", "Enter a valid due date");
 
 	const id = crypto.randomUUID();
+	const projectGoal =
+		PROJECTS.find(({ id }) => id === task.projectId)?.objectiveId ?? null;
 	const item: WorkItem = {
 		...workItem(
 			0,
@@ -247,8 +220,11 @@ export function createLocalTask(
 		executorId: task.executorReference?.id ?? null,
 		projectId: task.projectId ?? null,
 		workspaceId: task.workspaceId ?? null,
-		objectiveId: task.objectiveId ?? null,
-		workClass: task.workClass ?? "maintenance",
+		objectiveId: task.objectiveId ?? projectGoal,
+		workClass:
+			task.objectiveId || projectGoal
+				? "objective"
+				: (task.workClass ?? "maintenance"),
 		dueDate: task.dueDate ?? null,
 		sourceIntentId: task.workspaceId
 			? `${workspaceTaskIntentPrefix(task.workspaceId)}${id}`
@@ -355,31 +331,6 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		complete: true,
 		observedAt: new Date().toISOString(),
 	}),
-	"tediObjectives/list": (input: Pagination | undefined) =>
-		paginate(
-			LOCAL_GOALS.map((goal) => localGoalEdits.get(goal.id) ?? goal),
-			input,
-		),
-	"tediObjectives/update": ({
-		id,
-		...fields
-	}: { id: string } & Partial<
-		Pick<
-			Objective,
-			| "accountableOwnerType"
-			| "accountableOwnerId"
-			| "title"
-			| "successCriteria"
-			| "status"
-		>
-	>) => {
-		const goal =
-			localGoalEdits.get(id) ?? LOCAL_GOALS.find((row) => row.id === id);
-		if (!goal) throw new RpcError("NOT_FOUND", "Objective not found");
-		const saved = { ...goal, ...fields, updatedAt: new Date().toISOString() };
-		localGoalEdits.set(id, saved);
-		return saved;
-	},
 	"workItems/listCases": (input: {
 		stages?: string[];
 		projectId?: string;

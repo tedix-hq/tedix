@@ -255,6 +255,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 		},
 		listProjects: () => runPort().listRunProjects(),
 		listGoals: () => runPort().listGoals(),
+		listProjectGoals: (page?: unknown) => workAction("project.listGoals", page),
 		startRun: async (input: Parameters<WorkspaceRunPort["startRun"]>[0]) => {
 			if (input?.shipAndVerify && !deps.linkWork)
 				throw new CallNotApplied(
@@ -419,6 +420,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			},
 			listProjects: { riskTier: "read", blastRadius: "none" },
 			listGoals: { riskTier: "read", blastRadius: "none" },
+			listProjectGoals: { riskTier: "read", blastRadius: "none" },
 			startRun: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			readRun: { riskTier: "read", blastRadius: "none" },
 			sendRunMessage: {

@@ -714,6 +714,36 @@ test("workspace chat checks import reach and approval before passing a batch to 
 	});
 });
 
+test("workspace chat discovers project goals and keeps goal edits behind Work approval and reach", async () => {
+	const projectId = "11111111-1111-4111-8111-111111111111";
+	const objectiveId = "22222222-2222-4222-8222-222222222222";
+	const checkWorkAction: WorkspaceRunPort["checkWorkAction"] = async (
+		action,
+	) => {
+		if ("projectId" in action && action.projectId !== projectId)
+			throw new Error("That project is not linked to this workspace");
+	};
+	const workAction = mock(async () => ({ objectiveId }));
+	const deps = { runs: { checkWorkAction } as WorkspaceRunPort, workAction };
+	type Work = ReturnType<typeof buildWorkAndRunsBindings>["work"];
+	const held = setup(deps, "work").env.work as Work;
+	const allowed = setup(deps).env.work as Work;
+	const edit = { projectId, objectiveId };
+	await allowed.listProjectGoals({ offset: 50 });
+	expect(workAction).toHaveBeenCalledWith({
+		type: "project.listGoals",
+		offset: 50,
+	});
+	workAction.mockClear();
+	await expect(held.updateProject(edit)).rejects.toThrow("Approval required");
+	await expect(
+		allowed.updateProject({ ...edit, projectId: objectiveId }),
+	).rejects.toThrow("not linked");
+	expect(workAction).not.toHaveBeenCalled();
+	await expect(allowed.updateProject(edit)).resolves.toEqual({ objectiveId });
+	expect(workAction).toHaveBeenCalledWith({ type: "project.update", ...edit });
+});
+
 test("invalid app files fail before the binding can ask for approval", async () => {
 	const createApp = mock(unexpectedCall);
 	const data = fakeData({

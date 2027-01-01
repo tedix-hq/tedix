@@ -121,11 +121,16 @@ export const WorkspaceWorkActionSchema = z.discriminatedUnion("type", [
 		description: z.string().max(5_000).optional(),
 	}),
 	z.strictObject({
+		type: z.literal("project.listGoals"),
+		offset: z.number().int().nonnegative().optional(),
+	}),
+	z.strictObject({
 		type: z.literal("project.update"),
 		projectId: id,
 		name: z.string().trim().min(1).max(200).optional(),
 		description: z.string().max(5_000).nullable().optional(),
 		targetDate: z.string().max(100).nullable().optional(),
+		objectiveId: id.nullable().optional(),
 	}),
 	z.strictObject({
 		type: z.literal("project.archive"),

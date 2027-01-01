@@ -3,9 +3,10 @@
  */
 
 import type * as z from "zod";
+import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
 import type { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
 import type { ContinuityPageSchema } from "@tedix/api-contract/schemas/work-attention";
-import { RpcError, SKILL_REVENUE, TEDI_MILES } from "./core";
+import { fid, ORG_ID, RpcError, SKILL_REVENUE, T0, TEDI_MILES } from "./core";
 import { paginate, type Pagination } from "./lookups";
 import { TEDIS } from "./tedis";
 import { localExternalAgentPrincipal } from "./work-run-fixtures";
@@ -15,6 +16,7 @@ import {
 	OWNER_BRIEF,
 	PROJECTS,
 	WORK_GRAPH_HEALTH,
+	WORK_ITEMS,
 	WORK_ITEM_RELATIONS,
 	workItemsInScope,
 } from "./work";
@@ -27,7 +29,70 @@ const LOCAL_HEALTH_JUDGMENTS: Array<
 	}
 > = [];
 
+const LOCAL_GOALS: Objective[] = [
+	{
+		id: fid("d5", 1),
+		tediId: null,
+		accountableOwnerType: "user" as const,
+		accountableOwnerId: "dev-operator",
+		orgId: ORG_ID,
+		purposeCharterId: null,
+		title: "Customers trust every recommendation",
+		description: null,
+		approach: null,
+		successCriteria:
+			"Every recommendation is timely, evidence-backed, and easy to act on.",
+		constraints: null,
+		type: "standing" as const,
+		status: "active" as const,
+		riskLevel: "medium" as const,
+		priority: 1,
+		gateConfig: null,
+		budgetConfig: null,
+		progress: null,
+		createdAt: T0,
+		updatedAt: null,
+		completedAt: null,
+	},
+];
+const localGoalEdits = new Map<string, Objective>();
+
+export function resetLocalGoalEdits(): void {
+	localGoalEdits.clear();
+	for (const project of PROJECTS) project.objectiveId = null;
+}
+
+function localGoal(id: string | null) {
+	return id
+		? (localGoalEdits.get(id) ?? LOCAL_GOALS.find((row) => row.id === id))
+		: undefined;
+}
+
 export const projectHandlers: Record<string, (input: never) => unknown> = {
+	"tediObjectives/list": (input: Pagination | undefined) =>
+		paginate(
+			LOCAL_GOALS.map((goal) => localGoalEdits.get(goal.id) ?? goal),
+			input,
+		),
+	"tediObjectives/update": ({
+		id,
+		...fields
+	}: { id: string } & Partial<
+		Pick<
+			Objective,
+			| "accountableOwnerType"
+			| "accountableOwnerId"
+			| "title"
+			| "successCriteria"
+			| "status"
+		>
+	>) => {
+		const goal = localGoal(id);
+		if (!goal) throw new RpcError("NOT_FOUND", "Objective not found");
+		const saved = { ...goal, ...fields, updatedAt: new Date().toISOString() };
+		localGoalEdits.set(id, saved);
+		return saved;
+	},
 	"projects/getContinuity": (): z.infer<typeof ContinuityPageSchema> => ({
 		stalls: [],
 		promises: [],
@@ -38,12 +103,51 @@ export const projectHandlers: Record<string, (input: never) => unknown> = {
 			PROJECTS.filter((project) => input?.ids?.includes(project.id) ?? true),
 			input,
 		),
-	"projects/get": (input: { id: string }) => ({
-		...localProject(input.id),
-		objective: null,
-	}),
-	"projects/update": (input: { id: string; targetDate?: string | null }) => {
+	"projects/get": (input: { id: string }) => {
+		const project = localProject(input.id);
+		const goal = localGoal(project.objectiveId);
+		return {
+			...project,
+			objective: goal
+				? { id: goal.id, title: goal.title, priority: goal.priority }
+				: null,
+		};
+	},
+	"projects/update": (input: {
+		id: string;
+		targetDate?: string | null;
+		objectiveId?: string | null;
+	}) => {
 		const row = localProject(input.id);
+		if (
+			input.objectiveId !== undefined &&
+			input.objectiveId !== row.objectiveId
+		) {
+			const objectiveId = input.objectiveId;
+			if (objectiveId && !localGoal(objectiveId))
+				throw new RpcError("NOT_FOUND", "Goal not found");
+			const tasks = workItemsInScope(row.id);
+			if (row.objectiveId && tasks.length)
+				throw new RpcError(
+					"CONFLICT",
+					"This project already has tasks and its goal cannot change.",
+				);
+			row.objectiveId = objectiveId;
+			if (objectiveId) {
+				WORK_ITEMS.forEach((item, index) => {
+					if (
+						item.projectId === row.id &&
+						!item.objectiveId &&
+						(!item.workClass || item.workClass === "objective")
+					)
+						WORK_ITEMS[index] = {
+							...item,
+							objectiveId,
+							workClass: "objective",
+						};
+				});
+			}
+		}
 		if (input.targetDate !== undefined) row.targetDate = input.targetDate;
 		row.updatedAt = new Date().toISOString();
 		return row;

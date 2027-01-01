@@ -22,6 +22,7 @@ import { implement } from "@orpc/server";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { projectMetadataForUpdate } from "../../lib/project-metadata";
 import { projectsContract } from "@tedix/api-contract/contracts/projects";
+import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import {
 	archiveProject,
 	restoreProject,
@@ -261,6 +262,8 @@ const updateProcedure = authOs.update
 		if (!updated) {
 			throw createError(ErrorCodes.BAD_REQUEST, "Failed to update project");
 		}
+		if (updated.objectiveId !== existing.objectiveId)
+			announceCommittedSupervisorChange(updated.orgId);
 		return updated;
 	});
 

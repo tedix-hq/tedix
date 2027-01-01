@@ -396,7 +396,9 @@ export interface WorkspaceRunPort {
 		action: import("@tedix/api-contract/schemas/workspace-work-action").WorkspaceWorkAction,
 	): Promise<void>;
 	/** The projects the person who sent the turn may start a run in. */
-	listRunProjects(): Promise<Array<{ id: string; key: string; name: string }>>;
+	listRunProjects(): Promise<
+		Array<{ id: string; key: string; name: string; objectiveId: string | null }>
+	>;
 	/** The goals of the active areas this turn's Work reaches. */
 	listGoals(): Promise<
 		Array<{ projectId: string; area: string; goal: string }>

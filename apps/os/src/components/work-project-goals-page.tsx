@@ -1,4 +1,3 @@
-import { OS_COPY } from "@/shared/os-copy";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { Badge } from "@/components/kumo/badge";
 import { DetailLayout, ListLayout } from "@/components/kumo/page-shell";
@@ -13,6 +12,7 @@ import {
 	WorkItemsTable,
 } from "@/components/work-items-table";
 import { ProjectEpics } from "@/components/work-project-epics";
+import { ProjectGoalField } from "@/components/project-goal-field";
 import {
 	ProjectFactoryHealth,
 	ProjectHealth,
@@ -74,11 +74,6 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 		<DetailLayout
 			back={<ProjectBack />}
 			title={project.data.name}
-			description={
-				project.data.objective
-					? `${OS_COPY.work.objective}: ${project.data.objective.title}`
-					: "No goal yet"
-			}
 			status={
 				<Badge variant="outline">{sentenceCase(project.data.status)}</Badge>
 			}
@@ -109,6 +104,11 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 				/>
 			}
 		>
+			<ProjectGoalField
+				key={projectId}
+				projectId={projectId}
+				canChangeLinkedGoal={rollup.data?.total === 0}
+			/>
 			{project.data.metadata?.showTodayTotals !== false && (
 				<WorkspaceAppRenderer
 					manifest={{

@@ -24,6 +24,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { TaskWorkspaceField } from "@/components/task-workspace-field";
+import { ProjectGoalField } from "@/components/project-goal-field";
 import { TASK_DETAILS_ROOM_KEY } from "@/collab/protocol";
 import { osApi } from "@/lib/api";
 import { errorMessage, isConflictError } from "@/lib/orpc-error";
@@ -204,6 +205,13 @@ export function WorkItemSpecificationEditor({
 		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleDefaultTrigger>Edit task details</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
+				{open && item.projectId && (
+					<ProjectGoalField
+						key={item.projectId}
+						projectId={item.projectId}
+						disabled={save.isPending}
+					/>
+				)}
 				<form
 					className="grid gap-3 py-3"
 					onChange={() => setEdited(true)}

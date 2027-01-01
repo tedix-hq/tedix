@@ -85,6 +85,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"factoryHealth",
 		"listProjects",
 		"listGoals",
+		"listProjectGoals",
 		"readRun",
 		"relations",
 		"calendarCoordinators",
