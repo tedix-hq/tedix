@@ -12,6 +12,8 @@ export function createDocSlashMenu(context: {
 	visitor: boolean;
 	imageInput: HTMLInputElement;
 	chooseWorkspaceFile: () => Promise<void>;
+	canPasteChart: () => boolean;
+	showChartHelp: (text: string) => void;
 }) {
 	const {
 		run,
@@ -22,6 +24,8 @@ export function createDocSlashMenu(context: {
 		imageInput,
 		chooseWorkspaceFile,
 	} = context;
+	const chartHelp =
+		"In Sheets, choose Copy on the chart. Return here and paste to add a snapshot.";
 	const addTable = () =>
 		run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
 	/**
@@ -32,6 +36,8 @@ export function createDocSlashMenu(context: {
 		label: string;
 		tile: string;
 		hint?: string;
+		description?: string;
+		available?: () => boolean;
 		words: string;
 		add: () => unknown;
 	}[] = [
@@ -68,6 +74,14 @@ export function createDocSlashMenu(context: {
 			hint: "| |",
 			words: "grid rows columns cells spreadsheet",
 			add: addTable,
+		},
+		{
+			label: "Chart from Sheets",
+			tile: "▥",
+			description: chartHelp,
+			words: "graph spreadsheet snapshot copy paste",
+			available: context.canPasteChart,
+			add: () => context.showChartHelp(chartHelp),
 		},
 		{
 			label: "Heading 1",
@@ -155,8 +169,9 @@ export function createDocSlashMenu(context: {
 	/** Label starts first, then a word of the label, then anywhere in label and words. */
 	function slashMatches(query: string) {
 		const q = query.toLowerCase().trim();
-		if (!q) return inserts;
-		return inserts
+		const available = inserts.filter((item) => item.available?.() ?? true);
+		if (!q) return available;
+		return available
 			.map((item) => {
 				const label = item.label.toLowerCase();
 				const score = label.startsWith(q)
@@ -254,6 +269,12 @@ export function createDocSlashMenu(context: {
 						node.children[0]!.textContent = item.tile;
 						node.children[1]!.textContent = item.label;
 						node.children[2]!.textContent = item.hint ?? "";
+						if (item.description) {
+							const detail = document.createElement("span");
+							detail.className = "doc-insert-description";
+							detail.textContent = item.description;
+							node.children[1]!.append(detail);
+						}
 						node.onmousedown = (event) => event.preventDefault();
 						node.onmousemove = () => {
 							if (slashPick === index) return;
@@ -288,7 +309,7 @@ export function createDocSlashMenu(context: {
 		if (insertButton) return closePop(slash, true);
 		closePop(slash);
 		insertButton = owner;
-		slashFound = inserts;
+		slashFound = slashMatches("");
 		slashPick = 0;
 		renderOptions();
 		owner.setAttribute("aria-expanded", "true");

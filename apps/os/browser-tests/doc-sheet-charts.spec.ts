@@ -170,8 +170,38 @@ try {
 							}),
 						),
 					);
+				const revenue = report.getByText("Revenue overview", { exact: true });
+				await activate(revenue);
+				if (phone) {
+					await activate(
+						frame(doc).getByRole("button", { name: "Insert", exact: true }),
+					);
+				} else {
+					await doc.keyboard.press("Home");
+					await doc.keyboard.type("/");
+				}
+				const insert = frame(doc).getByRole("listbox", { name: "Insert" });
+				const chartOption = insert.getByRole("option", {
+					name: /Chart from Sheets/,
+				});
+				const instructions =
+					/In Sheets, choose Copy on the chart. Return here and paste/;
+				await chartOption.getByText(instructions).waitFor();
+				const evidence = process.env.TEDIX_BROWSER_EVIDENCE_DIR;
+				if (evidence) {
+					await chartOption.scrollIntoViewIfNeeded();
+					await doc.screenshot({
+						path: `${evidence}/chart-insert-${width}.png`,
+					});
+				}
+				await activate(chartOption);
+				await frame(doc)
+					.getByRole("status")
+					.filter({ hasText: instructions })
+					.waitFor();
+				assert.equal(await pictures.count(), 0);
 				await copy("Monthly revenue");
-				await paste(report.getByText("Revenue overview", { exact: true }));
+				await paste(revenue);
 				await copy("Monthly expenses");
 				await paste(report.getByText("Expense overview", { exact: true }));
 				assert.deepEqual(await captions.allTextContents(), [
@@ -241,7 +271,6 @@ try {
 					refreshed.map(({ src }) => src),
 				);
 				assert.equal(docSourceReads, 0);
-				const evidence = process.env.TEDIX_BROWSER_EVIDENCE_DIR;
 				if (evidence) {
 					if (!phone) await doc.setViewportSize({ width, height: 1280 });
 					await doc.screenshot({
@@ -255,7 +284,7 @@ try {
 					}
 				}
 				console.log(
-					`PASS ${width}px: two captioned snapshots, February correction 160 → 190, one replaced image, no source read on reopen.`,
+					`PASS ${width}px: found chart instructions in Insert before copying, two captioned snapshots, February correction 160 → 190, one replaced image, no source read on reopen.`,
 				);
 			} finally {
 				await context.close();

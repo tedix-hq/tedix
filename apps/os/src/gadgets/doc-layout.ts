@@ -33,6 +33,7 @@ const featureCss = `
 .doc-menu{z-index:7}
 .doc-slash{width:min(272px,calc(100vw - 16px));overscroll-behavior:contain}
 @media(pointer:coarse){.doc-slash button{min-height:44px}}
+.doc-insert-description{display:block;margin-top:2px;font-size:12px;line-height:1.35;color:var(--mut)}
 .doc-more-menu{width:min(280px,calc(100vw - 16px));max-height:calc(100dvh - var(--doc-more-top, 8px) - 8px);display:block;overflow-y:auto;overscroll-behavior:contain}
 .doc-more-menu .doc-menu-group{display:grid;gap:0}
 .doc-menu-group+.doc-menu-group,.doc-menu-group+button{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}

@@ -416,6 +416,8 @@ export async function mountDocClient(
 		},
 	});
 	const { chooseWorkspaceFile, reportFileSlots } = workspaceFiles;
+	const canPasteChart = () =>
+		editable && !visitor && !session.editor?.storage.suggesting.on;
 	const { slashSync, handleSlashKey, openInsert } = createDocSlashMenu({
 		get editor() {
 			return session.editor;
@@ -427,6 +429,8 @@ export async function mountDocClient(
 		visitor,
 		imageInput,
 		chooseWorkspaceFile,
+		canPasteChart,
+		showChartHelp: say,
 	});
 	const docExport = createDocExport({
 		root,
@@ -735,7 +739,7 @@ export async function mountDocClient(
 		if (chart && editor.view.dom.contains(event.target as Node)) {
 			event.preventDefault();
 			event.stopPropagation();
-			if (visitor || !editable || editor.storage.suggesting.on) {
+			if (!canPasteChart()) {
 				say("You need workspace edit access to add a chart snapshot.", true);
 				return;
 			}
