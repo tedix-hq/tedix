@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import { CREDIT_NOTICE_CARD_SCHEMA } from "@tedix/db/queries/billing/credit-notice-deck-card";
 import { CREDIT_BUDGET_ALERT_CARD_SCHEMA } from "@tedix/db/queries/work-items/budgets";
 import { addWorkItemCommentIfAbsent } from "@tedix/db/queries/work-items/comments";
@@ -57,7 +58,7 @@ export async function recordDecisionAnswerOnBoard(
 			const sourceIntentId = `decision-card:${request.id}`;
 			const lookup = () =>
 				getWorkItemBySourceIntentId(context.db, { orgId, sourceIntentId });
-			let work = await lookup();
+			let work: WorkItem | null = await lookup();
 			if (!work) {
 				const { createProcedure } =
 					await import("../rpc/routers/work-items/work-item-create");

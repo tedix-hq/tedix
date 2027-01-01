@@ -171,31 +171,31 @@ export function buildWorkListPageIds(
  * Open Work (proposed or accepted) across a set of projects: the most
  * recently updated items, and an exact open count per project. One batch;
  * the project filter uses the org/project/disposition index. With
- * `orSourceIntentPrefix` the list also holds open Work whose source intent
- * starts with it, outside `excludeProjectId`, and `prefixOpen` counts those.
+ * `orWorkspaceId` the list also holds open tasks filed in that workspace,
+ * outside `excludeProjectId`, and `workspaceOpen` counts those.
  */
 export async function listOpenWorkItemsAcrossProjects(
 	db: DbQueryClient,
 	params: {
 		orgId: string;
 		projectIds: string[];
-		orSourceIntentPrefix?: string;
+		orWorkspaceId?: string;
 		excludeProjectId?: string;
 		titleContains?: string;
 		limit?: number;
 	},
 ) {
 	const storeWorkItems = workItems;
-	const { orSourceIntentPrefix } = params;
-	if (params.projectIds.length === 0 && !orSourceIntentPrefix)
-		return { items: [], counts: [], prefixOpen: 0 };
+	const { orWorkspaceId } = params;
+	if (params.projectIds.length === 0 && !orWorkspaceId)
+		return { items: [], counts: [], workspaceOpen: 0 };
 	if (params.projectIds.length > 80)
 		throw new Error("At most 80 projects at once");
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 30), 1), 100);
 	const open = inArray(storeWorkItems.disposition, ["proposed", "accepted"]);
-	const prefixed = orSourceIntentPrefix
+	const inWorkspace = orWorkspaceId
 		? and(
-				sql`starts_with(${storeWorkItems.sourceIntentId}, ${orSourceIntentPrefix})`,
+				eq(storeWorkItems.workspaceId, orWorkspaceId),
 				params.excludeProjectId
 					? or(
 							isNull(storeWorkItems.projectId),
@@ -208,11 +208,11 @@ export async function listOpenWorkItemsAcrossProjects(
 	const inProjects = anyIds(storeWorkItems.projectId, params.projectIds);
 	const where = and(
 		eq(storeWorkItems.orgId, params.orgId),
-		prefixed ? or(inProjects, prefixed) : inProjects,
+		inWorkspace ? or(inProjects, inWorkspace) : inProjects,
 		open,
 		titleWordsFilter(params.titleContains),
 	);
-	const [rows, counts, [prefixCount]] = await db.batch([
+	const [rows, counts, [workspaceCount]] = await db.batch([
 		db
 			.select(selectedStoredColumns(workItems, workItemStoredColumns))
 			.from(storeWorkItems)
@@ -245,7 +245,8 @@ export async function listOpenWorkItemsAcrossProjects(
 			.where(
 				and(
 					eq(storeWorkItems.orgId, params.orgId),
-					prefixed ?? sql`false`,
+					eq(storeWorkItems.orgId, params.orgId),
+					inWorkspace ?? sql`false`,
 					open,
 					titleWordsFilter(params.titleContains),
 				),
@@ -257,6 +258,6 @@ export async function listOpenWorkItemsAcrossProjects(
 			projectId: row.countProjectId as string,
 			open: Number(row.openCount),
 		})),
-		prefixOpen: Number(prefixCount?.openCount ?? 0),
+		workspaceOpen: Number(workspaceCount?.openCount ?? 0),
 	};
 }

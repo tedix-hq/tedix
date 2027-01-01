@@ -56,6 +56,7 @@ export interface CreateWorkItemParams {
 	workClass?: WorkItemClass;
 	purposeExceptionExpiresAt?: string;
 	projectId?: string;
+	workspaceId?: string;
 	parentWorkItemId?: string;
 	executorType?: "human" | "tedi" | "external_agent" | "team" | "organization";
 	executorId?: string;

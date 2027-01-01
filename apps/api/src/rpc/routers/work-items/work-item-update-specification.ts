@@ -19,6 +19,7 @@ import {
 } from "./specification-routing-updates";
 import { updateRuntimeAppProof } from "./specification-runtime-app-proof";
 import { requireRepeatableTask, tediRepeatDates } from "./repeating-task";
+import { requireTaskWorkspace } from "./task-workspace";
 import { factoryOs } from "./work-authorization";
 import {
 	rethrowWorkItemPurposeError,
@@ -54,6 +55,21 @@ export const updateSpecificationProcedure =
 		const { workItemSpecificationActor } =
 			await import("./specification-policy");
 		const actor = await workItemSpecificationActor(context, workItem, input);
+		const workspaceId =
+			input.workspaceId === workItem.workspaceId
+				? undefined
+				: input.workspaceId;
+		if (workspaceId !== undefined) {
+			if (workItem.workspaceId)
+				await requireTaskWorkspace(
+					context,
+					workItem.orgId,
+					workItem.workspaceId,
+					"Moving tasks",
+				);
+			if (workspaceId)
+				await requireTaskWorkspace(context, workItem.orgId, workspaceId);
+		}
 		if (input.executorReference === null && actor.type !== "user")
 			throw createError(
 				ErrorCodes.FORBIDDEN,
@@ -196,6 +212,7 @@ export const updateSpecificationProcedure =
 					laneDispatch: input.laneDispatch,
 					planning: input.planning,
 					projectId: input.projectId,
+					workspaceId,
 					title: input.title,
 					description: input.description,
 					doneLooksLike: input.doneLooksLike,

@@ -49,6 +49,7 @@ export async function workItemSpecificationActor(
 		"id",
 		"expectedWorkItemVersion",
 		...memberEditableWorkFields,
+		"workspaceId",
 		// The person who does a task plans when. Nothing else follows from it.
 		...(humanHandInAssignee(item) === actor.id ? ["dueDate", "startAt"] : []),
 	]);
@@ -64,7 +65,7 @@ export async function workItemSpecificationActor(
 	)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"Members may edit only title, description and priority, the due and start date of a task they do themselves, and how a task they made for themselves repeats; an owner or admin can change the rest",
+			"Members may edit the title, description, priority and workspace, the due and start date of a task they do themselves, and how a task they made for themselves repeats; an owner or admin can change the rest",
 		);
 	if (await mayEditAsMember(context, item, actor.id)) return actor;
 	throw createError(

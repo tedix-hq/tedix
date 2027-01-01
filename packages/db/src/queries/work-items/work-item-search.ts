@@ -72,7 +72,7 @@ export function workSearchWorkspaceVisibility(
 	return osWorkspaceChildVisibleToPredicate(
 		db,
 		orgId,
-		sql`substring(${workItems.sourceIntentId} from '^workspace:([^:]+):task:')`,
+		workItems.workspaceId,
 		viewer,
 	);
 }
@@ -86,7 +86,7 @@ export async function searchWorkItemContent(
 		limit,
 		excludeProjectId,
 		projectIds,
-		orSourceIntentPrefix,
+		orWorkspaceId,
 		workspaceViewer,
 	}: {
 		orgId: string;
@@ -95,8 +95,8 @@ export async function searchWorkItemContent(
 		limit: number;
 		excludeProjectId?: string;
 		projectIds?: readonly string[] | null;
-		/** With `projectIds`: also Work whose source intent starts with this prefix. */
-		orSourceIntentPrefix?: string;
+		/** With `projectIds`: also tasks filed directly in this workspace. */
+		orWorkspaceId?: string;
 		workspaceViewer?: OsWorkspaceViewer;
 	},
 ) {
@@ -105,10 +105,10 @@ export async function searchWorkItemContent(
 	const visible = and(
 		eq(workItems.orgId, orgId),
 		projectIds
-			? orSourceIntentPrefix
+			? orWorkspaceId
 				? or(
 						anyIds(workItems.projectId, projectIds),
-						sql`starts_with(${workItems.sourceIntentId}, ${orSourceIntentPrefix})`,
+						eq(workItems.workspaceId, orWorkspaceId),
 					)
 				: anyIds(workItems.projectId, projectIds)
 			: undefined,

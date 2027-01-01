@@ -11,7 +11,6 @@ import { workspaceDetailQueryOptions } from "@/lib/query-options/workspaces";
 import {
 	describedDoneWhen,
 	plainWorkText,
-	taskWorkspaceId,
 	workDate,
 	workDue,
 	workReminders,
@@ -47,7 +46,7 @@ export function WorkItemFacts({
 		executorId: string | null;
 	};
 }) {
-	const workspaceId = taskWorkspaceId(item.sourceIntentId);
+	const { workspaceId } = item;
 	const workspace = useQuery({
 		...workspaceDetailQueryOptions(workspaceId ?? ""),
 		enabled: Boolean(workspaceId),

@@ -349,6 +349,7 @@ export const createProcedure = authOs.create.handler(
 				purposeExceptionExpiresAt:
 					purpose.purposeExceptionExpiresAt ?? undefined,
 				projectId: input.projectId,
+				workspaceId,
 				parentWorkItemId: input.parentWorkItemId,
 				executorType: executorReference?.type,
 				executorId: executor === undefined ? undefined : String(executor),

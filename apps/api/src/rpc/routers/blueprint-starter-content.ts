@@ -6,7 +6,6 @@ import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-docu
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import type { InstantiateOsBlueprintParams } from "@tedix/db/queries/os-workspaces/instantiate";
 import { createError, ErrorCodes } from "../orpc";
-import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 
 export function requireStarterSetup(
 	content: OsBlueprintStarterContent | undefined,
@@ -115,7 +114,7 @@ export function buildBlueprintStarterRows(
 				disposition: "proposed",
 				workClass: "maintenance",
 				admissionSpecRevision: crypto.randomUUID(),
-				sourceIntentId: `${workspaceTaskIntentPrefix(workspaceId)}${id}`,
+				workspaceId,
 			};
 		}),
 	};

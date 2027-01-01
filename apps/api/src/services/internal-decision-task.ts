@@ -1,4 +1,5 @@
 import { call } from "@orpc/server";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	DecisionEnvelopeSchema,
 	type DecisionEnvelope,
@@ -140,7 +141,7 @@ export async function executeInternalDecisionTask(
 	const sourceIntentId = `decision-owner-task:${request.id}`;
 	const lookup = () =>
 		getWorkItemBySourceIntentId(context.db, { orgId, sourceIntentId });
-	let task = await lookup();
+	let task: WorkItem | null = await lookup();
 	if (!task) {
 		const { createProcedure } =
 			await import("../rpc/routers/work-items/work-item-create");

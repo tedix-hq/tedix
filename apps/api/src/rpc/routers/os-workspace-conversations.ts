@@ -1,7 +1,7 @@
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { chatMoveVisibility } from "../../services/workspace-chat-destinations";
 import { recordChatPlacementLesson } from "../../services/chat-placement-memory";
-import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access/batch-reads";
+import { listBuildableWorkspacesForPrincipal } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { env } from "cloudflare:workers";
 import {
 	creditPeriodIsOpen,
@@ -44,7 +44,7 @@ async function requireChatWorkspace(context: BaseContext, workspaceId: string) {
 export const conversationMoveTargets = readOs.conversations.moveTargets.handler(
 	async ({ context, input }) => {
 		const source = await requireChatWorkspace(context, input.workspaceId);
-		const workspaces = await listWritableWorkspaceChatDestinations(
+		const workspaces = await listBuildableWorkspacesForPrincipal(
 			queryDb(context),
 			source.organizationId,
 			requireCollaboratorIdentity(context),

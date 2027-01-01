@@ -255,6 +255,81 @@ describe("workspaces", () => {
 			expect(list.data.map(({ id }) => id)).toEqual([task.id]);
 		}
 
+		const unfiled = await memberWork.create({
+			title: "Follow up on a complaint",
+			workClass: "maintenance",
+			sourceIntentId: "complaint-follow-up",
+		});
+		const move = { id: unfiled.id, expectedWorkItemVersion: unfiled.version };
+		const buildable = async () =>
+			(await memberFiles.workspaces.list({ buildOnly: true })).items.map(
+				({ id }) => id,
+			);
+		expect(await buildable()).toContain(workspace.id);
+		expect(await buildable()).not.toContain(privateWorkspace.id);
+		for (const workspaceId of [privateWorkspace.id, otherWorkspace.id]) {
+			await expect(
+				memberWork.updateSpecification({ ...move, workspaceId }),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		}
+		const filed = await memberWork.updateSpecification({
+			...move,
+			...workspaceScope,
+		});
+		expect(filed).toMatchObject({
+			id: unfiled.id,
+			workspaceId: workspace.id,
+			sourceIntentId: unfiled.sourceIntentId,
+		});
+		const {
+			rows: [audit],
+		} = await c.env.engine.query(
+			"SELECT payload FROM work_events WHERE org_id = $1 AND work_item_id = $2 AND event_type = 'work.specification_updated'",
+			[organizationId, filed.id],
+		);
+		expect(audit?.payload).toMatchObject({
+			workspaceMove: { from: null, to: workspace.id },
+		});
+		expect(
+			(await memberWork.list(workspaceScope)).data.map(({ id }) => id),
+		).toContain(unfiled.id);
+		await expect(
+			ownerWork.updateSpecification({
+				...move,
+				workspaceId: privateWorkspace.id,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const moved = await ownerWork.updateSpecification({
+			...move,
+			expectedWorkItemVersion: filed.version,
+			workspaceId: privateWorkspace.id,
+		});
+		expect(
+			(await memberWork.list(workspaceScope)).data.map(({ id }) => id),
+		).not.toContain(unfiled.id);
+		expect(
+			(await ownerWork.list({ workspaceId: privateWorkspace.id })).data.map(
+				({ id }) => id,
+			),
+		).toContain(unfiled.id);
+		await expect(
+			memberWork.updateSpecification({ id: moved.id, workspaceId: null }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await c.env.engine.query(
+			"INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, kind, edge_key, sharer_user_id, role, created_at) VALUES ('complaints-viewer', $1, $2, 'user-1', 'user', 'direct', 'owner-1', 'use', '2027-01-01')",
+			[organizationId, privateWorkspace.id],
+		);
+		expect(await buildable()).not.toContain(privateWorkspace.id);
+		await expect(
+			memberWork.updateSpecification({ id: moved.id, workspaceId: null }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			ownerWork.updateSpecification({ id: moved.id, workspaceId: null }),
+		).resolves.toMatchObject({
+			workspaceId: null,
+			sourceIntentId: unfiled.sourceIntentId,
+		});
+
 		const projects = workspaceClient({ context: ownerContext }).work;
 		expect((await projects.listProjects(workspaceScope)).items).toEqual([]);
 		await projects.attachProject({ ...workspaceScope, projectId: inboxId });
@@ -275,7 +350,12 @@ describe("workspaces", () => {
 					...memberContext,
 					user: undefined,
 					tediId,
-					tediScopes: ["mcp:work.write", "mcp:work.read", "apps:read"],
+					tediScopes: [
+						"mcp:work.write",
+						"mcp:work.read",
+						"mcp:messaging.write",
+						"apps:read",
+					],
 					serviceBindingPrincipal: "mcp-edge",
 					headers: new Headers({
 						"X-Service-Binding": "true",
@@ -285,6 +365,9 @@ describe("workspaces", () => {
 				interceptors: [workspaceTestRequest],
 			});
 		const agentTasks = [];
+		const { workspace: second } = await memberFiles.workspaces.create({
+			name: "Next steps",
+		});
 		for (const [tediId, actingUser] of [
 			["workspace-helper", "user-1"],
 			["named-helper"],
@@ -315,10 +398,26 @@ describe("workspaces", () => {
 			expect(sources.data.map((source) => source.externalId)).toEqual([
 				output.id,
 			]);
+			const stewarded = await ownerWork.updateSpecification({
+				id: item.id,
+				stewardId: tediId,
+				stewardType: "tedi",
+			});
+			const moved = await work.updateSpecification({
+				id: item.id,
+				workspaceId: second.id,
+				expectedWorkItemVersion: stewarded.version,
+			});
+			expect(moved.workspaceId).toBe(second.id);
 		}
 		expect(
 			(await ownerWork.list(workspaceScope)).data.map(({ id }) => id).sort(),
-		).toEqual([task.id, ...agentTasks].sort());
+		).toEqual([task.id]);
+		expect(
+			(await ownerWork.list({ workspaceId: second.id })).data
+				.map(({ id }) => id)
+				.sort(),
+		).toEqual(agentTasks.sort());
 	});
 
 	it("requires write access to the destination and confirmation before sharing a private chat", async () => {
@@ -388,7 +487,7 @@ describe("workspaces", () => {
 	it("logs only exception topology and refuses when the chat destinations query fails", async () => {
 		const organizationId = "org-1";
 		const query = vi
-			.spyOn(workspaceAccess, "listWritableWorkspaceChatDestinations")
+			.spyOn(workspaceAccess, "listBuildableWorkspacesForPrincipal")
 			.mockRejectedValueOnce(
 				new Error("private query text", {
 					cause: new TypeError("private parameter value"),

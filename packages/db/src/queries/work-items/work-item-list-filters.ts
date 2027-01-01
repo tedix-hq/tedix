@@ -41,11 +41,11 @@ export interface ListWorkItemsPageOptions {
 	now?: string;
 	projectId?: string | null;
 	sourceDocumentId?: string;
-	sourceIntentPrefix?: string;
+	workspaceId?: string;
 	/** Any of these projects; an empty list matches nothing. */
 	projectIds?: readonly string[];
-	/** With `projectIds`: also rows whose source intent starts with this prefix. */
-	orSourceIntentPrefix?: string;
+	/** With `projectIds`: also tasks filed directly in this workspace. */
+	orWorkspaceId?: string;
 	/** Leave out one project's rows before counting and paging. */
 	excludeProjectId?: string;
 	epicId?: string;
@@ -130,8 +130,8 @@ export function buildWorkItemListFilters(
 						),
 				)
 			: undefined,
-		options.sourceIntentPrefix
-			? sql`starts_with(${storeWorkItems.sourceIntentId}, ${options.sourceIntentPrefix})`
+		options.workspaceId
+			? eq(storeWorkItems.workspaceId, options.workspaceId)
 			: undefined,
 		options.projectId === undefined
 			? undefined
@@ -141,10 +141,10 @@ export function buildWorkItemListFilters(
 					? sql`${storeWorkItems.projectId} = ${options.projectId}`
 					: eq(storeWorkItems.projectId, options.projectId),
 		options.projectIds
-			? options.orSourceIntentPrefix
+			? options.orWorkspaceId
 				? or(
 						anyIds(storeWorkItems.projectId, options.projectIds),
-						sql`starts_with(${storeWorkItems.sourceIntentId}, ${options.orSourceIntentPrefix})`,
+						eq(storeWorkItems.workspaceId, options.orWorkspaceId),
 					)
 				: anyIds(storeWorkItems.projectId, options.projectIds)
 			: undefined,

@@ -4,6 +4,7 @@ import {
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { call } from "@orpc/server";
+import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
@@ -35,7 +36,7 @@ export async function dispatchDecisionCardEffect(
 			const sourceIntentId = `decision-owner-task:${requestId}`;
 			const lookup = () =>
 				getWorkItemBySourceIntentId(context.db, { orgId, sourceIntentId });
-			let task = await lookup();
+			let task: WorkItem | null = await lookup();
 			if (!task) {
 				const { createProcedure } =
 					await import("../rpc/routers/work-items/work-item-create");

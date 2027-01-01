@@ -512,7 +512,7 @@ export function WorkItemOverview({
 				<WorkItemSources
 					key={item.id}
 					itemId={item.id}
-					sourceIntentId={item.sourceIntentId}
+					taskWorkspaceId={item.workspaceId}
 				/>
 			</PageSection>
 		</>

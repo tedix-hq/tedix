@@ -22,6 +22,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { TaskRepeatField } from "@/components/task-repeat-field";
+import { TaskWorkspaceField } from "@/components/task-workspace-field";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
@@ -55,6 +56,10 @@ export function WorkItemSpecificationEditor({
 	const [description, setDescription] = useState(item.description ?? "");
 	const [doneWhen, setDoneWhen] = useState(describedDoneWhen(item) ?? "");
 	const [priority, setPriority] = useState(item.priority);
+	const [savedWorkspaceId, setSavedWorkspaceId] = useState(
+		item.workspaceId ?? null,
+	);
+	const [workspaceId, setWorkspaceId] = useState<string | null>();
 	const [savedDueDate, setSavedDueDate] = useState(item.dueDate);
 	const [dueDate, setDueDate] = useState<string>();
 	const [savedStart, setSavedStart] = useState(item.startAt);
@@ -83,6 +88,8 @@ export function WorkItemSpecificationEditor({
 		mutationFn: async () => {
 			const requestedDueDate =
 				dueDate === undefined ? undefined : dueDate || null;
+			const requestedWorkspace =
+				workspaceId === savedWorkspaceId ? undefined : workspaceId;
 			const updated = await osApi.workItems.updateSpecification({
 				id: item.id,
 				title: title.trim(),
@@ -98,6 +105,9 @@ export function WorkItemSpecificationEditor({
 						? { doneLooksLike: title.trim() }
 						: {}),
 				priority,
+				...(requestedWorkspace !== undefined
+					? { workspaceId: requestedWorkspace }
+					: {}),
 				...(requestedDueDate !== undefined
 					? { dueDate: requestedDueDate }
 					: {}),
@@ -113,6 +123,11 @@ export function WorkItemSpecificationEditor({
 					(updated.dueDate === null ? null : workCalendarDay(updated.dueDate))
 			)
 				throw new Error("The due date could not be saved. Try again.");
+			if (
+				requestedWorkspace !== undefined &&
+				updated.workspaceId !== requestedWorkspace
+			)
+				throw new Error("The workspace could not be saved. Try again.");
 			const agentUsesEarlierText =
 				tediRunActive &&
 				(updated.title !== item.title ||
@@ -124,6 +139,8 @@ export function WorkItemSpecificationEditor({
 		onSuccess: ({ updated }) => {
 			setBaseVersion(updated.version);
 			setDoneWhen(describedDoneWhen(updated) ?? "");
+			setSavedWorkspaceId(updated.workspaceId ?? null);
+			setWorkspaceId(undefined);
 			setSavedDueDate(updated.dueDate);
 			setDueDate(undefined);
 			setSavedStart(updated.startAt);
@@ -141,6 +158,8 @@ export function WorkItemSpecificationEditor({
 		setDescription(item.description ?? "");
 		setDoneWhen(describedDoneWhen(item) ?? "");
 		setPriority(item.priority);
+		setSavedWorkspaceId(item.workspaceId ?? null);
+		setWorkspaceId(undefined);
 		setSavedDueDate(item.dueDate);
 		setDueDate(undefined);
 		setSavedStart(item.startAt);
@@ -236,6 +255,14 @@ export function WorkItemSpecificationEditor({
 							))}
 						</SelectContent>
 					</Select>
+					<TaskWorkspaceField
+						value={workspaceId === undefined ? savedWorkspaceId : workspaceId}
+						onChange={(value) => {
+							setWorkspaceId(value);
+							setEdited(true);
+						}}
+						disabled={save.isPending}
+					/>
 					{mayChangeDates && (
 						<>
 							<Label htmlFor={`work-due-date-${item.id}`}>Due date</Label>

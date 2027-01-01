@@ -1819,12 +1819,12 @@ test("in a shared workspace the agent lists its own tasks the sender can open, n
 		title: string,
 	) =>
 		fixtureSql(
-			"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, description, disposition, work_kind, source_intent_id, created_at, updated_at) VALUES ('seed', ?, ?, ?, ?, 'Amethyst narwhal', 'proposed', 'other', ?, ?, ?)",
+			"INSERT INTO work_items (admission_spec_revision, id, org_id, project_id, title, description, disposition, work_kind, workspace_id, created_at, updated_at) VALUES ('seed', ?, ?, ?, ?, 'Amethyst narwhal', 'proposed', 'other', ?, ?, ?)",
 			id,
 			own.organizationId,
 			projectId,
 			title,
-			workspaceId ? `workspace:${workspaceId}:task:${id}` : null,
+			workspaceId,
 			new Date().toISOString(),
 			new Date().toISOString(),
 		);

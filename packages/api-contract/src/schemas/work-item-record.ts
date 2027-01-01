@@ -16,13 +16,6 @@ import {
 	WorkExecutorReferenceSchema,
 } from "@tedix/api-contract/schemas/work-attempts";
 
-/** Direct workspace tasks have a home; project tasks may appear in many workspaces. */
-export function workspaceIdFromTaskIntent(
-	sourceIntentId: string | null | undefined,
-): string | undefined {
-	return sourceIntentId?.match(/^workspace:([^:]+):task:/)?.[1];
-}
-
 export const WorkItemAcceptanceContractSchema = z
 	.object({
 		version: z.literal(1),
@@ -151,6 +144,7 @@ export const WorkItemSchema = z.object({
 	workClass: WorkItemClassSchema.nullable(),
 	purposeExceptionExpiresAt: z.iso.datetime().nullable(),
 	projectId: z.uuid().nullable(),
+	workspaceId: z.string().nullable().optional(),
 	parentWorkItemId: z.uuid().nullable(),
 	executorType: WorkExecutorReferenceSchema.shape.type.nullable(),
 	executorId: z.string().min(1).max(300).nullable(),

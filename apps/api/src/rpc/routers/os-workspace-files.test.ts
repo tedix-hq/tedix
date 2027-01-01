@@ -971,8 +971,8 @@ describe("workspace file uploads", () => {
 			INSERT INTO os_workspace_projects (id, organization_id, workspace_id, project_id, created_by_kind, created_by_id)
 			VALUES ('link-shared', '${orgId}', '${W}', 'shared-project', 'user', 'robin'),
 			       ('link-review', '${orgId}', '${W}', 'private-review', 'user', 'robin');
-			INSERT INTO work_items (id, org_id, title, description, disposition, project_id, source_intent_id, created_at, admission_spec_revision)
-			VALUES ('direct', '${orgId}', 'Direct task', 'Confirm the count', 'accepted', NULL, 'workspace:${W}:task:direct', '2026-01-01', 'direct-rev'),
+			INSERT INTO work_items (id, org_id, title, description, disposition, project_id, workspace_id, created_at, admission_spec_revision)
+			VALUES ('direct', '${orgId}', 'Direct task', 'Confirm the count', 'accepted', NULL, '${W}', '2026-01-01', 'direct-rev'),
 			       ('linked', '${orgId}', 'Linked task', 'Track "stock"', 'completed', 'shared-project', NULL, '2026-01-02', 'linked-rev'),
 			       ('review', '${orgId}', 'Private review task', NULL, 'accepted', 'private-review', NULL, '2026-01-03', 'review-rev'),
 			       ('unlinked', '${orgId}', 'Unrelated task', NULL, 'accepted', 'unlinked-project', NULL, '2026-01-04', 'unlinked-rev');

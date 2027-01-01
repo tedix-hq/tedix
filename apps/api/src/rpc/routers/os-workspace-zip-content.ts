@@ -10,7 +10,6 @@ import {
 	projectWorkResponseForReader,
 } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
-import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 import { queryDb } from "./workspace-request-context";
 
 const encoder = new TextEncoder();
@@ -51,7 +50,7 @@ export async function workspaceTasksCsv(
 		excludedAgentReviewProjectId(context, orgId),
 	]);
 	const scopes = [
-		{ sourceIntentPrefix: workspaceTaskIntentPrefix(workspace.id) },
+		{ workspaceId: workspace.id },
 		...linked
 			.filter(({ id }) => id !== excludeProjectId)
 			.map(({ id }) => ({ projectId: id })),

@@ -7,6 +7,7 @@ import {
 	updateOsWorkspace,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
+import { listBuildableWorkspacesForPrincipal } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import {
 	getOsWorkspaceSummary,
@@ -15,7 +16,10 @@ import {
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { mapWorkspace } from "./workspace-mappers";
-import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
+import {
+	resolveOsWorkspacePrincipal,
+	resolveOsWorkspaceViewer,
+} from "../../services/os-workspace-visibility";
 import { scheduleOsWorkspaceSummaryPublish } from "../../services/workspace-summaries";
 import {
 	archive,
@@ -51,10 +55,25 @@ import { osWorkspaceDisplayName } from "@tedix/db/queries/os-workspaces/display-
 const list = readOs.workspaces.list.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
 	const db = queryDb(context);
+	const principal = input.buildOnly
+		? await resolveOsWorkspacePrincipal(context)
+		: null;
+	const buildable = principal
+		? await listBuildableWorkspacesForPrincipal(
+				db,
+				organizationId,
+				principal.actorId,
+				principal.actorKind,
+			)
+		: [];
+	if (input.buildOnly && !buildable.length)
+		return { items: [], truncated: false };
 	const rows = await listOsWorkspaces(
 		db,
 		organizationId,
-		await resolveOsWorkspaceViewer(context),
+		input.buildOnly
+			? { userIds: [], onlyWorkspaceIds: buildable.map(({ id }) => id) }
+			: await resolveOsWorkspaceViewer(context),
 		{
 			status: input.status,
 			search: input.search,

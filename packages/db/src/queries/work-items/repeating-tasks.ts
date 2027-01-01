@@ -139,9 +139,6 @@ async function fileCopy(
 				? { key: project.key, objectiveId: project.objectiveId }
 				: null,
 		});
-		const inWorkspace = done.sourceIntentId?.match(
-			/^workspace:[^:]+:task:/,
-		)?.[0];
 		try {
 			next = await createWorkItem(db, {
 				id,
@@ -165,9 +162,9 @@ async function fileCopy(
 				purposeExceptionExpiresAt:
 					purpose.purposeExceptionExpiresAt ?? undefined,
 				projectId: done.projectId ?? undefined,
+				workspaceId: done.workspaceId ?? undefined,
 				executorType: done.executorType ?? "human",
 				executorId: copy.executorId,
-				sourceIntentId: inWorkspace ? `${inWorkspace}${id}` : undefined,
 				dueDate: copy.dueDate,
 				startAt: copy.startAt,
 				durationDays: done.durationDays ?? undefined,

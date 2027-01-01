@@ -1417,6 +1417,7 @@ export const workItems = pgTable(
 		budgetShareMicros: bigint("budget_share_micros", { mode: "number" }),
 		sourceSessionKey: text("source_session_key"),
 		sourceIntentId: text("source_intent_id"),
+		workspaceId: text("workspace_id"),
 		dueDate: text("due_date"),
 		deadline: text("deadline"),
 		startAt: text("start_at"),
@@ -1498,6 +1499,9 @@ export const workItems = pgTable(
 		index("idx_work_items_org_objective").on(t.orgId, t.objectiveId),
 		index("idx_work_items_org_class").on(t.orgId, t.workClass),
 		index("idx_work_items_source_intent").on(t.sourceIntentId),
+		index("idx_work_items_org_workspace")
+			.on(t.orgId, t.workspaceId)
+			.where(sql`${t.workspaceId} IS NOT NULL`),
 		uniqueIndex("uniq_work_items_org_source_intent").on(
 			t.orgId,
 			t.sourceIntentId,

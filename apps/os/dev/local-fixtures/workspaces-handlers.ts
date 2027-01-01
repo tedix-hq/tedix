@@ -250,12 +250,24 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"osWorkspaces/workspaces/list": (
 		input:
-			| { status?: OsWorkspace["status"]; limit?: number; offset?: number }
+			| {
+					status?: OsWorkspace["status"];
+					limit?: number;
+					offset?: number;
+					search?: string;
+			  }
 			| undefined,
 	) => {
+		const search = input?.search?.toLowerCase();
 		const rows = state.workspaces
 			.filter(
 				(row) => input?.status === undefined || row.status === input.status,
+			)
+			.filter(
+				(row) =>
+					!search ||
+					row.name.toLowerCase().includes(search) ||
+					row.description?.toLowerCase().includes(search),
 			)
 			.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 		const offset = input?.offset ?? 0;

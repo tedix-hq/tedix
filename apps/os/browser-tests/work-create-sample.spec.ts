@@ -91,6 +91,7 @@ async function checkWorkspaceScope(page: Page, origin: string, width: number) {
 	console.log(
 		`PASS at ${width}px: each workspace shows only its own direct task, and linked project work stays in scope`,
 	);
+	return workspaces;
 }
 
 const server = await startFixtureServer("/", { shared: false });
@@ -114,7 +115,11 @@ try {
 						? route.continue()
 						: route.abort(),
 				);
-				await checkWorkspaceScope(page, server.origin, width);
+				const [firstWorkspace, secondWorkspace] = await checkWorkspaceScope(
+					page,
+					server.origin,
+					width,
+				);
 				await page.clock.setFixedTime(new Date("2027-01-01T12:00:00Z"));
 				const board = `${server.origin}/work?tab=planned&status=proposed`;
 				await page.goto(board);
@@ -204,6 +209,56 @@ try {
 				await page.locator('time[datetime="2027-01-16"]').waitFor();
 				console.log(
 					`PASS at ${width}px: created, edited, and reopened a dated sample proposal`,
+				);
+
+				const workspaceField = page.getByLabel("Workspace", { exact: true });
+				const fileIn = async (name: string, previous: string) => {
+					await page.getByRole("button", { name: "Edit task details" }).click();
+					await workspaceField.getByText(previous, { exact: true }).waitFor();
+					await workspaceField.click();
+					await page
+						.getByLabel("Search workspaces", { exact: true })
+						.fill(name);
+					await page.getByRole("option", { name, exact: true }).click();
+					const [saved] = await Promise.all([
+						page.waitForResponse("**/api/rpc/workItems/updateSpecification"),
+						page.getByRole("button", { name: "Save task details" }).click(),
+					]);
+					assert(saved.ok(), await saved.text());
+					await page
+						.getByText("Task details saved.", { exact: true })
+						.waitFor();
+				};
+				const openTask = () =>
+					page.goto(`${server.origin}/work/items/${task.id}`);
+				const workspaceWork = page.getByRole("region", {
+					name: "Workspace Work",
+				});
+				const taskLink = workspaceWork.getByRole("link", {
+					name: title,
+					exact: true,
+				});
+				const firstName = `Operations ${width}`;
+				const secondName = `Merchandising ${width}`;
+				await fileIn(firstName, "No workspace");
+				await page.goto(secondWorkspace!.url);
+				await taskLink.waitFor();
+				await openTask();
+				await fileIn(secondName, firstName);
+				await page.goto(firstWorkspace!.url);
+				await taskLink.waitFor();
+				await page.goto(secondWorkspace!.url);
+				await workspaceWork
+					.getByRole("link", { name: secondWorkspace!.title, exact: true })
+					.waitFor();
+				assert.equal(await taskLink.count(), 0);
+				assert(
+					await page.evaluate(
+						() => document.documentElement.scrollWidth <= innerWidth,
+					),
+				);
+				console.log(
+					`PASS at ${width}px: filed an existing task, moved it again, and checked both workspace Work tabs`,
 				);
 			} finally {
 				await page.close();

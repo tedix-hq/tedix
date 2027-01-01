@@ -57,7 +57,7 @@ function buildSample(
 		landedAt: originalAt,
 		description:
 			"Compare the sample checkout with the listing before replying.",
-		sourceIntentId: `workspace:${workspace.id}:task:${TASK_ID}`,
+		workspaceId: workspace.id,
 	};
 	const comment: WorkItemComment = {
 		id: fid("71", 0xc1),

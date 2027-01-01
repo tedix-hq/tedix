@@ -1,4 +1,3 @@
-import { workspaceIdFromTaskIntent } from "@tedix/api-contract/schemas/work-item-record";
 import { attachWorkItemSource } from "@tedix/db/queries/work-item-sources/attach";
 import { getSourceFreshness } from "@tedix/db/queries/work-item-sources/reads";
 import {
@@ -74,7 +73,7 @@ export const removeWorkItemSourceProcedure = authOs
 			item.orgId,
 			"Removing a task source",
 		);
-		const workspaceId = workspaceIdFromTaskIntent(item.sourceIntentId);
+		const { workspaceId } = item;
 		if (workspaceId)
 			await requireTaskWorkspace(
 				context,

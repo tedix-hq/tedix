@@ -72,9 +72,16 @@ export const BLUEPRINT_GALLERY_LIMIT = 100;
  * found across every workspace the caller can open — not just the loaded page.
  * Callers sharing the unfiltered list pass nothing and keep the shared key.
  */
-export const activeWorkspacesQueryOptions = (search?: string) =>
+export const activeWorkspacesQueryOptions = (
+	search?: string,
+	buildOnly?: true,
+) =>
 	osQuery.osWorkspaces.workspaces.list.queryOptions({
-		input: { ...ACTIVE_WORKSPACES_INPUT, ...(search ? { search } : {}) },
+		input: {
+			...ACTIVE_WORKSPACES_INPUT,
+			...(search ? { search } : {}),
+			...(buildOnly ? { buildOnly } : {}),
+		},
 	});
 
 export const archivedWorkspacesQueryOptions = () =>

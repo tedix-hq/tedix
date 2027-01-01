@@ -475,10 +475,7 @@ it.each(["Alder Studio", "Workspace unavailable", "No workspace"])(
 				version: 1,
 				requiredCapabilities: [],
 				requiredAuthorities: [],
-				sourceIntentId:
-					label === "No workspace"
-						? null
-						: `workspace:${workspaceId}:task:${id}`,
+				workspaceId: label === "No workspace" ? null : workspaceId,
 			},
 		};
 		api.reads["osWorkspaces.workspaces.get"] =

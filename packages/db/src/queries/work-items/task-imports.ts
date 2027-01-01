@@ -144,10 +144,7 @@ export async function releaseImportedTaskKeys(
 	await db
 		.update(workItems)
 		.set({
-			// A workspace finds its tasks by the start of this key, so keep that.
-			sourceIntentId: sql`CASE WHEN ${workItems.sourceIntentId} LIKE 'workspace:%'
-				THEN substring(${workItems.sourceIntentId} from '^workspace:[^:]+:task:') || ${workItems.id}
-				END`,
+			sourceIntentId: null,
 		})
 		.where(
 			and(

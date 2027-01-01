@@ -124,6 +124,13 @@ export const workItemAdmissionProcedures = {
 					.describe(
 						"Owner/admin project move. A delegated triage tedi can file an unassigned routine proposal in a project it leads that explicitly grants it triage. Supply the exact Work version and a permitted executor together; the tedi becomes owner only if no owner is named.",
 					),
+				workspaceId: z
+					.uuid()
+					.nullable()
+					.optional()
+					.describe(
+						"File the task in a workspace or pass null to remove it. Requires permission to edit the task and build access in the source and destination workspaces.",
+					),
 				expectedWorkItemVersion: z
 					.number()
 					.int()

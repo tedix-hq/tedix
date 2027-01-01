@@ -263,4 +263,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261231081239_member_removal_records",
 	"20261231081241_backfill_member_removal_records",
 	"20270101002012_app_output_pins",
+	"20270101024702_work-item-workspace",
 ];

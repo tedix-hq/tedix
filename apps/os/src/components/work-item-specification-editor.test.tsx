@@ -10,7 +10,10 @@ const { updateSpecification } = vi.hoisted(() => ({
 	updateSpecification: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
-	osApi: { workItems: { updateSpecification, list: vi.fn() } },
+	osApi: {
+		workItems: { updateSpecification, list: vi.fn() },
+		osWorkspaces: { workspaces: { list: vi.fn(), get: vi.fn() } },
+	},
 }));
 
 (

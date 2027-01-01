@@ -54,6 +54,7 @@ import {
 /** Specification fields an approval was given for; any change invalidates it. */
 const APPROVED_SPECIFICATION_FIELDS = [
 	"projectId",
+	"workspaceId",
 	"title",
 	"description",
 	"workKind",
@@ -130,6 +131,7 @@ export async function updateWorkItemSpecification(
 		planning?: WorkPlanningLabels;
 		/** Validated by the caller. */
 		projectId?: string;
+		workspaceId?: string | null;
 		title?: string;
 		description?: string | null;
 		/** Replaces acceptanceContract.doneLooksLike; accepted Work only. */
@@ -298,6 +300,10 @@ export async function updateWorkItemSpecification(
 	const projectMove =
 		params.projectId !== undefined && params.projectId !== prior.projectId
 			? { from: prior.projectId, to: params.projectId }
+			: null;
+	const workspaceMove =
+		params.workspaceId !== undefined && params.workspaceId !== prior.workspaceId
+			? { from: prior.workspaceId, to: params.workspaceId }
 			: null;
 	const receiptId = crypto.randomUUID();
 
@@ -473,6 +479,7 @@ export async function updateWorkItemSpecification(
 			rootGoal: params.rootGoal,
 			budgetShareMicros: params.budgetShareMicros,
 			projectId: projectMove?.to,
+			workspaceId: workspaceMove?.to,
 			title: params.title,
 			description: params.description,
 			acceptanceContract,
@@ -533,6 +540,7 @@ export async function updateWorkItemSpecification(
 			ownerStarted:
 				dispatch && Boolean(requestedExecutor || params.laneDispatch),
 			...(projectMove ? { projectMove } : {}),
+			...(workspaceMove ? { workspaceMove } : {}),
 			changedFields,
 			...(params.runtimeAppProof
 				? { runtimeAppProof: params.runtimeAppProof }

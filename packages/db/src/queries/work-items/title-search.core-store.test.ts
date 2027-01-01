@@ -56,7 +56,7 @@ describe("Work title search on Postgres", () => {
 			{
 				...base,
 				id: "private-space-task",
-				sourceIntentId: "workspace:private-space:task:private-space-task",
+				workspaceId: "private-space",
 			},
 		]);
 		const comment = {

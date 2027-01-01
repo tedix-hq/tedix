@@ -189,6 +189,7 @@ export const importTasksProcedure = factoryOs.importTasks.handler(
 						purposeExceptionExpiresAt:
 							purpose.purposeExceptionExpiresAt ?? undefined,
 						projectId,
+						workspaceId,
 						executorType: "human",
 						executorId: "human",
 						sourceIntentId: key,

@@ -52,7 +52,7 @@ export async function listWorkspaceTediBuildIds(
 	return [...access].flatMap(([id, row]) => (row.role === "build" ? [id] : []));
 }
 
-export async function listWritableWorkspaceChatDestinations(
+export async function listBuildableWorkspacesForPrincipal(
 	database: DbQueryClient,
 	organizationId: string,
 	actorId: string,

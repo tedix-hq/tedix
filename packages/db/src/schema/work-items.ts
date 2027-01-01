@@ -172,6 +172,7 @@ export const workItems = sqliteTable(
 		budgetShareMicros: integer("budget_share_micros"),
 		sourceSessionKey: text("source_session_key"),
 		sourceIntentId: text("source_intent_id"),
+		workspaceId: text("workspace_id"),
 		dueDate: text("due_date"),
 		deadline: text("deadline"),
 		startAt: text("start_at"),

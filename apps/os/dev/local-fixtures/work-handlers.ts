@@ -218,6 +218,7 @@ export function createLocalTask(
 		executorType: task.executorReference?.type ?? null,
 		executorId: task.executorReference?.id ?? null,
 		projectId: task.projectId ?? null,
+		workspaceId: task.workspaceId ?? null,
 		objectiveId: task.objectiveId ?? null,
 		workClass: task.workClass ?? "maintenance",
 		dueDate: task.dueDate ?? null,
@@ -704,9 +705,6 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			| undefined,
 	) => {
 		const items = localSearchWorkItems();
-		const workspacePrefix = input?.workspaceId
-			? workspaceTaskIntentPrefix(input.workspaceId)
-			: undefined;
 		return paginate(
 			items
 				.filter(
@@ -746,8 +744,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 							row.workKind === input.workKind) &&
 						(input?.projectId === undefined ||
 							row.projectId === input.projectId) &&
-						(workspacePrefix === undefined ||
-							row.sourceIntentId?.startsWith(workspacePrefix)) &&
+						(input?.workspaceId === undefined ||
+							row.workspaceId === input.workspaceId) &&
 						(input?.idPrefix === undefined ||
 							row.id.startsWith(input.idPrefix.toLowerCase())) &&
 						(input?.titleContains === undefined ||
@@ -795,6 +793,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		input: {
 			id: string;
 			projectId?: string;
+			workspaceId?: string | null;
 			executorReference?: { type: string; id: string };
 			expectedWorkItemVersion?: number;
 		} & Parameters<typeof changeLocalRepeat>[0],
@@ -807,16 +806,17 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		if (!item) throw new RpcError("NOT_FOUND", "Work item not found");
 		if (input.projectId && !PROJECTS.some((row) => row.id === input.projectId))
 			throw new RpcError("NOT_FOUND", "Project not found");
-		if (input.dueDate !== undefined) {
+		if (input.dueDate !== undefined || input.workspaceId !== undefined) {
 			if (
 				input.expectedWorkItemVersion !== undefined &&
 				input.expectedWorkItemVersion !== item.version
 			)
 				throw new RpcError(
 					"CONFLICT",
-					"The task changed before the due date could be saved",
+					"The task changed before the details could be saved",
 				);
-			item.dueDate = input.dueDate;
+			if (input.dueDate !== undefined) item.dueDate = input.dueDate;
+			if (input.workspaceId !== undefined) item.workspaceId = input.workspaceId;
 			item.version += 1;
 		}
 		if (input.executorReference)

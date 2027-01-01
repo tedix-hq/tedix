@@ -14,6 +14,12 @@ import {
 
 export const WorkspaceListInputSchema = z.strictObject({
 	status: OsWorkspaceStatusSchema.optional().describe("Omit for all statuses"),
+	buildOnly: z
+		.literal(true)
+		.optional()
+		.describe(
+			"List only active workspaces where the caller has build access, including those shared with them.",
+		),
 	search: z
 		.string()
 		.trim()

@@ -36,7 +36,6 @@ import {
 	workspacePreferencesQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
-import { taskWorkspaceId } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
 
 function useLoadPalettePages(
@@ -205,7 +204,7 @@ export function useCommandPaletteSources({
 	const workspaceByTask = new Map(
 		[...taskItems.values(), ...(contentTasks.data?.items ?? [])].map((item) => [
 			item.id,
-			taskWorkspaceId(item.sourceIntentId),
+			item.workspaceId ?? undefined,
 		]),
 	);
 	const taskWorkspaceIds = [

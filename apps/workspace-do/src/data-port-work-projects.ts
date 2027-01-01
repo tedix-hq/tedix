@@ -7,7 +7,6 @@ import {
 import type { Project } from "@tedix/db/schema/projects";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
-import { workspaceTaskIntentPrefix } from "@tedix/api-contract/utils/workspace-task-intent";
 import type { WorkspaceSnapshot } from "./data-port";
 import type { TenantDataPortDeps } from "./data-port-tenant";
 
@@ -44,7 +43,7 @@ export async function requireActiveWorkMember(
  * organization. That needs a turn the person sent in a workspace only
  * they can open, and an active membership: the API's rule for reading
  * the board. Otherwise the workspace's linked projects, plus the tasks added
- * directly to this workspace (`workspaceTaskPrefix`), wherever they are filed.
+ * directly to this workspace.
  */
 export async function workReadScope(host: {
 	workspace: () => Promise<WorkspaceSnapshot>;
@@ -76,9 +75,7 @@ export async function workReadScope(host: {
 			? null
 			: projectIds.filter((id) => id !== excludeProjectId),
 		excludeProjectId,
-		workspaceTaskPrefix: privateViewerRole
-			? undefined
-			: workspaceTaskIntentPrefix(host.deps.workspaceId),
+		workspaceTaskId: privateViewerRole ? undefined : host.deps.workspaceId,
 	};
 }
 

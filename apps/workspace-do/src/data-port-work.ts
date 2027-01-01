@@ -106,7 +106,7 @@ function workSummary(item: WorkItem): WorkItemSummary {
 }
 
 export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
-	const { projectIds, excludeProjectId, workspaceTaskPrefix } =
+	const { projectIds, excludeProjectId, workspaceTaskId } =
 		await workReadScope(host);
 	if (
 		options.projectId &&
@@ -130,7 +130,7 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 		...(options.projectId
 			? { projectId: options.projectId }
 			: projectIds
-				? { projectIds, orSourceIntentPrefix: workspaceTaskPrefix }
+				? { projectIds, orWorkspaceId: workspaceTaskId }
 				: {}),
 		...(disposition ? { disposition: disposition as WorkItemDisposition } : {}),
 		...(query ? { titleContains: query } : {}),
@@ -159,13 +159,13 @@ const workspaceInsightsInput = z.strictObject({
 
 export async function searchWorkContent(host: WorkHost, input: unknown) {
 	const options = parseInput(SearchWorkItemContentInputSchema, input);
-	const { projectIds, excludeProjectId, workspaceTaskPrefix } =
+	const { projectIds, excludeProjectId, workspaceTaskId } =
 		await workReadScope(host);
 	const hits = await searchWorkItemContent(host.deps.core, {
 		...options,
 		projectIds,
 		excludeProjectId,
-		orSourceIntentPrefix: workspaceTaskPrefix,
+		orWorkspaceId: workspaceTaskId,
 		orgId: host.deps.organizationId,
 	});
 	return hits.map((hit) => ({
@@ -243,7 +243,7 @@ export async function listOpenWork(
 	options: { projectId?: string; query?: string } = {},
 ): Promise<OpenWorkList> {
 	const [
-		{ projectIds, excludeProjectId, workspaceTaskPrefix },
+		{ projectIds, excludeProjectId, workspaceTaskId },
 		{ projectIds: linked },
 		active,
 	] = await Promise.all([
@@ -281,24 +281,20 @@ export async function listOpenWork(
 		notSearched.push(`${scope.length - 80} more linked projects`);
 		scope = scope.slice(0, 80);
 	}
-	const { items, counts, prefixOpen } = await listOpenWorkItemsAcrossProjects(
-		host.deps.core,
-		{
+	const { items, counts, workspaceOpen } =
+		await listOpenWorkItemsAcrossProjects(host.deps.core, {
 			orgId: host.deps.organizationId,
 			projectIds: scope,
-			orSourceIntentPrefix: withWorkspaceTasks
-				? workspaceTaskPrefix
-				: undefined,
+			orWorkspaceId: withWorkspaceTasks ? workspaceTaskId : undefined,
 			excludeProjectId,
 			titleContains: options.query?.trim().toLowerCase() || undefined,
 			limit: covers === "project" ? 100 : 30,
-		},
-	);
+		});
 	const byId = new Map(active.map((project) => [project.id, project]));
 	const open = new Map(counts.map((row) => [row.projectId, row.open]));
 	return {
 		covers,
-		workspaceTasks: withWorkspaceTasks ? { open: prefixOpen } : null,
+		workspaceTasks: withWorkspaceTasks ? { open: workspaceOpen } : null,
 		notSearched,
 		items: items.map((item) => {
 			const project = item.projectId ? byId.get(item.projectId) : undefined;
@@ -326,7 +322,7 @@ export async function listOpenWork(
 
 /** A Work Item reachable with this conversation's current project scope. */
 export async function workForChat(host: WorkHost, workItemId: string) {
-	const [item, { projectIds, excludeProjectId, workspaceTaskPrefix }] =
+	const [item, { projectIds, excludeProjectId, workspaceTaskId }] =
 		await Promise.all([
 			getWorkItemById(host.deps.core, workItemId, host.deps.organizationId),
 			workReadScope(host),
@@ -336,10 +332,7 @@ export async function workForChat(host: WorkHost, workItemId: string) {
 		item.projectId === excludeProjectId ||
 		(projectIds &&
 			!(item.projectId && projectIds.includes(item.projectId)) &&
-			!(
-				workspaceTaskPrefix &&
-				item.sourceIntentId?.startsWith(workspaceTaskPrefix)
-			))
+			!(workspaceTaskId && item.workspaceId === workspaceTaskId))
 	)
 		return null;
 	return item;

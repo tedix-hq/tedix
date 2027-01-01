@@ -1,5 +1,4 @@
 import { germanCopy } from "@/shared/os-copy-de";
-import { workspaceIdFromTaskIntent } from "@tedix/api-contract/schemas/work-item-record";
 import {
 	type QueryKey,
 	type UseQueryOptions,
@@ -120,10 +119,10 @@ function VerifiedSourceLink<TData, TKey extends QueryKey>({
 
 export function WorkItemSources({
 	itemId,
-	sourceIntentId,
+	taskWorkspaceId,
 }: {
 	itemId: string;
-	sourceIntentId?: string | null;
+	taskWorkspaceId?: string | null;
 }) {
 	const client = useQueryClient();
 	const [url, setUrl] = useState("");
@@ -144,7 +143,6 @@ export function WorkItemSources({
 		mutationFn: async (
 			target: NonNullable<ReturnType<typeof internalSourceTarget>>,
 		) => {
-			const taskWorkspaceId = workspaceIdFromTaskIntent(sourceIntentId);
 			const sourceWorkspaceId = target.outputId
 				? (
 						await osApi.osWorkspaces.outputs.get({
