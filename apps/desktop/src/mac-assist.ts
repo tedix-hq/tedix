@@ -91,6 +91,7 @@ import {
 	deliveryWindow,
 	followUps,
 	pointerArea,
+	buttonScope,
 	sameTargets,
 	savesAfterTyping,
 	sequenceNow,
@@ -457,6 +458,7 @@ export function createMacAssist(
 		const pictures = macScreen(root);
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
+		let routineWindow = false;
 		let teach = false,
 			background = false,
 			turnSpeech = false,
@@ -1669,7 +1671,16 @@ export function createMacAssist(
 			if (first) {
 				if (!continuingPause) startWindow = before;
 				startedTask = command.input.taskId;
-				if (autoRoutine) initial = before;
+				if (
+					autoRoutine ||
+					(routineWindow &&
+						watching &&
+						!partial &&
+						!background &&
+						!selected &&
+						before.pid !== process.pid)
+				)
+					initial = before;
 				taskApp =
 					acts && command.input.taskId
 						? {
@@ -2530,9 +2541,12 @@ export function createMacAssist(
 					),
 				],
 				scope:
-					!selected && before.rect.width > 0 && before.rect.height > 0
+					(queued && !found && !selected && !destination && !repeated
+						? buttonScope(action, button, role, seen.width, seen.height)
+						: undefined) ??
+					(!selected && before.rect.width > 0 && before.rect.height > 0
 						? inPicture(before.rect)
-						: undefined,
+						: undefined),
 			};
 		}
 		// The page saw something else where this action would click.
@@ -3082,8 +3096,7 @@ export function createMacAssist(
 				editor: string;
 				resource: string;
 				model: string;
-				routine: boolean;
-				acrossApps: boolean;
+				routineWindow: boolean;
 				teach: boolean;
 				speak: boolean;
 				sound: boolean;
@@ -3119,6 +3132,7 @@ export function createMacAssist(
 				JSON.stringify({
 					...(!cloud ? { resource: config.resource, model: config.model } : {}),
 					teach: config.teach,
+					routineWindow: config.routineWindow === true,
 					slower: config.slower,
 					browser: config.browser,
 					editor: config.editor,
@@ -3129,6 +3143,7 @@ export function createMacAssist(
 				}),
 				{ mode: 0o600 },
 			);
+			routineWindow = config.routineWindow === true;
 			windowOnly = config.display === "window";
 			if (!job) {
 				preferred = { browser: config.browser, editor: config.editor };
@@ -3228,6 +3243,7 @@ export function createMacAssist(
 				: "";
 			const editor = choices.editor.includes(saved?.editor) ? saved.editor : "";
 			if (!job) preferred = { browser, editor };
+			routineWindow = saved?.routineWindow === true;
 			windowOnly = saved?.display === "window";
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
 			const front = targetApp;
@@ -3272,6 +3288,7 @@ export function createMacAssist(
 						controller.signal,
 					)),
 				teach: saved?.teach === true,
+				routineWindow,
 				slower: saved?.slower === true,
 				choices,
 				browser,

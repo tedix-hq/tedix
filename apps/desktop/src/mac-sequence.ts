@@ -338,6 +338,40 @@ export function pointerArea(
 	};
 }
 
+/**
+ * A queued independent button has already matched the original picture and
+ * the native control. Check its neighbourhood again during review, without
+ * invalidating it when the preceding action updates a separate readout.
+ * All coordinates here are thousandths of the shared picture.
+ */
+export function buttonScope(
+	action: Action,
+	label: string | undefined,
+	role: string | undefined,
+	width: number,
+	height: number,
+): Area | undefined {
+	if (
+		action.action !== "click" ||
+		heldKeys(action) ||
+		role !== "AXButton" ||
+		!label?.trim() ||
+		label.trim() !== action.text.trim() ||
+		!(width > 0 && height > 0)
+	)
+		return;
+	const w = Math.max(80, 32000 / width) + 6000 / width;
+	const h = (w * width) / (2 * height) + 6000 / height;
+	if (
+		action.x < w / 2 ||
+		action.y < h / 2 ||
+		action.x + w / 2 > 1000 ||
+		action.y + h / 2 > 1000
+	)
+		return;
+	return { x: action.x - w / 2, y: action.y - h / 2, width: w, height: h };
+}
+
 /** Decode each picture once, even when both ends of a drag need checking. */
 export function sameTargets(
 	action: Action,

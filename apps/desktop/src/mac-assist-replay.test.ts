@@ -447,6 +447,7 @@ async function replay(
 	/** As in Nightly: no approval card. "refused": the Mac protects the control. */
 	acts?: "runs" | "refused",
 	noteCase?: "unverified" | "takeover" | "windowChanged",
+	routineWindow?: "editor" | "terminal",
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -471,7 +472,12 @@ async function replay(
 	log.mockClear();
 	frontPid = mode === "noTarget" ? process.pid : 42;
 	frontWindow = 30;
-	frontBundle = mode === "crossAppCopy" ? "com.apple.Safari" : "test.fixture";
+	frontBundle =
+		routineWindow === "terminal"
+			? "com.apple.Terminal"
+			: mode === "crossAppCopy"
+				? "com.apple.Safari"
+				: "test.fixture";
 	inputs.length = restored.length = keyboardHandoffs.length = 0;
 	refuseFirstPasteStep = mode === "crossAppCopy";
 	returnsToFirstApp = mode === "crossAppCopy";
@@ -1014,6 +1020,7 @@ async function replay(
 		controller.open();
 		const run =
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
+			(routineWindow ? "-routine-" + routineWindow : "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "");
 		await import(`./mac-assist-preload.ts?${run}`);
@@ -1083,6 +1090,19 @@ async function replay(
 			() => !element("start").hasAttribute("disabled"),
 			"panel setup",
 		);
+		if (routineWindow) {
+			expect(element("routineChoice").hidden).toBe(false);
+			element("routineWindow").click();
+			element("save").click();
+			await until(() => calls("save") === 1, "routine preference saved");
+			await until(
+				() => !element("save").hasAttribute("disabled"),
+				"save finished",
+			);
+			expect(
+				JSON.parse(await readFile(preferences, "utf8")).routineWindow,
+			).toBe(true);
+		}
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		activateFixture(process.pid);
@@ -1178,8 +1198,10 @@ async function replay(
 				return;
 			}
 			if (mode === "wordEffect") {
-				await until(() => !element("review").hidden, "word ready for review");
-				element("allow").click();
+				if (routineWindow !== "editor") {
+					await until(() => !element("review").hidden, "word ready for review");
+					element("allow").click();
+				}
 				await until(() => calls("timing") === 1, "word effect timing");
 				expect(inputs).toMatchObject([{ action: "type", text: "hi" }]);
 				expect(plans).toHaveLength(1);
@@ -1885,6 +1907,10 @@ test("a 1024×768 click moves the toolbar in Nightly without an approval card", 
 	replay("coveredClick", undefined, "runs"));
 test("the first typed word counts in a full-display frame presented during dispatch", () =>
 	replay("wordEffect"));
+test("opting in runs the requested edit in the original window without a card", () =>
+	replay("wordEffect", undefined, undefined, undefined, "editor"));
+test("opting in still asks before typing in Terminal", () =>
+	replay("wordEffect", undefined, undefined, undefined, "terminal"));
 
 for (const step of ["type", "press", "click"] as const) {
 	for (const change of ["same", "focus", "content"] as const)

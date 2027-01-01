@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { parseAction, screenPlanner } from "./mac-control";
 import {
 	acceptsControl,
+	buttonScope,
 	arrived,
 	arrivedForTurn,
 	deliveryWindow,
@@ -428,4 +429,24 @@ test("a waiting click is dropped when other content is drawn at its place", () =
 		width: 32,
 		height: 16,
 	});
+});
+
+test("only a matching named native button can narrow a follow-up check", () => {
+	const click = act("click", "Next", 500, 600).action;
+	const scope = buttonScope(click, "Next", "AXButton", 1000, 800)!;
+	expect(scope.x).toBeLessThan(460);
+	expect(scope.y + scope.height).toBeGreaterThan(625);
+	expect(scope.y).toBeGreaterThan(400);
+	for (const [label, role] of [
+		["Back", "AXButton"],
+		["", "AXButton"],
+		["Next", "AXLink"],
+	])
+		expect(buttonScope(click, label, role, 1000, 800)).toBeUndefined();
+	expect(
+		buttonScope({ ...click, x: 2 }, "Next", "AXButton", 1000, 800),
+	).toBeUndefined();
+	expect(
+		buttonScope(act("type", "Next").action, "Next", "AXButton", 1000, 800),
+	).toBeUndefined();
 });

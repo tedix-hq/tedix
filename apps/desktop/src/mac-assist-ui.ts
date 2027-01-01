@@ -176,6 +176,7 @@ declare const macVoice: {
 		resource: string;
 		model: string;
 		teach: boolean;
+		routineWindow: boolean;
 		slower: boolean;
 		browser: string;
 		editor: string;
@@ -409,6 +410,8 @@ const background = document.querySelector<HTMLInputElement>("#background")!;
 const capture = document.querySelector<HTMLSelectElement>("#capture")!;
 const resource = document.querySelector<HTMLInputElement>("#resource")!;
 const teach = document.querySelector<HTMLInputElement>("#teach")!;
+const routineWindow =
+	document.querySelector<HTMLInputElement>("#routineWindow")!;
 const slower = document.querySelector<HTMLInputElement>("#slower")!;
 const browser = document.querySelector<HTMLSelectElement>("#browser")!;
 const editor = document.querySelector<HTMLSelectElement>("#editor")!;
@@ -617,6 +620,7 @@ save.onclick = async () => {
 				model: model.value,
 				resource: resource.value.trim(),
 				teach: teach.checked,
+				routineWindow: routineWindow.checked,
 				slower: slower.checked,
 				browser: browser.value,
 				editor: editor.value,
@@ -3041,10 +3045,15 @@ async function access(request: boolean) {
 								"Acts without asking. Press Stop at any time.",
 								"Handelt ohne Rückfrage. Stopp beendet es jederzeit.",
 							)
-						: wording(
-								"You allow each task once for its window. Stop ends it and the sharing.",
-								"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
-							);
+						: routineWindow.checked && !agent
+							? wording(
+									"Routine actions can run in the active window. Stop ends sharing.",
+									"Routineaktionen sind im aktiven Fenster erlaubt. Stopp beendet die Freigabe.",
+								)
+							: wording(
+									"You allow each task once for its window. Stop ends it and the sharing.",
+									"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
+								);
 	start.onclick = () => void (allowed ? share() : access(true));
 }
 window.addEventListener("focus", () => {
@@ -3098,6 +3107,9 @@ void macVoice.options().then((options) => {
 	resource.value = options.resource;
 	teach.checked = options.teach;
 	document.getElementById("actionSettings")!.hidden = !!options.task;
+	document.getElementById("routineChoice")!.hidden =
+		!!options.task || macVoice.acts;
+	routineWindow.checked = options.routineWindow;
 	slower.checked = options.slower;
 	for (const name of options.choices.browser)
 		if (name !== "Safari") browser.add(new Option(name, name));
