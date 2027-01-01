@@ -11,8 +11,10 @@ import {
 } from "../apps/os/dev/demo-pack";
 import { sheetContent } from "../apps/os/dev/local-output-content";
 import cards from "../apps/os/dev/demo-pack/cards.json";
+import { LOCAL_DEMO_TEAMMATES } from "../packages/auth/src/local-demo";
 import {
 	APP_WORKSPACE,
+	memberHandover,
 	OPPORTUNITIES_SHEET,
 	ORG,
 	REPLY_COLLECTION_SHEET,
@@ -52,6 +54,42 @@ export function demoPackWorkspaceFiles(
 			]),
 	};
 	return [
+		{
+			workspaceId: memberHandover.workspaceId,
+			tables: {
+				os_outputs: memberHandover.documents.map(
+					({ id, title, revisionId }) => ({
+						id,
+						organization_id: ORG,
+						workspace_id: memberHandover.workspaceId,
+						kind: "document",
+						title,
+						status: "active",
+						current_revision_id: revisionId,
+						created_by_kind: "user",
+						created_by_id: LOCAL_DEMO_TEAMMATES[0].id,
+						created_at: now,
+						updated_at: now,
+					}),
+				),
+				os_output_revisions: memberHandover.documents.map(
+					({ id, revisionId, text }) => ({
+						id: revisionId,
+						organization_id: ORG,
+						output_id: id,
+						revision: 1,
+						...inlineRevisionBody({
+							kind: "document",
+							blocks: [{ type: "paragraph", text }],
+						}),
+						access_envelope: ENVELOPE,
+						created_by_kind: "user",
+						created_by_id: LOCAL_DEMO_TEAMMATES[0].id,
+						created_at: now,
+					}),
+				),
+			},
+		},
 		{
 			workspaceId: APP_WORKSPACE,
 			tables: {

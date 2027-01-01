@@ -859,12 +859,11 @@ export async function startLocalStack(arguments_: string[]): Promise<void> {
 		}
 
 		if (options.smoke) {
-			await run(
-				"bun",
-				["run", "dev:local:demo-acceptance"],
-				true,
-				localEnvironment,
-			);
+			await run("bun", ["run", "dev:local:demo-acceptance"], true, {
+				...localEnvironment,
+				TEDIX_LOCAL_CHECK_MEMBER_HANDOVER:
+					options.demo && temporarySmokeState && corePostgres ? "1" : "",
+			});
 			stop();
 		} else {
 			const exit = await stackExit;

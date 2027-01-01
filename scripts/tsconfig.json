@@ -84,6 +84,7 @@
 		"local-demo-seed.ts",
 		"local-demo-pack-workspace-files.ts",
 		"local-installation-seed.ts",
+		"local-member-handover.ts",
 		"generate-local-app-catalog.ts",
 		"local-restart-smoke.ts",
 		"generate-worker-types.ts",

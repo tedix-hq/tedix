@@ -32,6 +32,7 @@ import memoryFacts from "../apps/os/dev/demo-pack/memory-facts.json";
 import blueprint from "../apps/os/dev/demo-pack/work-blueprint.json";
 import {
 	APP_WORKSPACE,
+	memberHandover,
 	OPPORTUNITIES_SHEET,
 	ORG,
 	REPLY_COLLECTION_APP,
@@ -75,6 +76,54 @@ export function demoPackSeedSql(nowMs: number = Date.now()): string {
 			`INSERT INTO principal_identities (id, principal_type, principal_id, provider, issuer, subject, status) VALUES (${q(person.id)}, 'user', ${q(person.id)}, 'descope', ${q(LOCAL_DEMO_ISSUER)}, ${q(person.subject)}, 'active') ON CONFLICT DO NOTHING;`,
 		);
 	}
+	const alex = q(LOCAL_DEMO_TEAMMATES[0].id);
+	const { workspaceId, taskId, scheduleId, connectionId, documents } =
+		memberHandover;
+	const alexIsActive = `EXISTS (SELECT 1 FROM organization_members WHERE organization_id = ${q(ORG)} AND id = ${alex} AND status = 'active')`;
+	sql.push(
+		`INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at)
+			SELECT ${q(workspaceId)}, ${q(ORG)}, 'Stockroom', 'private', ${alex}, 'user', ${alex}, ${q(now)}, ${q(now)}
+			WHERE ${alexIsActive} ON CONFLICT DO NOTHING;`,
+		...[
+			{
+				id: taskId,
+				title: "Review the stockroom checklist",
+				startAt: null,
+				metadata: {},
+			},
+			{
+				id: scheduleId,
+				title: "Count stock every Monday",
+				startAt: at(nowMs + 7 * DAY_MS),
+				metadata: {
+					repeats: { cron: "0 9 * * 1", timeZone: "UTC" },
+					repeatsSetBy: LOCAL_DEMO_TEAMMATES[0].id,
+				},
+			},
+		].map(
+			({
+				id,
+				title,
+				startAt,
+				metadata,
+			}) => `INSERT INTO work_items (id, org_id, workspace_id, title, disposition, executor_type, executor_id, accountable_owner_type, accountable_owner_id, start_at, metadata, admission_spec_revision, created_at, updated_at)
+			SELECT ${q(id)}, ${q(ORG)}, ${q(workspaceId)}, ${q(title)}, 'accepted', 'human', ${alex}, 'user', ${alex}, ${q(startAt)}, ${json(metadata)}, 'sample-pack-v1', ${q(now)}, ${q(now)}
+			WHERE ${alexIsActive} ON CONFLICT DO NOTHING;`,
+		),
+		`INSERT INTO connection_instances (id, organization_id, owner_user_id, provider_id, label, token_ids, created_at, updated_at)
+			SELECT ${q(connectionId)}, ${q(ORG)}, ${alex}, 'reddit', 'Stockroom sample connection', '[]', ${q(now)}, ${q(now)}
+			WHERE ${alexIsActive} ON CONFLICT DO NOTHING;`,
+		...documents.map(
+			({
+				id,
+				linkId,
+				publicId,
+				title,
+			}) => `INSERT INTO os_share_links (id, organization_id, resource_type, resource_id, public_id, token_hash, access, note, created_by_kind, created_by_id)
+			SELECT ${q(linkId)}, ${q(ORG)}, 'output', ${q(id)}, ${q(publicId)}, ${q(createHash("sha256").update(crypto.randomUUID()).digest("hex"))}, 'organization', ${q(title)}, 'user', ${alex}
+			WHERE ${alexIsActive} ON CONFLICT DO NOTHING;`,
+		),
+	);
 	demoPackWorkspaces.forEach((space, i) => {
 		sql.push(
 			`INSERT INTO projects (id, org_id, key, name, description, status, lead_tedi_id, created_at, updated_at) VALUES (${q(uid(118, i + 1))}, ${q(ORG)}, ${q(PROJECT_KEYS[i])}, ${q(space.name)}, ${q(space.description)}, 'active', ${q(TEDI)}, ${q(daysAgo(7))}, ${q(now)}) ON CONFLICT DO NOTHING;`,

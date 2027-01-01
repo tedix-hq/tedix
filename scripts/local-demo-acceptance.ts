@@ -9,6 +9,7 @@ import {
 import { demoTodayId, uid } from "../apps/os/dev/demo-pack";
 import { verifyLocalFiles } from "./local-file-acceptance";
 import { tryTeamQuestion } from "./local-team-question";
+import { verifyLocalMemberHandover } from "./local-member-handover";
 import { readToday } from "../apps/os/src/lib/today-digest";
 import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import type { RouterContractClient } from "@tedix/api-contract/types";
@@ -384,6 +385,8 @@ assert(
 	osPreferences.preferences.theme === "system",
 	"The local user identity did not resolve its canonical OS preference record",
 );
+if (demo && process.env.TEDIX_LOCAL_CHECK_MEMBER_HANDOVER === "1")
+	await verifyLocalMemberHandover();
 
 let inference = "disabled";
 if (process.env.TEDIX_LOCAL_INFERENCE_ENABLED === "true") {

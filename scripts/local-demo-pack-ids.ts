@@ -11,3 +11,28 @@ export const OPPORTUNITIES_SHEET = uid(64, 20);
 export const REPLY_COLLECTION_APP = uid(49, 23);
 export const REPLY_COLLECTION_SHEET = uid(64, 23);
 export const REPLY_COLLECTION_SHARE = "demoReplyCollection001";
+
+export const memberHandover = {
+	workspaceId: uid(179, 1),
+	taskId: uid(179, 2),
+	scheduleId: uid(179, 3),
+	connectionId: uid(179, 4),
+	documents: [
+		{
+			id: uid(179, 5),
+			revisionId: uid(179, 6),
+			linkId: uid(179, 7),
+			publicId: "demoStockroomChecklist",
+			title: "Stockroom checklist",
+			text: "Compare the packing list with the boxes on the shelf.",
+		},
+		{
+			id: uid(179, 8),
+			revisionId: uid(179, 9),
+			linkId: uid(179, 10),
+			publicId: "demoStockroomHandoverNotes",
+			title: "Stockroom handover notes",
+			text: "The weekly count covers the west shelf and returns bin.",
+		},
+	],
+};

@@ -101,6 +101,9 @@ export function resolveLocalDemoUser(input: {
 		![
 			"/rpc/workInteractions/listInbox",
 			"/rpc/workInteractions/respond",
+			"/rpc/workItems/getById",
+			"/rpc/osWorkspaces/workspaces/get",
+			"/rpc/osWorkspaces/outputs/get",
 		].includes(new URL(input.url).pathname)
 	)
 		return null;

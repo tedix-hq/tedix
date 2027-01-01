@@ -77,7 +77,14 @@ async function computeViewer(context: BaseContext): Promise<OsWorkspaceViewer> {
 		};
 	if (context.tediId && !principal)
 		return { userIds: [], onlyWorkspaceIds: [] };
-	const viewer = { userIds: principal ? [principal.actorId] : [] };
+	const userIds = principal ? [principal.actorId] : [];
+	// Handover writes the recipient's Tedix user ID. Older private workspaces
+	// may still name the same person by their sign-in subject.
+	const memberUserId =
+		context.authType === "user" ? context.organizationMembership?.userId : null;
+	if (memberUserId && memberUserId !== principal?.actorId)
+		userIds.push(memberUserId);
+	const viewer = { userIds };
 	const inspected = await inspectedWorkspaceId(context);
 	return inspected ? { ...viewer, workspaceIds: [inspected] } : viewer;
 }

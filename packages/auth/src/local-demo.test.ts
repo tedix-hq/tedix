@@ -6,7 +6,7 @@ import {
 } from "./local-demo";
 
 describe("local demo identity", () => {
-	test("the sample recipients can use only the offline loopback inbox and reply calls", () => {
+	test("sample teammates can answer questions and read handover items only in the offline loopback demo", () => {
 		const demo = {
 			environment: "development",
 			projectId: LOCAL_DEMO_PROJECT_ID,
@@ -19,6 +19,12 @@ describe("local demo identity", () => {
 			sub: "local-demo-alex",
 			roles: ["member"],
 		});
+		expect(
+			resolveLocalDemoUser({
+				...demo,
+				url: "http://localhost/rpc/osWorkspaces/outputs/get",
+			}),
+		).toMatchObject({ sub: "local-demo-alex", roles: ["member"] });
 		for (const override of [
 			{ environment: "production" },
 			{ projectId: "other" },
@@ -30,6 +36,7 @@ describe("local demo identity", () => {
 				hostname: "localhost",
 			},
 			{ url: "http://localhost/rpc/workInteractions/create" },
+			{ url: "http://localhost/rpc/members/removeMember" },
 		])
 			expect(resolveLocalDemoUser({ ...demo, ...override })).toBeNull();
 	});

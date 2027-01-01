@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { isM2MToken, validateToken } from "@tedix/auth/jwt";
 import { validateUserSession } from "@tedix/auth/user-session";
 import {
+	LOCAL_DEMO_ORGANIZATION_ID,
 	LOCAL_DEMO_USER_ID,
 	resolveLocalDemoUser,
 } from "@tedix/auth/local-demo";
@@ -149,6 +150,8 @@ export async function authenticateUserJwt(
 	const payload =
 		localDemoUser ??
 		(await validateUserSession(token, context.env, "api:rpc.user"));
+	const demoTeammate =
+		localDemoUser !== null && payload.sub !== LOCAL_DEMO_USER_ID;
 	(context.serverTiming ??= []).push(
 		`auth-jwt;dur=${(performance.now() - jwtStartedAt).toFixed(1)}`,
 	);
@@ -183,11 +186,13 @@ export async function authenticateUserJwt(
 				() => resolveUserTenantIdentityContext(context.db, identityInput),
 				{
 					...IDENTITY_READ_BUDGET,
-					onTimeout: () => {
-						const last = recallIdentity(identityInput);
-						servedLastIdentity = last !== undefined;
-						return last;
-					},
+					onTimeout: demoTeammate
+						? undefined
+						: () => {
+								const last = recallIdentity(identityInput);
+								servedLastIdentity = last !== undefined;
+								return last;
+							},
 				},
 			);
 			context.identityIsRemembered = servedLastIdentity;
@@ -201,6 +206,17 @@ export async function authenticateUserJwt(
 			);
 			context.userId = identity?.canonicalUserId ?? undefined;
 			context.agentReviewProject = identity?.reviewProject;
+			if (
+				demoTeammate &&
+				(identity?.organizationId !== LOCAL_DEMO_ORGANIZATION_ID ||
+					!identity.memberIsActive ||
+					!identity.memberRole)
+			) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Organization membership is not active",
+				);
+			}
 			if (identity) {
 				// Preserve the missing-membership bootstrap, but never restore a
 				// deactivated member's authority from a still-valid session JWT.

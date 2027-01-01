@@ -62,6 +62,11 @@ Local Owner asks Alex and Maya about a sample invoice. Each fictional teammate
 reads a separate inbox and saves a different answer. Open the printed link as
 Local Owner to read both replies. No login is needed and sending stays off.
 
+To try a handover, open **Team → Members**, open Alex's actions menu and choose
+**Remove member**. Choose a new owner for the Stockroom workspace, its files,
+tasks and links. The sample connection transfers too and has no account attached.
+This changes the saved demo, so try the team question before removing Alex.
+
 ### A first offline task
 
 Choose **Workspaces → New workspace**. Name it **Supplier review**, describe

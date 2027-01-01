@@ -1,4 +1,11 @@
 import { assertDescopeOk } from "@tedix/auth/descope";
+import {
+	LOCAL_DEMO_ISSUER,
+	LOCAL_DEMO_ORGANIZATION_ID,
+	LOCAL_DEMO_TEAMMATES,
+	LOCAL_DEMO_TENANT_ID,
+	LOCAL_DEMO_USER_ID,
+} from "@tedix/auth/local-demo";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import type {
@@ -27,7 +34,10 @@ import {
 	getOsWorkspacesByIds,
 	isOsWorkspaceVisibleTo,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getDescopeManagement } from "../../lib/descope-management";
+import {
+	getDescopeManagement,
+	isLocalWithoutDescope,
+} from "../../lib/descope-management";
 import {
 	assertCanManageTarget,
 	requireAdminOrOwner,
@@ -499,8 +509,20 @@ export const removeMemberContract = authedMembersOs.removeMember
 		}
 
 		const providerSubject = member.descopeUserId;
+		// The bundled identities have no provider account to remove. Their
+		// sessions are authorized against the local membership on each request.
+		const localDemoRemoval =
+			organizationId === LOCAL_DEMO_ORGANIZATION_ID &&
+			descopeTenantId === LOCAL_DEMO_TENANT_ID &&
+			context.user?.iss === LOCAL_DEMO_ISSUER &&
+			context.user.sub === LOCAL_DEMO_USER_ID &&
+			isLocalWithoutDescope(context.env) &&
+			LOCAL_DEMO_TEAMMATES.some(
+				(person) =>
+					person.id === member.userId && person.subject === providerSubject,
+			);
 		const mgmt =
-			descopeTenantId && providerSubject
+			descopeTenantId && providerSubject && !localDemoRemoval
 				? getDescopeManagement(context.env, true)
 				: null;
 		const actor = auditActor(context);
