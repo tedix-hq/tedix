@@ -75,6 +75,35 @@ describe("billing figures in Work notes", () => {
 		expect(publicRoutingNote("Clef chose nothing yet")).toBeNull();
 	});
 
+	it.each([
+		"The trip costs €400, so €100 is left.",
+		"Marketing budget: $5,000. Spent: $3,200. Remaining: $1,800.",
+		"Invoice total: €240. Paid: €100. Balance: €140.",
+		"The party costs 85 euros and 35 euros remain.",
+		"Total: €85. You have €35 left of your €120 budget.",
+		"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.",
+		"Total spent: 85 euros.\nBalance: 35 euros.",
+	])(
+		"keeps customer amounts in Work responses and saved reports: %s",
+		(summary) => {
+			const response = { summary };
+			expect(publicWorkResponse(response)).toEqual(response);
+			expect(workResponseWithFigures(response)).toEqual(response);
+			expect(withoutWorkFigures(response)).toBe(response);
+		},
+	);
+
+	it.each(["€12.34", "EUR 12.34", "12.34 euros"])(
+		"withholds the same currency formats when quoting a billing read: %s",
+		(amount) => {
+			const summary = `Total spent: EUR 85.\nget_org_usage returned ${amount}.`;
+			const expected =
+				"Total spent: EUR 85.\nget_org_usage returned [see /usage].";
+			expect(publicWorkText(summary)).toBe(expected);
+			expect(withoutWorkFigures(summary)).toBe(expected);
+		},
+	);
+
 	it("projects nested metadata and keeps what the runner acts on", () => {
 		const metadata = {
 			runnerLimits: { maxTokens: 98765 },

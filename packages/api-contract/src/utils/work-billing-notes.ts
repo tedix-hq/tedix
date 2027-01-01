@@ -7,6 +7,7 @@ import {
 	type FigureContext,
 	billingEvidence,
 	hasOwnSubject,
+	hasOwner,
 	isBillingShare,
 	isCustomers,
 	isOwnedLabel,
@@ -38,20 +39,22 @@ import {
 const WITHHELD = `[see ${BILLING_FIGURES_PATH}]`;
 const RECEIPT = "Runner choice: ";
 
-const NUMBER = String.raw`\d[\d.,]*(?:\s?[kmb]\b)?`;
+const NUMBER = String.raw`\d[\d.,]*(?<![.,])(?:\s?[kmb]\b)?`;
 /** A count of credits is a billing figure wherever it appears. Tokens are not. */
 const UNITS = new RegExp(String.raw`(?:[$€£]\s?)?${NUMBER}\s?credits?\b`, "gi");
 const MONEY = new RegExp(
 	String.raw`[$€£]\s?${NUMBER}|\b(?:usd|eur)\s?${NUMBER}|${NUMBER}\s?(?:usd|eur|dollars?|euros?)\b`,
 	"gi",
 );
-/** Money in a customer's own notes stays: only a sentence about paying for agents counts. */
-const MONEY_CONTEXT =
-	/\b(?:allowances?|credits?|prepaid|tokens?|costs?|spend|spending|spent|billed|charged|runway|runners?|lanes?|attempts?|models?|providers?|left|remaining)\b/i;
+/** Billing subjects in historical notes that did not name their source read. */
+const BILLING_AMOUNT =
+	/\b(?:allowances?|credits?|prepaid balance|(?:plan|subscription) (?:usage|limits?|balance|costs?)|run costs?|costs? of (?:this|the) (?:run|attempt)|(?:provider|model|runner|lane|attempt) costs?|settled (?:charge|spend))\b/i;
+const BILLING_OWNER =
+	/\b([a-z][\w-]*) (?:costs?|spend|spent|billed|charged|balance|runway|used|(?:has|had|with|at)\s+(?:[$€£]\s?\d|(?:usd|eur)\s?\d|\d))/gi;
 const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
-	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?![\w-]|\s?(?:%|percent|(?:percentage )?points))/gi;
+	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?<![.,])(?![\w-]|[.,]\d|\s?(?:%|percent|(?:percentage )?points|usd\b|eur\b|dollars?\b|euros?\b))/gi;
 const LABELLED_COST =
 	/\b(costs?|spend|spent)(\s*(?:is|was|of|about)?\s*[:=~]?\s*)\d[\d.,]*(?=\s*(?:[;)\]}"']|$))/gi;
 /** What a route's forecast counts without a unit: "forecast 9.4 today". */
@@ -136,10 +139,10 @@ function isUseKey(key: string): boolean {
 
 /** Whether a sentence or its nearest label is about paying for agents. */
 function isBillingMoney(said: string, labels: readonly string[]): boolean {
-	const texts = [said, ...labels];
-	if (isCustomers(texts.join("\n"))) return false;
-	return texts.some(
-		(text) => MONEY_CONTEXT.test(text) || billingEvidence(text, "amount") > 0,
+	return [said, ...labels].some(
+		(text) =>
+			BILLING_AMOUNT.test(text) ||
+			[...text.matchAll(BILLING_OWNER)].some(([, owner]) => hasOwner(owner!)),
 	);
 }
 
@@ -192,9 +195,14 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 			isFigureKey(key) || isUseKey(key) ? `"${key}":"${WITHHELD}"` : match,
 		)
 		.replace(UNITS, WITHHELD);
-	if (isBillingMoney(said, labels)) text = text.replace(MONEY, WITHHELD);
-	text = text
-		.replace(LABELLED, (match, label: string, middle: string, at: number) =>
+	const billingMoney = isBillingMoney(said, labels);
+	if (billingMoney)
+		text = text
+			.replace(MONEY, WITHHELD)
+			.replace(LABELLED_COST, `$1$2${WITHHELD}`);
+	text = text.replace(
+		LABELLED,
+		(match, label: string, middle: string, at: number) =>
 			isOwnedLabel(
 				text
 					.slice(Math.max(0, at - 40), at + label.length)
@@ -202,8 +210,7 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 			)
 				? match
 				: `${label}${middle}${WITHHELD}`,
-		)
-		.replace(LABELLED_COST, `$1$2${WITHHELD}`);
+	);
 	if (labels.includes(ROUTING_LABEL))
 		text = text.replace(
 			ROUTING_COUNT,
@@ -212,6 +219,7 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 	return context.bare &&
 		text === sentence &&
 		!holdsShare(sentence) &&
+		!sentence.match(MONEY) &&
 		isLabelledNumber(said, labels)
 		? text.replace(PLAIN_NUMBER, WITHHELD)
 		: text;
@@ -293,7 +301,7 @@ const IDS_AND_TIMES =
 
 const READ = new RegExp(`(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`);
 const READ_FIGURE = new RegExp(
-	String.raw`[$€£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:%|(?:[kmb]\s?)?(?:usd|eur|credits?|tokens?)\b)`,
+	String.raw`${MONEY.source}|${NUMBER}\s?(?:%|credits?\b|tokens?\b)`,
 	"gi",
 );
 
@@ -509,8 +517,12 @@ function savedSpecialLine(line: string, next?: string): string | undefined {
 
 const savedLines = (text: string, after?: string) =>
 	withoutRunnerNoteFigures(
-		withoutSplitReadings(text, withoutFigures, (line, next) =>
-			savedSpecialLine(line, next || after),
+		withoutSplitReadings(
+			text,
+			withoutFigures,
+			(line, next) =>
+				savedSpecialLine(line, next || after) ??
+				(READ.test(line) ? withoutReadFigures(line) : undefined),
 		),
 	);
 

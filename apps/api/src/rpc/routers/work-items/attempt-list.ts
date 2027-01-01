@@ -9,7 +9,6 @@ import {
 } from "./native-steward-closeout-validation";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { presentedAttemptRuntimeState } from "@tedix/db/queries/work-items/attempt-pause";
-import { verifiedWorkBudgetRedactions } from "@tedix/api-contract/utils/work-result-budget";
 import { projectWorkResponseForReader } from "../../orpc-authorization";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { listAttemptsOs } from "./work-authorization";
@@ -54,22 +53,7 @@ export const listAttemptsProcedure = listAttemptsOs.handler(
 					? { at: page.nextCursor.startedAt, id: page.nextCursor.id }
 					: null,
 			};
-			const projected = projectWorkResponseForReader(context, result);
-			return {
-				...projected,
-				data: projected.data.map((row, index) => {
-					const summary = result.data[index]?.summary;
-					return summary &&
-						row.summary &&
-						summary !== row.summary &&
-						verifiedWorkBudgetRedactions(
-							summary,
-							workItem.description ?? "",
-						).includes(row.summary)
-						? { ...row, summary }
-						: row;
-				}),
-			};
+			return projectWorkResponseForReader(context, result);
 		});
 	},
 );

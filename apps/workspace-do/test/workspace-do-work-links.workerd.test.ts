@@ -599,12 +599,12 @@ test("MCP Work changes reach the linked card and tedi once, and skip unlinked it
 	expect(completionInput).not.toContain("evt_work_settled-w1");
 });
 
-test("a reopened task chat keeps the verified budget from a finished tedi run", async () => {
+test("a reopened task chat keeps the answer from a finished tedi run", async () => {
 	const ws = workspace();
 	const request =
-		"Check a $50 picnic budget for $30 sandwiches, $12 drinks and $5 plates. Report the budget, Total and Remaining in dollars. No external action.";
+		"Budget EUR 120. Food 45, drinks 28, plates 12. Give total and money left.";
 	const summary =
-		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**";
+		"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.";
 	await fixtureSql(
 		"UPDATE work_items SET description = ? WHERE id = 'w1'",
 		request,

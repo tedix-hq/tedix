@@ -3507,34 +3507,31 @@ describe("epic owner controls", () => {
 	});
 });
 
-it("shows a verified Markdown budget and remainder in the attempt page used by Overview and Runs", async () => {
+it("shows task amounts and withholds provider cost in the attempt page used by Overview and Runs", async () => {
 	await seed({ id: ITEM, disposition: "completed" });
 	await allowDirectAttemptSeeds();
-	const request =
-		"Check a $50 picnic budget for $30 sandwiches, $12 drinks and $5 plates. Report the budget, Total and Remaining in dollars. No external action.";
-	await sql("UPDATE work_items SET description=$1 WHERE id=$2", [
-		request,
-		ITEM,
-	]);
-	const summary =
-		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**";
 	const attempts = [
-		summary,
-		summary.replace("**$3**", "**$4**"),
-		`${summary}\nProvider cost: $98765.`,
+		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**",
+		"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.",
+		"The party costs 85 euros and 35 euros remain.",
 	];
-	for (const [index, report] of attempts.entries()) {
+	for (const [index, summary] of attempts.entries()) {
 		await sql(
 			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES (gen_random_uuid()::text,$1,$2,'tedi','tedi-nova','finished','succeeded',$3,$4,$4,$4,$5,'{"showsAnswer":true}')`,
-			[ITEM, ORG_ID, index + 1, inDays(-index), report],
+			[
+				ITEM,
+				ORG_ID,
+				index + 1,
+				inDays(-index),
+				`${summary}\nProvider cost: $98765.`,
+			],
 		);
 	}
 	for (const kind of ["owner", "api"] as const) {
 		const { data } = await client(kind).listAttempts({ id: ITEM, limit: 3 });
-		expect(data[0]?.summary).toBe(summary);
-		expect(data[1]?.summary).toContain("Remaining: **[see /usage]**");
-		expect(data[2]?.summary).not.toContain("$98765");
-		expect(data[2]?.summary).not.toContain("Remaining: **$3**");
+		expect(data.map((row) => row.summary)).toEqual(
+			attempts.map((summary) => `${summary}\nProvider cost: [see /usage].`),
+		);
 	}
 });
 

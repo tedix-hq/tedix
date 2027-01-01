@@ -5,7 +5,6 @@ import {
 import type { ConversationWorkCard } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { FINISHED_WORK_REPLY_GUIDANCE } from "@tedix/api-contract/utils/finished-work-reply";
 import { withoutWorkFigures } from "@tedix/api-contract/utils/work-billing-notes";
-import { verifiedWorkBudgetRedactions } from "@tedix/api-contract/utils/work-result-budget";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { z } from "zod";
 import { RUN_LESSON_INSTRUCTION } from "./run-report";
@@ -28,27 +27,13 @@ export function settledAttemptId(card: ConversationWorkCard) {
 		: undefined;
 }
 
-/** Keep a customer budget and the difference from its visible total. */
-export function visibleWorkReport(
-	message: string,
-	task: string,
-	summary: string | null,
-): string {
-	const projected = withoutWorkFigures(message);
-	if (projected === message || !summary) return projected;
-
-	// The saved-text projection expands escaped newlines when it redacts a
-	// report. Change only the exact projected field, and only if those two
-	// amounts account for the entire difference. Keep all sibling redactions.
-	const field = (text: string) => `"attemptSummary":"${text}"`;
-	const original = `"attemptSummary":${JSON.stringify(summary)}`;
-	if (!message.includes(original)) return projected;
-	for (const hidden of verifiedWorkBudgetRedactions(summary, task)) {
-		const prior = field(hidden);
-		if (projected.includes(prior))
-			return projected.replace(prior, () => original);
-	}
-	return projected;
+/** Read the queued report as JSON so summary line breaks stay inside its field. */
+export function visibleWorkReport(message: string): string {
+	const facts =
+		/(?<=\n<<<external_work_events>>>\n)[^\n]*(?=\n<<<end_external_work_events>>>$)/;
+	return facts.test(message)
+		? message.replace(facts, (json) => withoutWorkFigures(json))
+		: withoutWorkFigures(message);
 }
 
 export function conversationWorkReport(
@@ -81,6 +66,11 @@ export function conversationWorkReport(
 	const message = [
 		"Give a brief update about only the new changes listed below. Explain a new Check verdict if new findings give a reason. Relay a newly opened or changed question. Never answer for the person, change Work, or start a run.",
 		FINISHED_WORK_REPLY_GUIDANCE,
+		...(lessonAttemptId
+			? [
+					"Use attemptSummary as the run's result. If it contains the answer the task asked for, put that answer first, including its figures and units.",
+				]
+			: []),
 		...(lessonAttemptId ? [RUN_LESSON_INSTRUCTION] : []),
 		`Work Item: /work/items/${workItemId}`,
 		...(checkWorkItemId ? [`Check: /work/items/${checkWorkItemId}`] : []),

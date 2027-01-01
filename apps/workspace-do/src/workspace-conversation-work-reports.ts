@@ -174,11 +174,7 @@ export async function flushWorkReports(
 						actorKind: "user",
 						tediId,
 						// The run's and the Check's own words, which the chat keeps.
-						text: visibleWorkReport(
-							report.message,
-							item.description ?? "",
-							attempt?.summary?.slice(0, 4_000) ?? null,
-						),
+						text: visibleWorkReport(report.message),
 						runReport: {
 							workItemId: report.card.workItemId,
 							title: report.card.title,
