@@ -7,7 +7,9 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Window } from "happy-dom";
 import { decode, encode } from "jpeg-js";
+import { connectionLost } from "./mac-assist-result";
 import type { SpeechEvent } from "./mac-listener";
+import { OsStreamInterrupted } from "./os-call";
 import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
 
 // Replay the real controller over fake transport, as in ThinkFlowLab/openSkydive
@@ -229,14 +231,20 @@ mock.module("./mac-installed-apps", () => ({
 /** Set while a replay plans with Tedix Cloud, which can note text. */
 let cloudPlan: ((context: ScreenContext) => Promise<unknown>) | undefined;
 const { macCloud, ...cloudModule } = await import("./mac-cloud");
+const replayAccount = {
+	session: {
+		fetch: async () => Response.json({ json: { ready: true } }),
+	} as unknown as Electron.Session,
+	page: "https://alpha.os.tedix.dev/chat",
+	email: "member@example.test",
+};
 mock.module("./mac-cloud", () => ({
 	...cloudModule,
 	macCloud: (...args: Parameters<typeof macCloud>) =>
 		cloudPlan
 			? {
-					ready: true,
-					current: () => {},
-					warm: () => {},
+					// Only the planning is replayed; the rest is the real client.
+					...macCloud(() => replayAccount)!,
 					plan: cloudPlan,
 				}
 			: macCloud(...args),
@@ -2773,6 +2781,34 @@ test("two windows: text is noted before a click covers the window that shows it"
 		expect(run.sent).toEqual(["raise", " River Stone"]);
 		expect(hints).toHaveLength(1);
 		expect(source.slice(0, 3)).toEqual(["Safari", "Safari", "TextEdit"]);
+	} finally {
+		cloudPlan = undefined;
+	}
+});
+
+test("two windows: a dropped connection before an action is planned once more and nothing is sent twice", async () => {
+	const step = (action: string, text: string, x = 0) => ({
+		step: { action, text, x, y: x && 24, x2: 0, y2: 0, routineEdit: true },
+		then: Promise.resolve([] as unknown[]),
+	});
+	const open = {
+		task: "Open the folder immediately to the right of Marble.",
+		plan: [],
+		switches: [],
+		navigates: true,
+	};
+	let calls = 0;
+	// Lost before the first action, and again after that action was sent.
+	cloudPlan = async () => {
+		calls++;
+		if (calls !== 2) throw new OsStreamInterrupted();
+		return step("double_click", "Orchid", 51);
+	};
+	try {
+		const run = await twoWindows(open);
+		expect(run.sent).toEqual(["Orchid"]);
+		expect(calls).toBe(3);
+		expect(run.status).toContain(connectionLost);
 	} finally {
 		cloudPlan = undefined;
 	}

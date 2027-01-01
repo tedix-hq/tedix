@@ -6,6 +6,7 @@ export const approvalDeclined = "Cancelled. You declined the approval.";
 export const frameTimedOut = "Could not get a fresh picture. Try again.";
 export const screenRequestTimedOut =
 	"Tedix Cloud didn’t open the screen analysis stream in time. Check your connection and try again.";
+export const connectionLost = "The connection to Tedix was lost. Try again.";
 export const firstStepTimedOut =
 	"Screen analysis timed out. Check the screen before retrying.";
 

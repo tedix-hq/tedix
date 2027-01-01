@@ -21,6 +21,17 @@ export class OsStreamTimeout extends Error {
 	}
 }
 
+/** The connection broke, as opposed to Tedix answering or the person stopping. */
+export class OsStreamInterrupted extends Error {
+	constructor() {
+		super("Tedix stream lost its connection");
+	}
+}
+
+// Chromium's names for a connection that was never made or did not last.
+const lostConnection =
+	/^net::ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|ADDRESS_UNREACHABLE|CONNECTION_(?:RESET|CLOSED|ABORTED|REFUSED|FAILED|TIMED_OUT)|TIMED_OUT|EMPTY_RESPONSE|INCOMPLETE_CHUNKED_ENCODING|CONTENT_LENGTH_MISMATCH|PROXY_CONNECTION_FAILED|TUNNEL_CONNECTION_FAILED|HTTP2_PING_FAILED|HTTP2_PROTOCOL_ERROR|QUIC_PROTOCOL_ERROR)\b/;
+
 const unreadable = "Tedix sent a reply that couldn’t be read. Try again.";
 const requestTimeoutMs = 60_000;
 
@@ -153,6 +164,12 @@ export async function* osStream<T>(
 			onTimeout?.(phase);
 			throw new OsStreamTimeout(phase);
 		}
+		if (
+			!request.aborted &&
+			error instanceof Error &&
+			lostConnection.test(error.message)
+		)
+			throw new OsStreamInterrupted();
 		throw error;
 	} finally {
 		// Electron's body reader can cancel without closing the HTTP request.

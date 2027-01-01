@@ -30,7 +30,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OsStreamTimeout, type OsStreamPhase } from "./os-call";
+import {
+	OsStreamInterrupted,
+	OsStreamTimeout,
+	type OsStreamPhase,
+} from "./os-call";
 import {
 	describeAction,
 	requestedDestination,
@@ -323,6 +327,7 @@ test("Cloud uses the OS session for dictation and screen steps and stops on a wo
 	account = { ...account, page: "https://beta.os.tedix.dev/chat" };
 	await expect(plan(input, signal)).rejects.toThrow("Reopen");
 	expect(paths).toEqual([
+		"/api/rpc/voice/prepareMacStep",
 		"/api/kernel/ws-token",
 		"/api/kernel/voice/transcribe",
 		"/api/rpc/voice/streamMacStep",
@@ -600,6 +605,121 @@ test("Cloud distinguishes a request with no response from first-step and follow-
 	} finally {
 		deadline.mockRestore();
 	}
+});
+
+test("only a lost connection lets a task plan once more; a stop, a late reply or an answer from Tedix does not", async () => {
+	let reply: (signal: AbortSignal) => Promise<Response>;
+	const session = {
+		fetch: async (url: string, init: RequestInit) =>
+			url.endsWith("prepareMacStep")
+				? Response.json({ json: { ready: true } })
+				: reply(init.signal!),
+	} as unknown as Session;
+	let email = "member@example.test";
+	const cloud = macCloud(() => ({
+		session,
+		page: "https://alpha.os.tedix.dev/chat",
+		email,
+	}))!;
+	const input = {
+		task: "point",
+		frame: "b",
+		width: 2,
+		height: 1,
+		history: [],
+		teach: false,
+	};
+	const refused = async (signal = new AbortController().signal) =>
+		cloud.plan(input, signal).catch((error: unknown) => error);
+	const part = 'data: {"json":{"type":"step","step":{}}}\n\n';
+	const dropped = (sent: string, reason: string) => {
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode(sent));
+			},
+			pull: (controller) => controller.error(Error(reason)),
+		});
+		return new Response(body, {
+			headers: { "content-type": "text/event-stream" },
+		});
+	};
+
+	// Never sent, and broken before the first action: once for each task.
+	reply = async () => {
+		throw Error("net::ERR_INTERNET_DISCONNECTED");
+	};
+	const unsent = await refused();
+	expect(unsent).toBeInstanceOf(OsStreamInterrupted);
+	expect(cloud.replans(unsent, "one")).toBe(true);
+	expect(cloud.replans(unsent, "one")).toBe(false);
+	reply = async () => dropped(": open\n\n", "net::ERR_CONNECTION_RESET");
+	expect(cloud.replans(await refused(), "two")).toBe(true);
+
+	// A break after the first action keeps that action and drops the rest.
+	reply = async () => dropped(part, "net::ERR_CONNECTION_RESET");
+	const kept = await cloud.plan(input, new AbortController().signal);
+	expect(await kept.then).toEqual([]);
+
+	// Stopped while waiting: the failure that follows is not a lost connection.
+	const stop = new AbortController();
+	reply = async () => {
+		stop.abort();
+		throw Error("net::ERR_CONNECTION_RESET");
+	};
+	const stopped = await refused(stop.signal);
+	expect(cloud.replans(stopped, "three")).toBe(false);
+	// A reply that arrives after Stop is not an action.
+	const late = new AbortController();
+	reply = async () => {
+		late.abort();
+		return new Response(part, {
+			headers: { "content-type": "text/event-stream" },
+		});
+	};
+	expect(await refused(late.signal)).toMatchObject({ name: "AbortError" });
+
+	reply = async () =>
+		Response.json({ json: { code: "TOO_MANY_REQUESTS" } }, { status: 429 });
+	expect(cloud.replans(await refused(), "four")).toBe(false);
+	email = "other@example.test";
+	expect(cloud.replans(unsent, "five")).toBe(false);
+	expect(screenPlanError(unsent, true)).toBe(
+		"The connection to Tedix was lost. Try again.",
+	);
+});
+
+test("Control Mac windows share one preparation, and a failed one is asked again", async () => {
+	const asked: string[] = [];
+	let fails = false;
+	const session = {
+		fetch: async (url: string) => {
+			asked.push(url);
+			if (fails) throw Error("net::ERR_INTERNET_DISCONNECTED");
+			return Response.json({ json: { ready: true } });
+		},
+	} as unknown as Session;
+	let email = "member@example.test";
+	const open = () =>
+		macCloud(() => ({
+			session,
+			page: "https://alpha.os.tedix.dev/chat",
+			email,
+		}))!;
+	const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+	fails = true;
+	open();
+	await settled();
+	fails = false;
+	// Two windows and a start of voice while the next one is still on its way.
+	open().warm();
+	open();
+	await settled();
+	open().warm();
+	expect(asked).toHaveLength(2);
+	email = "other@example.test";
+	open();
+	expect(asked).toHaveLength(3);
 });
 
 test("a refusal with no organization open names that, and only there", async () => {

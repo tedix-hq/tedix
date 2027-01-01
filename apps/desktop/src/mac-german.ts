@@ -107,6 +107,8 @@ const MESSAGES: Record<string, string> = {
 		"Es kam kein neues Bild an. Versuche es noch einmal.",
 	"Tedix Cloud didn’t open the screen analysis stream in time. Check your connection and try again.":
 		"Tedix Cloud hat die Bildschirmanalyse nicht rechtzeitig gestartet. Prüfe die Verbindung und versuche es noch einmal.",
+	"The connection to Tedix was lost. Try again.":
+		"Die Verbindung zu Tedix ist abgebrochen. Versuch es noch einmal.",
 	"Screen analysis timed out. Check the screen before retrying.":
 		"Die Bildschirmanalyse hat zu lange gedauert. Sieh dir den Bildschirm an, bevor du es noch einmal versuchst.",
 	"No organization is open. Open an organization in Tedix, then reopen Control Mac.":

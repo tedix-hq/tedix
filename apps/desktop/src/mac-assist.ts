@@ -2365,6 +2365,8 @@ export function createMacAssist(
 						)
 					: undefined;
 			if (signal.aborted) return;
+			/** The connection broke before an action came: look and plan again. */
+			let lookAgain = false;
 			const next = page
 				? { action: page, routineEdit: true, message: "Cannot open that site." }
 				: namedWindow
@@ -2408,6 +2410,9 @@ export function createMacAssist(
 								(ms) => (timing.completionMs += ms),
 							).catch((error: unknown) => {
 								decided.step = "planFailed";
+								lookAgain =
+									!signal.aborted &&
+									!!cloud?.replans(error, command.input.taskId);
 								return {
 									action: undefined,
 									routineEdit: false,
@@ -2421,6 +2426,8 @@ export function createMacAssist(
 					message: "The foreground app changed. Ask again.",
 				});
 			if (!next.action) {
+				// The result that led here is already remembered: send no other.
+				if (lookAgain) return { message: next.message, stale: true, hint: "" };
 				if ("region" in next && next.region) {
 					// A partial wait uses the existing task scope and can't extend it.
 					if (!partial) grant = initial = undefined;

@@ -8,6 +8,7 @@ import type {
 	ScreenRecord,
 } from "@tedix/api-contract/utils/mac-control";
 import {
+	connectionLost,
 	firstStepTimedOut,
 	noOrganizationOpen,
 	screenRequestTimedOut,
@@ -17,6 +18,7 @@ import {
 	OsCallError,
 	osCall,
 	osStream,
+	OsStreamInterrupted,
 	type OsStreamPhase,
 	OsStreamTimeout,
 } from "./os-call";
@@ -26,11 +28,19 @@ export type MacAccount =
 	| "local"
 	| "signed-out";
 
+const PREPARED_MS = 240_000;
+/**
+ * When each sign-in was last prepared. Every Control Mac window shares it, so a
+ * window that reopens for the next request does not ask again.
+ */
+const prepared = new WeakMap<Session, { who: string; at: number }>();
+
 export function screenPlanError(error: unknown, cloud: boolean) {
 	if (error instanceof OsStreamTimeout)
 		return error.phase === "first-step"
 			? firstStepTimedOut
 			: screenRequestTimedOut;
+	if (error instanceof OsStreamInterrupted) return connectionLost;
 	if (!cloud)
 		return "The model could not read the screen or returned an invalid action.";
 	const fallback = "Tedix Cloud couldn’t read the screen. Try again.";
@@ -84,36 +94,60 @@ export function macCloud(
 		return { session: next.session, origin: new URL(next.page).origin };
 	}
 	const ready = typeof initial !== "string" && isOsPage(initial.page);
-	let warmed = -Infinity;
 	/**
 	 * Has Tedix Cloud answer the sign-in and access checks of a plan request
 	 * ahead of the first one, which otherwise waits up to half a second for
-	 * them. Tedix keeps those answers for five minutes. Sends no picture, asks
-	 * no model and is never waited for.
+	 * them. Tedix keeps those answers for five minutes. The request also opens
+	 * the connection. Sends no picture, asks no model and is never waited for.
 	 */
 	function warm() {
-		if (!ready || performance.now() - warmed < 240_000) return;
-		warmed = performance.now();
+		if (!ready) return;
 		try {
 			const { session, origin } = current();
-			// Also opens the connection before any request or picture is sent.
-			session.preconnect({ url: origin, numSockets: 1 });
+			const who = `${origin} ${typeof initial !== "string" && initial.email}`;
+			const last = prepared.get(session);
+			if (last?.who === who && performance.now() - last.at < PREPARED_MS)
+				return;
+			const asked = { who, at: performance.now() };
+			prepared.set(session, asked);
 			void osCall(
 				session,
 				origin,
 				"voice/prepareMacStep",
 				{},
 				AbortSignal.timeout(5000),
-			).catch(() => {});
+			).catch(() => {
+				// Nothing was prepared. The next window or request asks again.
+				if (prepared.get(session) === asked) prepared.delete(session);
+			});
 		} catch {
-			// Plan requests still check sign-in and can open their own connection.
+			// Plan requests still check sign-in themselves.
 		}
 	}
+	/** The tasks that already looked again after a lost connection. */
+	const replanned = new Set<string>();
 	warm();
 	return {
 		ready,
 		current,
 		warm,
+		/**
+		 * Whether this task may look at the screen and plan once more. Only after
+		 * the connection broke before `plan` gave an action: nothing reached the
+		 * Mac, so nothing can happen twice. Once for each task, and never for
+		 * another sign-in. The caller checks that the task is still wanted.
+		 */
+		replans(error: unknown, taskId: string) {
+			if (!(error instanceof OsStreamInterrupted) || replanned.has(taskId))
+				return false;
+			replanned.add(taskId);
+			try {
+				current();
+				return true;
+			} catch {
+				return false;
+			}
+		},
 		/**
 		 * The first action as soon as Tedix Cloud has all of it, and the
 		 * follow-ups once the whole reply arrived for the same sign-in. A reply
