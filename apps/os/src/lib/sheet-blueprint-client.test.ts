@@ -469,6 +469,32 @@ it("preserves cross-sheet reference text and still evaluates real references", (
 });
 
 describe("Portable Sheet grid", () => {
+	it("keeps a saved text amount as text when opening, leaving and saving another cell", async () => {
+		const app = await editor({ rows: [[1, "250.00", 3]] });
+		const expectText = () => {
+			expect(display("B1")).toBe("250.00");
+			expect(cell("B1").style.textAlign).toBe("");
+		};
+		expectText();
+
+		select("B1");
+		cell("B1").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		const input = q<HTMLInputElement>(".cell-edit");
+		expect(input.value).toBe("250.00");
+		input.blur();
+		expectText();
+
+		edit("C1", "8");
+		await saved();
+		expect(app.saved().rows[0]).toEqual([1, "250.00", 8]);
+		expect(app.saved().workbook.sheets[0]!.rows[0]![1]).toEqual({
+			input: "250.00",
+			value: "250.00",
+		});
+		await app.reopen();
+		expectText();
+	});
+
 	it("saves German entries as numbers and displays them after reopening", async () => {
 		const app = await editor({ personalLocale: "de-DE" });
 		const [original, archive] = app.saved().workbook.sheets;

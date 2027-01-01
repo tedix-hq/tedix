@@ -15,11 +15,14 @@ export function isFormulaCell(cell: OsWorkbookCell): boolean {
 /** The value of a cell that holds no formula. */
 export function literalCellValue({
 	input,
+	value,
 	format,
 }: OsWorkbookCell): OsSheetCell {
 	if (format?.numberFormat === "text") return input;
 	const serial = workbookDateInputSerial(input, format);
 	if (serial !== undefined) return serial;
+	// A matching saved string is already typed. Infer the type for new input.
+	if (value === input) return value;
 	const trimmed = input.trim();
 	if (!trimmed) return null;
 	if (trimmed.toLowerCase() === "true") return true;
