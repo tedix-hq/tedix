@@ -34,51 +34,106 @@ import {
 } from "@/lib/work-bulk-change";
 import { workCalendarDay } from "@/lib/work-detail";
 import { workOwnerName } from "@/lib/work-display";
+import { germanCopy } from "@/shared/os-copy-de";
 import { usePrincipalOptions } from "./work-form-pickers";
 import { useWorkPrincipalNames } from "./work-operations-hooks";
 import { Picker } from "./workspace-work-pickers";
 import { dateLabel, label } from "./workspace-work-timeline";
 
-const ACTIONS: {
+const actions = (): {
 	value: BulkAction;
 	label: string;
 	name: string;
 	everyone?: boolean;
-}[] = [
-	{ value: "owner", label: "Assign human owner", name: "Owner" },
-	{ value: "due", label: "Set due date", name: "Due date", everyone: true },
+}[] => [
 	{
-		value: "priority",
-		label: "Set priority",
-		name: "Priority",
+		value: "owner",
+		label: germanCopy("Assign human owner", "Verantwortliche Person setzen"),
+		name: germanCopy("Owner", "Verantwortlich"),
+	},
+	{
+		value: "due",
+		label: germanCopy("Set due date", "Fälligkeit setzen"),
+		name: germanCopy("Due date", "Fälligkeit"),
 		everyone: true,
 	},
-	{ value: "size", label: "Set size label", name: "Size label" },
-	{ value: "project", label: "Move to project", name: "Project" },
-	{ value: "group", label: "Move to work group", name: "Work group" },
+	{
+		value: "priority",
+		label: germanCopy("Set priority", "Priorität setzen"),
+		name: germanCopy("Priority", "Priorität"),
+		everyone: true,
+	},
+	{
+		value: "size",
+		label: germanCopy("Set size label", "Größe setzen"),
+		name: germanCopy("Size label", "Größe"),
+	},
+	{
+		value: "project",
+		label: germanCopy("Move to project", "In Projekt verschieben"),
+		name: germanCopy("Project", "Projekt"),
+	},
+	{
+		value: "group",
+		label: germanCopy("Move to work group", "In Aufgabengruppe verschieben"),
+		name: germanCopy("Work group", "Aufgabengruppe"),
+	},
 ];
-const NEEDED: Record<BulkAction, string> = {
-	project: "a destination project",
-	owner: "a new owner",
-	due: "a new due date",
-	priority: "a new priority",
-	size: "a new size label",
-	group: "a destination work group",
+const needed = (action: BulkAction): string =>
+	({
+		project: germanCopy(
+			"Choose a destination project to see what will change",
+			"Wähle ein Zielprojekt, um die Änderung zu sehen",
+		),
+		owner: germanCopy(
+			"Choose a new owner to see what will change",
+			"Wähle eine neue verantwortliche Person, um die Änderung zu sehen",
+		),
+		due: germanCopy(
+			"Choose a new due date to see what will change",
+			"Wähle ein neues Fälligkeitsdatum, um die Änderung zu sehen",
+		),
+		priority: germanCopy(
+			"Choose a new priority to see what will change",
+			"Wähle eine neue Priorität, um die Änderung zu sehen",
+		),
+		size: germanCopy(
+			"Choose a new size label to see what will change",
+			"Wähle eine neue Größe, um die Änderung zu sehen",
+		),
+		group: germanCopy(
+			"Choose a destination work group to see what will change",
+			"Wähle eine Ziel-Aufgabengruppe, um die Änderung zu sehen",
+		),
+	})[action];
+const valueLabel = (value: string): string => {
+	const german: Record<string, string> = {
+		urgent: "Dringend",
+		high: "Hoch",
+		normal: "Normal",
+		low: "Niedrig",
+		small: "Klein",
+		medium: "Mittel",
+		large: "Groß",
+	};
+	return germanCopy(label(value), german[value] ?? label(value));
 };
-const PRIORITIES = ["urgent", "high", "normal", "low"].map((value) => ({
-	value,
-	label: label(value),
-}));
+const priorities = () =>
+	["urgent", "high", "normal", "low"].map((value) => ({
+		value,
+		label: valueLabel(value),
+	}));
 const NO_SIZE = "none";
-const SIZES = [
+const sizes = () => [
 	...["small", "medium", "large"].map((value) => ({
 		value,
-		label: label(value),
+		label: valueLabel(value),
 	})),
-	{ value: NO_SIZE, label: "No size label" },
+	{ value: NO_SIZE, label: germanCopy("No size label", "Keine Größe") },
 ];
 
-const tasks = (count: number) => `${count} ${count === 1 ? "task" : "tasks"}`;
+const tasks = (count: number) =>
+	`${count} ${count === 1 ? germanCopy("task", "Aufgabe") : germanCopy("tasks", "Aufgaben")}`;
 
 function Failures({ name, list }: { name: string; list: BulkFailure[] }) {
 	if (!list.length) return null;
@@ -103,7 +158,7 @@ function HumanOwnerPicker({
 	const { options, status, retry } = usePrincipalOptions("user");
 	return (
 		<BatchPicker
-			name="Human owner"
+			name={germanCopy("Human owner", "Verantwortliche Person")}
 			value={value}
 			options={options}
 			onChange={onChange}
@@ -144,14 +199,24 @@ function BatchPicker({
 					onChange(options.find((option) => option.value === id))
 				}
 				options={[
-					{ value: "", label: `Choose ${name.toLowerCase()}` },
+					{
+						value: "",
+						label: germanCopy(`Choose ${name.toLowerCase()}`, `${name} wählen`),
+					},
 					...options,
 				]}
 			/>
-			{loading ? <Text role="caption">Loading choices…</Text> : null}
+			{loading ? (
+				<Text role="caption">
+					{germanCopy("Loading choices…", "Auswahl wird geladen …")}
+				</Text>
+			) : null}
 			{failed ? (
 				<Button type="button" size="sm" variant="outline" onClick={retry}>
-					Choices unavailable. Retry
+					{germanCopy(
+						"Choices unavailable. Retry",
+						"Auswahl nicht verfügbar. Erneut versuchen",
+					)}
 				</Button>
 			) : null}
 			{more && !failed ? (
@@ -162,12 +227,15 @@ function BatchPicker({
 					disabled={loading}
 					onClick={more}
 				>
-					Load more
+					{germanCopy("Load more", "Mehr laden")}
 				</Button>
 			) : null}
 			{!loading && !failed && !more && options.length === 0 ? (
 				<Text role="caption" tone="secondary">
-					No destinations are available.
+					{germanCopy(
+						"Nothing to choose yet. Pick another action.",
+						"Noch nichts zur Auswahl. Wähle eine andere Aktion.",
+					)}
 				</Text>
 			) : null}
 		</div>
@@ -225,7 +293,15 @@ export function WorkspaceWorkBulkDialog({
 	);
 	const sourceOptions = [
 		...(simpleMembership
-			? [{ value: "current", label: "Each task’s current group" }]
+			? [
+					{
+						value: "current",
+						label: germanCopy(
+							"Each task’s current group",
+							"Bisherige Gruppe jeder Aufgabe",
+						),
+					},
+				]
 			: []),
 		...commonGroups.map(({ id, title }) => ({ value: id, label: title })),
 	];
@@ -268,7 +344,7 @@ export function WorkspaceWorkBulkDialog({
 	const batch = save.variables;
 	const result = save.data;
 	const fieldName = (value: BulkAction) =>
-		ACTIONS.find((entry) => entry.value === value)!.name;
+		actions().find((entry) => entry.value === value)!.name;
 	const current = (item: BulkTask) => {
 		if (action === "owner")
 			return workOwnerName(
@@ -278,11 +354,15 @@ export function WorkspaceWorkBulkDialog({
 			);
 		if (action === "due") {
 			const day = workCalendarDay(item.dueDate);
-			return day ? `due ${dateLabel(day)}` : "no due date";
+			return day
+				? germanCopy(`due ${dateLabel(day)}`, `fällig ${dateLabel(day)}`)
+				: germanCopy("no due date", "ohne Fälligkeit");
 		}
-		if (action === "priority") return label(item.priority);
+		if (action === "priority") return valueLabel(item.priority);
 		if (action === "size")
-			return taskSize(item) ? label(taskSize(item)) : "no size label";
+			return taskSize(item)
+				? valueLabel(taskSize(item))
+				: germanCopy("no size label", "ohne Größe");
 		if (action === "group")
 			return item.epics?.map((group) => group.title).join(", ") ?? "";
 		return "";
@@ -296,15 +376,29 @@ export function WorkspaceWorkBulkDialog({
 				disabled={undo.isPending}
 				onClick={() => undo.mutate(result!.changed)}
 			>
-				{undo.isPending ? "Undoing…" : `Undo ${tasks(undoable)}`}
+				{undo.isPending
+					? germanCopy("Undoing…", "Wird rückgängig gemacht …")
+					: germanCopy(
+							`Undo ${tasks(undoable)}`,
+							`${tasks(undoable)} zurücksetzen`,
+						)}
 			</Button>
 		) : null;
 	const undoStatus = undo.data ? (
 		<>
 			<p role="status">
-				Earlier values restored on {tasks(undo.data.restored)}.
+				{germanCopy(
+					`Earlier values restored on ${tasks(undo.data.restored)}.`,
+					`Frühere Werte bei ${tasks(undo.data.restored)} wiederhergestellt.`,
+				)}
 			</p>
-			<Failures name="Tasks Undo left alone" list={undo.data.failures} />
+			<Failures
+				name={germanCopy(
+					"Tasks Undo left alone",
+					"Von „Rückgängig“ ausgelassen",
+				)}
+				list={undo.data.failures}
+			/>
 		</>
 	) : null;
 
@@ -315,7 +409,10 @@ export function WorkspaceWorkBulkDialog({
 			<div className="grid gap-2 rounded-lg border border-kumo-line p-3">
 				<div className="flex flex-wrap items-center gap-2">
 					<Text>
-						{fieldName(batch.action)} changed on {tasks(undoable)}.
+						{germanCopy(
+							`${fieldName(batch.action)} changed on ${tasks(undoable)}.`,
+							`${fieldName(batch.action)} bei ${tasks(undoable)} geändert.`,
+						)}
 					</Text>
 					{undoButton}
 				</div>
@@ -325,19 +422,37 @@ export function WorkspaceWorkBulkDialog({
 	}
 
 	const unavailable = context.isPending
-		? "Checking permissions…"
+		? germanCopy("Checking permissions…", "Berechtigungen werden geprüft …")
 		: checkingAccess
-			? "Checking which tasks you can edit…"
+			? germanCopy(
+					"Checking which tasks you can edit…",
+					"Es wird geprüft, welche Aufgaben du bearbeiten kannst …",
+				)
 			: accessFailed
-				? "Your access to these tasks could not be checked. Close this window and try again."
+				? germanCopy(
+						"Your access to these tasks could not be checked. Close this window and try again.",
+						"Dein Zugriff auf diese Aufgaben ließ sich nicht prüfen. Schließe das Fenster und versuche es erneut.",
+					)
 				: selectionChanged
-					? "The selection changed. Close this window and review the tasks still in this view."
+					? germanCopy(
+							"The selection changed. Close this window and review the tasks still in this view.",
+							"Die Auswahl hat sich geändert. Schließe das Fenster und prüfe die Aufgaben in dieser Ansicht.",
+						)
 					: !eligible.length
-						? "None of the selected tasks can be changed this way."
+						? germanCopy(
+								"None of the selected tasks can be changed this way.",
+								"Keine der ausgewählten Aufgaben lässt sich so ändern.",
+							)
 						: action === "group" && sourceOptions.length === 0
-							? "Select tasks that share a source group, or tasks in at most one group each."
+							? germanCopy(
+									"Select tasks that share a source group, or tasks in at most one group each.",
+									"Wähle Aufgaben mit gemeinsamer Gruppe oder mit höchstens einer Gruppe je Aufgabe.",
+								)
 							: destination && !changing.length
-								? "Every task you can change already has this value."
+								? germanCopy(
+										"Every task you can change already has this value.",
+										"Alle änderbaren Aufgaben haben diesen Wert schon.",
+									)
 								: "";
 	const count = batch?.items.length ?? items.length;
 	const ready =
@@ -353,26 +468,45 @@ export function WorkspaceWorkBulkDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Change {tasks(count)}</DialogTitle>
+					<DialogTitle>
+						{germanCopy(`Change ${tasks(count)}`, `${tasks(count)} ändern`)}
+					</DialogTitle>
 					<DialogDescription>
 						{batch
 							? `${fieldName(batch.action)} · ${batch.destination.label}`
-							: "Change one field on all the selected tasks."}
+							: germanCopy(
+									"Change one field on all the selected tasks.",
+									"Ändere ein Feld bei allen ausgewählten Aufgaben.",
+								)}
 					</DialogDescription>
 				</DialogHeader>
 				{batch ? (
 					<>
 						<p role="status">
 							{save.isPending
-								? `Updating ${tasks(count)}…`
-								: `${tasks(result?.applied ?? 0)} changed.`}
+								? germanCopy(
+										`Updating ${tasks(count)}…`,
+										`${tasks(count)} werden geändert …`,
+									)
+								: germanCopy(
+										`${tasks(result?.applied ?? 0)} changed.`,
+										`${tasks(result?.applied ?? 0)} geändert.`,
+									)}
 						</p>
 						<Failures
-							name="Task updates that did not finish"
+							name={germanCopy(
+								"Task updates that did not finish",
+								"Nicht abgeschlossene Änderungen",
+							)}
 							list={result?.failures ?? []}
 						/>
-						{skipped.length ? <Text>Skipped:</Text> : null}
-						<Failures name="Skipped tasks" list={skipped} />
+						{skipped.length ? (
+							<Text>{germanCopy("Skipped:", "Übersprungen:")}</Text>
+						) : null}
+						<Failures
+							name={germanCopy("Skipped tasks", "Übersprungene Aufgaben")}
+							list={skipped}
+						/>
 						{undoStatus}
 						<DialogFooter>
 							{undoButton}
@@ -380,7 +514,7 @@ export function WorkspaceWorkBulkDialog({
 								disabled={save.isPending || undo.isPending}
 								onClick={() => onClose(true)}
 							>
-								Done
+								{germanCopy("Done", "Fertig")}
 							</Button>
 						</DialogFooter>
 					</>
@@ -403,9 +537,9 @@ export function WorkspaceWorkBulkDialog({
 						}}
 					>
 						<Picker
-							name="Task action"
+							name={germanCopy("Task action", "Aktion")}
 							value={action}
-							options={ACTIONS.filter((entry) => canEdit || entry.everyone)}
+							options={actions().filter((entry) => canEdit || entry.everyone)}
 							onChange={(value) => {
 								setAction(value as BulkAction);
 								setDestination(undefined);
@@ -413,7 +547,7 @@ export function WorkspaceWorkBulkDialog({
 						/>
 						{action === "project" ? (
 							<BatchPicker
-								name="Destination project"
+								name={germanCopy("Destination project", "Zielprojekt")}
 								options={(projects.data?.pages ?? [])
 									.flatMap((page) => page.data)
 									.filter((project) =>
@@ -446,7 +580,10 @@ export function WorkspaceWorkBulkDialog({
 						) : action === "due" ? (
 							<div className="flex flex-wrap items-center gap-2">
 								<DateOnlyPicker
-									aria-label="New due date"
+									aria-label={germanCopy(
+										"New due date",
+										"Neues Fälligkeitsdatum",
+									)}
 									value={destination?.value ?? ""}
 									onChange={(value) =>
 										setDestination(
@@ -459,36 +596,54 @@ export function WorkspaceWorkBulkDialog({
 									size="sm"
 									variant="outline"
 									onClick={() =>
-										setDestination({ value: "", label: "No due date" })
+										setDestination({
+											value: "",
+											label: germanCopy("No due date", "Ohne Fälligkeit"),
+										})
 									}
 								>
-									Remove due date
+									{germanCopy("Remove due date", "Fälligkeit entfernen")}
 								</Button>
 							</div>
 						) : action === "priority" ? (
 							<Picker
-								name="New priority"
+								name={germanCopy("New priority", "Neue Priorität")}
 								value={destination?.value ?? ""}
 								options={[
-									{ value: "", label: "Choose priority" },
-									...PRIORITIES,
+									{
+										value: "",
+										label: germanCopy("Choose priority", "Priorität wählen"),
+									},
+									...priorities(),
 								]}
-								onChange={(value) => choose(value, PRIORITIES)}
+								onChange={(value) => choose(value, priorities())}
 							/>
 						) : action === "size" ? (
 							<Picker
-								name="New size label"
+								name={germanCopy("New size label", "Neue Größe")}
 								value={destination?.value ?? ""}
-								options={[{ value: "", label: "Choose size" }, ...SIZES]}
-								onChange={(value) => choose(value, SIZES)}
+								options={[
+									{
+										value: "",
+										label: germanCopy("Choose size", "Größe wählen"),
+									},
+									...sizes(),
+								]}
+								onChange={(value) => choose(value, sizes())}
 							/>
 						) : sourceOptions.length ? (
 							<>
 								<Picker
-									name="Source work group"
+									name={germanCopy("Source work group", "Bisherige Gruppe")}
 									value={groupSource}
 									options={[
-										{ value: "", label: "Choose source work group" },
+										{
+											value: "",
+											label: germanCopy(
+												"Choose source work group",
+												"Bisherige Gruppe wählen",
+											),
+										},
 										...sourceOptions,
 									]}
 									onChange={(value) => {
@@ -497,7 +652,7 @@ export function WorkspaceWorkBulkDialog({
 									}}
 								/>
 								<BatchPicker
-									name="Destination work group"
+									name={germanCopy("Destination work group", "Zielgruppe")}
 									options={(groups.data?.pages ?? [])
 										.flatMap((page) => page.data)
 										.filter(
@@ -532,19 +687,28 @@ export function WorkspaceWorkBulkDialog({
 						) : null}
 						{!canEdit ? (
 							<Text role="caption" tone="secondary">
-								Owners and admins can also change the owner, size label, project
-								or work group.
+								{germanCopy(
+									"Owners and admins can also change the owner, size label, project or work group.",
+									"Inhaber und Admins können auch Verantwortliche, Größe, Projekt und Aufgabengruppe ändern.",
+								)}
 							</Text>
 						) : null}
 						<Text role="label" aria-live="polite">
 							{destination
-								? `${changing.length} of ${tasks(items.length)} will change`
-								: `Choose ${NEEDED[action]} to see what will change`}
-							{unchanged ? ` · ${unchanged} already set` : ""}
-							{skipped.length ? ` · ${skipped.length} skipped` : ""}
+								? germanCopy(
+										`${changing.length} of ${tasks(items.length)} will change`,
+										`${changing.length} von ${tasks(items.length)} werden geändert`,
+									)
+								: needed(action)}
+							{unchanged
+								? ` · ${unchanged} ${germanCopy("already set", "schon so")}`
+								: ""}
+							{skipped.length
+								? ` · ${skipped.length} ${germanCopy("skipped", "übersprungen")}`
+								: ""}
 						</Text>
 						<ul
-							aria-label="Selected tasks"
+							aria-label={germanCopy("Selected tasks", "Ausgewählte Aufgaben")}
 							className="max-h-40 list-disc overflow-y-auto ps-5"
 						>
 							{changing.map((item) => (
@@ -552,7 +716,9 @@ export function WorkspaceWorkBulkDialog({
 									{[
 										item.title,
 										projectName(item.projectId),
-										item.disposition === "proposed" ? "Proposed" : "",
+										item.disposition === "proposed"
+											? germanCopy("Proposed", "Vorgeschlagen")
+											: "",
 										current(item),
 									]
 										.filter(Boolean)
@@ -560,8 +726,13 @@ export function WorkspaceWorkBulkDialog({
 								</li>
 							))}
 						</ul>
-						{skipped.length ? <Text>Skipped:</Text> : null}
-						<Failures name="Skipped tasks" list={skipped} />
+						{skipped.length ? (
+							<Text>{germanCopy("Skipped:", "Übersprungen:")}</Text>
+						) : null}
+						<Failures
+							name={germanCopy("Skipped tasks", "Übersprungene Aufgaben")}
+							list={skipped}
+						/>
 						{unavailable ? (
 							<Text role="caption" tone="secondary">
 								{unavailable}
@@ -573,10 +744,13 @@ export function WorkspaceWorkBulkDialog({
 								variant="outline"
 								onClick={() => onClose(false)}
 							>
-								Cancel
+								{germanCopy("Cancel", "Abbrechen")}
 							</Button>
 							<Button type="submit" disabled={!ready}>
-								Change {tasks(destination ? changing.length : items.length)}
+								{germanCopy(
+									`Change ${tasks(destination ? changing.length : items.length)}`,
+									`${tasks(destination ? changing.length : items.length)} ändern`,
+								)}
 							</Button>
 						</DialogFooter>
 					</form>

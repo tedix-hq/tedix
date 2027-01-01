@@ -22,6 +22,7 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { membersListQueryOptions } from "@/lib/query-options/admin";
 import { formatDateTime } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { germanCopy } from "@/shared/os-copy-de";
 
 /** The last day of a cover, which ends at the following midnight. */
 export function coverLastDay(until: string, timeZone: string): string {
@@ -67,21 +68,32 @@ export function ScheduleCover({
 		recipients.cover && Date.parse(recipients.cover.until) > now
 			? recipients.cover
 			: null;
-	const owner = usual?.name ?? "the usual person";
+	const owner =
+		usual?.name ?? germanCopy("the usual person", "die übliche Person");
 	return (
 		<div className="grid min-w-0 gap-1" data-schedule-cover>
 			<Text as="p" role="label" className="m-0">
 				{cover
-					? `If a run fails, ${cover.name} is told, through ${coverLastDay(cover.until, timeZone)}. After that ${owner} is told again.`
+					? germanCopy(
+							`If a run fails, ${cover.name} is told, through ${coverLastDay(cover.until, timeZone)}. After that ${owner} is told again.`,
+							`Schlägt ein Lauf fehl, erfährt es ${cover.name}, bis einschließlich ${coverLastDay(cover.until, timeZone)}. Danach wieder ${owner}.`,
+						)
 					: usual
-						? `If a run fails, ${usual.name} is told.`
-						: "Nobody is set to hear when a run fails."}
+						? germanCopy(
+								`If a run fails, ${usual.name} is told.`,
+								`Schlägt ein Lauf fehl, erfährt es ${usual.name}.`,
+							)
+						: germanCopy(
+								"Nobody is set to hear when a run fails.",
+								"Niemand erfährt, wenn ein Lauf fehlschlägt.",
+							)}
 			</Text>
 			{cover ? (
 				<Text as="p" role="label" tone="secondary" className="m-0">
-					Still needs {owner}: anything already waiting in their inbox, and
-					reconnecting or renewing access to their own accounts. Approvals and
-					questions go to the same people as before.
+					{germanCopy(
+						`Still needs ${owner}: anything already waiting in their inbox, and reconnecting or renewing access to their own accounts. Approvals and questions go to the same people as before.`,
+						`Bleibt bei ${owner}: alles, was schon im Posteingang wartet, und das Neuverbinden eigener Konten. Freigaben und Fragen gehen an dieselben Personen wie bisher.`,
+					)}
 				</Text>
 			) : null}
 			{canManage ? (
@@ -95,7 +107,9 @@ export function ScheduleCover({
 							setEditing(true);
 						}}
 					>
-						{cover ? "Change cover" : "Name a cover"}
+						{cover
+							? germanCopy("Change cover", "Vertretung ändern")
+							: germanCopy("Name a cover", "Vertretung benennen")}
 					</Button>
 					{cover ? (
 						<Button
@@ -104,14 +118,20 @@ export function ScheduleCover({
 							disabled={save.isPending}
 							onClick={() => save.mutate(null)}
 						>
-							End cover now
+							{germanCopy("End cover now", "Vertretung jetzt beenden")}
 						</Button>
 					) : null}
 				</span>
 			) : null}
 			{save.isError && !editing ? (
 				<Text as="p" role="label" tone="warning" className="m-0">
-					{errorMessage(save.error, "The cover could not be changed.")}
+					{errorMessage(
+						save.error,
+						germanCopy(
+							"The cover could not be changed.",
+							"Die Vertretung ließ sich nicht ändern.",
+						),
+					)}
 				</Text>
 			) : null}
 			{editing ? (
@@ -123,7 +143,13 @@ export function ScheduleCover({
 					saving={save.isPending}
 					error={
 						save.isError
-							? errorMessage(save.error, "The cover could not be saved.")
+							? errorMessage(
+									save.error,
+									germanCopy(
+										"The cover could not be saved.",
+										"Die Vertretung ließ sich nicht speichern.",
+									),
+								)
 							: null
 					}
 					onClose={() => setEditing(false)}
@@ -186,23 +212,33 @@ function CoverDialog({
 		>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Cover this schedule</DialogTitle>
+					<DialogTitle>
+						{germanCopy(
+							"Cover this schedule",
+							"Vertretung für diesen Zeitplan",
+						)}
+					</DialogTitle>
 					<DialogDescription>
-						This person is told if a run fails. The tedi, the times and personal
-						accounts stay as they are, and the cover ends by itself.
+						{germanCopy(
+							"This person is told if a run fails. The tedi, the times and personal accounts stay as they are, and the cover ends by itself.",
+							"Diese Person erfährt, wenn ein Lauf fehlschlägt. Tedi, Zeiten und persönliche Konten bleiben, und die Vertretung endet von selbst.",
+						)}
 					</DialogDescription>
 				</DialogHeader>
 				{members.isError ? (
 					<LoadError
-						title="Could not read your team"
+						title={germanCopy(
+							"Could not read your team",
+							"Dein Team ließ sich nicht laden",
+						)}
 						error={members.error}
 						onRetry={() => void members.refetch()}
 						retrying={members.isFetching}
 					/>
 				) : (
 					<KumoSelect
-						label="Teammate"
-						placeholder="Choose a teammate"
+						label={germanCopy("Teammate", "Teammitglied")}
+						placeholder={germanCopy("Choose a teammate", "Teammitglied wählen")}
 						loading={members.isPending}
 						disabled={saving}
 						items={people}
@@ -211,7 +247,7 @@ function CoverDialog({
 					/>
 				)}
 				<Input
-					label="Last day of cover"
+					label={germanCopy("Last day of cover", "Letzter Vertretungstag")}
 					type="date"
 					min={today}
 					value={day}
@@ -225,7 +261,7 @@ function CoverDialog({
 				) : null}
 				<DialogFooter>
 					<Button variant="secondary" disabled={saving} onClick={onClose}>
-						Cancel
+						{germanCopy("Cancel", "Abbrechen")}
 					</Button>
 					<Button
 						disabled={!ready || saving}
@@ -239,7 +275,7 @@ function CoverDialog({
 								});
 						}}
 					>
-						Save cover
+						{germanCopy("Save cover", "Vertretung speichern")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
