@@ -1,5 +1,6 @@
 import {
 	AppWindow,
+	ArrowBendDownRight,
 	ChatCircle,
 	FolderOpen,
 	GearSix,
@@ -375,6 +376,7 @@ export function useCommandPaletteGroups({
 				match?: string;
 				matchMessageId?: string;
 				matchCreatedAt?: string;
+				newerMessageId?: string;
 			},
 			at: string,
 			place: string,
@@ -393,6 +395,27 @@ export function useCommandPaletteGroups({
 			target: place,
 			icon: ChatCircle,
 			serverMatch: Boolean(chat.match),
+			newerMessages: chat.newerMessageId
+				? {
+						id: `chat-newer-${chat.id}`,
+						title: "Newer messages",
+						description: `Continue in ${chat.title || CONVERSATION_TITLE_FALLBACK}`,
+						icon: ArrowBendDownRight,
+						run: () =>
+							void navigate({
+								to: "/chat",
+								search: {
+									conversation: chat.id,
+									// Workspace links highlight a whole turn. Open at the
+									// tail when the newer reply shares the matched turn.
+									message:
+										chat.newerMessageId === chat.matchMessageId
+											? undefined
+											: chat.newerMessageId,
+								},
+							}),
+					}
+				: undefined,
 			run: () =>
 				void navigate({
 					to: "/chat",

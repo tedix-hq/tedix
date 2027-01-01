@@ -48,6 +48,11 @@ export function searchFixtureWorkspaceChat(
 		const match = matchingChatSentence(event.text, search);
 		if (match) {
 			const { id, title, updatedAt } = sample.conversation;
+			const newer = sample.events.findLast(
+				(next) =>
+					next.seq > event.seq &&
+					(next.type === "assistant.done" || next.type === "turn.started"),
+			);
 			return [
 				{
 					id,
@@ -56,6 +61,7 @@ export function searchFixtureWorkspaceChat(
 					match,
 					matchMessageId: event.turnId,
 					matchCreatedAt: event.at,
+					newerMessageId: newer && "turnId" in newer ? newer.turnId : undefined,
 				},
 			];
 		}

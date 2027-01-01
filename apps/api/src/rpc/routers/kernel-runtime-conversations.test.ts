@@ -51,6 +51,51 @@ function completedMessage(conversationId: string, content: string) {
 }
 
 describe("kernel runtime router: conversations", () => {
+	it("points an old passage to a visible later message, not internal traffic", async () => {
+		const db = await createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
+		const conversationId = "home:price";
+		const older = "2026-11-01T00:00:00.000Z";
+		const newer = "2026-11-02T00:00:00.000Z";
+		const internal = "2026-11-03T00:00:00.000Z";
+		await db.seed(kernelConversations, [
+			conversationRow(conversationId, { lastMessageAt: internal }),
+		]);
+		await db.seed(kernelRuntimeEvents, [
+			{
+				...completedMessage(conversationId, "The spring price was €49."),
+				createdAt: older,
+			},
+			{
+				...completedMessage(conversationId, "The quote expired."),
+				id: "follow-up-event",
+				messageId: "follow-up",
+				createdAt: newer,
+			},
+			{
+				...completedMessage(conversationId, "Internal assignment."),
+				id: "internal-event",
+				messageId: "internal-message",
+				createdAt: internal,
+				payload: {
+					content: "Internal assignment.",
+					metadata: { source: "kernelRuntime.planAssignmentCompletion" },
+				},
+			},
+		]);
+		const hit = await client.listConversations({ search: "spring price" });
+		expect(hit.conversations).toMatchObject([
+			{
+				match: "The spring price was €49.",
+				matchMessageId: `${conversationId}:message`,
+				newerMessageId: "follow-up",
+			},
+		]);
+		const latest = await client.listConversations({ search: "quote expired" });
+		expect(latest.conversations[0]?.matchMessageId).toBe("follow-up");
+		expect(latest.conversations[0]).not.toHaveProperty("newerMessageId");
+	});
+
 	it("reads an older archived conversation by exact id without paging through newer chats", async () => {
 		const db = await createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));

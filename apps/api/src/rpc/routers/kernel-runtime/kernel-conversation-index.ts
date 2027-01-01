@@ -251,6 +251,51 @@ export async function listKernelConversationsFromIndex(
 			break;
 		}
 	}
+	// Index recency only selects candidates. The ledger has to confirm a newer
+	// visible message; system traffic and withdrawn steering also bump recency.
+	const olderHits = conversations.filter(
+		({ matchCreatedAt, lastMessageAt }) =>
+			matchCreatedAt && lastMessageAt && lastMessageAt > matchCreatedAt,
+	);
+	for (let start = 0; start < olderHits.length; start += 50) {
+		const batch = olderHits.slice(start, start + 50);
+		const hits = new Map(batch.map((hit) => [hit.id, hit]));
+		const events = await listKernelRuntimeEvents(context.db, {
+			organizationId: input.organizationId,
+			kinds: ["message.received", "message.completed"],
+			messageSearch: {
+				conversationIds: [...hits.keys()],
+				query: "",
+				createdFrom: batch.map((hit) => hit.matchCreatedAt!).sort()[0],
+			},
+			order: "desc",
+			limit: 500,
+		});
+		for (const event of events) {
+			const hit = hits.get(event.conversationId);
+			const messageId = event.messageId ?? event.id;
+			if (
+				!hit?.matchCreatedAt ||
+				hit.newerMessageId ||
+				event.createdAt <= hit.matchCreatedAt ||
+				messageId === hit.matchMessageId ||
+				!isHomeMessageEvent(event) ||
+				!(event.delta ?? readPayloadText(nonNullRecord(event.payload)))?.trim()
+			)
+				continue;
+			if (
+				(
+					await excludeWithdrawnSteering(
+						context.db,
+						input.organizationId,
+						hit.id,
+						[event],
+					)
+				).length
+			)
+				hit.newerMessageId = messageId;
+		}
+	}
 	const mayHaveMore =
 		!input.list.conversationId && (stoppedEarly || rows.length === fetchLimit);
 	return {

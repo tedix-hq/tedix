@@ -266,6 +266,10 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				seq: number;
 				at: string;
 				turnId: string;
+				newerSeq: number | null;
+				newerAt: string | null;
+				newerTurnId: string | null;
+				newerBody: string | null;
 			}>(
 				`
                     WITH messages AS (
@@ -293,8 +297,18 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
                         AND (SELECT actor_kind FROM turns WHERE conversation_id=m.conversation_id ORDER BY started_at LIMIT 1)='user'
                     )
                     SELECT c.id,c.title,c.updated_at AS updatedAt,c.pinned_at AS pinnedAt,
-                           m.seq,m.at,m.turn_id AS turnId,m.body
+                           m.seq,m.at,m.turn_id AS turnId,m.body,
+                           n.seq AS newerSeq,n.at AS newerAt,n.turn_id AS newerTurnId,
+                           n.body AS newerBody
                     FROM ranked m JOIN conversations c ON c.id=m.conversation_id
+                    LEFT JOIN events n ON n.seq = (
+                      SELECT e.seq FROM events e
+                      WHERE e.conversation_id = m.conversation_id AND e.seq > m.seq
+                        AND e.turn_id IS NOT NULL
+                        AND e.type IN ('assistant.done','turn.started','message.read')
+                        AND coalesce(json_extract(e.body,'$.displayText'),json_extract(e.body,'$.text')) <> ''
+                      ORDER BY e.seq DESC LIMIT 1
+                    )
                     WHERE c.archived_at IS NULL AND m.rank = 1
                     ORDER BY m.exact DESC,c.updated_at DESC LIMIT 100
 			`,
@@ -315,39 +329,79 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			);
 		const readable = await host.visibleChatEvents(
 			session,
-			matches.map(({ id, seq, at, turnId, body }) => ({
-				...(JSON.parse(body) as WireEvent),
-				conversationId: id,
-				seq,
-				at,
-				turnId,
-			})),
+			matches.flatMap(
+				({
+					id,
+					seq,
+					at,
+					turnId,
+					body,
+					newerSeq,
+					newerAt,
+					newerTurnId,
+					newerBody,
+				}) => [
+					{
+						...(JSON.parse(body) as WireEvent),
+						conversationId: id,
+						seq,
+						at,
+						turnId,
+					},
+					...(newerSeq !== null && newerAt && newerTurnId && newerBody
+						? [
+								{
+									...(JSON.parse(newerBody) as WireEvent),
+									conversationId: id,
+									seq: newerSeq,
+									at: newerAt,
+									turnId: newerTurnId,
+								},
+							]
+						: []),
+				],
+			),
 		);
 		const readableBySeq = new Map(readable.map((event) => [event.seq, event]));
 		return Response.json(
-			matches.flatMap(({ id, title, updatedAt, pinnedAt, seq, turnId, at }) => {
-				const event = readableBySeq.get(seq);
-				if (!event || !("text" in event) || typeof event.text !== "string")
-					return [];
-				const text =
-					"displayText" in event && typeof event.displayText === "string"
-						? event.displayText
-						: event.text;
-				const match = matchingChatSentence(text, search);
-				return match
-					? [
-							{
-								id,
-								title,
-								updatedAt,
-								pinnedAt,
-								match,
-								matchMessageId: turnId,
-								matchCreatedAt: at,
-							},
-						]
-					: [];
-			}),
+			matches.flatMap(
+				({
+					id,
+					title,
+					updatedAt,
+					pinnedAt,
+					seq,
+					turnId,
+					at,
+					newerSeq,
+					newerTurnId,
+				}) => {
+					const event = readableBySeq.get(seq);
+					if (!event || !("text" in event) || typeof event.text !== "string")
+						return [];
+					const text =
+						"displayText" in event && typeof event.displayText === "string"
+							? event.displayText
+							: event.text;
+					const match = matchingChatSentence(text, search);
+					return match
+						? [
+								{
+									id,
+									title,
+									updatedAt,
+									pinnedAt,
+									match,
+									matchMessageId: turnId,
+									matchCreatedAt: at,
+									...(newerSeq !== null && readableBySeq.has(newerSeq)
+										? { newerMessageId: newerTurnId }
+										: {}),
+								},
+							]
+						: [];
+				},
+			),
 			{ headers: { "Cache-Control": "private, no-store" } },
 		);
 	}

@@ -337,7 +337,12 @@ export function OsCommandPalette({
 			filter={() => true}
 			getSelectableItems={(items) => items.flatMap((group) => group.items)}
 			itemToStringValue={(group) => group.label}
-			items={filteredGroups}
+			items={filteredGroups.map((group) => ({
+				...group,
+				items: group.items.flatMap((item) =>
+					item.newerMessages ? [item, item.newerMessages] : [item],
+				),
+			}))}
 			onOpenChange={(nextOpen) => {
 				onOpenChange(nextOpen);
 				if (!nextOpen) {

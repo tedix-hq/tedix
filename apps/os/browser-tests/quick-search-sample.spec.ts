@@ -109,17 +109,52 @@ try {
 				.waitFor();
 
 			await page.goto(server.origin);
+			const oldQuote = await openSearch("Cypress basket");
+			const original = oldQuote.getByRole("option", {
+				name: /Checkout comparison.*Sent.*€49/,
+			});
+			const newer = oldQuote.getByRole("option", { name: /Newer messages/ });
+			await original.waitFor();
+			await newer.waitFor();
+			assert.doesNotMatch(await oldQuote.innerText(), /replaced|superseded/i);
+			if (process.env.SEARCH_PROOF_DIR)
+				await page.screenshot({
+					path: join(process.env.SEARCH_PROOF_DIR, `chat-hit-${width}.png`),
+				});
+			await original.click();
+			await page
+				.locator("[data-chat-search-match]")
+				.getByText("The Cypress basket total was €49 including delivery.")
+				.waitFor();
+			const originalId = new URL(page.url()).searchParams.get("message");
+			assert(originalId);
+
+			await page.goto(server.origin);
 			await (
 				await openSearch("Cypress basket")
 			)
-				.getByText("Checkout comparison", { exact: true })
+				.getByRole("option", { name: /Newer messages/ })
 				.click();
 			await page
-				.getByText("The Cypress basket total was €49 including delivery.", {
-					exact: true,
-				})
+				.locator("[data-chat-search-match]")
+				.getByText(/The old quote expired/)
 				.waitFor();
-			assert(new URL(page.url()).searchParams.has("message"));
+			const newerId = new URL(page.url()).searchParams.get("message");
+			assert(newerId && newerId !== originalId);
+			if (process.env.SEARCH_PROOF_DIR)
+				await page.screenshot({
+					path: join(process.env.SEARCH_PROOF_DIR, `chat-newer-${width}.png`),
+				});
+
+			await page.goto(server.origin);
+			const latest = await openSearch("old quote expired");
+			await latest
+				.getByRole("option", { name: /Checkout comparison/ })
+				.waitFor();
+			assert.equal(
+				await latest.getByText("Newer messages", { exact: true }).count(),
+				0,
+			);
 
 			await page.goto(server.origin);
 			await (
@@ -210,7 +245,7 @@ try {
 			await availability.waitFor({ state: "hidden" });
 			await page.close();
 			console.log(
-				`PASS at ${width} px: typo and German compound recovery, exact match first, destinations, local upload, and source failure with retry`,
+				`PASS at ${width} px: original and newer chat anchors, no newer action for the latest message, search recovery, destinations, upload, and retry`,
 			);
 		}
 	} finally {

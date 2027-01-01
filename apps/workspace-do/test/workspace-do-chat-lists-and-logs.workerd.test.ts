@@ -425,6 +425,22 @@ test("answer search uses the responding tedi and answer date and omits private c
 	await runInDurableObject(ws, (_instance, state) => {
 		state.storage.kv.put(privateMemoryKey("private"), "u2");
 	});
+	await insertRows(ws, {
+		table: "events",
+		rows: [
+			{
+				conversation_id: "older",
+				turn_id: "follow-up",
+				at: newer,
+				type: "assistant.done",
+				body: JSON.stringify({
+					type: "assistant.done",
+					text: "The old quote expired.",
+					messageId: "follow-up-answer",
+				}),
+			},
+		],
+	});
 	const search = async (params: Record<string, string>) => {
 		const response = await ws.fetch(
 			new Request(
@@ -448,7 +464,17 @@ test("answer search uses the responding tedi and answer date and omits private c
 			createdBefore: newer,
 		}),
 	).toMatchObject([
-		{ id: "older", match: "older lighthouse answer.", matchMessageId: "older" },
+		{
+			id: "older",
+			match: "older lighthouse answer.",
+			matchMessageId: "older",
+			newerMessageId: "follow-up",
+		},
+	]);
+	const latest = await search({ search: "old quote expired" });
+	expect(latest).toMatchObject([{ id: "older", matchMessageId: "follow-up" }]);
+	expect(latest).toEqual([
+		expect.not.objectContaining({ newerMessageId: expect.anything() }),
 	]);
 	expect(
 		await search({ search: "", answerTedi: "tedi2", createdFrom: newer }),

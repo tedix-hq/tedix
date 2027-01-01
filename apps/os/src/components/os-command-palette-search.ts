@@ -46,6 +46,7 @@ export type PaletteCommand = {
 	searchContext?: string;
 	serverMatch?: boolean;
 	serverMatchExact?: boolean;
+	newerMessages?: PaletteCommand;
 	/** The title is a passage of text, not a name; it ranks below names. */
 	passage?: boolean;
 	workspace?: {

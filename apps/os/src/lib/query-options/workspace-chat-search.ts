@@ -12,6 +12,7 @@ const searchResults = z.array(
 		match: z.string().optional(),
 		matchMessageId: z.string().optional(),
 		matchCreatedAt: z.string().optional(),
+		newerMessageId: z.string().optional(),
 	}),
 );
 

@@ -91,6 +91,7 @@ export const HomeConversationSchema = z.object({
 	match: z.string().optional(),
 	matchMessageId: z.string().optional(),
 	matchCreatedAt: z.string().optional(),
+	newerMessageId: z.string().optional(),
 	id: z.string(),
 	organizationId: z.string(),
 	title: z.string().nullable().optional(),
