@@ -323,6 +323,42 @@ export function confirmedByMac(step: string | undefined) {
 		);
 }
 
+/**
+ * Whether the recorded steps may have finished the request: as many of them
+ * had a visible effect as the request has parts, and the last one went to a
+ * target. This only decides when a completion check is asked, never whether
+ * the task is done. A wrong guess costs one dropped request or, as for any
+ * other step, a check after the plan.
+ */
+function mayBeFinished(task: string, history: string[]) {
+	const parts = task
+		.split(/[.;!?]+(?:\s+|$)|\s+(?:and|then|und|dann)\s+/iu)
+		.filter(
+			(part) =>
+				part.trim() &&
+				!/^(?:but |aber )?(?:do not|don['’]t|without|never|leave|keep|ohne|lass)\b/iu.test(
+					part.trim(),
+				),
+		).length;
+	const steps = history.filter(
+		(entry) =>
+			/^(?:Repeat this action\? )?(?:(?:double |right )?click at|Drag from|Press|Open|Type in) /.test(
+				entry,
+			) &&
+			!/\n(?:Nothing changed in the picture|Brought |Could not |Cancelled|The window changed)/.test(
+				entry,
+			),
+	);
+	const last = history.at(-1);
+	return (
+		steps.length === parts &&
+		steps.at(-1) === last &&
+		!!last &&
+		// Typed text counts only when the Mac read it back: see confirmedByMac.
+		!/^(?:Repeat this action\? )?Type in /.test(last)
+	);
+}
+
 /** Ends the request to confirm a completion once on a new picture. */
 const CONFIRM =
 	"return the next step, or done with the visible result if every part is finished.";
@@ -1009,7 +1045,7 @@ export function screenPlanner(
 			![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 1920)
 		)
 			throw Error("Invalid screen context");
-		const context: ScreenContext = {
+		let context: ScreenContext = {
 			task,
 			frame,
 			...(memory
@@ -1268,19 +1304,31 @@ export function screenPlanner(
 				}
 			}
 		}
-		/** A second request only to check a completion the first one proposed. */
-		let separateCheck = false;
+		/** What the planner waits for a completion check counts as such. */
 		function infer(context: ScreenContext) {
-			if (!completionTime || !separateCheck) return requestStep(context);
+			if (!completionTime || !context.timeline?.checking)
+				return requestStep(context);
 			const start = performance.now();
 			return requestStep(context).finally(() =>
 				completionTime(performance.now() - start),
 			);
 		}
-		// The Mac has just confirmed the last step, so the answer may well be
+		/**
+		 * Asks for one decision on this picture, without a sequence. If work
+		 * remains, the next turn can plan one once this action's outcome shows.
+		 */
+		const checkOf = (memory: MacTaskContext): ScreenContext => ({
+			task,
+			frame,
+			width,
+			height,
+			teach: show,
+			timeline: { ...memory.snapshot(frame, true), checking: true },
+		});
+		// The last step may have finished the request, so the answer may well be
 		// done, and Tedix Cloud would then be asked to check it on this same
-		// picture. Ask that at the same time instead of after the plan. It is
-		// dropped when the plan is a next step.
+		// picture. Ask that at the same time instead of after the plan. Both must
+		// say done. The check is dropped when the plan is a next step.
 		const checkAbort = new AbortController();
 		let checkUsed = false;
 		let reply: Awaited<ReturnType<typeof requestStep>>;
@@ -1294,24 +1342,14 @@ export function screenPlanner(
 				context.timeline &&
 				!show &&
 				!look &&
-				confirmedByMac(history.at(-1))
-					? (() => {
-							const asked: ScreenContext = {
-								...context,
-								timeline: { ...memory.snapshot(frame, true), checking: true },
-							};
-							delete asked.steps;
-							delete asked.timedSteps;
-							delete asked.verifiedCompletion;
-							delete asked.notes;
-							return requestStep(
-								asked,
-								AbortSignal.any([signal, checkAbort.signal]),
-							).then(
-								(reply) => ("message" in reply ? undefined : reply),
-								() => undefined,
-							);
-						})()
+				(confirmedByMac(history.at(-1)) || mayBeFinished(task, history))
+					? requestStep(
+							checkOf(memory),
+							AbortSignal.any([signal, checkAbort.signal]),
+						).then(
+							(reply) => ("message" in reply ? undefined : reply),
+							() => undefined,
+						)
 					: undefined;
 			reply = await planning;
 			while (true) {
@@ -1328,6 +1366,8 @@ export function screenPlanner(
 								"invalid: continue using the evidence already available.",
 						};
 					recallUsed = true;
+					// The check beside the plan did not see what is recalled now.
+					if (!checkUsed) checkAbort.abort();
 					context.timeline = {
 						...context.timeline,
 						recallRange: undefined,
@@ -1378,22 +1418,20 @@ export function screenPlanner(
 					proposed.action === "done" &&
 					history.length
 				) {
+					// A check could not make this claim stand, so none is asked.
+					if (unsupportedStep(history, "done")) break;
 					memory.record(
 						"plan",
 						"Proposed completion: " + String(proposed.text),
 					);
-					const snapshot = memory.snapshot(frame, true);
-					// A check needs one decision. If work remains, the next turn can
-					// plan a fresh sequence after this action's outcome is visible.
-					delete context.steps;
-					delete context.timedSteps;
-					delete context.verifiedCompletion;
-					delete context.notes;
-					context.timeline = {
-						...snapshot,
-						checking: true,
-						recallRange: recallUsed ? undefined : snapshot.recallRange,
-						recalled: context.timeline.recalled,
+					const asked = checkOf(memory);
+					context = {
+						...asked,
+						timeline: {
+							...asked.timeline!,
+							...(recallUsed && { recallRange: undefined }),
+							recalled: context.timeline.recalled,
+						},
 					};
 					const waiting = performance.now();
 					const raced = recallUsed ? undefined : await check;
@@ -1401,10 +1439,7 @@ export function screenPlanner(
 						checkUsed = true;
 						completionTime?.(performance.now() - waiting);
 						reply = raced;
-					} else {
-						separateCheck = true;
-						reply = await infer(context);
-					}
+					} else reply = await infer(context);
 					continue;
 				}
 				memory.record(

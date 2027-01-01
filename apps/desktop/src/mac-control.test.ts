@@ -1452,6 +1452,103 @@ test("after a step the Mac confirmed, the completion check runs beside the plan"
 	expect(silent.waited).toHaveLength(1);
 });
 
+test("after the step that may finish a navigation, both answers are asked at once and both must say done", async () => {
+	const frame = "data:image/jpeg;base64,/9j/Aw==";
+	const single =
+		"Open the folder immediately to the right of Marble. Do not change any files.";
+	const compound =
+		"Open the folder right of Marble and then open the folder below Cedar.";
+	const first = "double click at 40% across, 30% down";
+	const second = "double click at 60% across, 50% down";
+	const done = { action: "done", text: "Orchid is open." };
+	const open = {
+		action: "double_click",
+		text: "Orchid",
+		x: 9,
+		y: 9,
+		x2: 0,
+		y2: 0,
+	};
+	const run = async (
+		task: string,
+		results: string[],
+		plan: object = done,
+		check: object = done,
+	) => {
+		const memory = macTaskContext();
+		for (const result of results) {
+			memory.record("plan", "double_click: Orchid");
+			memory.record("result", result);
+		}
+		const requests: { checking: boolean; signal: AbortSignal }[] = [];
+		/** Whether the check was asked before the plan had answered. */
+		let beside = false;
+		const reply = await screenPlanner({
+			cloud: async (input, signal) => {
+				const checking = !!ScreenContextSchema.parse(input).timeline?.checking;
+				requests.push({ checking, signal });
+				if (!checking) {
+					await new Promise((resolve) => setTimeout(resolve));
+					beside = requests.length > 1;
+				}
+				return { step: checking ? check : plan, then: Promise.resolve([]) };
+			},
+		})(
+			{ task, width: 240, height: 160, frame },
+			new AbortController().signal,
+			false,
+			false,
+			memory,
+			true,
+		);
+		memory.clear();
+		return { reply, requests, beside };
+	};
+
+	const reached = await run(single, [first]);
+	expect(reached.reply).toEqual({ message: "done: Orchid is open." });
+	expect(reached.beside).toBe(true);
+	expect(reached.requests).toHaveLength(2);
+
+	// Another folder opened: either answer alone keeps the task going.
+	const refused = await run(single, [first], done, open);
+	expect(refused.beside).toBe(true);
+	expect(refused.reply.action?.action).toBe("double_click");
+	const unfinished = await run(single, [first], open, done);
+	expect(unfinished.reply.action?.action).toBe("double_click");
+	expect(unfinished.requests[1]?.signal.aborted).toBe(true);
+
+	// Half of a request with two parts asks nothing early, and a claim that it
+	// is done is still checked.
+	const half = await run(compound, [first], open);
+	expect(half.requests).toHaveLength(1);
+	const early = await run(compound, [first], done, open);
+	expect(early.beside).toBe(false);
+	expect(early.requests).toHaveLength(2);
+	expect(early.reply.action?.action).toBe("double_click");
+	const both = await run(compound, [first, second]);
+	expect(both.beside).toBe(true);
+	expect(both.reply).toEqual({ message: "done: Orchid is open." });
+
+	// A step without support finishes nothing, whatever a check would say.
+	for (const last of [
+		first + "\nNothing changed in the picture.",
+		"Open Notes\nBrought Notes forward. No control clicked. Check the new screen.",
+		"Not done, the target moved first: " + first,
+	]) {
+		const { reply, requests } = await run(single, [last]);
+		expect(reply.message, last).toStartWith("invalid: ");
+		expect(requests, last).toHaveLength(1);
+	}
+	// Input that may not have arrived is checked after the plan.
+	const unsure = await run(single, [
+		first +
+			"\nCould not confirm the action. Check what happened before trying again.",
+	]);
+	expect(unsure.beside).toBe(false);
+	expect(unsure.requests).toHaveLength(2);
+});
+
 const azureInput = {
 	task: "Could you work out seven plus eight?",
 	width: 800,
