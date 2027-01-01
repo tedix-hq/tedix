@@ -1,4 +1,8 @@
-import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import {
+	DRAFT_PREVIEW_TOOL,
+	type GuestTurnScope,
+	type PrivateDraftPreview,
+} from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { listApprovalExecutionReceipts } from "@tedix/db/queries/approval-simulations";
@@ -28,7 +32,7 @@ export function isApprovedPreviewCall(approval: TediApprovalRequest): boolean {
 		approval.status === "approved" &&
 		isRecord(requestingTedi) &&
 		isRecord(target) &&
-		target.mcpToolName === "content_preview_url"
+		target.mcpToolName === DRAFT_PREVIEW_TOOL
 	);
 }
 
@@ -59,10 +63,35 @@ export async function openApprovedPreview(
 	if (!receipt) return null;
 	const preview = previewReceipt.safeParse(receipt.observedResult);
 	if (!preview.success) return;
-	const { url, expiresAt } = preview.data.result.data;
-	if (expiresAt * 1000 <= Date.now()) return;
-	const site = await getCmsSiteBySlug(db, preview.data.cmsDraftPreviewSite);
-	if (site?.organizationId !== approval.orgId || site.status !== "active")
+	return openDraftPreview(
+		db,
+		{
+			...preview.data.result.data,
+			site: preview.data.cmsDraftPreviewSite,
+			id: approval.id,
+		},
+		{ scope, service },
+	);
+}
+
+/**
+ * Opens a checked draft link in the sender's private browser and returns what
+ * the Browser panel shows, or nothing when it could not open. `id` names this
+ * preview: opening the same one again keeps the page that is already open.
+ */
+export async function openDraftPreview(
+	db: DbQueryClient,
+	{ site: slug, url, expiresAt, id }: PrivateDraftPreview & { id: string },
+	{ scope, service }: { scope: GuestTurnScope; service: TediGuestService },
+): Promise<string | undefined> {
+	if (
+		scope.othersCanOpen ||
+		!service.workspaceCloudBrowser ||
+		expiresAt * 1000 <= Date.now()
+	)
+		return;
+	const site = await getCmsSiteBySlug(db, slug);
+	if (site?.organizationId !== scope.organizationId || site.status !== "active")
 		return;
 	const origin = URL.parse(site.canonicalUrl);
 	if (!origin) return;
@@ -80,7 +109,7 @@ export async function openApprovedPreview(
 	const result = await service
 		.workspaceCloudBrowser(scope, {
 			type: "approved_preview",
-			approvalId: approval.id,
+			approvalId: id,
 			url: destination.href,
 			expiresAt: expiresAt * 1000,
 		})

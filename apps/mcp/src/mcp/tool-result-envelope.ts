@@ -15,6 +15,7 @@ import {
 	READ_OBSERVATION_META_KEY,
 } from "@tedix/mcp-shared/read-observation-receipt";
 import {
+	CMS_DRAFT_PREVIEW_META_KEY,
 	CMS_DRAFT_PREVIEW_SITE_META_KEY,
 	CREDENTIAL_MISSING_META_KEY,
 } from "@tedix/mcp-shared/tool-result";
@@ -108,6 +109,9 @@ export function buildToolResultEnvelope(input: {
 		...(isErrorResult ? { isError: true as const } : {}),
 		_meta: {
 			...(cmsPreview && { [CMS_DRAFT_PREVIEW_SITE_META_KEY]: cmsPreview }),
+			...(result.draftPreview && {
+				[CMS_DRAFT_PREVIEW_META_KEY]: result.draftPreview,
+			}),
 			...(fieldSelection ? { "tedix/fieldSelection": fieldSelection } : {}),
 			[TOOL_TRUST_META_KEY]: trustLabel,
 			...personalDataRedactionMeta(personalDataRedacted),

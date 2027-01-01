@@ -24,6 +24,7 @@ import {
 	GuestToolRunInputSchema,
 	GuestTurnLearnInputSchema,
 	MEMORY_READS_BELONG_TO_CHAT,
+	type PrivateDraftPreview,
 	type GuestToolRunResult,
 	type GuestTurnLearnResult,
 	type GuestTurnScope,
@@ -32,6 +33,7 @@ import { PERSONAL_ACCOUNT_OWN_CHAT_ONLY } from "@tedix/api-contract/schemas/pers
 import { reviewedPersonalAccountName } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_VIEWER_META_KEY } from "@tedix/auth/workspace-viewer-token";
+import { CMS_DRAFT_PREVIEW_REQUEST_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { asSchema } from "ai";
 import { BrowserActionRefused } from "./browser-tool-gates";
 import { guestNativeTools } from "./guest-native-tools";
@@ -217,6 +219,7 @@ export async function guestToolRun(
 				message: "This tedi's connected tools are unavailable.",
 			});
 		let personalAccounts: string[] = [];
+		let draftPreview: PrivateDraftPreview | undefined;
 		const result = await mcp.executeTool(
 			"tedix_mcp_call_tool",
 			{ callable: input.tool, args: input.args },
@@ -226,6 +229,9 @@ export async function guestToolRun(
 				resultAudience: "machine",
 				onPersonalAccounts: (providerIds) => {
 					personalAccounts = providerIds;
+				},
+				onDraftPreview: (preview) => {
+					draftPreview = preview;
 				},
 				...(input.senderUserId
 					? {
@@ -237,6 +243,9 @@ export async function guestToolRun(
 									workspaceId: input.workspaceId,
 									conversationId: input.conversationId,
 								}),
+								...(input.privateDraftPreview
+									? { [CMS_DRAFT_PREVIEW_REQUEST_META_KEY]: "browser" }
+									: {}),
 							},
 						}
 					: {}),
@@ -260,6 +269,7 @@ export async function guestToolRun(
 								.join(" and ")} for this request`,
 						}
 					: {}),
+				...(draftPreview ? { draftPreview } : {}),
 			},
 		);
 	} catch (error) {

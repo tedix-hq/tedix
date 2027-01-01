@@ -3,6 +3,10 @@ import { outputsContract } from "@tedix/api-contract/contracts/os-workspaces-out
 import { ListDispatcherHealthResultSchema } from "@tedix/api-contract/schemas/dispatcher-health";
 import { ChooseWorkToolResultSchema } from "@tedix/api-contract/schemas/work-tool-choice";
 import { zodToStructuredOutputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
+import {
+	CMS_DRAFT_PREVIEW_META_KEY,
+	CMS_DRAFT_PREVIEW_REQUEST_META_KEY,
+} from "@tedix/mcp-shared/tool-result";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createGatewayLedgerApi } from "../../test/gateway-ledger";
 import { createExecutionRefs } from "./codemode-credit-admission";
@@ -494,6 +498,78 @@ it("keeps health and output reads compatible with their native schemas", async (
 			);
 		}
 	}
+});
+
+describe("a website draft preview", () => {
+	const signed = "/posts/hello?_preview=signed-secret";
+	const call = async (
+		requestMeta: Record<string, unknown>,
+		data: unknown = {
+			success: true,
+			data: { url: signed, expiresAt: 1_900_000_000 },
+		},
+	) => {
+		const agent = makeAgent({ status: 200, data });
+		Object.assign(agent.env, { CMS: { fetch: vi.fn() } });
+		Object.assign(agent, {
+			requestMeta,
+			callerIdentity: {
+				authType: "tedi",
+				tediId: "tedi-1",
+				organizationId: "org-uuid",
+				scopes: [],
+			},
+		});
+		agent.toolHandler.buildTextContent = (result) =>
+			JSON.stringify(result.data);
+		const tool = {
+			...makeTool("cms_demo__content_preview_url"),
+			config: {
+				transport: "mcp",
+				mcpToolName: "content_preview_url",
+				mcpServerUrl: "https://builder.tedix.dev/mcp",
+				_aggregateCmsSite: "demo",
+			},
+		} as unknown as AppTool;
+		const { _meta, ...visible } = await executeTool(
+			agent,
+			tool,
+			{},
+			primaryOptions,
+		);
+		const { [CMS_DRAFT_PREVIEW_META_KEY]: draftPreview, ...otherMeta } =
+			_meta as Record<string, unknown>;
+		return { draftPreview, rest: JSON.stringify({ visible, otherMeta }) };
+	};
+	const asked = {
+		"tedix/workspace-viewer": "signed-viewer",
+		[CMS_DRAFT_PREVIEW_REQUEST_META_KEY]: "browser",
+	};
+
+	it("hands a private chat the signed link beside the result, never in it", async () => {
+		const answer = await call(asked);
+		expect(answer.draftPreview).toEqual({
+			site: "demo",
+			url: signed,
+			expiresAt: 1_900_000_000,
+		});
+		expect(answer.rest).not.toContain("signed-secret");
+
+		// Without a signed chat it stays an ordinary, approved result.
+		const ordinary = await call({
+			[CMS_DRAFT_PREVIEW_REQUEST_META_KEY]: "browser",
+		});
+		expect(ordinary.draftPreview).toBeUndefined();
+		expect(ordinary.rest).toContain("signed-secret");
+	});
+
+	it("drops an answer it cannot read instead of passing it on", async () => {
+		const answer = await call(asked, {
+			preview: "https://example.test/?_preview=signed-secret",
+		});
+		expect(answer.draftPreview).toBeUndefined();
+		expect(answer.rest).not.toContain("signed-secret");
+	});
 });
 
 describe("Work tools in Code Mode", () => {

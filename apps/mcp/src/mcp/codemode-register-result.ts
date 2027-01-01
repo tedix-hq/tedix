@@ -9,6 +9,7 @@ import {
 } from "@tedix/mcp-shared/read-observation-receipt";
 import { structuredResultIdentity } from "@tedix/mcp-shared/result-identity";
 import {
+	CMS_DRAFT_PREVIEW_META_KEY,
 	CREDENTIAL_MISSING_META_KEY,
 	CODE_MODE_RECEIPT_META_KEY,
 } from "@tedix/mcp-shared/tool-result";
@@ -116,11 +117,15 @@ export async function buildRegisteredCodeModeResult({
 	delete projectedMeta[CREDENTIAL_MISSING_META_KEY];
 	delete projectedMeta[CODE_MODE_RECEIPT_META_KEY];
 	delete projectedMeta[CONNECTED_CREDENTIAL_META_KEY];
+	delete projectedMeta[CMS_DRAFT_PREVIEW_META_KEY];
 	const resultMeta = {
 		...projectedMeta,
 		...codeModeCompactReceiptMeta(executionRefs, executionId),
 		...codeModeReadObservationMeta(executionRefs.readObservations),
 		...codeModeCollectionReadMeta(executionRefs.collectionReads),
+		...(executionRefs.draftPreview && {
+			[CMS_DRAFT_PREVIEW_META_KEY]: executionRefs.draftPreview,
+		}),
 		...(paymentResponseMeta
 			? { [X402_PAYMENT_RESPONSE_META_KEY]: paymentResponseMeta }
 			: {}),

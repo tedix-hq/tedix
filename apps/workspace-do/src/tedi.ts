@@ -4,6 +4,7 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-chat-actions";
 import { CallNotApplied } from "./call-failure";
 import {
+	DRAFT_PREVIEW_TOOL,
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_TOOLS,
 	type GuestBrowserViewer,
@@ -14,6 +15,7 @@ import {
 	type GuestTurnLearnInput,
 	type GuestTurnLearnResult,
 	type GuestTurnScope,
+	type PrivateDraftPreview,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import {
 	BILLING_FIGURES_PATH,
@@ -23,6 +25,11 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 export const TEDI_UNAVAILABLE =
 	"The answering tedi's own skills and tools can be used only when a signed-in person picked, mentioned or defaulted to that tedi and sent the message themself. They are not available to the workspace agent, to scheduled turns, or to turns a tedi, an app or a share link started.";
+
+export const DRAFT_PREVIEW_SHOWN =
+	"The draft preview was sent to this chat’s Browser panel. The signed link is private; do not ask for or repeat it.";
+export const DRAFT_PREVIEW_NOT_SHOWN =
+	"The private draft preview could not open beside this chat. The signed link remains private.";
 
 /** The three guest calls on a tedi's own object, next to `guestProfile`. */
 export interface TediGuestService {
@@ -68,6 +75,11 @@ export function workspaceTedi(deps: {
 	) => void | Promise<void>;
 	personalGmail?: (email: string) => Promise<string | undefined>;
 	browserViewer?: () => GuestBrowserViewer;
+	/**
+	 * Shows a draft in the sender's Browser panel, and says whether it did.
+	 * Present only on a turn the sender asked for themself.
+	 */
+	showDraftPreview?: (preview: PrivateDraftPreview) => Promise<boolean>;
 }) {
 	const resolve = async () => {
 		const guest = await deps.guest();
@@ -167,6 +179,11 @@ export function workspaceTedi(deps: {
 				...(browserApprovalId && GUEST_BROWSER_TOOLS.includes(tool)
 					? { browserApprovalId }
 					: {}),
+				...(deps.showDraftPreview &&
+				!scope.othersCanOpen &&
+				tool.endsWith(`.${DRAFT_PREVIEW_TOOL}`)
+					? { privateDraftPreview: true as const }
+					: {}),
 			};
 			const viewer =
 				!scope.othersCanOpen &&
@@ -187,6 +204,16 @@ export function workspaceTedi(deps: {
 				case "browserApprovalRequired":
 					return result;
 				case "ok": {
+					if (result.draftPreview) {
+						// A failure here can quote the signed link, so none gets out.
+						const shown = await deps
+							.showDraftPreview?.(result.draftPreview)
+							.catch(() => false);
+						return {
+							status: "ok" as const,
+							result: shown ? DRAFT_PREVIEW_SHOWN : DRAFT_PREVIEW_NOT_SHOWN,
+						};
+					}
 					const text =
 						typeof result.result === "string"
 							? result.result

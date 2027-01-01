@@ -1,3 +1,4 @@
+import type { PrivateDraftPreview } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { structuredResultIdentity } from "@tedix/mcp-shared/result-identity";
 import {
@@ -468,6 +469,8 @@ export class TedixMcpRuntime {
 			privateMeta?: PrivateCallMeta;
 			/** Told which providers' personal accounts the gateway used, before the result returns. */
 			onPersonalAccounts?: (providerIds: string[]) => void;
+			/** Given the website draft link the gateway kept out of the result. */
+			onDraftPreview?: (preview: PrivateDraftPreview) => void;
 		},
 	): Promise<unknown> {
 		// Per-turn binding threaded by the caller wins over the shared `this.binding`
@@ -568,6 +571,7 @@ export class TedixMcpRuntime {
 			const result = outcome.result;
 			if (outcome.personalAccounts)
 				opts?.onPersonalAccounts?.(outcome.personalAccounts);
+			if (outcome.draftPreview) opts?.onDraftPreview?.(outcome.draftPreview);
 			const resultIdentity =
 				outcome.resultIdentity ?? structuredResultIdentity(result);
 			const projected = await this.projectSuccessfulResult(

@@ -3,10 +3,36 @@
  * Only Code Mode callers strip the execution envelope after decoding.
  */
 
+import type { PrivateDraftPreview } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { readInputRequiredResult } from "./protocol";
 
 /** Gateway-attested CMS destination, independent of provider result fields. */
 export const CMS_DRAFT_PREVIEW_SITE_META_KEY = "tedix/cmsDraftPreviewSite";
+
+/** Request metadata from a tedi in a private chat: keep the draft link out of the result. */
+export const CMS_DRAFT_PREVIEW_REQUEST_META_KEY =
+	"tedix/cmsDraftPreviewRequest";
+
+/** Set by the gateway only: the draft link it kept out of the result. */
+export const CMS_DRAFT_PREVIEW_META_KEY = "tedix/cmsDraftPreview";
+
+export function readCmsDraftPreview(
+	value: unknown,
+): PrivateDraftPreview | null {
+	if (!value || typeof value !== "object") return null;
+	const { site, url, expiresAt } = value as Record<string, unknown>;
+	if (
+		typeof site !== "string" ||
+		!site ||
+		typeof url !== "string" ||
+		url.length > 2_000 ||
+		!/^\/(?!\/)[^\s#]*[?&]_preview=/.test(url) ||
+		typeof expiresAt !== "number" ||
+		!Number.isSafeInteger(expiresAt)
+	)
+		return null;
+	return { site, url, expiresAt };
+}
 
 export const CONNECTION_RECOVERY_META_KEY = "tedix/connectionRecovery";
 

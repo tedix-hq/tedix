@@ -200,6 +200,12 @@ export function approvalActionTitle(description: string | undefined): string {
 	return title.endsWith(".") ? title.slice(0, -1) : title;
 }
 
+/** A link to a website draft from Tedix's own CMS, as the gateway recorded it. */
+export function isDraftPreviewCall(payload: unknown): boolean {
+	const call = asRecord(payload);
+	return call?.kind === "mcp_tool_call" && call.draftPreview === true;
+}
+
 /** Unknown actions keep their technical request visible without inventing consequences. */
 export function approvalDecision(input: {
 	actionType: string;
@@ -235,6 +241,18 @@ export function approvalDecision(input: {
 				"Review the skill and its saved parameters before allowing the run.",
 		};
 	}
+	if (isDraftPreviewCall(input.payload))
+		return {
+			what: "Show a website draft that is not published.",
+			details,
+			whyNow: "Someone asked to see the draft before it goes live.",
+			ifApproved:
+				"Tedix makes one private link to the draft. It stops working by itself, and anyone who has it can see the draft until then. Nothing is saved or published.",
+			ifRejected: "The preview does not open. The draft stays as it is.",
+			recommendation: "approved",
+			reason:
+				"This shows a draft and changes nothing on the website. Approve if you want it shown.",
+		};
 	if (
 		input.actionType === "mcp.tool_call" &&
 		input.payload?.kind === "mcp_tool_call"

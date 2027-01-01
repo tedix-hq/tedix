@@ -12,6 +12,7 @@ import {
 	type OwnedReadObservation,
 	type OwnedConnectedCollectionRead,
 } from "@tedix/mcp-shared/read-observation-receipt";
+import type { PrivateDraftPreview } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { type ServerContext } from "./server-context";
 import { type NamespaceGroup } from "@tedix/mcp-shared/compact-types";
 import { type ToolProvider, type ResolvedProvider } from "@cloudflare/codemode";
@@ -111,6 +112,8 @@ export interface CodeModeExecutionRefs {
 	skillWorkflowRunIds: Set<string>;
 	readObservations: OwnedReadObservation[];
 	collectionReads: OwnedConnectedCollectionRead[];
+	/** The draft link an inner call kept out of its result. */
+	draftPreview?: PrivateDraftPreview;
 	/** Verified owner-host Agent-Session for the current execution only. */
 	ownerHostSession: OwnerHostSession | undefined;
 }

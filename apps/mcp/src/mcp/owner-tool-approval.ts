@@ -1,5 +1,6 @@
 import { SIGNED_IN_ONLY_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import type { SignedInRole } from "@tedix/api-contract/utils/signed-in-route";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation-autonomy-policy";
@@ -31,6 +32,10 @@ import {
 	emitGovernanceAuditEvent,
 	callerIsUserPrincipalPath,
 } from "./governance";
+import {
+	cmsDraftPreviewSite,
+	privateDraftPreviewSite,
+} from "./cms-draft-preview";
 import { restoreApprovedTedi } from "./owner-tool-replay-tedi";
 import {
 	isTedixOwnedChannelPublishBoundary,
@@ -202,6 +207,18 @@ export async function ownerToolApproval(
 					workspaceViewer,
 				}
 			: undefined;
+	const toolConfig = tool.config as ToolConfig | null | undefined;
+	// An organization rule that asks for review still asks.
+	const linkWithheld =
+		requestingTedi !== undefined &&
+		options?.tenantPolicyCandidate?.effect.disposition !== "ask" &&
+		options?.nativePolicyCandidate?.effect.disposition !== "ask" &&
+		privateDraftPreviewSite(
+			agent.env,
+			toolConfig,
+			identity,
+			options?.extra?._meta,
+		) !== undefined;
 	if (
 		!(
 			callerIsUserPrincipalPath(agent) ||
@@ -274,6 +291,13 @@ export async function ownerToolApproval(
 									? approvalRequesterUserId
 									: agent.callerIdentity.userId,
 						}),
+				...(cmsDraftPreviewSite(agent.env, toolConfig) !== undefined
+					? {
+							draftPreview: linkWithheld
+								? ("link_withheld" as const)
+								: ("review" as const),
+						}
+					: {}),
 				...(replay ? { replayUserId: agent.callerIdentity.userId } : {}),
 				...(requestingAgent ? { requestingAgent } : {}),
 				directUserCall:
@@ -397,6 +421,7 @@ export async function ownerToolApproval(
 			};
 			// A direct owner/admin call has no request: the caller decided.
 			// `read_allowed` is a checked connection read with no approval policy.
+			// `private_preview` is a website draft shown only to who asked.
 			reportApprovalEvidence(
 				options,
 				approval.status === "self_authorized"
@@ -407,13 +432,14 @@ export async function ownerToolApproval(
 							singleUse: false,
 							policy,
 						}
-					: approval.status === "read_allowed"
+					: approval.status === "read_allowed" ||
+						  approval.status === "private_preview"
 						? {
 								kind: "policy",
-								approverId: "policy:read_allowed",
+								approverId: `policy:${approval.status}`,
 								approvedAt: new Date().toISOString(),
 								singleUse: false,
-								policy: { ...policy, ruleId: "read_allowed" },
+								policy: { ...policy, ruleId: approval.status },
 							}
 						: {
 								kind: "owner_request",

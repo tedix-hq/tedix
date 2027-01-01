@@ -1,7 +1,10 @@
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machine-constants";
 import { SKILL_TOOL_CALL_KIND } from "@tedix/api-contract/schemas/mcp-governance";
-import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
+import {
+	approvalDecision,
+	isDraftPreviewCall,
+} from "@tedix/api-contract/utils/approval-decision";
 import { isUrgentRuntimeApproval } from "@tedix/api-contract/utils/deck-ask";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
@@ -191,6 +194,7 @@ export function runtimeApprovalItem(
 	// A connected app outside Tedix; Tedix keeps no copy it could put back.
 	const outside =
 		payload.kind === "mcp_tool_call" &&
+		!isDraftPreviewCall(payload) &&
 		isRecord(payload.target) &&
 		(payload.target.transport === "mcp" ||
 			payload.target.transport === "external");

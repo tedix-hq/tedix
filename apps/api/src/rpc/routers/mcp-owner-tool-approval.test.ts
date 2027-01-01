@@ -5,6 +5,10 @@ import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { auditEvents, organizations } from "@tedix/db/schema-pg/tables/access";
 import { tediApprovalRequests, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { workItems } from "@tedix/db/schema-pg/tables/work";
+import {
+	osWorkspaceAccessEdges,
+	osWorkspaces,
+} from "@tedix/db/schema-pg/tables/workspaces";
 import { and, asc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
@@ -984,6 +988,94 @@ describe("a tedi's own call from a workspace chat", () => {
 		mocks.member.mockResolvedValue({ role: "member", status: "active" });
 		await expect(ask()).rejects.toThrow(/only an owner or admin can ask/);
 		expect(await cardIds()).toEqual([]);
+	});
+
+	describe("showing a website draft", () => {
+		const preview = {
+			toolId: "cms_demo__content_preview_url",
+			target: { ...target, mcpToolName: "content_preview_url" },
+			draftPreview: "link_withheld" as const,
+		};
+		const workspaceId = viewer.workspaceId;
+		beforeEach(() =>
+			fixture.seed(osWorkspaces, [
+				{
+					id: workspaceId,
+					organizationId: "org-1",
+					name: "Website",
+					slug: "website",
+					status: "active",
+					visibility: "private",
+					ownerUserId: "owner-1",
+					createdById: "owner-1",
+					createdByKind: "user",
+					createdAt: "2026-11-21",
+					updatedAt: "2026-11-21",
+				},
+			]),
+		);
+
+		it("needs no card in a chat only the person who asked can open", async () => {
+			expect(await ask(preview)).toMatchObject({
+				approved: true,
+				status: "private_preview",
+				approvedUserId: "owner-1",
+			});
+			expect(await cardIds()).toEqual([]);
+		});
+
+		it.each<[string, () => Promise<unknown>, object?]>([
+			[
+				"everyone in the organization can open the workspace",
+				() =>
+					fixture.pg
+						.update(osWorkspaces)
+						.set({ visibility: "org" })
+						.where(eq(osWorkspaces.id, workspaceId)),
+			],
+			[
+				"another person was added to the workspace",
+				() =>
+					fixture.seed(osWorkspaceAccessEdges, [
+						{
+							id: "edge-1",
+							organizationId: "org-1",
+							workspaceId,
+							edgeKey: "owner-1:owner-2",
+							kind: "user",
+							targetUserId: "owner-2",
+							role: "use",
+							createdAt: "2026-11-21",
+							updatedAt: "2026-11-21",
+						},
+					]),
+			],
+			[
+				"the workspace belongs to someone else",
+				() =>
+					fixture.pg
+						.update(osWorkspaces)
+						.set({ ownerUserId: "owner-2" })
+						.where(eq(osWorkspaces.id, workspaceId)),
+			],
+			[
+				"the link would reach the tedi",
+				async () => undefined,
+				{ draftPreview: "review" },
+			],
+			[
+				"the call is another tool, such as publishing",
+				async () => undefined,
+				{ target: { ...target, mcpToolName: "content_publish" } },
+			],
+		])("still asks when %s", async (_, arrange, patch = {}) => {
+			await arrange();
+			expect(await ask({ ...preview, ...patch })).toMatchObject({
+				approved: false,
+				status: "pending",
+			});
+			expect(await cardIds()).toHaveLength(1);
+		});
 	});
 });
 

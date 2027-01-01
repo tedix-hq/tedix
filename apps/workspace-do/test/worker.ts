@@ -1139,10 +1139,25 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 				showInChat?: boolean;
 			};
 			browserApprovalId?: string;
+			privateDraftPreview?: true;
 		},
 		viewer?: GuestBrowserViewer,
 	) {
 		await this.#record("guestToolRun", input);
+		if (
+			input.tool === "cms_demo.content_preview_url" &&
+			input.args?.id === "asked" &&
+			input.privateDraftPreview
+		)
+			return {
+				status: "ok",
+				result: { success: true, data: { url: "/?_preview=withheld" } },
+				draftPreview: {
+					site: "demo",
+					url: "/draft?_preview=fixture-preview-secret",
+					expiresAt: Math.floor(Date.now() / 1000) + 300,
+				},
+			};
 		if (input.tool === "github_demo.get_commit")
 			return input.args?.repo === "hidden"
 				? { status: "error", message: "403 Forbidden" }

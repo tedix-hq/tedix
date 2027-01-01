@@ -1,3 +1,4 @@
+import { coreDb } from "@tedix/db/core-store/scope";
 import { z } from "zod";
 import { CallNotApplied, parseInput } from "./call-failure";
 import {
@@ -25,6 +26,7 @@ import { savePriorities } from "./person-priorities";
 import { personSettings } from "./person-settings";
 import { workspaceTeam } from "./team";
 import { workspaceTedi } from "./tedi";
+import { openDraftPreview } from "./workspace-approved-preview";
 import { readUsageLimits } from "./usage-limits";
 import type { BindingDeps } from "./bindings";
 import { personChatsStub } from "./workspace-service-stubs";
@@ -91,6 +93,14 @@ export function workspaceChatBindingDeps(
 		!startEvent.commandReport &&
 		!startEvent.checkoutContinuation &&
 		!startEvent.backgroundTask;
+	const browserViewer = () =>
+		host.browserViewer(
+			scope,
+			accountActor?.id ?? "",
+			turn.turnId,
+			turn.conversationId,
+			approvalRequestId,
+		);
 	const chatTitle = (id: string) =>
 		host.store.exec<{ title: string | null }>(
 			"SELECT title FROM conversations WHERE id = ?",
@@ -368,14 +378,30 @@ export function workspaceChatBindingDeps(
 								? matches[0]?.connectionInstanceId
 								: undefined;
 						},
-						browserViewer: () =>
-							host.browserViewer(
-								scope,
-								accountActor.id,
-								turn.turnId,
-								turn.conversationId,
-								approvalRequestId,
-							),
+						browserViewer,
+						// Reports and handed-on chats start by themselves, so they ask.
+						showDraftPreview:
+							startEvent?.type === "turn.started" &&
+							!startEvent.handedFrom &&
+							!startEvent.runReport &&
+							!startEvent.commandReport &&
+							!startEvent.backgroundTask
+								? async (preview) => {
+										// Read live: the workspace may have been shared meanwhile.
+										const guest = await host.guestTurn(scope, turn.turnId);
+										const revision =
+											guest &&
+											(await openDraftPreview(
+												coreDb(host.env),
+												{ ...preview, id: crypto.randomUUID() },
+												guest,
+											));
+										if (!revision) return false;
+										// The panel shows it later when no screen is open now.
+										await browserViewer().present?.(revision);
+										return true;
+									}
+								: undefined,
 						// One card per request, also when the agent asks again.
 						requestApproval: async (request, args) => {
 							const shown = host.events

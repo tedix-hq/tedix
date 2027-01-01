@@ -1,3 +1,4 @@
+import type { PrivateDraftPreview } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { APPLIED_HIGH_RISK_WRITE } from "@tedix/api-contract/utils/codemode-execution-receipt";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -16,7 +17,9 @@ import {
 	type OwnedReadObservation,
 } from "@tedix/mcp-shared/read-observation-receipt";
 import {
+	CMS_DRAFT_PREVIEW_META_KEY,
 	personalAccountProviders,
+	readCmsDraftPreview,
 	stripCodeModeExecutionEnvelope,
 	unwrapCallToolResult,
 } from "@tedix/mcp-shared/tool-result";
@@ -133,6 +136,8 @@ export type ToolExecutionOutcome = {
 	collectionReads?: OwnedConnectedCollectionRead[];
 	/** Providers whose personal account the gateway used for this call. */
 	personalAccounts?: string[];
+	/** Host-only; never part of `result`, a tool event or a log. */
+	draftPreview?: PrivateDraftPreview;
 };
 
 function selectCodeServer(host: RuntimeCodeModeHost): string {
@@ -244,6 +249,11 @@ export async function callCodeOnServer(
 		const personalAccounts = personalAccountProviders(
 			(result as { _meta?: Record<string, unknown> })._meta,
 		);
+		const draftPreview = readCmsDraftPreview(
+			(result as { _meta?: Record<string, unknown> })._meta?.[
+				CMS_DRAFT_PREVIEW_META_KEY
+			],
+		);
 		const normalized = unwrapCallToolResult(result, "code");
 		host.toolCallLog.push({
 			name: "code",
@@ -273,6 +283,7 @@ export async function callCodeOnServer(
 			...(readObservations.length > 0 ? { readObservations } : {}),
 			...(collectionReads.length > 0 ? { collectionReads } : {}),
 			...(personalAccounts.length > 0 ? { personalAccounts } : {}),
+			...(draftPreview ? { draftPreview } : {}),
 		};
 	} catch (error) {
 		const guidedError = codeModeErrorWithGuidance(error);

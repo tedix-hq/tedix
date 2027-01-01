@@ -122,6 +122,7 @@ export async function createOwnerApprovalRequest(
 				toolId: input.toolId,
 				target: input.target,
 				args: input.args,
+				...(input.draftPreview ? { draftPreview: true } : {}),
 				fingerprint,
 				...agentCall,
 				...(tedi

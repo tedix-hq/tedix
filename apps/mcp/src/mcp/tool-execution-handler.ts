@@ -1,5 +1,9 @@
 import { readTurnContext, readWorkBoundary } from "./hook-context-projection";
-import { cmsDraftPreviewSite } from "./cms-draft-preview";
+import {
+	cmsDraftPreviewSite,
+	privateDraftPreviewSite,
+	withholdDraftPreview,
+} from "./cms-draft-preview";
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
 import {
 	HookTurnContextInputSchema,
@@ -203,7 +207,7 @@ export async function executeWithHandler(
 			tool.sensitiveData === true &&
 			(await personalDataRedactionEnabled(agent));
 		saveLap("redactionMs");
-		const result = await dispatchTool(
+		const answered = await dispatchTool(
 			agent,
 			tool,
 			handler,
@@ -211,6 +215,15 @@ export async function executeWithHandler(
 			effectiveArgs,
 			executeTool,
 		);
+		const previewSite = privateDraftPreviewSite(
+			agent.env,
+			toolConfig,
+			agent.callerIdentity,
+			agent.requestMeta,
+		);
+		const result = previewSite
+			? withholdDraftPreview(answered, previewSite)
+			: answered;
 		if (
 			result.status === 200 &&
 			tool.id === `home:${PLATFORM_CHECK_TOOL.name}` &&

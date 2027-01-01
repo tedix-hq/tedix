@@ -1156,6 +1156,73 @@ describe("a guest tedi's own skills and tools", () => {
 		).not.toContain(revision);
 	});
 
+	test("a draft the sender asked for opens in their private browser only, without its link", async () => {
+		const token = "fixture-preview-secret";
+		const show = `export default async ({tedi}) => tedi.call({ tool: "cms_demo.content_preview_url", args: { collection: "pages", id: "asked" } })`;
+		const run = async (
+			{ own, ws }: Awaited<ReturnType<typeof setup>>,
+			site: string,
+		) => {
+			await seedWorkspaceApprovalPreference(ws, "auto");
+			await fixtureSql(
+				"INSERT INTO cms_sites (id, organization_id, slug, name, canonical_url) VALUES ('site1', ?, ?, 'Demo', 'https://example.test') ON CONFLICT (id) DO UPDATE SET organization_id = excluded.organization_id, slug = excluded.slug",
+				own.organizationId,
+				site,
+			).run();
+			const { conversationId, events } = await ask(
+				ws,
+				own,
+				show,
+				"Here it is.",
+				"Show me the draft.",
+				"tedi1",
+			);
+			const seen =
+				JSON.stringify(events) +
+				JSON.stringify(await ws.readSystemPrompts(own));
+			expect(seen).not.toContain(token);
+			const calls = await guestCalls(conversationId);
+			return {
+				seen,
+				asked: calls.filter(({ method }) => method === "guestToolRun"),
+				opened: calls.filter(
+					({ method }) => method === "workspaceCloudBrowser",
+				),
+			};
+		};
+
+		const alone = await setup();
+		await privateTo(alone.own, "u1");
+		const shown = await run(alone, "demo");
+		expect(shown.asked).toMatchObject([
+			{ input: { privateDraftPreview: true } },
+		]);
+		expect(shown.opened).toMatchObject([
+			{
+				input: {
+					command: {
+						type: "approved_preview",
+						url: `https://example.test/draft?_preview=${token}`,
+					},
+				},
+			},
+		]);
+		expect(shown.seen).toContain("sent to this chat’s Browser panel");
+
+		// A site this organization does not have is never opened.
+		const other = await setup();
+		await privateTo(other.own, "u1");
+		const unknown = await run(other, "another-site");
+		expect(unknown.opened).toEqual([]);
+		expect(unknown.seen).toContain("could not open beside this chat");
+
+		// Someone else can open this workspace, so the chat never asks for it.
+		const shared = await run(await setup(), "demo");
+		expect(shared.opened).toEqual([]);
+		expect(shared.asked).toHaveLength(1);
+		expect(shared.asked[0]!.input).not.toHaveProperty("privateDraftPreview");
+	});
+
 	test("the tedi's branch push waits for the person's approval in Auto", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

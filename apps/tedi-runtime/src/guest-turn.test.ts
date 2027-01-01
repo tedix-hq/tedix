@@ -314,6 +314,30 @@ assert.deepEqual(personalRead, {
 	personalRead: "Read your Gmail for this request",
 });
 
+// The gateway is asked to keep a draft's link apart only when the chat says so.
+for (const privateDraftPreview of [true, undefined] as const) {
+	const draftPreview = { site: "demo", url: "/?_preview=s", expiresAt: 1 };
+	const shown = await guestToolRun.call(
+		{
+			...host,
+			signWorkspaceViewer: async () => "signed",
+			getMcpRuntime: async () => ({
+				executeTool: async (_name, _args, options) => {
+					if (options?.privateMeta?.["tedix/cmsDraftPreviewRequest"])
+						options.onDraftPreview?.(draftPreview);
+					return "made";
+				},
+			}),
+		},
+		{ ...turn, tool: "cms_demo.content_preview_url", privateDraftPreview },
+	);
+	assert.deepEqual(shown, {
+		status: "ok",
+		result: "made",
+		...(privateDraftPreview ? { draftPreview } : {}),
+	});
+}
+
 // A personal account the gateway keeps to its owner's chat is a refusal, not an error.
 const personalRefusal = await guestToolRun.call(
 	{

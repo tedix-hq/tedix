@@ -1,3 +1,4 @@
+import type { PrivateDraftPreview } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { FetchFunction } from "@tedix/api-client/client";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import type { HttpPlatformClient } from "./brain/platform-client";
@@ -397,6 +398,7 @@ export class AgentMcpRuntime {
 			resultAudience?: "machine";
 			privateMeta?: PrivateCallMeta;
 			onPersonalAccounts?: (providerIds: string[]) => void;
+			onDraftPreview?: (preview: PrivateDraftPreview) => void;
 		},
 	): Promise<unknown> {
 		const signal = opts?.signal;
@@ -415,6 +417,9 @@ export class AgentMcpRuntime {
 					...(opts.privateMeta ? { privateMeta: opts.privateMeta } : {}),
 					...(opts.onPersonalAccounts
 						? { onPersonalAccounts: opts.onPersonalAccounts }
+						: {}),
+					...(opts.onDraftPreview
+						? { onDraftPreview: opts.onDraftPreview }
 						: {}),
 				}
 			: undefined;

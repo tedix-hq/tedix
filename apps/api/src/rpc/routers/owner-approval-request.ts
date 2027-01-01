@@ -16,6 +16,7 @@ import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import type { BaseContext } from "../orpc";
 import { assertGatewayOrganization } from "./mcp-governance-context";
+import { allowPrivateDraftPreview } from "./owner-approval-draft-preview";
 import { autoApproveOwnerEnrollment } from "./owner-approval-enrollment";
 import { createOwnerApprovalRequest } from "./owner-approval-create";
 import {
@@ -61,6 +62,13 @@ export async function handleOwnerToolApprovalRequest(
 		caller,
 	);
 	if (readAllowed) return readAllowed;
+	const previewAllowed = await allowPrivateDraftPreview(
+		context,
+		input,
+		tedi,
+		caller,
+	);
+	if (previewAllowed) return previewAllowed;
 	const enrollment = isExternalAgentEnrollment(input.target);
 	const selfAuthorized = authorizeDirectUserCall(input, caller, enrollment);
 	if (selfAuthorized) return selfAuthorized;

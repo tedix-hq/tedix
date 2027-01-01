@@ -73,6 +73,18 @@ export const GUEST_BROWSER_TOOLS: readonly string[] = [
 ];
 export const GUEST_CRON_TOOL = "cron";
 
+/** The CMS tool that makes a private, short-lived link to a website draft. */
+export const DRAFT_PREVIEW_TOOL = "content_preview_url";
+
+/** A checked draft link for the sender's own Browser panel. Never shown to a model. */
+export interface PrivateDraftPreview {
+	/** The CMS site the gateway called, not one the result named. */
+	site: string;
+	url: string;
+	/** Unix seconds. */
+	expiresAt: number;
+}
+
 const signedInSite = z.string().trim().min(1).max(253);
 const signedInSelector = z.string().min(1).max(1_000);
 export const SignedInSiteInputSchema = z.discriminatedUnion("action", [
@@ -130,6 +142,12 @@ export const GuestToolRunInputSchema = GuestTurnScopeSchema.extend({
 	args: z.record(z.string(), JsonValueSchema).default({}),
 	/** Set by the workspace service when replaying this exact approved call. */
 	browserApprovalId: z.uuid().optional(),
+	/**
+	 * Set by the workspace service when the sender asked in a chat only they can
+	 * open: a draft preview may run without an approval, and its link comes back
+	 * beside the result for their Browser panel.
+	 */
+	privateDraftPreview: z.literal(true).optional(),
 });
 export type GuestToolRunInput = z.input<typeof GuestToolRunInputSchema>;
 
@@ -142,6 +160,8 @@ export type GuestToolRunResult =
 			 * the chat shows. The tedi does not learn from this conversation again.
 			 */
 			personalRead?: string;
+			/** Goes to the Browser panel only; the result no longer holds the link. */
+			draftPreview?: PrivateDraftPreview;
 	  }
 	| { status: "browserApprovalRequired" }
 	/**

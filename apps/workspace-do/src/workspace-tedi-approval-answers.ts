@@ -19,7 +19,11 @@ import {
 	openApprovedPreview,
 } from "./workspace-approved-preview";
 import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
-import type { TediGuestService } from "./tedi";
+import {
+	DRAFT_PREVIEW_NOT_SHOWN,
+	DRAFT_PREVIEW_SHOWN,
+	type TediGuestService,
+} from "./tedi";
 
 const PREFIX = "tedi-approval:";
 const FIRST_CHECK_MS = 15_000;
@@ -491,9 +495,7 @@ export function createTediApprovalAnswers(host: Host) {
 			}
 			answers.push({
 				...answer,
-				detail: revision
-					? "The draft preview was sent to this chat’s Browser panel. The signed link is private; do not ask for or repeat it."
-					: "The private draft preview could not open beside this chat. The signed link remains private.",
+				detail: revision ? DRAFT_PREVIEW_SHOWN : DRAFT_PREVIEW_NOT_SHOWN,
 			});
 		}
 		if (!openSource(scope, items[0]!.waiting)) return true;

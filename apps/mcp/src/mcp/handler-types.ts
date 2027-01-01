@@ -1,3 +1,4 @@
+import type { PrivateDraftPreview } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { AppCapabilities } from "@tedix/api-contract/schemas/app-capabilities";
 import type { ExpectedPolicyCredential } from "./tenant-policy-credential";
 import type {
@@ -182,6 +183,8 @@ export interface RpcToolResult {
 	cmsCredentialFailureBeforeDispatch?: true;
 	/** The remote tool ran and reported this error itself; it is not a transport failure. */
 	upstreamAnswered?: true;
+	/** Host-generated only; the signed draft link taken out of `data`. */
+	draftPreview?: PrivateDraftPreview;
 }
 
 /** The pinned org gateway a single call routed through. */

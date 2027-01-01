@@ -533,6 +533,13 @@ export const RequestOwnerToolApprovalInputSchema = z.object({
 	requestingTedi: OwnerToolRequestingTediSchema.extend({
 		workspaceViewer: z.string().min(1).max(4096),
 	}).optional(),
+	/**
+	 * Gateway attestation: this is Tedix's own CMS making a short-lived link to
+	 * a website draft. With `link_withheld` the gateway keeps that link out of
+	 * the tool result, and the API lets the call run without a card in a chat
+	 * only the person who asked can open. `review` always gets a card.
+	 */
+	draftPreview: z.enum(["link_withheld", "review"]).optional(),
 	workItemId: z.uuid().optional(),
 	appSlug: z.string().min(1),
 	toolId: z.string().min(1),

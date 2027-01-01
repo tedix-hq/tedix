@@ -39,6 +39,8 @@ import {
 	innerToolError,
 } from "./codemode-results";
 import {
+	CMS_DRAFT_PREVIEW_META_KEY,
+	readCmsDraftPreview,
 	SKILL_CALL_APPROVAL_PENDING_META_KEY,
 	unwrapCallToolResult,
 } from "@tedix/mcp-shared/tool-result";
@@ -232,6 +234,10 @@ export async function executeCodeModeInnerTool(
 				rpcSuccess = false;
 				throw innerToolError(result);
 			}
+			const draftPreview = readCmsDraftPreview(
+				result._meta?.[CMS_DRAFT_PREVIEW_META_KEY],
+			);
+			if (draftPreview) executionRefs.draftPreview = draftPreview;
 			collectCodeModeCollectionRead({
 				meta: result._meta,
 				executionId: executionRefs.executionId,
