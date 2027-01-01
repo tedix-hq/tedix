@@ -303,6 +303,7 @@ const visibleWorkKeys = () => [
 	osQuery.workItems.list.key({ input: POSTED_TASKS }),
 	osQuery.workItems.listAttempts.key(),
 	osQuery.workItems.getById.key(),
+	osQuery.workItems.getMany.key(),
 	osQuery.workspaceUnread.summary.key(),
 	osQuery.workspaceUnread.list.key(),
 ];

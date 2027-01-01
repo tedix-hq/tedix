@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type {
 	HandoverItem,
 	MemberRemovalSummary,
@@ -15,15 +15,23 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Link } from "@/components/kumo/link";
 import { Collection } from "@/components/kumo/page";
 import { Pagination } from "@/components/kumo/pagination";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty } from "@/components/list-state";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { LIVE_QUERY_META } from "@/lib/live-meta";
 import { osQuery } from "@/lib/os-query-options";
-import { MEMBERS_PAGE_SIZE } from "@/lib/query-options/admin";
+import {
+	memberQueryOptions,
+	MEMBERS_PAGE_SIZE,
+} from "@/lib/query-options/admin";
 import { absoluteTime } from "@/lib/time";
+import { workOwnerName } from "@/lib/work-display";
+import { workItemHref } from "./work-items-row-facts";
+import { useWorkPrincipalNames } from "./work-operations-hooks";
 
 const itemLabels: Record<HandoverItem["kind"], string> = {
 	task: "Task",
@@ -36,6 +44,90 @@ const itemLabels: Record<HandoverItem["kind"], string> = {
 	workspaceLink: "Workspace share link",
 	repeatingTask: "Repeating task",
 };
+
+const TASK_READ_LIMIT = 50;
+
+function AffectedTasks({
+	tasks,
+	organizationId,
+	record,
+	open,
+}: {
+	tasks: Map<string, HandoverItem>;
+	organizationId: string;
+	record: MemberRemovalSummary;
+	open: boolean;
+}) {
+	const ids = [...tasks.keys()];
+	const names = useWorkPrincipalNames(organizationId);
+	const departed = useQuery({
+		...memberQueryOptions({ organizationId, memberId: record.memberId }),
+		enabled: open,
+	});
+	const reads = useQueries({
+		queries: Array.from(
+			{ length: Math.ceil(ids.length / TASK_READ_LIMIT) },
+			(_, index) => {
+				const offset = index * TASK_READ_LIMIT;
+				return {
+					...osQuery.workItems.getMany.queryOptions({
+						input: { ids: ids.slice(offset, offset + TASK_READ_LIMIT) },
+						meta: LIVE_QUERY_META,
+					}),
+					enabled: open,
+				};
+			},
+		),
+	});
+	const current = new Map(
+		reads.flatMap((read) =>
+			(read.data?.items ?? []).map((task) => [task.id, task] as const),
+		),
+	);
+	const member = departed.data?.data;
+
+	return (
+		<section className="space-y-2">
+			<Text as="h3" role="section">
+				Affected tasks
+			</Text>
+			<Collection appearance="inline" aria-label="Affected tasks">
+				{[...tasks.values()].map((item, index) => {
+					const task = current.get(item.id);
+					const stillAssigned =
+						task?.stewardType === "user" &&
+						task.stewardId &&
+						member?.status === "left" &&
+						[member.userId, member.descopeUserId].includes(task.stewardId);
+					const read = reads[Math.floor(index / TASK_READ_LIMIT)];
+					let steward = read?.isPending ? "Checking…" : "Unavailable";
+					if (task) {
+						steward = stillAssigned
+							? record.name || record.email
+							: workOwnerName(task.stewardType, task.stewardId, names);
+					}
+					return (
+						<li key={item.id} className="space-y-1 py-2 wrap-anywhere">
+							<Link href={workItemHref(item.id)}>
+								{task?.title ?? item.title}
+							</Link>
+							<Text role="label" tone="secondary">
+								Current steward: {steward}
+							</Text>
+							{stillAssigned &&
+								(task.disposition === "accepted" ||
+									task.disposition === "proposed") && (
+									<Text role="label">
+										Follow-up needed. The removed member is still the steward.
+									</Text>
+								)}
+						</li>
+					);
+				})}
+			</Collection>
+		</section>
+	);
+}
 
 function HandoverItems({
 	title,
@@ -103,6 +195,13 @@ export function TeamMemberRemovalList({
 		enabled: open && selected !== null,
 	});
 	const items = detail.data?.items;
+	const affectedTasks = new Map(
+		items
+			?.filter(
+				(item) => item.kind === "task" || item.kind === "taskStewardship",
+			)
+			.map((item) => [item.id, item]),
+	);
 
 	return (
 		<>
@@ -176,7 +275,7 @@ export function TeamMemberRemovalList({
 						</DialogTitle>
 						<DialogDescription>
 							{selected &&
-								`Removed on ${absoluteTime(selected.removedAt)} by ${selected.removedBy}. This record shows ownership at the time of removal.`}
+								`Removed on ${absoluteTime(selected.removedAt)} by ${selected.removedBy}. The handover below records ownership at the time of removal.`}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogBody className="space-y-5">
@@ -195,14 +294,25 @@ export function TeamMemberRemovalList({
 							</Text>
 						) : (
 							<>
+								{selected && affectedTasks.size > 0 && (
+									<AffectedTasks
+										tasks={affectedTasks}
+										organizationId={organizationId}
+										record={selected}
+										open={open}
+									/>
+								)}
 								<HandoverItems
 									title="Handed over"
 									items={items.filter((item) => item.newOwner !== null)}
 									empty="No items were handed over."
 								/>
 								<HandoverItems
-									title="Still unowned after removal"
-									items={items.filter((item) => item.newOwner === null)}
+									title="Left without an owner at removal"
+									items={items.filter(
+										(item) =>
+											item.kind !== "taskStewardship" && item.newOwner === null,
+									)}
 									empty="No items were left without an owner."
 								/>
 							</>

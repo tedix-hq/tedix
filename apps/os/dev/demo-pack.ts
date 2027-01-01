@@ -17,6 +17,7 @@ import workOutcomesManifest from "../src/runtime-apps/work-outcomes/manifest.jso
 import holidayHandoffManifest from "../src/runtime-apps/holiday-handoff/manifest.json";
 import contractRemindersManifest from "../src/runtime-apps/contract-reminders/manifest.json";
 import { RpcError } from "./local-fixtures/core";
+import { workItem, WORK_ITEMS } from "./local-fixtures/work";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
 import documentsData from "./demo-pack/documents.json";
@@ -282,6 +283,20 @@ export function applyDemoPack(
 			email: memberData[1]!.email,
 		},
 	];
+	const departureTasks = [
+		"Review the supplier report",
+		"Update the handover notes",
+	].map((title, index) => ({
+		...workItem(0xd1 + index, title, "accepted", null, "normal", at(1)),
+		projectId: null,
+		accountableOwnerType: "user" as const,
+		accountableOwnerId: "demo-alex",
+		executorType: "human" as const,
+		executorId: "demo-alex",
+		stewardType: index === 0 ? ("user" as const) : null,
+		stewardId: index === 0 ? "demo-alex" : null,
+	}));
+	WORK_ITEMS.push(...departureTasks);
 
 	// Tedis: the first fixture row is the template for every sample tedi.
 	const tediTemplate = ctx.tedis[0]!;
@@ -1377,19 +1392,20 @@ export function applyDemoPack(
 			demoOwnership.set(recipient.id, counts);
 			demoOwnership.delete(member.id);
 			const newOwner = String(recipient.name ?? recipient.email);
+			for (const task of departureTasks) {
+				if (task.accountableOwnerId !== member.userId) continue;
+				task.accountableOwnerId = String(recipient.userId);
+				task.executorId = String(recipient.userId);
+				items.push({ id: task.id, kind: "task", title: task.title, newOwner });
+				if (task.stewardId === member.userId)
+					items.push({
+						id: task.id,
+						kind: "taskStewardship",
+						title: task.title,
+						newOwner: null,
+					});
+			}
 			items.push(
-				{
-					id: "review",
-					kind: "task",
-					title: "Review the supplier report",
-					newOwner,
-				},
-				{
-					id: "update",
-					kind: "task",
-					title: "Update the handover notes",
-					newOwner,
-				},
 				{
 					id: "suppliers",
 					kind: "workspace",
@@ -1424,12 +1440,6 @@ export function applyDemoPack(
 					title: "Weekly stock review",
 					newOwner,
 				},
-				{
-					id: "review",
-					kind: "taskStewardship",
-					title: "Review the supplier report",
-					newOwner: null,
-				},
 			);
 		}
 		if (member.status !== "invited") {
@@ -1446,6 +1456,10 @@ export function applyDemoPack(
 		}
 		if (member.status === "active" && counts) {
 			const sample = requests[0]!;
+			const followUp = items.filter((item) => item.kind === "taskStewardship");
+			const taskLinks = followUp
+				.map((item) => `- [${item.title}](/work/items/${item.id})`)
+				.join("\n");
 			requests.unshift({
 				...sample,
 				effectiveState: "open",
@@ -1460,7 +1474,10 @@ export function applyDemoPack(
 					kind: "coordination",
 					subject: `Review what ${member.name ?? member.email} left behind`,
 					prompt:
-						"This person is no longer a member. Their work and files are still saved.\n\nAn open task still lists them as steward. Check [Planned Work](/work?tab=planned) to review the assignment.",
+						"This person is no longer a member. Their work and files are still saved." +
+						(taskLinks
+							? `\n\nReview stewardship on these open tasks:\n\n${taskLinks}`
+							: ""),
 					creatorType: "system",
 					creatorId: "tedix",
 					requestedAt: stamp(),
