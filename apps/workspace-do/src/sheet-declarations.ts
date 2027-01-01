@@ -1,5 +1,7 @@
 export const SHEETS_DECLARATION = `
-/** Canonical Sheet outputs. Formula strings start with '='; preserve workbook fields on replacement. Color cells by value with a sheet's colorRules in the workbook, e.g. {id:'late',range:'C2:C40',when:'beforeToday',textColor:'#9c0006',fillColor:'#ffc7ce'}; when: greaterThan|greaterOrEqual|lessThan|lessOrEqual|between|equal|notEqual|contains (with value, value2 as strings), beforeToday|empty|notEmpty. */
+/** Canonical Sheet outputs. Formula strings start with '='; preserve workbook fields on replacement.
+ * For color rules, read the sheet and use replace with the same workbook and revision. Add to the target workbook sheet's colorRules. For repeated names on the same day, use {id:'repeat-shift',range:'A2:A22',when:'repeated',compareColumn:6,fillColor:'#ffc7ce'}. Use a single-column range. compareColumn is zero-based (6 is G); omit it to match only the target column. Empty cells never count.
+ * Other conditions: greaterThan|greaterOrEqual|lessThan|lessOrEqual|between|equal|notEqual|contains (with value, value2 as strings), beforeToday|empty|notEmpty. */
 interface SheetContent {
   kind:"sheet"; columns:string[]; rows:Array<Array<string|number|boolean|null>>;
   workbook?:Record<string,unknown>;

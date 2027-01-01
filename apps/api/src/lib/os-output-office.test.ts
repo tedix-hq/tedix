@@ -4361,6 +4361,8 @@ it("keeps color rules through Excel and reads the ones Excel writes", async () =
 		rows: [
 			[-5, 'Say "late"?', "2020-01-01"],
 			[null, "ok", "2999-01-01"],
+			[1, "ok", "2999-01-01"],
+			[1, "ok", "2022-01-01"],
 		],
 	});
 	const red = { textColor: "#9c0006", fillColor: "#ffc7ce" };
@@ -4372,6 +4374,13 @@ it("keeps color rules through Excel and reads the ones Excel writes", async () =
 		{ range: "B1:B9", when: "notEqual", value: "ok", bold: true },
 		{ range: "B1:B9", when: "empty", ...red },
 		{ range: "C1:C9", when: "beforeToday", ...red },
+		{ range: "A1:A9", when: "repeated", fillColor: "#ffeb9c" },
+		{
+			range: "B1:B9",
+			when: "repeated",
+			compareColumn: 2,
+			fillColor: "#c6efce",
+		},
 	] as const;
 	const sheet = workbook.sheets[0]!;
 	sheet.colorRules = rules.map((rule, index) => ({ id: `r${index}`, ...rule }));
@@ -4380,7 +4389,9 @@ it("keeps color rules through Excel and reads the ones Excel writes", async () =
 		{ title: "Rules" } as never,
 		{ content } as never,
 	);
-	expect(html.match(/background:#ffc7ce/g)).toHaveLength(3);
+	expect(html.match(/background:#ffc7ce/g)).toHaveLength(4);
+	expect(html.match(/background:#ffeb9c/g)).toHaveLength(2);
+	expect(html.match(/background:#c6efce/g)).toHaveLength(2);
 
 	const bytes = await buildOsOutputOfficeExport("xlsx", content, "Rules");
 	const read = async (file: Uint8Array) => {
@@ -4399,8 +4410,13 @@ it("keeps color rules through Excel and reads the ones Excel writes", async () =
 
 	const parts = unzipSync(bytes);
 	const path = "xl/worksheets/sheet1.xml";
+	const xml = strFromU8(parts[path]!);
+	expect(xml).toContain('sqref="B2:B10"');
+	expect(xml).toContain(
+		"AND(B2&lt;&gt;&quot;&quot;,$C2&lt;&gt;&quot;&quot;,SUMPRODUCT(IFERROR(($B$2:$B$10&lt;&gt;&quot;&quot;)*($B$2:$B$10=B2)*($C$2:$C$10&lt;&gt;&quot;&quot;)*($C$2:$C$10=$C2),0))&gt;1)",
+	);
 	parts[path] = strToU8(
-		strFromU8(parts[path]!).replace(
+		xml.replace(
 			/<conditionalFormatting.*<\/conditionalFormatting>/s,
 			'<conditionalFormatting sqref="A2:A1048576 C3"><cfRule type="cellIs" dxfId="0" priority="2" operator="lessThan"><formula>-1.5</formula></cfRule>' +
 				'<cfRule type="containsText" dxfId="0" priority="1" operator="containsText" text="x"><formula>NOT(ISERROR(SEARCH("x",A2)))</formula></cfRule>' +

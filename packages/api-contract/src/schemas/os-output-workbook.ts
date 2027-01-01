@@ -13,6 +13,7 @@ import {
 	OS_OUTPUT_MAX_IMAGES,
 } from "../utils/os-output-assets";
 import { WORKBOOK_LINK_MAX_LENGTH } from "../utils/workbook-links";
+import { parseWorkbookRange } from "../utils/os-workbook-pivot";
 import {
 	workbookBorderSides,
 	workbookBorderStyles,
@@ -243,44 +244,68 @@ export const OsWorkbookPivotSchema = z.object({
 	filterValues: z.array(z.string().max(200)).max(500).default([]),
 });
 
-export const OsWorkbookColorRuleSchema = z.object({
-	id: z.string().min(1).max(80),
-	range: z
-		.string()
-		.min(1)
-		.max(40)
-		.describe("The cells it covers, such as C2:C40"),
-	when: z.enum([
-		"greaterThan",
-		"greaterOrEqual",
-		"lessThan",
-		"lessOrEqual",
-		"between",
-		"equal",
-		"notEqual",
-		"contains",
-		"beforeToday",
-		"empty",
-		"notEmpty",
-	]),
-	value: z
-		.string()
-		.max(200)
-		.optional()
-		.describe(
-			"What a cell is compared with: a number such as 0.5, a date such as 2026-12-31, or text. Omitted for beforeToday, empty and notEmpty",
-		),
-	value2: z.string().max(200).optional().describe("The upper end for between"),
-	textColor: z
-		.string()
-		.regex(/^#[0-9a-f]{6}$/i)
-		.optional(),
-	fillColor: z
-		.string()
-		.regex(/^#[0-9a-f]{6}$/i)
-		.optional(),
-	bold: z.boolean().optional(),
-});
+export const OsWorkbookColorRuleSchema = z
+	.object({
+		id: z.string().min(1).max(80),
+		range: z
+			.string()
+			.min(1)
+			.max(40)
+			.describe("The cells it covers, such as C2:C40"),
+		when: z.enum([
+			"greaterThan",
+			"greaterOrEqual",
+			"lessThan",
+			"lessOrEqual",
+			"between",
+			"equal",
+			"notEqual",
+			"contains",
+			"beforeToday",
+			"empty",
+			"notEmpty",
+			"repeated",
+		]),
+		value: z
+			.string()
+			.max(200)
+			.optional()
+			.describe(
+				"What a cell is compared with: a number such as 0.5, a date such as 2026-12-31, or text. Omitted for beforeToday, empty, notEmpty and repeated",
+			),
+		value2: z
+			.string()
+			.max(200)
+			.optional()
+			.describe("The upper end for between"),
+		compareColumn: z
+			.number()
+			.int()
+			.min(0)
+			.max(OS_SHEET_MAX_COLUMNS - 1)
+			.optional()
+			.describe(
+				"For repeated, optionally match the value in this second column on the same row. A is 0. Use a single-column range.",
+			),
+		textColor: z
+			.string()
+			.regex(/^#[0-9a-f]{6}$/i)
+			.optional(),
+		fillColor: z
+			.string()
+			.regex(/^#[0-9a-f]{6}$/i)
+			.optional(),
+		bold: z.boolean().optional(),
+	})
+	.refine((rule) => {
+		if (rule.when !== "repeated") return rule.compareColumn === undefined;
+		const range = parseWorkbookRange(rule.range);
+		return (
+			range &&
+			range.columnStart === range.columnEnd &&
+			range.columnStart !== rule.compareColumn
+		);
+	}, "Repeated values need a single-column range and, optionally, a different second column.");
 
 export const OsWorkbookRangeSchema = z
 	.object({

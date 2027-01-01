@@ -194,7 +194,19 @@ function structure(
 			const colorRules = owner.colorRules?.flatMap((rule) => {
 				if (owner.id !== sheetId) return [rule];
 				const range = rewriteRuleRange(rule.range, axis, at, count, remove);
-				return range ? [{ ...rule, range }] : [];
+				if (!range) return [];
+				const { compareColumn } = rule;
+				if (
+					axis !== "column" ||
+					compareColumn === undefined ||
+					compareColumn < at
+				)
+					return [{ ...rule, range }];
+				if (remove && compareColumn < at + count) return [];
+				const nextColumn = compareColumn + (remove ? -count : count);
+				return nextColumn <= last
+					? [{ ...rule, range, compareColumn: nextColumn }]
+					: [];
 			});
 			const pivotRange =
 				owner.pivot?.sourceSheetId === sheetId

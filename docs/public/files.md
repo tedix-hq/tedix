@@ -306,13 +306,18 @@ open comments in a Word download, choose **Word with comments**.
 In a sheet, select the cells, choose **More actions** in the toolbar and then
 **Color cells by value…**. Choose when a cell gets a color, for example when it
 is less than 0, contains a word, or is a date before today, and which color.
+To find duplicates, choose **is repeated** and use cells in one column.
+To find the same person on the same day, use the name cells and enter the
+date column under **Match column (optional)**. The rule skips rows with an
+empty value in either column and colors only the selected column.
 With only one cell selected, the rule covers its whole column. The colors follow
 the values as they change, and the rules move along when you insert or delete
 rows and columns. Where two rules match, the first in the list wins.
 
 The colors show in print, PDF and Excel. Rules from an Excel file stay in the
-editable copy when they compare with a fixed value; Tedix tells you when a file
-has others, such as color scales or data bars. Agents can add rules too.
+editable copy when they compare with a fixed value or use a repeated-value rule
+exported by Tedix. Tedix tells you when a file has rules it cannot keep, such as
+color scales or data bars. Agents can add rules too.
 
 ## Add a table of contents
 

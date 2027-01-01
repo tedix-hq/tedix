@@ -158,6 +158,36 @@ function fixture(ask = false, stage?: StagedCapture) {
 	return { binding, edit, adapters, writes: () => writes };
 }
 describe("Sheet binding", () => {
+	test("an agent can save and read a repeated-value color rule", async () => {
+		const { binding } = fixture();
+		const { content, revision } = await binding.read({ outputId: "sheet" });
+		const colorRules = [
+			{
+				id: "repeat",
+				range: "B2:B10",
+				when: "repeated",
+				compareColumn: 0,
+				bold: true,
+			},
+		] as const;
+		await binding.replace({
+			outputId: "sheet",
+			expectedRevision: revision,
+			content: {
+				...content,
+				workbook: {
+					...content.workbook,
+					sheets: content.workbook.sheets.map((sheet) => ({
+						...sheet,
+						colorRules,
+					})),
+				},
+			},
+		});
+		const saved = await binding.read({ outputId: "sheet" });
+		expect(saved.content.workbook.sheets[0]?.colorRules).toEqual(colorRules);
+	});
+
 	test("filtering overdue unpaid invoices keeps every row and identifies dates needing review", async () => {
 		const { binding } = fixture();
 		const content = {

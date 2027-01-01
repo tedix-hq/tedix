@@ -1,7 +1,7 @@
 import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
-import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
+import type { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
@@ -88,9 +88,9 @@ export function createSheetGridCells(
 		row: number,
 		height: number,
 		top: number,
+		formatOf: ReturnType<typeof cellFormats>,
 	) {
 		const line = s.rows[row];
-		const formatOf = cellFormats(s);
 		const numberContext = state.numberContext;
 		tr.hidden = height === 0;
 		if (tr.style.height !== height + "px") {

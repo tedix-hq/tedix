@@ -1230,6 +1230,10 @@ function readWorksheet(
 				? [range]
 				: [];
 		});
+		const singleColumn =
+			cells.length === 1 && cells[0]!.firstColumn === cells[0]!.lastColumn
+				? cells[0]
+				: undefined;
 		// Excel writes a rule's formulas for the top left cell of all its ranges.
 		const found = cells.length
 			? officeColorRule(
@@ -1238,6 +1242,7 @@ function readWorksheet(
 					officeColumnName(Math.min(...cells.map((c) => c.firstColumn))) +
 						Math.min(...cells.map((c) => c.firstRow)),
 					styles.looks,
+					singleColumn,
 				)
 			: undefined;
 		if (!found || colorRules.length + cells.length > 100) {

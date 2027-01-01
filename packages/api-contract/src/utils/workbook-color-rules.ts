@@ -4,8 +4,12 @@ import type {
 	OsWorkbookColorRule,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
+import {
+	parseWorkbookRange,
+	type OsWorkbookCellRange,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
 import { checkColumnDate } from "./workbook-dates";
+import { isErrorValue } from "./workbook-filter";
 import {
 	spreadsheetSerial,
 	workbookDateInputSerial,
@@ -80,13 +84,50 @@ function matcher(rule: OsWorkbookColorRule, sheet: ColorRuleSheet) {
  * How each cell of a sheet looks: its own format with the matching color rules
  * on top. Where two rules set the same thing, the first in the list wins.
  */
-type ColorRuleSheet = Pick<OsWorkbookSheet, "colorRules"> &
+type ColorRuleSheet = Pick<OsWorkbookSheet, "colorRules" | "rows"> &
 	Partial<Pick<OsWorkbookSheet, "columns" | "filter">>;
+
+function repeatedMatcher(
+	sheet: ColorRuleSheet,
+	{ rowStart, rowEnd, columnStart }: OsWorkbookCellRange,
+	compareColumn: number | undefined,
+) {
+	const valueAt = (row: number, column: number) => {
+		const value = sheet.rows[row]?.[column]?.value;
+		if (value == null || value === "" || isErrorValue(value)) return undefined;
+		return typeof value === "string" ? value.toLowerCase() : value;
+	};
+	const keyAt = (row: number) => {
+		const value = valueAt(row, columnStart);
+		if (value === undefined) return undefined;
+		if (compareColumn === undefined) return value;
+		const second = valueAt(row, compareColumn);
+		return second === undefined ? undefined : JSON.stringify([value, second]);
+	};
+	const counts = new Map<string | number | boolean, number>();
+	for (
+		let row = rowStart;
+		row <= Math.min(rowEnd, sheet.rows.length - 1);
+		row++
+	) {
+		const key = keyAt(row);
+		if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	return (_cell: OsWorkbookCell | null | undefined, row: number) => {
+		const key = keyAt(row);
+		return key !== undefined && (counts.get(key) ?? 0) > 1;
+	};
+}
 
 export function cellFormats(sheet: ColorRuleSheet) {
 	const rules = (sheet.colorRules ?? []).flatMap((rule) => {
 		const range = parseWorkbookRange(rule.range);
-		return range ? [{ rule, range, matches: matcher(rule, sheet) }] : [];
+		if (!range) return [];
+		const matches =
+			rule.when === "repeated"
+				? repeatedMatcher(sheet, range, rule.compareColumn)
+				: matcher(rule, sheet);
+		return [{ rule, range, matches }];
 	});
 	return (
 		cell: OsWorkbookCell | null | undefined,

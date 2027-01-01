@@ -4,6 +4,7 @@ import type {
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import { cellFormats } from "@tedix/api-contract/utils/workbook-color-rules";
 import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { columnLabel, filterColumns, type Bounds } from "../lib/sheet-grid";
 import { resizeColumn } from "../lib/workbook-rows-columns";
@@ -492,6 +493,7 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 		const pinned = state.editing ? state.selection.focus.row : -1,
 			shape = `${start}:${end}:${pinned}:${d.rows}:${d.columns}`;
 		if (shape === windowShown && !repaint) return;
+		const formatOf = cellFormats(s);
 		const fresh = shape !== windowShown;
 		windowShown = shape;
 		if (fresh) {
@@ -544,20 +546,25 @@ export function createSheetGridPaint(ctx: GridPaintContext) {
 				else tbody.insertBefore(tr, cursor);
 				gap(offsets[row]! - offsets[last + 1]!, tr);
 				if (made) {
-					if (!repaint) paintVisibleRow(tr, row);
+					if (!repaint) paintVisibleRow(tr, row, formatOf);
 					markRow(tr, row, b, 0, d.columns - 1, whole);
 				}
 				last = row;
 			}
 			gap(offsets[d.rows]! - offsets[last + 1]!, null);
 		}
-		if (repaint) for (const [row, tr] of rowEls) paintVisibleRow(tr, row);
+		if (repaint)
+			for (const [row, tr] of rowEls) paintVisibleRow(tr, row, formatOf);
 		if (fresh) paintActiveCell();
 	}
-	function paintVisibleRow(tr: HTMLTableRowElement, row: number) {
+	function paintVisibleRow(
+		tr: HTMLTableRowElement,
+		row: number,
+		formatOf: ReturnType<typeof cellFormats>,
+	) {
 		const s = sheet();
 		const top = row < s.frozenRows ? HEAD + offsets[row]! : -1;
-		paintRow(tr, s, row, shownHeight(s, row), top);
+		paintRow(tr, s, row, shownHeight(s, row), top, formatOf);
 		const head = tr.firstElementChild!;
 		head
 			.querySelectorAll(".visibility-marker")

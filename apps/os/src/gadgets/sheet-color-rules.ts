@@ -4,6 +4,7 @@ import {
 	OS_SHEET_MAX_ROWS,
 } from "@tedix/api-contract/utils/os-output-limits";
 import {
+	columnName,
 	parseWorkbookRange,
 	workbookRangeText,
 } from "@tedix/api-contract/utils/os-workbook-pivot";
@@ -25,8 +26,9 @@ const CONDITIONS: Array<[OsWorkbookColorRule["when"], string]> = [
 	["beforeToday", "is a date before today"],
 	["empty", "is empty"],
 	["notEmpty", "is not empty"],
+	["repeated", "is repeated"],
 ];
-const WITHOUT_VALUE = new Set(["beforeToday", "empty", "notEmpty"]);
+const WITHOUT_VALUE = new Set(["beforeToday", "empty", "notEmpty", "repeated"]);
 const ANY_VALUE = new Set(["equal", "notEqual", "contains"]);
 
 type Look = Pick<OsWorkbookColorRule, "textColor" | "fillColor" | "bold">;
@@ -78,7 +80,11 @@ function describe(rule: OsWorkbookColorRule): string {
 			: WITHOUT_VALUE.has(rule.when)
 				? ""
 				: ` ${rule.value}`;
-	return `${shownRange(rule.range)} ${label}${values}`;
+	const paired =
+		rule.compareColumn === undefined
+			? ""
+			: ` with column ${columnName(rule.compareColumn)}`;
+	return `${shownRange(rule.range)} ${label}${values}${paired}`;
 }
 
 function paint(element: HTMLElement, look: Look) {
@@ -129,6 +135,7 @@ export function createSheetColorRules(
 			when = element("select"),
 			value = element("input"),
 			value2 = element("input"),
+			compare = element("input"),
 			look = element("select"),
 			sample = element("span", "123"),
 			problem = element("p"),
@@ -140,7 +147,13 @@ export function createSheetColorRules(
 			form.append(row);
 			return row;
 		};
-		cells.autocomplete = value.autocomplete = value2.autocomplete = "off";
+		cells.autocomplete =
+			value.autocomplete =
+			value2.autocomplete =
+			compare.autocomplete =
+				"off";
+		compare.placeholder = "e.g. B";
+		compare.maxLength = 3;
 		value.maxLength = value2.maxLength = 200;
 		for (const [key, label] of CONDITIONS) when.add(new Option(label, key));
 		for (const [index, [label]] of LOOKS.entries())
@@ -148,7 +161,8 @@ export function createSheetColorRules(
 		field("Cells", cells);
 		field("When the value", when);
 		const first = field("Value", value),
-			second = field("And", value2);
+			second = field("And", value2),
+			pair = field("Match column (optional)", compare);
 		field("Color", look, sample);
 		sample.className = "sample";
 		sample.setAttribute("aria-hidden", "true");
@@ -170,6 +184,7 @@ export function createSheetColorRules(
 		function sync() {
 			first.hidden = WITHOUT_VALUE.has(when.value);
 			second.hidden = when.value !== "between";
+			pair.hidden = when.value !== "repeated";
 			paint(sample, chosenLook());
 		}
 		function show(rule?: OsWorkbookColorRule) {
@@ -193,6 +208,8 @@ export function createSheetColorRules(
 			when.value = rule?.when ?? "lessThan";
 			value.value = rule ? (rule.value ?? "") : "0";
 			value2.value = rule?.value2 ?? "";
+			compare.value =
+				rule?.compareColumn === undefined ? "" : columnName(rule.compareColumn);
 			look.querySelector("[value=own]")?.remove();
 			const index = rule
 				? LOOKS.findIndex(([, preset]) => lookKey(preset) === lookKey(rule))
@@ -248,6 +265,23 @@ export function createSheetColorRules(
 			};
 			if (!range)
 				return fail("Enter cells such as C2:C40, or C:C for a column.", cells);
+			let compareColumn: number | undefined;
+			if (condition === "repeated") {
+				const { columnStart, columnEnd } = parseWorkbookRange(range)!;
+				if (columnStart !== columnEnd)
+					return fail("Choose cells in one column.", cells);
+				const letters = compare.value.trim();
+				if (letters) {
+					const column = parseWorkbookRange(`${letters}1`);
+					if (
+						!/^[a-z]+$/i.test(letters) ||
+						!column ||
+						column.columnStart === columnStart
+					)
+						return fail("Enter a different column letter, such as B.", compare);
+					compareColumn = column.columnStart;
+				}
+			}
 			if (!WITHOUT_VALUE.has(condition)) {
 				if (!from) return fail("Enter a value.", value);
 				const wrong = (text: string) =>
@@ -267,13 +301,19 @@ export function createSheetColorRules(
 				when: condition,
 				...(WITHOUT_VALUE.has(condition) ? {} : { value: from }),
 				...(condition === "between" ? { value2: to } : {}),
+				...(compareColumn === undefined ? {} : { compareColumn }),
 				...(textColor ? { textColor } : {}),
 				...(fillColor ? { fillColor } : {}),
 				...(bold ? { bold } : {}),
 			};
 			const text = JSON.stringify({ ...rule, id: "" });
-			if (rules().some((item) => JSON.stringify({ ...item, id: "" }) === text))
-				return fail("This rule is already in the list.", value);
+			if (
+				rules().some(
+					(item) =>
+						item.id !== rule.id && JSON.stringify({ ...item, id: "" }) === text,
+				)
+			)
+				return fail("This rule is already in the list.", cells);
 			// Someone else may have removed the rule while it was open here.
 			change((all) =>
 				all.some(({ id }) => id === rule.id)

@@ -107,6 +107,7 @@
 		"./utils/office-xml": "./src/utils/office-xml.ts",
 		"./utils/office-csv": "./src/utils/office-csv.ts",
 		"./utils/office-xlsx": "./src/utils/office-xlsx.ts",
+		"./utils/office-xlsx-color-rules": "./src/utils/office-xlsx-color-rules.ts",
 		"./utils/office-docx-pptx": "./src/utils/office-docx-pptx.ts",
 		"./utils/workspace-file-text": "./src/utils/workspace-file-text.ts",
 		"./utils/image-renditions": "./src/utils/image-renditions.ts",

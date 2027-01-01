@@ -1,4 +1,5 @@
 import type { OsWorkbookColorRule } from "@tedix/api-contract/schemas/os-output-workbook";
+import { columnName, parseWorkbookRange } from "./os-workbook-pivot";
 import type { XlsxColor } from "./office-xlsx-colors";
 import {
 	attr,
@@ -10,7 +11,56 @@ import {
 
 export type OfficeColorRule = Omit<OsWorkbookColorRule, "id">;
 type Look = Pick<OfficeColorRule, "textColor" | "fillColor" | "bold">;
-type Condition = Pick<OfficeColorRule, "when" | "value" | "value2">;
+type Condition = Pick<
+	OfficeColorRule,
+	"when" | "value" | "value2" | "compareColumn"
+>;
+
+interface RepeatedRange {
+	firstColumn: number;
+	firstRow: number;
+	lastRow: number;
+}
+
+/** Excel compares the underlying values literally and ignores blank cells. */
+export function repeatedValuesFormula(
+	{ firstColumn, firstRow, lastRow }: RepeatedRange,
+	compareColumn?: number,
+): string {
+	const columns =
+		compareColumn === undefined ? [firstColumn] : [firstColumn, compareColumn];
+	const references = columns.map((column, index) => {
+		const letter = columnName(column);
+		return {
+			cell: `${index ? "$" : ""}${letter}${firstRow}`,
+			range: `$${letter}$${firstRow}:$${letter}$${lastRow}`,
+		};
+	});
+	const nonblank = references.map(({ cell }) => `${cell}<>""`);
+	const matches = references.map(
+		({ cell, range }) => `(${range}<>"")*(${range}=${cell})`,
+	);
+	return `AND(${nonblank.join(",")},SUMPRODUCT(IFERROR(${matches.join("*")},0))>1)`;
+}
+
+function repeatedCondition(
+	formula: string,
+	range: RepeatedRange,
+): Condition | undefined {
+	const second = /^AND\([A-Z]+\d+<>"",\$([A-Z]+)\d+<>""/.exec(formula)?.[1];
+	const compareColumn = second
+		? parseWorkbookRange(`${second}1`)?.columnStart
+		: undefined;
+	if (
+		compareColumn === range.firstColumn ||
+		formula !== repeatedValuesFormula(range, compareColumn)
+	)
+		return undefined;
+	return {
+		when: "repeated",
+		...(compareColumn === undefined ? {} : { compareColumn }),
+	};
+}
 
 const OPERATORS: Record<string, OsWorkbookColorRule["when"]> = {
 	greaterThan: "greaterThan",
@@ -136,9 +186,14 @@ export function officeColorRule(
 	formulas: string[],
 	anchor: string,
 	looks: Array<Look | undefined>,
+	repeatedRange?: RepeatedRange,
 ): (Condition & Look) | undefined {
 	const look =
 		attrs.dxfId === undefined ? undefined : looks[Number(attrs.dxfId)];
-	const found = look && condition(attrs, formulas, anchor);
+	const repeated =
+		attrs.type === "expression" && repeatedRange
+			? repeatedCondition(formulas[0]?.trim() ?? "", repeatedRange)
+			: undefined;
+	const found = look && (repeated ?? condition(attrs, formulas, anchor));
 	return found && { ...found, ...look };
 }

@@ -5,8 +5,12 @@ import type {
 	OsWorkbookColorRule,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
-import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
+import {
+	parseWorkbookRange,
+	type OsWorkbookCellRange,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
 import { colorRuleValue } from "@tedix/api-contract/utils/workbook-color-rules";
+import { repeatedValuesFormula } from "@tedix/api-contract/utils/office-xlsx-color-rules";
 import {
 	shownNumberFormat,
 	workbookDateInputSerial,
@@ -196,12 +200,27 @@ const COMPARE = {
 } as const;
 
 /** The rule as an Excel formula about the first cell of its range. */
-function colorRuleFormula(rule: OsWorkbookColorRule, cell: string) {
+function colorRuleFormula(
+	rule: OsWorkbookColorRule,
+	range: OsWorkbookCellRange,
+	headerCount: number,
+) {
+	const firstRow = range.rowStart + 1 + headerCount;
+	const cell = `${columnName(range.columnStart)}${firstRow}`;
 	const value = colorRuleValue(rule.value),
 		until = colorRuleValue(rule.value2);
 	const quote = (text: string | number) =>
 		typeof text === "number" ? text : `"${text.replaceAll('"', '""')}"`;
 	switch (rule.when) {
+		case "repeated":
+			return repeatedValuesFormula(
+				{
+					firstColumn: range.columnStart,
+					firstRow,
+					lastRow: range.rowEnd + 1 + headerCount,
+				},
+				rule.compareColumn,
+			);
 		case "empty":
 			return `${cell}=""`;
 		case "notEmpty":
@@ -239,7 +258,7 @@ function colorRulesXml(
 			if (!range) return "";
 			const first = `${columnName(range.columnStart)}${range.rowStart + 1 + headerCount}`;
 			const last = `${columnName(range.columnEnd)}${range.rowEnd + 1 + headerCount}`;
-			const formula = colorRuleFormula(rule, first);
+			const formula = colorRuleFormula(rule, range, headerCount);
 			return formula === null
 				? ""
 				: `<conditionalFormatting sqref="${first}:${last}"><cfRule type="expression" dxfId="${styles.lookFor(rule)}" priority="${index + 1}"><formula>${xmlEscape(formula)}</formula></cfRule></conditionalFormatting>`;
