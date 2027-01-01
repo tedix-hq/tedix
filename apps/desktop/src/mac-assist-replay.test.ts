@@ -1778,7 +1778,26 @@ async function replay(
 					expect(lines).toContain(
 						"Control Mac step would ask: click unnamed-control",
 					);
-				else expect(element("status").textContent).toContain("protected");
+				else {
+					expect(element("status").textContent).toContain("protected");
+					// The status is content, so the log names the gate with a code.
+					await until(() => calls("timing") === 1, "refused timing");
+					const line = String(
+						log.mock.calls
+							.flat()
+							.find((line) => line.startsWith("Control Mac turn timing: ")),
+					);
+					expect(JSON.parse(line.slice(line.indexOf("{")))).toMatchObject({
+						result: "other",
+						firstPlanMs: expect.any(Number),
+						firstSentMs: null,
+						discardedPlans: 0,
+						noInputReason: "targetUnavailable",
+						captureAgeMs: expect.any(Number),
+					});
+					expect(line).not.toContain("protected");
+					expect(line).not.toContain(apple);
+				}
 				if (acts === "runs") await runAgain();
 				return;
 			}
@@ -1849,6 +1868,11 @@ async function replay(
 			);
 			expect(timing).toContain('"screenSetup"');
 			expect(timing).toContain('"review"');
+			expect(timing).toContain(
+				mode === "stop"
+					? '"noInputReason":"actionPlanned"'
+					: '"noInputReason":"reviewExpired"',
+			);
 			expect(timing).not.toContain(apple);
 			look();
 			expect(element("status").textContent).toContain(

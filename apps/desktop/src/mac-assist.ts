@@ -1,8 +1,10 @@
 import { openMacLive, type MacLive } from "./mac-live";
 import {
+	macTurnLedger,
 	macTurnTimingPrefix,
 	safeMacTurnTiming,
 	type MacPlanTiming,
+	type MacTurnStep,
 } from "./mac-turn-timing";
 import type { MacDelivery } from "./mac-frames";
 import { repeatNeedsLook, shortcutName, stepRisk } from "./mac-risk";
@@ -140,6 +142,43 @@ const REVIEW_HEIGHT = 290;
 const toolbarBlocked =
 	"There’s no room to move the Control Mac toolbar away from the target.";
 
+function plannerStep(message: string | undefined): MacTurnStep {
+	if (message?.startsWith("blocked:")) return "plannerBlocked";
+	if (message?.startsWith("done:")) return "plannerDone";
+	if (message?.startsWith("invalid:")) return "plannerInvalid";
+	return "plannerReply";
+}
+
+/** What an approval without a delivery came to. */
+function approvalStep(outcome: string): MacTurnStep {
+	if (outcome === approvalExpired) return "approvalExpired";
+	if (outcome === toolbarBlocked) return "toolbarBlocked";
+	const starts = (
+		[
+			["Action sent", "sent"],
+			["done:", "completedLocally"],
+			["Moved.", "targetMoved"],
+			["Changed.", "screenChanged"],
+			["Target changed.", "targetChanged"],
+			["The window changed.", "unconfirmed"],
+			["Cancelled.", "cancelled"],
+			["No matching request", "noMatchingRequest"],
+			["Waiting for the full request", "partialRequest"],
+			["Allow Tedix to control", "accessibilityOff"],
+			["The action’s scheduled time", "scheduleMissed"],
+			["Could not confirm that the reviewed window", "keyboardElsewhere"],
+			["Could not confirm the requested window", "switchFailed"],
+			["I could not bring that window", "switchFailed"],
+			["I keep switching", "switchFailed"],
+			["Could not verify", "unverified"],
+			["This field doesn’t support", "unverified"],
+			["Could not confirm the action", "unconfirmed"],
+			["macOS may be asking", "alertShowing"],
+		] as const
+	).find(([start]) => outcome.startsWith(start));
+	return starts?.[1] ?? "unconfirmed";
+}
+
 export function createMacAssist(
 	root: string,
 	draft?: (text: string) => Promise<string>,
@@ -150,6 +189,9 @@ export function createMacAssist(
 	/** Set by the release channel. Only a test passes another value. */
 	approval: "ask" | "log" = controlMacApproval,
 ) {
+	// Why a turn sent nothing, from what this process decided. Kept across
+	// panels: Stop reopens the panel before the turn's report arrives.
+	const ledger = macTurnLedger();
 	let panel: BrowserWindow | undefined;
 	let endSession: ((reason: string) => void) | undefined;
 	let stopFromShortcut: (() => void) | undefined;
@@ -602,10 +644,12 @@ export function createMacAssist(
 					"live-no-delegation-5s",
 				].includes(value)
 			) {
+				ledger.event(value);
 				log("Control Mac event: " + value);
 				return;
 			}
-			const timing = safeMacTurnTiming(value);
+			if (!value || typeof value !== "object") return;
+			const timing = safeMacTurnTiming({ ...value, ...ledger.take() });
 			if (timing) log(macTurnTimingPrefix + JSON.stringify(timing));
 		});
 		handle("minimize", () => window.minimize());
@@ -803,6 +847,8 @@ export function createMacAssist(
 			});
 		});
 		handle("share", async (value) => {
+			// A turn that never reported must not speak for the next one.
+			ledger.take();
 			const config = value as {
 				windowId: string;
 				/** Of the display. Missing: the main one. */
@@ -1660,10 +1706,45 @@ export function createMacAssist(
 		);
 		handle("planStep", async (value) => {
 			const timing: MacPlanTiming = { freshnessMs: 0, completionMs: 0 };
-			const request = await planStep(value, timing);
+			const { input } = value as {
+				input: { taskId?: unknown; capturedAt?: unknown };
+			};
+			ledger.plan(input.taskId, input.capturedAt);
+			const signal = actionController.signal;
+			const decided: { step?: MacTurnStep } = {};
+			const request = await planStep(value, timing, decided).catch((error) => {
+				ledger.step("planFailed");
+				throw error;
+			});
+			const step =
+				decided.step ??
+				(!request
+					? signal.aborted
+						? "planAborted"
+						: "notAdmitted"
+					: "ticket" in request
+						? "actionPlanned"
+						: "guide" in request
+							? "guide"
+							: "plannerReply");
+			if (
+				request &&
+				(("stale" in request && request.stale) || step === "plannerInvalid")
+			)
+				ledger.discard(step);
+			else ledger.step(step);
 			return { request, timing };
 		});
-		async function planStep(value: unknown, timing: MacPlanTiming) {
+		async function planStep(
+			value: unknown,
+			timing: MacPlanTiming,
+			decided: { step?: MacTurnStep },
+		) {
+			// Names why this call ends without an action to send.
+			const ends = <T>(step: MacTurnStep, response: T) => {
+				decided.step = step;
+				return response;
+			};
 			const alertPossible = alertWatching;
 			const command = value as {
 				input: {
@@ -1707,10 +1788,10 @@ export function createMacAssist(
 			const signal = actionController.signal;
 			// Whatever happens below, the waiting steps run from here or not at all.
 			if (acts && !job && !show && !background && !watching)
-				return {
+				return ends("inputMonitoringOff", {
 					message:
 						"Input Monitoring is unavailable. Control Mac cannot pause for your input.",
-				};
+				});
 			const continuingPause = !!resumedWindow;
 			reviewing = undefined;
 			if (!continuingPause && command.input.taskId !== startedTask)
@@ -1719,10 +1800,10 @@ export function createMacAssist(
 			sequence = undefined;
 			acting = !show;
 			if (show && background)
-				return {
+				return ends("backgroundUnsupported", {
 					message:
 						"I can't point at something in the background. Turn off background control first.",
-				};
+				});
 			job?.progress("observing");
 			const continuingWait = Boolean(screenWait);
 			const checkFocus = !show && !background;
@@ -1758,10 +1839,10 @@ export function createMacAssist(
 			}
 			if (continuingWait) {
 				if (!before)
-					return {
+					return ends("waitEnded", {
 						message:
 							"I stopped waiting because the target changed or the wait expired.",
-					};
+					});
 				screenWait = undefined;
 			}
 			if (
@@ -1771,9 +1852,13 @@ export function createMacAssist(
 						!before.rect.width ||
 						!before.rect.height))
 			)
-				return { message: "Keep the shared window visible and try again." };
+				return ends("windowNotVisible", {
+					message: "Keep the shared window visible and try again.",
+				});
 			if (!selected && before.pid === process.pid)
-				return { message: "Bring the app you want to control to the front." };
+				return ends("tedixInFront", {
+					message: "Bring the app you want to control to the front.",
+				});
 			// The window can be on any display, and be moved between them.
 			if (selected) {
 				const { x, y, width, height } = before.rect;
@@ -1791,10 +1876,10 @@ export function createMacAssist(
 				(hiding.has(`app:${before.bundle}`) ||
 					hiding.has(`window:${before.window}`))
 			)
-				return {
+				return ends("windowHidden", {
 					message:
 						"The window in front is hidden from me. Bring another one to the front.",
-				};
+				});
 			// Evidence from another task or window must not influence this plan.
 			if (signal.aborted || command.revision !== revision) return;
 			const scope = JSON.stringify([
@@ -1917,10 +2002,14 @@ export function createMacAssist(
 					!writing ||
 					writing.id !== command.input.taskId
 				)
-					return { message: "Ask for a summary on the shared display first." };
+					return ends("noteUnavailable", {
+						message: "Ask for a summary on the shared display first.",
+					});
 				const notes = before.bundle === "com.apple.Notes";
 				if (!notes && !first)
-					return { message: "Notes is no longer in front." };
+					return ends("noteUnavailable", {
+						message: "Notes is no longer in front.",
+					});
 				const type =
 					notes &&
 					last?.taskId === command.input.taskId &&
@@ -1933,7 +2022,7 @@ export function createMacAssist(
 					last?.taskId === command.input.taskId &&
 					last.action.action !== "open_app"
 				)
-					return { message: "Check the new note." };
+					return ends("noteUnavailable", { message: "Check the new note." });
 				const action = parseAction({
 					action: !notes ? "open_app" : type ? "type" : "press",
 					text: !notes ? "Notes" : type ? writing.text : "cmd+n",
@@ -1942,7 +2031,10 @@ export function createMacAssist(
 					x2: 0,
 					y2: 0,
 				});
-				if (!action) return { message: "Could not prepare the note." };
+				if (!action)
+					return ends("noteUnavailable", {
+						message: "Could not prepare the note.",
+					});
 				if (type) action.noteBody = true;
 				noteStep = { action, routineEdit: true };
 			}
@@ -1972,14 +2064,16 @@ export function createMacAssist(
 				typeof command.input.task === "string"
 					? commands.hear(task, commandContext, command.input.by)
 					: undefined;
-			if (heard?.do === "nothing") return { message: "done: Already done." };
+			if (heard?.do === "nothing")
+				return ends("alreadyDone", { message: "done: Already done." });
 			const local =
 				heard?.do === "run"
 					? heard.command
 					: partial && first && !command.input.progress
 						? earlyMacCommand(task, commandContext)
 						: undefined;
-			if (local?.type === "stop") return { message: "Stopped." };
+			if (local?.type === "stop")
+				return ends("stopRequested", { message: "Stopped." });
 			// A known key command names no window: "switch to the next tab".
 			const localKeys = local?.action.action === "press";
 			const pair =
@@ -2024,14 +2118,18 @@ export function createMacAssist(
 			if (focus && visible) {
 				const found = focusTarget(focus, visible);
 				if (!found && requested)
-					return { message: "I can’t see that app on the shared display." };
+					return ends("appNotVisible", {
+						message: "I can’t see that app on the shared display.",
+					});
 				if (found) {
 					if (
 						hiding.has(`app:${found.bundle}`) ||
 						hiding.has(`window:${found.window}`) ||
 						!eligible(found.bundle)
 					)
-						return { message: "I can’t see that app on the shared display." };
+						return ends("appNotVisible", {
+							message: "I can’t see that app on the shared display.",
+						});
 					namedWindow = await input
 						.snapshot(signal, found.window)
 						.catch(() => undefined);
@@ -2040,9 +2138,9 @@ export function createMacAssist(
 						namedWindow.bundle !== found.bundle ||
 						!overlaps(namedWindow.rect, display.bounds)
 					)
-						return {
+						return ends("appNotVisible", {
 							message: "Bring that window onto the shared display first.",
-						};
+						});
 					if (
 						pair &&
 						!macCommand(command.input.task, {
@@ -2052,9 +2150,11 @@ export function createMacAssist(
 							frontApp: namedWindow.name,
 						})
 					)
-						return { message: "Bring the requested browser forward first." };
+						return ends("browserNotInFront", {
+							message: "Bring the requested browser forward first.",
+						});
 					if (namedWindow.window === before.window)
-						return { message: "done: Already in front." };
+						return ends("alreadyDone", { message: "done: Already in front." });
 				}
 			}
 			const seen = command.input as unknown as {
@@ -2141,7 +2241,10 @@ export function createMacAssist(
 				) {
 					const room = makePointerRoom(placed, acts ? 0 : REVIEW_HEIGHT);
 					if (room === "moved" && !selected)
-						return { message: "Control Mac moved.", stale: true };
+						return ends("controlBarMoved", {
+							message: "Control Mac moved.",
+							stale: true,
+						});
 					if (room !== "blocked")
 						inspected = await input
 							.inspect(
@@ -2269,15 +2372,20 @@ export function createMacAssist(
 								memory,
 								stepwise,
 								(ms) => (timing.completionMs += ms),
-							).catch((error: unknown) => ({
-								action: undefined,
-								routineEdit: false,
-								message: screenPlanError(error, !!cloud),
-							}))));
+							).catch((error: unknown) => {
+								decided.step = "planFailed";
+								return {
+									action: undefined,
+									routineEdit: false,
+									message: screenPlanError(error, !!cloud),
+								};
+							})));
 			timing.readyAt = sequenceNow();
 			if (signal.aborted) return;
 			if (observations?.memory !== memory)
-				return { message: "The foreground app changed. Ask again." };
+				return ends("foregroundChanged", {
+					message: "The foreground app changed. Ask again.",
+				});
 			if (!next.action) {
 				if ("region" in next && next.region) {
 					// A partial wait uses the existing task scope and can't extend it.
@@ -2286,29 +2394,35 @@ export function createMacAssist(
 					// A sheet or window that is still opening has no frame yet.
 					// Without cards, look again instead of ending the task.
 					if (acts && !background && (!before.window || !before.bounds))
-						return { message: "The window changed.", stale: true };
+						return ends("windowChanged", {
+							message: "The window changed.",
+							stale: true,
+						});
 					if (!before.window || !before.bounds || background)
-						return {
+						return ends("windowNotVisible", {
 							message: "Bring the shared window forward before waiting.",
-						};
+						});
 					const deadline = Date.now() + SCREEN_WAIT_MS;
 					screenWait = {
 						taskId: command.input.taskId,
 						front: before,
 						deadline,
 					};
-					return {
+					return ends("wait", {
 						message: next.message,
 						wait: { region: next.region, deadline },
-					};
+					});
 				}
+				decided.step ??= plannerStep(next.message);
 				return { message: next.message };
 			}
 			const action = selected
 				? windowAction(next.action, before.rect, display.bounds, background)
 				: next.action;
 			if (!action)
-				return { message: "The action is outside the shared window." };
+				return ends("outsideWindow", {
+					message: "The action is outside the shared window.",
+				});
 			const navigation =
 				action.action === "open_app" || action.action === "open_page";
 			if (
@@ -2317,17 +2431,19 @@ export function createMacAssist(
 				action.action !== "move" &&
 				action.action !== "scroll"
 			)
-				return { message: "Waiting for the full request." };
+				return ends("partialRequest", {
+					message: "Waiting for the full request.",
+				});
 			if (
 				!selected &&
 				usesKeys(action) &&
 				before.rect.width &&
 				!overlaps(before.rect, display.bounds)
 			)
-				return {
+				return ends("otherDisplay", {
 					message:
 						"The window in front is on another display. Click into one on the shared display first.",
-				};
+				});
 			const checkingWindow = performance.now();
 			const {
 				pid,
@@ -2344,17 +2460,22 @@ export function createMacAssist(
 			);
 			timing.freshnessMs += performance.now() - checkingWindow;
 			if (selected && target !== selected)
-				return {
+				return ends("windowNotVisible", {
 					message: "Bring the shared window to the front before continuing.",
-				};
+				});
 			if (!active() || command.revision !== revision || pending) return;
 			if (before.pid !== pid)
-				return { message: "The foreground app changed. Ask again." };
+				return ends("foregroundChanged", {
+					message: "The foreground app changed. Ask again.",
+				});
 			// The same app shows another window or moved it while the model
 			// answered, as when a save sheet opens: plan from a new picture.
 			if (before.window !== target || before.bounds !== bounds) {
 				log("Control Mac proposal planned again: window changed");
-				return { message: "The window changed.", stale: true };
+				return ends("windowChanged", {
+					message: "The window changed.",
+					stale: true,
+				});
 			}
 			// The same window, but the cursor or selection moved while the model
 			// answered, as after the person's own edit: plan from a new picture.
@@ -2363,8 +2484,13 @@ export function createMacAssist(
 				log("Control Mac proposal planned again: cursor moved");
 			if (checkFocus && before.focus !== currentFocus)
 				return currentFocus
-					? { message: "The cursor or selection moved.", stale: true }
-					: { message: "The foreground app changed. Ask again." };
+					? ends("cursorMoved", {
+							message: "The cursor or selection moved.",
+							stale: true,
+						})
+					: ends("foregroundChanged", {
+							message: "The foreground app changed. Ask again.",
+						});
 			clearMarkers();
 			if (show) {
 				guiding = true;
@@ -2407,17 +2533,21 @@ export function createMacAssist(
 				background &&
 				(!["click", "type", "drag"].includes(action.action) || heldKeys(action))
 			)
-				return {
+				return ends("backgroundUnsupported", {
 					message:
 						"Background control supports buttons, empty text fields and drags within one window.",
-				};
+				});
 			// Reserve space for the review card too. A display picture can contain
 			// the toolbar; plan from a fresh frame after uncovering its target.
 			const room = makePointerRoom(action, acts ? 0 : REVIEW_HEIGHT);
-			if (room === "blocked") return { message: toolbarBlocked };
+			if (room === "blocked")
+				return ends("toolbarBlocked", { message: toolbarBlocked });
 			if (room === "moved" && !selected) {
 				log("Control Mac proposal planned again: bar covered the target");
-				return { message: "Control Mac moved.", stale: true };
+				return ends("controlBarMoved", {
+					message: "Control Mac moved.",
+					stale: true,
+				});
 			}
 			const inspected = navigation
 				? "launch"
@@ -2438,18 +2568,20 @@ export function createMacAssist(
 			const secret =
 				action.action === "type" && places.split(" ").includes("private");
 			if (background && (!button || /[\p{Cc}\p{Bidi_Control}]/u.test(button)))
-				return {
+				return ends("backgroundUnsupported", {
 					message:
 						"Can't use this control in the background. Turn off “Keep the pointer in place” and try again.",
-				};
+				});
 			if (!fingerprint || signal.aborted)
-				return { message: "The target changed or is protected." };
+				return ends("targetUnavailable", {
+					message: "The target changed or is protected.",
+				});
 			if (wrongControl(action, button, command.input.task))
-				return {
+				return ends("wrongControl", {
 					message:
 						"invalid: those coordinates point at a different named control. Check the picture and locate the intended label again.",
 					wrongTarget: true,
-				};
+				});
 			const ticket = randomUUID();
 			const taskId = command.input.taskId;
 			const repeated =
@@ -2504,11 +2636,11 @@ export function createMacAssist(
 				if (held !== again && repeatNeedsLook(last.action, action, repeated)) {
 					held = again;
 					log(`Control Mac repeat held back: ${action.action}`);
-					return {
+					return ends("repeatHeld", {
 						message: "This would repeat the last step.",
 						stale: true,
 						hint: "Not done: this would do the last step again, and that step was already sent. Look at the new picture. If the last step worked, as when a sheet closed or the title changed, do not repeat it: go on, or say the task is done. Repeat it only if the picture shows it had no effect.",
-					};
+					});
 				}
 			}
 			const risk = acts ? undefined : found?.reason;
@@ -2520,7 +2652,9 @@ export function createMacAssist(
 						fingerprint.startsWith("dialog:") ||
 						(action.action === "scroll" && !scrollsContent(role)))
 			)
-				return { message: "Waiting for the full request." };
+				return ends("partialRequest", {
+					message: "Waiting for the full request.",
+				});
 			if (!background && !navigation && !usesKeys(action))
 				mark(action.x, action.y, "#7951d6");
 			if (!background && action.action === "drag")
@@ -2575,7 +2709,9 @@ export function createMacAssist(
 					: undefined;
 			if (!routine || (launch && !grant?.display)) grant = undefined;
 			if (partial && !grant)
-				return { message: "Waiting for the full request." };
+				return ends("partialRequest", {
+					message: "Waiting for the full request.",
+				});
 			// Explain the first failed check without sending target details to the page.
 			const reviewReason = () => {
 				if (background) return "The window is in the background.";
@@ -2592,16 +2728,16 @@ export function createMacAssist(
 			// Without cards there is nothing to ask: outside the task's window, or
 			// in an app Tedix keeps out of, the task ends with a plain message.
 			if (acts && !grant)
-				return {
+				return ends("appNotControlled", {
 					message: eligible(bundle)
 						? "The window changed. Ask again in the window you mean."
 						: "Tedix does not act in this app. Do this step yourself.",
-				};
+				});
 			if (namedWindow && !grant?.display)
-				return {
+				return ends("manualSwitchNeeded", {
 					message:
 						"Bring the window forward manually. Automatic control is unavailable.",
-				};
+				});
 			let destination = namedWindow;
 			if (grant?.display && action.action === "click" && !heldKeys(action)) {
 				const id = Number(
@@ -2615,7 +2751,9 @@ export function createMacAssist(
 						hiding.has(`app:${destination.bundle}`) ||
 						hiding.has(`window:${id}`)
 					)
-						return { message: "This window is hidden or unavailable." };
+						return ends("windowHidden", {
+							message: "This window is hidden or unavailable.",
+						});
 					// Without cards a click brings forward only a window of an app
 					// this task has already worked in or that the person named in
 					// the request. For any other app the planner is told once to
@@ -2636,18 +2774,18 @@ export function createMacAssist(
 						!(taskApp?.taskId === taskId && taskApp.used.has(destination.pid))
 					) {
 						if (otherApps.failed(taskId))
-							return {
+							return ends("otherApp", {
 								message:
 									"That window belongs to an app this task has not used. Bring it to the front and ask again.",
-							};
+							});
 						log(
 							"Control Mac planned again: click on an app the task has not used",
 						);
-						return {
+						return ends("otherApp", {
 							message: "That window belongs to another app.",
 							stale: true,
 							hint: "Not done: that window belongs to an app the request does not name. Go on in the app in front.",
-						};
+						});
 					}
 					log(
 						`Control Mac click is on another window: ${destination.pid === pid ? "same app" : "another app"}`,
@@ -2667,10 +2805,14 @@ export function createMacAssist(
 					fingerprint === "unknown" ||
 					fingerprint.startsWith("dialog:")
 				)
-					return { message: "This action can’t run at a scheduled time." };
+					return ends("scheduleUnavailable", {
+						message: "This action can’t run at a scheduled time.",
+					});
 				delivery = deliveryWindow(capturedAt, next.timing, sequenceNow());
 				if (!delivery)
-					return { message: "The action’s scheduled time passed." };
+					return ends("scheduleUnavailable", {
+						message: "The action’s scheduled time passed.",
+					});
 			}
 			pending = {
 				alertPossible,
@@ -2837,6 +2979,8 @@ export function createMacAssist(
 				expired?: boolean;
 			};
 			if (!pending || pending.ticket !== ticket) return;
+			if (expired === true) ledger.step("reviewExpired");
+			else ledger.discard("planDropped");
 			pending = undefined;
 			sequence = undefined;
 			clearMarkers();
@@ -2844,12 +2988,21 @@ export function createMacAssist(
 			if (expired === true) log("Control Mac review timed out");
 		});
 		handle("approve", async (value) => {
-			if (correctionFocus) return { outcome: "The correction field is open." };
+			if (correctionFocus) {
+				ledger.step("correctionOpen");
+				return { outcome: "The correction field is open." };
+			}
+			ledger.approve((value as { decision?: unknown }).decision);
 			let delivery: MacDelivery | undefined;
 			const operation = approve(value, (sent) => (delivery = sent));
 			approvalInFlight = operation;
 			try {
-				return { outcome: await operation, delivery };
+				const outcome = await operation;
+				const step = delivery ? "sent" : approvalStep(outcome);
+				if (step === "targetMoved" || step === "screenChanged")
+					ledger.discard(step);
+				else ledger.step(step);
+				return { outcome, delivery };
 			} finally {
 				if (approvalInFlight === operation) approvalInFlight = undefined;
 			}

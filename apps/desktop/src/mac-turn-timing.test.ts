@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
 import { firstVisibleChange } from "./mac-frames";
 import { without } from "./mac-show";
-import { macTurnTiming, safeMacTurnTiming } from "./mac-turn-timing";
+import {
+	macTurnLedger,
+	macTurnTiming,
+	safeMacTurnTiming,
+} from "./mac-turn-timing";
 
 test("an interrupted turn retains relative stage timings without admitting diagnostic payloads", () => {
 	let now = 1000;
@@ -110,5 +114,52 @@ test("a discarded plan and a scoped first effect are timed separately from check
 		sendingMs: 20,
 		frameWaitMs: 10,
 		completionCheckMs: 35,
+	});
+});
+
+test("a turn that sends nothing says why with codes only", () => {
+	let now = 5000;
+	const ledger = macTurnLedger(() => now);
+	const turn = macTurnTiming(() => now);
+	const report = () =>
+		safeMacTurnTiming({ ...turn.report("other"), ...ledger.take() });
+
+	ledger.plan("first", 4900);
+	ledger.discard("windowChanged");
+	ledger.plan("first", 5000);
+	ledger.event("live-no-delegation-5s");
+	ledger.event("takeover");
+	ledger.approve("once");
+	now = 5300;
+	ledger.step("targetChanged");
+	expect(report()).toMatchObject({
+		noInputReason: "targetChanged",
+		interruption: "takeover",
+		approval: "once",
+		captureAgeMs: 300,
+		discardReasons: { windowChanged: 1 },
+	});
+	// Taken: the next turn starts empty, and a new task drops the last one.
+	expect(report()?.noInputReason).toBe("notPlanned");
+	ledger.plan("second", now);
+	ledger.discard("cursorMoved");
+	ledger.plan("third", now);
+	expect(report()).toMatchObject({ lastStep: null, discardReasons: {} });
+
+	expect(
+		safeMacTurnTiming({
+			...turn.report("other"),
+			lastStep: "private",
+			interruption: "private",
+			approval: "private",
+			captureAgeMs: "private",
+			discardReasons: { private: 1, windowChanged: "private" },
+		}),
+	).toMatchObject({
+		noInputReason: "notPlanned",
+		interruption: null,
+		approval: null,
+		captureAgeMs: null,
+		discardReasons: {},
 	});
 });

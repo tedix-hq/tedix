@@ -52,6 +52,81 @@ const missingEffects: readonly MissingEffect[] = [
 	"noVisibleChange",
 ];
 
+/** Where a turn got to, as fixed codes from the main process. */
+const steps = [
+	// No plan to act on.
+	"notAdmitted",
+	"planAborted",
+	"planFailed",
+	"plannerBlocked",
+	"plannerDone",
+	"plannerInvalid",
+	"plannerReply",
+	"guide",
+	"wait",
+	"alreadyDone",
+	"stopRequested",
+	// The plan was refused before it could be sent.
+	"inputMonitoringOff",
+	"backgroundUnsupported",
+	"waitEnded",
+	"windowNotVisible",
+	"tedixInFront",
+	"windowHidden",
+	"noteUnavailable",
+	"appNotVisible",
+	"browserNotInFront",
+	"controlBarMoved",
+	"foregroundChanged",
+	"windowChanged",
+	"cursorMoved",
+	"outsideWindow",
+	"partialRequest",
+	"otherDisplay",
+	"targetUnavailable",
+	"wrongControl",
+	"repeatHeld",
+	"appNotControlled",
+	"otherApp",
+	"manualSwitchNeeded",
+	"scheduleUnavailable",
+	// An action was planned, then this happened to it.
+	"actionPlanned",
+	"planDropped",
+	"reviewExpired",
+	"correctionOpen",
+	"noMatchingRequest",
+	"approvalExpired",
+	"cancelled",
+	"accessibilityOff",
+	"alertShowing",
+	"targetMoved",
+	"screenChanged",
+	"targetChanged",
+	"keyboardElsewhere",
+	"toolbarBlocked",
+	"scheduleMissed",
+	"switchFailed",
+	"unverified",
+	"unconfirmed",
+	"completedLocally",
+	"sent",
+] as const;
+export type MacTurnStep = (typeof steps)[number];
+
+// The renderer's fixed trace events that end a task.
+const interruptions = [
+	"speech-onset",
+	"typed-correction",
+	"draft-revision",
+	"takeover",
+	"mute",
+	"declined",
+	"repeat-stopped",
+] as const;
+
+const approvals = ["automatic", "once", "task"] as const;
+
 const maxSamples = 512;
 const maxMs = 30 * 60_000;
 
@@ -62,6 +137,66 @@ export type MacPlanTiming = {
 	freshnessMs: number;
 	completionMs: number;
 };
+
+/**
+ * What the main process saw of one turn. It holds codes and numbers only, so a
+ * turn that sends nothing still says why. `now` is the capture's clock.
+ */
+export function macTurnLedger(
+	now = () => performance.timeOrigin + performance.now(),
+) {
+	const empty = () => ({
+		lastStep: null as MacTurnStep | null,
+		interruption: null as (typeof interruptions)[number] | null,
+		approval: null as (typeof approvals)[number] | null,
+		captureAgeMs: null as number | null,
+		discardReasons: {} as Partial<Record<MacTurnStep, number>>,
+	});
+	let turn = empty();
+	let task: unknown;
+	let capturedAt: number | undefined;
+	const age = () => {
+		if (capturedAt === undefined) return;
+		const ms = Math.round(now() - capturedAt);
+		if (ms >= 0 && ms <= maxMs) turn.captureAgeMs = ms;
+	};
+	const reset = () => {
+		turn = empty();
+		task = capturedAt = undefined;
+	};
+	return {
+		/** A plan was asked for, from a picture taken at `captured`. */
+		plan(taskId: unknown, captured: unknown) {
+			if (task !== taskId) reset();
+			task = taskId;
+			capturedAt = typeof captured === "number" ? captured : undefined;
+			turn.captureAgeMs = null;
+		},
+		step(step: MacTurnStep) {
+			turn.lastStep = step;
+			age();
+		},
+		/** This plan is thrown away and another is asked for. */
+		discard(step: MacTurnStep) {
+			turn.lastStep = step;
+			turn.discardReasons[step] = (turn.discardReasons[step] ?? 0) + 1;
+		},
+		approve(decision: unknown) {
+			turn.approval = approvals.find((item) => item === decision) ?? null;
+		},
+		/** Other trace events are not interruptions and are ignored. */
+		event(name: string) {
+			turn.interruption =
+				interruptions.find((item) => item === name) ?? turn.interruption;
+		},
+		/** The turn is over: hand out what was seen and start afresh. */
+		take() {
+			const seen = turn;
+			reset();
+			return seen;
+		},
+	};
+}
 
 export function macTurnTiming(now = () => performance.now()) {
 	const start = now();
@@ -137,6 +272,11 @@ export function safeMacTurnTiming(value: unknown) {
 		firstEffectMs = null,
 		firstEffectMissing,
 		samples,
+		lastStep,
+		interruption,
+		approval,
+		captureAgeMs,
+		discardReasons,
 	} = value as Record<string, unknown>;
 	const duration = (n: unknown): n is number =>
 		typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= maxMs;
@@ -176,9 +316,22 @@ export function safeMacTurnTiming(value: unknown) {
 		if (name in totals) totals[name as keyof typeof totals] += ms;
 		if (name === "discardedPlan") discardedPlans++;
 	}
+	const step = steps.find((item) => item === lastStep) ?? null;
+	const discards: Partial<Record<MacTurnStep, number>> = {};
+	if (discardReasons && typeof discardReasons === "object")
+		for (const name of steps) {
+			const count = (discardReasons as Record<string, unknown>)[name];
+			if (duration(count)) discards[name] = count;
+		}
 	return {
 		result,
 		totalMs,
+		noInputReason: firstSentMs === null ? (step ?? "notPlanned") : null,
+		lastStep: step,
+		interruption: interruptions.find((item) => item === interruption) ?? null,
+		approval: approvals.find((item) => item === approval) ?? null,
+		captureAgeMs: duration(captureAgeMs) ? captureAgeMs : null,
+		discardReasons: discards,
 		firstPlanMs,
 		firstSentMs,
 		firstEffectMs,

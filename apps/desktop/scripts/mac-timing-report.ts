@@ -23,6 +23,14 @@ for (const line of text.split("\n")) {
 	if (!report) continue;
 	rows.push({
 		Result: report.result,
+		"No input reason": report.noInputReason ?? "—",
+		"Last step": report.lastStep ?? "—",
+		Interruption: report.interruption ?? "—",
+		Approval: report.approval ?? "—",
+		"Capture age ms": report.captureAgeMs ?? "—",
+		"Discard reasons": Object.entries(report.discardReasons)
+			.map(([reason, count]) => `${reason}:${count}`)
+			.join(" "),
 		"Total ms": report.totalMs,
 		"First plan ms": report.firstPlanMs ?? "—",
 		"First sent ms": report.firstSentMs ?? "—",
