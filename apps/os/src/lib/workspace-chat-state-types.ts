@@ -27,6 +27,10 @@ import type {
 	WorkNoticeLink,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	WorkspaceChatChange,
+	WorkspaceChatOutputChange,
+} from "@tedix/api-contract/schemas/workspace-chat-change";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 import type {
 	ApprovalDecision,
@@ -99,12 +103,13 @@ export type ChatApproval = {
 		status: "applied" | "failed" | "unknown";
 		error?: string;
 		/** The file the write saved; revision 1 means it created the file. */
-		output?: { outputId: string; revision: number };
+		output?: WorkspaceChatOutputChange;
 		undoFileAction?: true;
 		/** The file of the chosen folder the change saved. */
 		folderChange?: FolderChange;
 		/** The app the write created. */
 		app?: { appId: string; name: string };
+		change?: WorkspaceChatChange;
 	};
 };
 

@@ -42,6 +42,10 @@ import type { WorkspaceChatMemoryReceipt } from "@tedix/api-contract/schemas/mem
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type {
+	WorkspaceChatChange,
+	WorkspaceChatOutputChange,
+} from "@tedix/api-contract/schemas/workspace-chat-change";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	WorkspaceChatAttachment,
@@ -576,12 +580,13 @@ export type WorkspaceChatLedgerEvent =
 			status: "applied" | "failed" | "unknown";
 			error?: string;
 			/** The file the write saved; revision 1 means it created the file. */
-			output?: { outputId: string; revision: number };
+			output?: WorkspaceChatOutputChange;
 			undoFileAction?: true;
 			/** The file of the chosen folder the change saved. */
 			folderChange?: FolderChange;
 			/** The app the write created. */
 			app?: { appId: string; name: string };
+			change?: WorkspaceChatChange;
 	  })
 	| (Stamped & {
 			type: "schedule.registered";

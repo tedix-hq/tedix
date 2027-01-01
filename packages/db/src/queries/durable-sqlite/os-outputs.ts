@@ -131,7 +131,7 @@ export type ListWorkspaceOutputSummariesOptions = Pick<
 	nativeOnly?: boolean;
 };
 
-export type ExpectedActiveOutput = { folderPath: string; revisionId: string };
+export type ExpectedActiveOutput = { folderPath?: string; revisionId: string };
 export type ExpectedArchivedOutput = {
 	archiveId: string;
 	updatedAt: string;
@@ -436,7 +436,9 @@ export function updateOsOutput(
 				expectedActive
 					? and(
 							eq(osOutputs.status, "active"),
-							eq(osOutputs.folderPath, expectedActive.folderPath),
+							expectedActive.folderPath === undefined
+								? undefined
+								: eq(osOutputs.folderPath, expectedActive.folderPath),
 							eq(osOutputs.currentRevisionId, expectedActive.revisionId),
 							outputFileNotRemoved(),
 						)

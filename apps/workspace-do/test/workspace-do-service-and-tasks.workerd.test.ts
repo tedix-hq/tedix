@@ -1798,7 +1798,7 @@ test.each([
 			});
 		expect(ofType(events, "approval.requested")).toHaveLength(0);
 		expect(ofType(events, "app_draft.staged")).toHaveLength(
-			scenario.publish || scenario.mode === "read_only" ? 0 : 2,
+			scenario.mode === "read_only" ? 0 : scenario.publish ? 1 : 2,
 		);
 		const failed = events.filter(
 			(event) => event.type === "step.finished" && event.status === "error",

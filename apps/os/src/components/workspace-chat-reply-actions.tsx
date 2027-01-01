@@ -1,19 +1,25 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
 import { Text } from "@/components/kumo/text";
 import { useArchiveWithConfirmation } from "@/components/output-archive-confirmation";
-import { osApi } from "@/lib/api";
-import { errorMessage } from "@/lib/orpc-error";
+import {
+	ReplyChangeDetails,
+	ReplyChangeTitle,
+} from "@/components/workspace-chat-reply-change-details";
+import { osQuery } from "@/lib/os-query-options";
 import { refreshWorkspaceItems } from "@/lib/refresh-workspace-items";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
-
-/** A file one approved change saved. Revision 1 means the change created it. */
-type ReplyChange = { approvalId: string; title: string } & (
-	| { outputId: string; revision: number }
-	| { fileAction: true }
-	| { folderChangeId: string }
-);
+import {
+	appliedChanges,
+	canUndoReplyChange,
+	publishedAppChange,
+	type ReplyChange,
+	undoGroups,
+	undoReplyChanges,
+} from "@/lib/workspace-reply-changes";
 
 /** Proposals of one reply still waiting for a decision. */
 export function waitingApprovals(approvals: ChatApproval[]): ChatApproval[] {
@@ -22,205 +28,223 @@ export function waitingApprovals(approvals: ChatApproval[]): ChatApproval[] {
 	);
 }
 
-/** The files a reply's approved changes saved, in the order they landed. */
-export function appliedChanges(approvals: ChatApproval[]): ReplyChange[] {
-	return approvals.flatMap((approval): ReplyChange[] => {
-		const execution = approval.execution;
-		if (execution?.status !== "applied") return [];
-		const change = {
-			approvalId: approval.approvalId,
-			title: approval.target?.title ?? approval.title,
-		};
-		if (execution.undoFileAction) return [{ ...change, fileAction: true }];
-		if (execution.folderChange)
-			return [{ ...change, folderChangeId: execution.folderChange.changeId }];
-		return execution.output ? [{ ...change, ...execution.output }] : [];
-	});
-}
-
-type UndoResult = { title: string; undone: boolean; reason?: string };
-
-/**
- * Take one change back as a person's own save: a created file is archived
- * (it can be restored), a changed file gets the version before the change
- * as a new version. A file changed again since is left alone.
- */
-async function undoChange(
-	change: ReplyChange,
-	workspaceId: string | undefined,
-	archiveWithConfirmation: ReturnType<typeof useArchiveWithConfirmation>,
-): Promise<UndoResult> {
-	const { title } = change;
-	try {
-		if ("fileAction" in change) {
-			if (!workspaceId) throw new Error("the workspace is unavailable");
-			const undone = await archiveWithConfirmation(
-				title,
-				(acknowledgeDependents) =>
-					osApi.osWorkspaces.workspaces.undoFileAction({
-						workspaceId,
-						approvalId: change.approvalId,
-						acknowledgeDependents,
-					}),
-			);
-			return undone
-				? { title, undone: true }
-				: { title, undone: false, reason: "archiving was canceled" };
-		}
-		if ("folderChangeId" in change) {
-			if (!workspaceId) throw new Error("the workspace is unavailable");
-			await osApi.osWorkspaces.workspaces.useLocalFolder({
-				workspaceId,
-				action: "undo",
-				changeId: change.folderChangeId,
-			});
-			return { title, undone: true };
-		}
-		const { outputId, revision } = change;
-		const current = await osApi.osWorkspaces.outputs.get({ outputId });
-		if (current.output.status === "archived")
-			return { title, undone: false, reason: "it is archived" };
-		if (current.currentRevision.revision !== revision)
-			return { title, undone: false, reason: "it changed again since" };
-		if (revision === 1) {
-			const archived = await archiveWithConfirmation(
-				current.output.title,
-				async (keys) => {
-					if (keys) {
-						const latest = await osApi.osWorkspaces.outputs.get({ outputId });
-						if (latest.currentRevision.revision !== revision)
-							throw new Error("it changed again since");
-						if (latest.output.status === "archived")
-							throw new Error("it is archived");
-					}
-					return osApi.osWorkspaces.outputs.archive({
-						outputId,
-						...(keys ? { acknowledgeDependents: keys } : {}),
-					});
-				},
-			);
-			return archived
-				? { title, undone: true }
-				: { title, undone: false, reason: "archiving was canceled" };
-		}
-		const history = await osApi.osWorkspaces.outputs.history({
-			outputId,
-			revision: revision - 1,
-		});
-		const content = history.revisions.find(
-			(item) => item.revision === revision - 1,
-		)?.content;
-		if (!content)
-			return {
-				title,
-				undone: false,
-				reason: "the earlier version is not available",
-			};
-		await osApi.osWorkspaces.outputs.revise({
-			outputId,
-			content,
-			expectedRevisionId: current.currentRevision.id,
-			note: "Undid an agent change from workspace chat",
-		});
-		return { title, undone: true };
-	} catch (error) {
-		return {
-			title,
-			undone: false,
-			reason: errorMessage(error, "it could not be changed back"),
-		};
-	}
-}
+type UndoResult = { title: string; reason?: string };
 
 function undoSummary(results: UndoResult[]): string {
-	const undone = results.filter((result) => result.undone).length;
-	const missed = results.filter((result) => !result.undone);
+	const missed = results.filter((result) => result.reason);
+	const undone = results.length - missed.length;
 	const head =
-		missed.length === 0
-			? undone === 1
+		missed.length > 0
+			? `Undid ${undone} of ${results.length} changes.`
+			: undone === 1
 				? "Undid 1 change."
-				: `Undid ${undone} changes.`
-			: `Undid ${undone} of ${results.length} changes.`;
+				: `Undid ${undone} changes.`;
 	return [
 		head,
-		...missed.map(
-			(result) => `${result.title} was not undone: ${result.reason}.`,
-		),
+		...missed.map(({ title, reason }) => `${title} was not undone: ${reason}.`),
 	].join(" ");
 }
 
-/**
- * Buttons for a whole reply: approve every waiting proposal at once, and
- * take back every change the reply applied. Each card keeps its own buttons.
- */
 export function ReplyApprovalActions({
 	approvals,
+	appDrafts = [],
 	workspaceId,
 	approvingAll,
 	onApproveAll,
 }: {
 	approvals: ChatApproval[];
+	appDrafts?: StagedAppDraft[];
 	workspaceId?: string;
 	approvingAll: boolean;
 	onApproveAll: (approvalIds: string[]) => void;
 }) {
+	const [open, setOpen] = useState(false);
 	const queryClient = useQueryClient();
 	const archiveWithConfirmation = useArchiveWithConfirmation();
 	const waiting = waitingApprovals(approvals);
-	const changes = appliedChanges(approvals);
 	const held = waiting.filter((approval) => !approval.staged);
+	const appProposals = useQueries({
+		queries: appDrafts.map(({ proposalId }) =>
+			osQuery.osWorkspaces.collaboration.get.queryOptions({
+				input: { proposalId },
+				enabled: open,
+			}),
+		),
+	});
+	const approvalsApplied = appliedChanges(approvals);
+	const changes = [
+		...approvalsApplied,
+		...appDrafts.flatMap((draft, index) =>
+			publishedAppChange(draft, appProposals[index]?.data?.proposal),
+		),
+	];
+	const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
+	const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
 	const [undoing, setUndoing] = useState(false);
 	const [summary, setSummary] = useState<string | null>(null);
-	const showApprove = held.length >= 2;
-	const showUndo = waiting.length === 0 && changes.length > 0 && !summary;
-	if (!showApprove && !showUndo && !summary) return null;
-	const undoAll = async () => {
+	const canUndo = (change: ReplyChange) =>
+		waiting.length === 0 &&
+		canUndoReplyChange(change) &&
+		!undone.has(change.id);
+	const undoable = changes.filter(canUndo);
+	const selected = undoable.filter(({ id }) => !excluded.has(id));
+
+	const undo = async (requested: ReplyChange[]) => {
+		if (undoing) return;
 		setUndoing(true);
 		const results: UndoResult[] = [];
-		// Newest first, so a file changed twice by one reply ends where it began.
-		for (const change of [...changes].reverse())
-			results.push(
-				await undoChange(change, workspaceId, archiveWithConfirmation),
-			);
-		await refreshWorkspaceItems(queryClient);
-		setUndoing(false);
-		setSummary(undoSummary(results));
+		const restored = new Set(undone);
+		try {
+			for (const group of undoGroups(requested)) {
+				const reason = await undoReplyChanges(
+					group,
+					workspaceId,
+					archiveWithConfirmation,
+				);
+				for (const { id, title } of group) {
+					if (!reason) restored.add(id);
+					results.push({ title, reason });
+				}
+			}
+			setUndone(restored);
+			setSummary(undoSummary(results));
+			await Promise.all([
+				refreshWorkspaceItems(queryClient),
+				requested.some((change) => change.kind === "app_revision") &&
+					queryClient.invalidateQueries({
+						queryKey: osQuery.osAppRuntime.key(),
+					}),
+			]);
+		} finally {
+			setUndoing(false);
+		}
 	};
+
+	if (held.length < 2 && !approvalsApplied.length && !appDrafts.length)
+		return null;
 	return (
-		<div
-			className="workspace-chat-reply-actions"
-			data-testid="workspace-chat-reply-actions"
-		>
-			{showApprove ? (
+		<div className="workspace-chat-reply-actions min-w-0">
+			{held.length >= 2 && (
 				<Button
-					disabled={approvingAll}
-					onClick={() =>
-						onApproveAll(held.map((approval) => approval.approvalId))
-					}
 					size="sm"
+					disabled={approvingAll}
+					onClick={() => onApproveAll(held.map(({ approvalId }) => approvalId))}
 				>
 					{approvingAll ? "Approving all…" : `Approve all (${held.length})`}
 				</Button>
-			) : null}
-			{showUndo ? (
+			)}
+			{(approvalsApplied.length > 0 || appDrafts.length > 0) && (
 				<Button
-					disabled={undoing}
-					onClick={() => void undoAll()}
 					size="sm"
 					variant="outline"
+					aria-expanded={open}
+					onClick={() => setOpen(!open)}
 				>
-					{undoing ? "Undoing…" : "Undo all from this reply"}
+					{open ? "Hide changes from this reply" : "Changes from this reply"}
 				</Button>
-			) : null}
-			{summary ? <UndoSummary text={summary} /> : null}
+			)}
+			{open && (
+				<section
+					aria-label="Changes from this reply"
+					className="grid min-w-0 gap-3 rounded-xl border border-kumo-line p-3"
+				>
+					<Text as="p" role="caption" tone="secondary">
+						Changes recorded for this reply. Undo restores earlier versions or
+						archives files this reply created. Newer versions are kept.
+					</Text>
+					{appProposals.some((query) => query.isPending) && (
+						<Text as="p" role="caption" aria-live="polite">
+							Checking which app drafts were published…
+						</Text>
+					)}
+					{appProposals.some((query) => query.isError) && (
+						<Text as="p" role="caption" tone="warning">
+							Some app changes could not be loaded.
+						</Text>
+					)}
+					{changes.length === 0 &&
+						appProposals.every((query) => query.isSuccess) && (
+							<Text as="p" role="caption">
+								No applied changes were recorded.
+							</Text>
+						)}
+					<ul className="m-0 grid min-w-0 list-none divide-y divide-kumo-line p-0">
+						{changes.map((change) => (
+							<li key={change.id} className="grid min-w-0 gap-2 py-3">
+								<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+									{canUndo(change) && (
+										<Checkbox
+											aria-label={`Select ${change.title} to undo`}
+											checked={!excluded.has(change.id)}
+											disabled={undoing}
+											onCheckedChange={(checked) =>
+												setExcluded((old) => {
+													const next = new Set(old);
+													if (checked) next.delete(change.id);
+													else next.add(change.id);
+													return next;
+												})
+											}
+										/>
+									)}
+									<ReplyChangeTitle change={change} workspaceId={workspaceId} />
+								</div>
+								<ReplyChangeDetails
+									change={change}
+									workspaceId={workspaceId}
+									action={
+										canUndo(change) && (
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={undoing}
+												aria-label={`Undo ${change.title}`}
+												onClick={() => void undo([change])}
+											>
+												Undo
+											</Button>
+										)
+									}
+								/>
+								{undone.has(change.id) ? (
+									<Text as="p" role="caption" tone="success">
+										Undone
+									</Text>
+								) : !canUndoReplyChange(change) ? (
+									<Text as="p" role="caption" tone="secondary">
+										{change.kind === "work"
+											? "Cannot undo here. Open the task to review its history."
+											: "Cannot undo from this reply."}
+									</Text>
+								) : null}
+							</li>
+						))}
+					</ul>
+					{undoable.length > 0 && (
+						<div>
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={undoing || !selected.length}
+								onClick={() => void undo(selected)}
+							>
+								{undoing
+									? "Undoing…"
+									: selected.length === undoable.length
+										? "Undo all from this reply"
+										: `Undo selected (${selected.length})`}
+							</Button>
+						</div>
+					)}
+					<div aria-live="polite" role="status">
+						{summary && (
+							<Text role="caption" tone="secondary">
+								{summary}
+							</Text>
+						)}
+					</div>
+				</section>
+			)}
 		</div>
-	);
-}
-
-function UndoSummary({ text }: { text: string }) {
-	return (
-		<Text role="caption" tone="secondary" aria-live="polite">
-			{text}
-		</Text>
 	);
 }

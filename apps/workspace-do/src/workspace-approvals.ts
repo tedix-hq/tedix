@@ -11,6 +11,10 @@ import type {
 } from "@tedix/api-contract/schemas/workspace-file-action";
 import { folderChangeOf } from "./bindings/folder";
 import { isWorkspaceFileAction } from "./file-actions";
+import type {
+	WorkspaceChatChange,
+	WorkspaceChatOutputChange,
+} from "@tedix/api-contract/schemas/workspace-chat-change";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { SqlComplianceAdapter } from "./adapters";
@@ -59,14 +63,20 @@ const MACHINE_RESOURCES = new Set([
  * The file an approved write saved, read from the write's result, so the
  * chat can take the change back later. Revision 1 means the write created it.
  */
-function changedOutput(
-	value: unknown,
-): { outputId: string; revision: number } | null {
+function changedOutput(value: unknown): WorkspaceChatOutputChange | null {
 	if (!value || typeof value !== "object") return null;
-	const { id, revision, kind } = value as Record<string, unknown>;
+	const { id, revision, revisionId, kind, title } = value as Record<
+		string,
+		unknown
+	>;
 	if (typeof id !== "string" || typeof kind !== "string") return null;
 	if (typeof revision !== "number" || !Number.isInteger(revision)) return null;
-	return { outputId: id, revision };
+	return {
+		outputId: id,
+		revision,
+		...(typeof revisionId === "string" ? { revisionId } : {}),
+		...(typeof title === "string" ? { title: title.slice(0, 120) } : {}),
+	};
 }
 
 /**
@@ -95,6 +105,61 @@ function createdApp(value: unknown): { appId: string; name: string } | null {
 	const { id, name } = value as Record<string, unknown>;
 	if (typeof id !== "string" || typeof name !== "string") return null;
 	return { appId: id, name: name.slice(0, 120) };
+}
+
+function appliedChange(
+	approval: ApprovalRow,
+	args: unknown[],
+	value: unknown,
+	before?: WorkspaceFileState,
+): WorkspaceChatChange | undefined {
+	const { binding, method } = approval;
+	if (isWorkspaceFileAction(binding, method)) {
+		const action = value as WorkspaceFileActionResult | null;
+		if (action?.item && !action.download)
+			return {
+				kind: "file_action",
+				item: action.item,
+				before,
+				target:
+					binding === "apps"
+						? "app"
+						: binding === "outputs"
+							? "output"
+							: "other",
+			};
+	}
+	if (binding === "work" && value && typeof value === "object") {
+		const result = value as Record<string, unknown>;
+		const input = args[0] as { workItemId?: unknown } | null;
+		const workItemId =
+			result.workItemId ??
+			input?.workItemId ??
+			(method === "create" ? result.id : undefined);
+		if (typeof workItemId === "string")
+			return {
+				kind: "work",
+				workItemId,
+				...(typeof result.title === "string"
+					? { title: result.title.slice(0, 120) }
+					: {}),
+				before:
+					method === "create"
+						? "Task did not exist"
+						: method === "accept"
+							? "Proposed"
+							: undefined,
+				after:
+					method === "comment"
+						? "Comment added"
+						: typeof result.disposition === "string"
+							? result.disposition
+							: undefined,
+			};
+	}
+	if (approval.action_class === "always" || approval.action_class === "outside")
+		return { kind: "outside" };
+	return undefined;
 }
 
 interface Host {
@@ -968,6 +1033,17 @@ export function createWorkspaceApprovals(host: Host) {
 					? folderChangeOf(outcome.value)
 					: null;
 			if (fileUndo) approvals.saveFileUndo(approvalId, fileUndo);
+			const change =
+				outcome.ok && !accountRead
+					? appliedChange(
+							approval,
+							call.args,
+							outcome.value,
+							staged?.kind === "file_action"
+								? (JSON.parse(staged.state) as WorkspaceFileState)
+								: undefined,
+						)
+					: undefined;
 			host.events.append(approval.conversation_id, {
 				type: "approval.executed",
 				approvalId,
@@ -981,6 +1057,7 @@ export function createWorkspaceApprovals(host: Host) {
 				...(app ? { app } : {}),
 				...(fileUndo ? { undoFileAction: true as const } : {}),
 				...(folderChange ? { folderChange } : {}),
+				...(change ? { change } : {}),
 			});
 			const resultText = outcome.ok ? JSON.stringify(outcome.value) : "";
 			const createdId =

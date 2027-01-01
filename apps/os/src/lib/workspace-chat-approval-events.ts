@@ -179,6 +179,7 @@ export function applyApprovalTurnEvent(
 				...(event.undoFileAction ? { undoFileAction: true as const } : {}),
 				...(event.folderChange ? { folderChange: event.folderChange } : {}),
 				...(event.app ? { app: event.app } : {}),
+				...(event.change ? { change: event.change } : {}),
 			};
 			approvalExecutions = {
 				...approvalExecutions,

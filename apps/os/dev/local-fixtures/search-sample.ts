@@ -1,11 +1,14 @@
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
+import type { WorkspaceChatOutputChange } from "@tedix/api-contract/schemas/workspace-chat-change";
 import type { WorkspaceRecentChat } from "@tedix/api-contract/schemas/workspace-unread";
 import type {
 	ConversationSummary,
 	WorkspaceChatLedgerEvent,
 } from "../../src/lib/workspace-chat-protocol";
-import { fid, ORG_ID } from "./core";
+import { APP_RUNTIME_ENTRY, fid, ORG_ID } from "./core";
 import { publishLocalFile } from "./files";
+import { gadgetHandlers } from "./gadgets-handlers";
+import { outputHandlers } from "./outputs-handlers";
 import { workItem, WORK_ITEMS } from "./work";
 
 export const SAMPLE_FILE_CREATOR = "demo-alex";
@@ -14,6 +17,99 @@ const CHAT_ID = fid("96", 0xc1);
 const TURN_ID = fid("97", 0xc1);
 
 let sample: ReturnType<typeof buildSample> | undefined;
+
+function sampleReplyChanges(workspaceId: string) {
+	const rows = (total: number) => ({
+		kind: "sheet" as const,
+		columns: ["Item", "Total"],
+		rows: [["Cypress basket", total]],
+	});
+	const apply = (title: string, newer?: number): WorkspaceChatOutputChange => {
+		const { output } = outputHandlers["osWorkspaces/outputs/create"]({
+			workspaceId,
+			title,
+			kind: "sheet",
+			content: rows(39),
+		});
+		const { revision } = outputHandlers["osWorkspaces/outputs/revise"]({
+			outputId: output.id,
+			content: rows(49),
+		});
+		if (newer !== undefined)
+			outputHandlers["osWorkspaces/outputs/revise"]({
+				outputId: output.id,
+				content: rows(newer),
+			});
+		return {
+			outputId: output.id,
+			title,
+			revision: revision.revision,
+			revisionId: revision.id,
+		};
+	};
+	const { output: file } = outputHandlers["osWorkspaces/outputs/create"]({
+		workspaceId,
+		title: "Checkout note",
+		kind: "document",
+		content: {
+			kind: "document",
+			blocks: [
+				{
+					type: "paragraph",
+					text: "The Cypress basket total includes delivery.",
+				},
+			],
+		},
+	});
+	const { gadget } = gadgetHandlers["osWorkspaces/gadgets/create"]({
+		workspaceId,
+		name: "Checkout summary",
+	});
+	const scope = { workspaceId, gadgetId: gadget.id };
+	const { revision: base } = gadgetHandlers["osWorkspaces/gadgets/revise"]({
+		...scope,
+		manifest: { entry: APP_RUNTIME_ENTRY, capabilities: [] },
+		files: {
+			"client.js": 'export default function App() { return "Checkout: €39"; }',
+		},
+	});
+	const summary = "Show the total including delivery.";
+	const { proposal } = gadgetHandlers["osAppRuntime/proposeEdit"]({
+		...scope,
+		conversationId: CHAT_ID,
+		expectedRevisionId: base.id,
+		edits: [{ path: "client.js", before: "€39", after: "€49" }],
+		summary,
+	});
+	const decision = {
+		proposalId: proposal.id,
+		expectedSequence: proposal.sequence,
+		rationale: summary,
+	};
+	outputHandlers["osWorkspaces/collaboration/accept"](decision);
+	outputHandlers["osWorkspaces/collaboration/merge"](decision);
+	return {
+		outputs: [
+			{
+				outputId: file.id,
+				title: file.title,
+				revision: 1,
+				revisionId: file.currentRevisionId ?? undefined,
+			},
+			apply("Checkout totals"),
+			apply("Supplier comparison", 53),
+		],
+		draft: {
+			appId: gadget.id,
+			name: gadget.name,
+			proposalId: proposal.id,
+			sequence: proposal.sequence,
+			baseRevisionId: base.id,
+			files: ["client.js"],
+			summary,
+		},
+	};
+}
 
 function buildSample(
 	workspace: { id: string; name: string },
@@ -84,6 +180,42 @@ function buildSample(
 		turnId: fid("97", 0xc3),
 		at: createdAt,
 	};
+	const changes = sampleReplyChanges(workspace.id);
+	const receipts: Extract<
+		WorkspaceChatLedgerEvent,
+		{ type: "approval.executed" }
+	>[] = [
+		...changes.outputs.map((output, index) => ({
+			...followUp,
+			seq: 0,
+			type: "approval.executed" as const,
+			approvalId: fid("98", index + 1),
+			status: "applied" as const,
+			output,
+		})),
+		{
+			...followUp,
+			seq: 0,
+			type: "approval.executed",
+			approvalId: fid("98", 4),
+			status: "applied",
+			change: {
+				kind: "work",
+				title: task.title,
+				workItemId: task.id,
+				before: "No checkout note",
+				after: "Comment added",
+			},
+		},
+		{
+			...followUp,
+			seq: 0,
+			type: "approval.executed",
+			approvalId: fid("98", 5),
+			status: "applied",
+			change: { kind: "outside" },
+		},
+	];
 	const events: WorkspaceChatLedgerEvent[] = [
 		{
 			...stamp,
@@ -105,10 +237,37 @@ function buildSample(
 			...followUp,
 			seq: 4,
 			type: "turn.started",
-			text: "Does the old quote still apply?",
+			text: "Does the old quote still apply? Update the checkout records and email the team.",
 			authorId: "dev-operator",
 			authorKind: "person",
 		},
+		...receipts.flatMap((receipt, index): WorkspaceChatLedgerEvent[] => [
+			{
+				...followUp,
+				seq: 0,
+				type: "approval.requested",
+				approvalId: receipt.approvalId,
+				stepId: `checkout-change-${index}`,
+				title:
+					receipt.output?.title ??
+					(receipt.change?.kind === "work"
+						? task.title
+						: "Email sent to the team"),
+				reason: "Sample checkout update",
+				automatic: true,
+			},
+			{
+				...followUp,
+				seq: 0,
+				type: "approval.decided",
+				approvalId: receipt.approvalId,
+				by: "dev-operator",
+				decision: "approve",
+				automatic: true,
+			},
+			receipt,
+		]),
+		{ ...followUp, seq: 0, type: "app_draft.staged", draft: changes.draft },
 		{
 			...followUp,
 			seq: 5,
@@ -124,6 +283,9 @@ function buildSample(
 			durationMs: 0,
 		},
 	];
+	events.forEach((event, index) => {
+		event.seq = index + 1;
+	});
 	const recentChat: WorkspaceRecentChat = {
 		workspaceId: workspace.id,
 		workspaceName: workspace.name,

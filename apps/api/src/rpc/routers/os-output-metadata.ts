@@ -235,6 +235,9 @@ export const outputsArchive = authorOs.outputs.archive.handler(
 			input.outputId!,
 			true,
 			input.acknowledgeDependents,
+			input.expectedRevisionId
+				? { expectedActive: { revisionId: input.expectedRevisionId } }
+				: undefined,
 		);
 	},
 );
@@ -291,7 +294,7 @@ export async function setOutputArchived(
 	archived: boolean,
 	acknowledgeDependents?: readonly string[],
 	folder?: {
-		workspaceId: string;
+		workspaceId?: string;
 		expectedActive?: ExpectedActiveOutput;
 		expectedArchived?: ExpectedArchivedOutput;
 		folderArchive?: OsOutputRow["folderArchive"];

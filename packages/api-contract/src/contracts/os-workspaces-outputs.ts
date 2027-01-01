@@ -962,6 +962,7 @@ export const outputsContract = oc.router({
 						workspaceId: z.uuid(),
 					}).optional(),
 					acknowledgeDependents: AcknowledgeDependentsSchema,
+					expectedRevisionId: z.uuid().optional(),
 				})
 				.refine(
 					({ outputId, outputIds, folder }) =>
@@ -969,8 +970,10 @@ export const outputsContract = oc.router({
 					"Supply exactly one of outputId, outputIds or folder",
 				)
 				.refine(
-					(input) => !input.acknowledgeDependents || Boolean(input.outputId),
-					"Confirm dependent references on one file at a time",
+					(input) =>
+						!(input.acknowledgeDependents || input.expectedRevisionId) ||
+						Boolean(input.outputId),
+					"Confirm dependent references or an expected version on one file at a time",
 				),
 		)
 		.output(

@@ -423,6 +423,26 @@ The decision is saved with the request. To check what happened afterward, open
 the linked Work Item or see [Answer what needs you](./needs-you.md) and
 [Review who did what in the audit log](./audit-log.md).
 
+## See and undo changes from a reply
+
+Under a workspace chat reply, open **Changes from this reply**. The list
+shows the changes recorded for that reply, with links to the files, apps and
+tasks. On a file, sheet or published app update, choose **Compare versions**
+to see the saved before and after. If an older version is unavailable, the
+comparison says so.
+
+Choose **Undo** beside one change, or select several and choose **Undo
+selected**. Undo restores an earlier version as a new save, or archives a
+file the reply created. It skips a file or app with a newer version and
+tells you what was skipped. To see the newer edit, open the item and view its
+version history. Changes without a safe undo, such as a sent email, are
+marked in the list. For task changes, follow the link to the task's activity.
+
+To try it without a model call or real data, open the **Checkout comparison**
+chat in the sample **Reddit opportunities** workspace and look beneath the latest reply. **Checkout
+totals** can be restored, **Supplier comparison** has a newer edit, and the
+sample email cannot be undone.
+
 ## Follow a Work Item from a workspace chat
 
 In a workspace chat, ask the agent to follow a Work Item until it finishes or

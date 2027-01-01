@@ -744,6 +744,7 @@ export const gadgetHandlers = {
 		if (!files) return { code: null };
 		const filesSha256 = localFilesHash(files);
 		return {
+			manifest: revision.manifest,
 			code: {
 				revisionId: revision.id,
 				revision: revision.revision,

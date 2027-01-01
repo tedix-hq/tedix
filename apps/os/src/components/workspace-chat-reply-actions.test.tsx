@@ -89,12 +89,55 @@ describe("Undo all from this reply", () => {
 			currentRevision: { id: "plan-7", revision: 7 },
 		});
 		render([applied("a2", "Plan", "plan", 5)]);
-		act(() => button("Undo all from this reply")?.click());
+		act(() => button("Changes from this reply")!.click());
+		expect(host.querySelector('a[href="/outputs/plan"]')?.textContent).toBe(
+			"Plan",
+		);
+		const undo = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Undo Plan"]',
+		);
+		act(() => undo!.click());
 		await settle();
 		expect(outputs.revise).not.toHaveBeenCalled();
 		expect(outputs.archive).not.toHaveBeenCalled();
 		expect(host.textContent).toContain(
-			"Undid 0 of 1 changes. Plan was not undone: it changed again since.",
+			"Undid 0 of 1 changes. Plan was not undone: it changed again since this reply (saved version 5; current version 7).",
 		);
+	});
+
+	it("restores adjacent selected versions together without touching another file", async () => {
+		const content = { kind: "document", blocks: [] };
+		outputs.get.mockResolvedValue({
+			output: { title: "Plan", status: "active" },
+			currentRevision: { id: "plan-5", revision: 5 },
+		});
+		outputs.history.mockResolvedValue({
+			revisions: [{ revision: 3, content }],
+		});
+		render([
+			applied("a1", "Plan", "plan", 5),
+			applied("a2", "Forecast", "forecast", 2),
+			applied("a3", "Plan", "plan", 4),
+		]);
+		act(() => button("Changes from this reply")!.click());
+		act(() =>
+			host
+				.querySelector<HTMLElement>('[aria-label="Select Forecast to undo"]')!
+				.click(),
+		);
+		act(() => button("Undo selected (2)")!.click());
+		await settle();
+		expect(outputs.get.mock.calls).toEqual([[{ outputId: "plan" }]]);
+		expect(outputs.history.mock.calls).toEqual([
+			[{ outputId: "plan", revision: 3 }],
+		]);
+		expect(outputs.revise).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				outputId: "plan",
+				content,
+				expectedRevisionId: "plan-5",
+			}),
+		);
+		expect(host.textContent).toContain("Undid 2 changes.");
 	});
 });

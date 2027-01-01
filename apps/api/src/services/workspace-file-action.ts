@@ -528,6 +528,10 @@ export async function workspaceFileAction(
 								outputsArchive,
 								{
 									...args,
+									expectedRevisionId:
+										request.phase === "undo"
+											? (expected?.revisionId ?? undefined)
+											: undefined,
 									acknowledgeDependents:
 										request.phase === "undo"
 											? request.acknowledgeDependents

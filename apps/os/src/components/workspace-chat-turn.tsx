@@ -477,6 +477,7 @@ export function TurnView({
 				<ReplyApprovalActions
 					workspaceId={workspaceId}
 					approvals={turn.approvals}
+					appDrafts={turn.appDrafts}
 					approvingAll={held.some(
 						(approval) =>
 							approval.decision === null &&

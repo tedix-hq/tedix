@@ -216,6 +216,11 @@ export function createWorkspaceDataPorts(host: Host) {
 					turnId: turn.turnId,
 					userId: started.actor_id,
 				});
+				host.events.append(turn.conversationId, {
+					type: "app_draft.staged",
+					turnId: turn.turnId,
+					draft: { ...draft, summary: input.rationale },
+				});
 				const openKey = `app-draft-open:${turn.turnId}`;
 				host.store.put(
 					openKey,

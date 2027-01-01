@@ -12,6 +12,10 @@ import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback"
 import type { WorkspaceChatMemoryReceipt } from "@tedix/api-contract/schemas/memory-revision";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type {
+	WorkspaceChatChange,
+	WorkspaceChatOutputChange,
+} from "@tedix/api-contract/schemas/workspace-chat-change";
+import type {
 	WorkspaceChatGoal,
 	WorkspaceChatGoalEnd,
 } from "@tedix/api-contract/schemas/workspace-chat-commands";
@@ -315,12 +319,13 @@ export type WireEventBody =
 			status: "applied" | "failed" | "unknown";
 			error?: string;
 			/** The file the write saved; revision 1 means it created the file. */
-			output?: { outputId: string; revision: number };
+			output?: WorkspaceChatOutputChange;
 			undoFileAction?: true;
 			/** The file of the chosen folder the change saved. */
 			folderChange?: FolderChange;
 			/** The app the write created. */
 			app?: { appId: string; name: string };
+			change?: WorkspaceChatChange;
 	  }
 	| {
 			type: "schedule.registered";

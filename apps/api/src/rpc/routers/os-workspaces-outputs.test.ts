@@ -1775,8 +1775,20 @@ describe("outputs", () => {
 			await expect(
 				c.org2.outputs[verb]({ outputId: output.id }),
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			c.org1.outputs.archive({
+				outputId: output.id,
+				expectedRevisionId: output.currentRevisionId!,
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(
+			(await c.org1.outputs.get({ outputId: output.id })).output.status,
+		).toBe("active");
 		const archived = singleOutputResult(
-			await c.org1.outputs.archive({ outputId: output.id }),
+			await c.org1.outputs.archive({
+				outputId: output.id,
+				expectedRevisionId: merged.id,
+			}),
 		);
 		expect(archived.output.status).toBe("archived");
 		const restored = singleOutputResult(

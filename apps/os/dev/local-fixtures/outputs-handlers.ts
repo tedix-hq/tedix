@@ -1091,12 +1091,24 @@ export const outputHandlers = {
 	) => downloadLocalOutputZip(input, origin),
 	"osWorkspaces/outputs/archive": (
 		input:
-			| { outputId: string }
+			| { outputId: string; expectedRevisionId?: string }
 			| {
 					folder: { workspaceId: string; path: string; expectedCount: number };
 			  },
 	) => {
-		if (!("folder" in input)) return archiveFile(findOutput(input.outputId));
+		if (!("folder" in input)) {
+			const output = findOutput(input.outputId);
+			if (
+				input.expectedRevisionId &&
+				(output.status !== "active" ||
+					output.currentRevisionId !== input.expectedRevisionId)
+			)
+				throw new RpcError(
+					"CONFLICT",
+					"The file changed before it could be archived.",
+				);
+			return archiveFile(output);
+		}
 		const { workspaceId, path, expectedCount } = input.folder;
 		findWorkspace(workspaceId);
 		const files = activeFolderFiles(workspaceId, path);
