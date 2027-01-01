@@ -462,9 +462,10 @@ const REFUSAL =
 /**
  * Whether the words ask for this app and nowhere refuse it. A refusal counts
  * in the sentence that names the app: anywhere before the name, or after it
- * before the next clause. "Do not save anything." takes nothing back.
+ * before the next clause. "Do not save anything." takes nothing back. A comma
+ * and "but" end its reach too, unless the refused part names the app.
  */
-function asksFor(words: string, app: string, length: number) {
+function asksFor(words: string, app: string, name: string) {
 	const destination = new RegExp(
 		"(?:^| )(?:in|into|from|to|using|with|on|open|launch|switch to|aus|mit|zu|öffne|starte) (?:the )?(?:open )?" +
 			app +
@@ -475,11 +476,14 @@ function asksFor(words: string, app: string, length: number) {
 	for (const sentence of words.split(/(?<=[.!?;]) /u)) {
 		for (const found of sentence.matchAll(destination)) {
 			const end = found.index + found[0].length;
+			let before = sentence.slice(0, end - name.length);
+			const turn = [...before.matchAll(/, (?:but|aber) /gu)].at(-1);
+			if (turn && !before.slice(0, turn.index).includes(name))
+				before = before.slice(turn.index + turn[0].length);
 			const clause = sentence
 				.slice(end)
 				.split(/,| (?:and|but|then|without|und|aber|dann|ohne)(?= )/u)[0]!;
-			if (REFUSAL.test(sentence.slice(0, end - length)) || REFUSAL.test(clause))
-				return false;
+			if (REFUSAL.test(before) || REFUSAL.test(clause)) return false;
 			asked = true;
 		}
 	}
@@ -494,13 +498,24 @@ export function requestedDestination(
 	mentioned = false,
 ) {
 	if (!target) return;
-	const { name, path, bundle, spoken = [] } = target;
+	const { name, path, bundle, spoken = [], longer = [] } = target;
 	if (!direct) {
 		const words = task
 			.normalize("NFC")
 			.toLowerCase()
 			.trim()
 			.replace(/\s+/gu, " ");
+		// A longer installed name is another app. It must be refused wherever it
+		// is said, or the request may mean it.
+		const rest = [...longer]
+			.sort((a, b) => b.length - a.length)
+			.reduce((text, other) => text.replaceAll(other, "\uFFFC"), words);
+		if (
+			rest
+				.split(/(?<=[.!?;]) |, | (?:and|but|then|und|aber|dann)(?= )/u)
+				.some((part) => part.includes("\uFFFC") && !REFUSAL.test(part))
+		)
+			return;
 		const pattern = (other: string) =>
 			other.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 		const app = pattern(name);
@@ -512,9 +527,9 @@ export function requestedDestination(
 				// A bare comma can also start a longer name, so it needs a constraint.
 				"|, (?:do not|don['’]t|leave|keep|lass)\\b)",
 			"u",
-		).test(words);
+		).test(rest);
 		const named =
-			mentioned && !partial && asksFor(words, app, name.toLowerCase().length);
+			mentioned && !partial && asksFor(rest, app, name.toLowerCase());
 		if (!explicit && !named) return;
 	}
 	return { bundle, path };

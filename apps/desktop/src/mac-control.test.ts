@@ -972,6 +972,35 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 		expect(
 			requestedDestination(app, words, false, false, true),
 		).toBeUndefined();
+	// A constraint in its own clause can come first or last.
+	const pine = {
+		name: "Pine Studio",
+		bundle: "dev.example.pine",
+		path: "/example",
+	};
+	const asked = (words: string, partial = false) =>
+		requestedDestination(pine, words, false, partial, true)?.path;
+	for (const words of [
+		"Put the result in Pine Studio. Do not save.",
+		"Put the result in Pine Studio, but do not save anything.",
+		"Do not save. Put the result in Pine Studio.",
+		"Do not save anything, but put the result in Pine Studio.",
+		"Speichere nichts und schließe nicht, aber schreibe es in Pine Studio.",
+	])
+		expect(asked(words), words).toBe(pine.path);
+	for (const words of [
+		"Do not save anything, but do not put the result in Pine Studio.",
+		"Do not use Pine Studio, but put the result in Pine Studio.",
+		"Do not, under any circumstances, put the result in Pine Studio.",
+		"Do not save anything, and put the result in Pine Studio.",
+		"Do not copy anything but the title in Pine Studio.",
+		"Do not save anything, but put the result in",
+		"Do not save anything, but put the result in Pine.",
+	])
+		expect(asked(words), words).toBeUndefined();
+	expect(
+		asked("Do not save anything, but put the result in Pine Studio", true),
+	).toBeUndefined();
 	// A comma alone does not end the name.
 	expect(
 		requestedDestination(app, "Open Studio (Beta), Pro Edition", false),

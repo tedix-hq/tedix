@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import type { DiscoveredApps, InstalledApps } from "./mac-commands";
+import { requestedDestination } from "./mac-control";
 
 const FOLDERS = [
 	"/Applications",
@@ -20,6 +21,8 @@ export type InstalledApp = {
 	bundle: string;
 	/** Other names that only this app goes by. */
 	spoken?: string[];
+	/** Other apps' names in the request that begin with one of this app's. */
+	longer?: string[];
 };
 const run = promisify(execFile);
 const key = (name: string) => name.normalize("NFC").toLowerCase();
@@ -191,17 +194,14 @@ export async function installedMacApps(folders = FOLDERS) {
 					? discovered.spoken[app.name]!
 					: []
 			).filter((other) => identify(other) === id);
-			// A proposal for a shorter name cannot borrow permission from a longer one.
 			const words = key(task).replace(/\s+/gu, " ");
 			const own = [id, ...spoken.map(key)];
-			for (const other of [...paths.keys(), ...claimed.keys()]) {
-				if (
+			const longer = [...new Set([...paths.keys(), ...claimed.keys()])].filter(
+				(other) =>
 					!own.includes(other) &&
 					own.some((short) => other.startsWith(short + " ")) &&
-					words.includes(other)
-				)
-					return;
-			}
+					words.includes(other),
+			);
 			// Read only the chosen bundle, without launching or loading its executable.
 			const info = await run(
 				"/usr/bin/plutil",
@@ -223,7 +223,20 @@ export async function installedMacApps(folders = FOLDERS) {
 				)
 			)
 				return;
-			return { ...app, bundle, ...(spoken.length ? { spoken } : {}) };
+			const found: InstalledApp = {
+				...app,
+				bundle,
+				...(spoken.length ? { spoken } : {}),
+				...(longer.length ? { longer } : {}),
+			};
+			// A proposal for a shorter name cannot borrow permission from a longer
+			// one: beside it, the request must itself ask for this app.
+			if (
+				longer.length &&
+				!requestedDestination(found, task, false, false, true)
+			)
+				return;
+			return found;
 		},
 	};
 }

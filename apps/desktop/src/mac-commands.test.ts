@@ -537,6 +537,8 @@ test.skipIf(process.platform !== "darwin")(
 			await add("Ledger One", "example.one", { CFBundleName: text("Ledger") });
 			await add("Ledger Two", "example.two", { CFBundleName: text("Ledger") });
 			await add("Word", "example.word");
+			await add("Pine", "example.pine");
+			await add("Pine Studio", "example.pinestudio");
 			await add("Microsoft Word", "com.microsoft.Word");
 			await add("Shellbox", "example.terminal", {
 				CFBundleName: text("Helper"),
@@ -569,6 +571,33 @@ test.skipIf(process.platform !== "darwin")(
 			expect(await resolve("Vault", "Open Vault")).toBeUndefined();
 			expect(await resolve("Helper", "Open Helper")).toBeUndefined();
 			expect(opens("Open Word")).toBe("Word");
+
+			// A name that begins another: the longer one must be refused.
+			for (const words of [
+				"Put it in Pine. Do not open Pine Studio.",
+				"Put it in Pine, not Pine Studio.",
+				"Do not open Pine Studio, but put it in Pine.",
+				"Open Pine, but not Pine Studio.",
+				"Put it in Pine and leave Word alone.",
+			]) {
+				const pine = await resolve("Pine", words);
+				expect(
+					requestedDestination(pine, words, false, false, true)?.bundle,
+					words,
+				).toBe("example.pine");
+			}
+			for (const words of [
+				"Put it in Pine Studio.",
+				"Put it in Pine Studio. Do not use Pine.",
+				"Put it in Pine or Pine Studio.",
+				"Open Pine and Pine Studio.",
+				"Put it in Pine Studio, not Pine.",
+				"Do not open Pine Studio.",
+				"Do not put it in Pine. Do not open Pine Studio.",
+			])
+				expect(await resolve("Pine", words), words).toBeUndefined();
+			const asked = "Do not open Pine, but put it in Pine Studio.";
+			expect(await resolve("Pine", asked)).toBeUndefined();
 
 			const quillon = await resolve("Federkiel", "Öffne Federkiel");
 			expect(quillon?.bundle).toBe("example.quillon");
