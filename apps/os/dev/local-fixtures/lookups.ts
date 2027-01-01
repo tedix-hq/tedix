@@ -257,7 +257,6 @@ export function installLocalOutputEditor(input: {
 	);
 	if (existing?.status !== undefined && existing.status !== "active")
 		throw new RpcError("CONFLICT", "The editor app is archived");
-	if (existing && !input.upgradeFromRevisionId) return { gadget: existing };
 	if (
 		input.upgradeFromRevisionId &&
 		existing?.currentRevisionId !== input.upgradeFromRevisionId
@@ -266,8 +265,6 @@ export function installLocalOutputEditor(input: {
 			"CONFLICT",
 			"The editor changed. Reload before upgrading it.",
 		);
-	if (existing?.sourceBlueprintRevisionId === blueprintRevisionId)
-		return { gadget: existing };
 	const createdAt = now();
 	const base = {
 		organizationId: ORG_ID,
@@ -275,6 +272,25 @@ export function installLocalOutputEditor(input: {
 		createdById: "dev-operator",
 		createdAt,
 	};
+	// As the API does: a file that was already linked records its editor, or
+	// the screen never finds the app it opens in.
+	const finish = (gadget: OsGadget) => {
+		if (resource) {
+			resource.metadata = {
+				...resource.metadata,
+				gadgetId: gadget.id,
+				kind: input.kind,
+			};
+			resource.updatedAt = createdAt;
+		}
+		return { gadget };
+	};
+	if (
+		existing &&
+		(!input.upgradeFromRevisionId ||
+			existing.sourceBlueprintRevisionId === blueprintRevisionId)
+	)
+		return finish(existing);
 	let blueprint = state.blueprints.find((row) => row.id === blueprintId);
 	if (!blueprint) {
 		blueprint = {
@@ -349,7 +365,7 @@ export function installLocalOutputEditor(input: {
 			updatedAt: createdAt,
 			removedAt: null,
 		});
-	return { gadget };
+	return finish(gadget);
 }
 
 export const findCollaborationProposal = (
