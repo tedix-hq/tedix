@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import type { OsBlueprintWithVisibility } from "@tedix/api-contract/schemas/os-blueprint-gallery";
 import type { OsBlueprintRevision } from "@tedix/api-contract/schemas/os-blueprints";
@@ -9,13 +11,15 @@ import { fid, ORG_ID, T0 } from "./core";
 import { state } from "./state";
 
 function runtimeFiles(app: string) {
+	const directory = resolve(
+		dirname(fileURLToPath(import.meta.url)),
+		"../../src/runtime-apps",
+		app,
+	);
 	return Object.fromEntries(
 		["client.js", "server.js"].map((file) => [
 			file,
-			readFileSync(
-				new URL(`../../src/runtime-apps/${app}/${file}`, import.meta.url),
-				"utf8",
-			),
+			readFileSync(resolve(directory, file), "utf8"),
 		]),
 	);
 }

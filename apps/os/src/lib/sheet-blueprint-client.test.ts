@@ -1188,7 +1188,7 @@ describe("Portable Sheet grid", () => {
 		expect(points()).toHaveLength(5);
 	});
 
-	it("shows another person's save in place, and keeps the person's value when both changed one cell", async () => {
+	it("shows another person's save in place and asks which edit to keep when both changed one cell", async () => {
 		const app = await editor();
 		const first = cell("A1");
 		select("B2");
@@ -1204,10 +1204,19 @@ describe("Portable Sheet grid", () => {
 		expect(display("C1")).toBe("10");
 		app.changeExternal(4);
 		await app.settle();
-		// The unsaved edit is the later one: it wins, and nobody is asked.
-		expect(q("#updates").textContent).toBe("");
+		expect(q("#updates").textContent).toContain(
+			"A1: Saved value: “4”. Yours: “8”.",
+		);
 		expect(display("C1")).toBe("10");
 		expect(q<HTMLInputElement>("#formula").disabled).toBe(false);
+		await vi.advanceTimersByTimeAsync(1200);
+		expect(app.saved().rows[0]![0]).toBe(4);
+		expect(app.outputsWrite).not.toHaveBeenCalled();
+		choose("theirs");
+		await app.settle();
+		expect(display("C1")).toBe("6");
+		expect(q("#updates").textContent).toBe("");
+		expect(app.outputsWrite).not.toHaveBeenCalled();
 	});
 
 	it("says when someone else replaced a value just saved, and puts it back when asked", async () => {

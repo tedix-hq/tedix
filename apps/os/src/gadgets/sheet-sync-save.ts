@@ -173,13 +173,13 @@ export function createSheetSave(s: SheetSync): SheetSave {
 	}
 
 	/** The saved sheet at `revision`, or undefined when it is no longer stored. */
-	const olderSheet = (revision: number): Promise<Saved | undefined> =>
+	const olderSheet = (revision: number): Promise<Content | undefined> =>
 		bridge
 			.call<Saved>("outputs.readRevision", { slot: s.slot, revision })
 			.then((value) =>
 				value?.revision?.revision === revision &&
 				value.revision.content?.kind === "sheet"
-					? value
+					? value.revision.content
 					: undefined,
 			)
 			.catch(() => undefined);
@@ -258,36 +258,22 @@ export function createSheetSave(s: SheetSync): SheetSave {
 			// sheet cell by cell; a question is left only when the same cells
 			// changed or that older revision is no longer stored.
 			let combined: Content | undefined;
-			let cellConflictBase: Saved | undefined;
 			if (retained && kept && retained.revision !== result.revision.revision) {
 				const older = await olderSheet(retained.revision);
-				const base = older && (await s.evaluate(older.revision.content));
+				const base = older && (await s.evaluate(older));
 				const merged = base && mergeOutputContent(base, kept, saved);
 				if (state.destroyed) return;
 				if (merged?.ok) combined = await s.evaluate(merged.content as Content);
-				else if (base && concurrentCellInputs(base, kept, saved).length)
-					cellConflictBase = older;
 				if (state.destroyed) return;
 			}
 			s.retainedConflict =
-				retained &&
-				retained.revision !== result.revision.revision &&
-				!combined &&
-				!cellConflictBase
+				retained && retained.revision !== result.revision.revision && !combined
 					? retained
 					: undefined;
 			const matching =
 				combined ?? (retained && !s.retainedConflict ? kept : undefined);
 			state.draft = matching ?? saved;
 			s.basis = result.revision.revision;
-			if (cellConflictBase) {
-				state.loaded = s.sync.remember(cellConflictBase);
-				s.basis = cellConflictBase.revision.revision;
-				s.pendingRevision = Math.max(
-					s.pendingRevision,
-					result.revision.revision,
-				);
-			}
 			state.available = true;
 			s.fatal = s.saveError = "";
 			state.dirty = !!matching;
