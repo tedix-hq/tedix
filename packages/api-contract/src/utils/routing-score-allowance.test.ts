@@ -204,6 +204,25 @@ describe("allowance pacing", () => {
 		).toBe(plan.key);
 	});
 
+	it("uses spare subscription allowance within its own success margin", () => {
+		const plan = { ...opus, model: "codex/gpt-6.2-sol" };
+		const pick = (offered: ScoringChoice, margin?: number) =>
+			choose([offered, withPool(azure)], {
+				outcomes: [outcome(plan, 28), outcome(azure, 34)],
+				profile: {
+					defaultRoute: null,
+					routes: [],
+					decisions: { subscriptionSuccessMarginPercent: margin },
+				},
+			}).chosen;
+		expect(pick(plan)).toBe(azure.key);
+		expect(pick(plan, 20)).toBe(plan.key);
+		// Allowance ahead of its pace gets no wider margin.
+		expect(
+			pick({ ...plan, allowance: { ...ahead.allowance, plan: "other" } }, 20),
+		).toBe(azure.key);
+	});
+
 	it("cannot revive an organization-disabled route through a local default", () => {
 		const route = { tool: "t3", model: null, effort: null };
 		expect(

@@ -290,7 +290,8 @@ function describeAllowance(candidate: AllowanceCandidate, hard: boolean) {
 const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
 
 /**
- * Among routes within the success margin of the best, honor a spendable
+ * Among routes within the success margin of the best (a wider one applies to a
+ * subscription with spare allowance), honor a spendable
  * provider pool offered before the first subscription with spare allowance.
  * Otherwise share picks among the open plans by their allowance per hour left,
  * or the lowest allowance tier when none is open. Subscription routes then prefer
@@ -322,6 +323,13 @@ export function allowancePick(
 	const floor = best - decisions.successMarginPercent / 100;
 	const spare = ({ allowance }: AllowanceCandidate) =>
 		subscriptionTier(allowance) <= 1;
+	const spareFloor =
+		best -
+		Math.max(
+			decisions.successMarginPercent,
+			decisions.subscriptionSuccessMarginPercent,
+		) /
+			100;
 	const bestIndex = candidates.findIndex(
 		(candidate) => candidate.choice.expectedSuccess === best,
 	);
@@ -332,7 +340,7 @@ export function allowancePick(
 		allowanceTier(candidates[bestIndex]!) === 5 &&
 		!candidates.some(
 			(candidate) =>
-				spare(candidate) && candidate.choice.expectedSuccess >= floor,
+				spare(candidate) && candidate.choice.expectedSuccess >= spareFloor,
 		);
 	const successFloor = (candidate: AllowanceCandidate, index: number) =>
 		candidate.surplus?.explore
@@ -341,7 +349,9 @@ export function allowancePick(
 				  index < bestIndex &&
 				  fundedPool(candidate)?.budget?.period === "day"
 				? best - decisions.creditSuccessMarginPercent / 100
-				: floor;
+				: spare(candidate)
+					? spareFloor
+					: floor;
 	const comparable = candidates.filter(
 		(candidate, index) =>
 			candidate.choice.expectedSuccess >= successFloor(candidate, index),
@@ -453,7 +463,7 @@ export function allowancePick(
 		? "runner policy lists this funded credit pool before comparable subscription allowance with headroom"
 		: pick.surplus
 			? `its subscription is forecast to reset with allowance unused${pick.choice.expectedSuccess < floor ? ", and it has too few results of its own to rule out" : ""}`
-			: pick.choice.expectedSuccess < floor
+			: tier > 1 && pick.choice.expectedSuccess < floor
 				? "runner policy lists this funded daily credit pool before a pay-as-you-go route with a similar success estimate"
 				: TIER_REASON[tier];
 	return {

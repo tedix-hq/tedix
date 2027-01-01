@@ -97,6 +97,11 @@ export const RoutingDecisionsSchema = z.strictObject({
 		.describe(
 			"The same margin for a daily credit budget on routine coding. Default 8.",
 		),
+	subscriptionSuccessMarginPercent: percentage
+		.optional()
+		.describe(
+			"The same margin for a subscription with allowance to spare, so a weekly allowance already paid for is used before credits. Applies when it is wider than successMarginPercent. Default 5.",
+		),
 	surplusSuccessMarginPercent: percentage
 		.optional()
 		.describe(
@@ -148,6 +153,7 @@ export type RoutingDecisions = z.infer<typeof RoutingDecisionsSchema>;
 export const DEFAULT_ROUTING_DECISIONS: Required<RoutingDecisions> = {
 	successMarginPercent: 5,
 	creditSuccessMarginPercent: 8,
+	subscriptionSuccessMarginPercent: 5,
 	surplusSuccessMarginPercent: 15,
 	surplusPercent: 10,
 	costTiePercent: 20,
@@ -217,10 +223,15 @@ export type SetRoutingProfileInput = z.infer<
 	typeof SetRoutingProfileInputSchema
 >;
 
+/** Read without refusing a decision number that this version does not know yet. */
+const ReadRoutingProfileSchema = RoutingProfileSchema.extend({
+	decisions: z.object(RoutingDecisionsSchema.shape).optional(),
+});
+
 export const RoutingProfileStateSchema = z.object({
 	canEdit: z.boolean(),
-	inherited: RoutingProfileSchema,
-	effective: RoutingProfileSchema,
+	inherited: ReadRoutingProfileSchema,
+	effective: ReadRoutingProfileSchema,
 	patch: RoutingProfilePatchSchema.nullable(),
 });
 export type RoutingProfileState = z.infer<typeof RoutingProfileStateSchema>;
