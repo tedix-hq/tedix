@@ -98,11 +98,9 @@ export function screenFrames() {
 				}
 				cancel = () => end(Error("Interrupted"));
 				// A screen that does not change sends no new picture, as while a
-				// task is paused. The last one is then still what is there.
-				const still =
-					!action && newest > -Infinity
-						? setTimeout(() => end(), 1000)
-						: undefined;
+				// task is paused, and a resumed run has not seen one yet. What
+				// the shared picture shows is then still what is there.
+				const still = action ? undefined : setTimeout(() => end(), 1000);
 				notify = (picture, at) => {
 					if (at < start) return;
 					if (!action) return end();
