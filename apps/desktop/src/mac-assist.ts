@@ -58,6 +58,7 @@ import {
 	macActivationWrongWindow,
 	macInput,
 	requestedDestination,
+	firstRequestedApp,
 	requestedPage,
 	scrollsContent,
 	returnKeyboard,
@@ -2096,6 +2097,18 @@ export function createMacAssist(
 				partial && first && !selected && !command.input.progress
 					? requestedPage(task, before.bundle)
 					: undefined;
+			const openingStep =
+				first &&
+				!continuingPause &&
+				!partial &&
+				!background &&
+				!selected &&
+				!local &&
+				!note &&
+				!command.input.progress &&
+				typeof task === "string"
+					? firstRequestedApp(task, before.bundle)
+					: undefined;
 			const next = page
 				? { action: page, routineEdit: true, message: "Cannot open that site." }
 				: namedWindow
@@ -2118,6 +2131,7 @@ export function createMacAssist(
 								message: "Unsupported command.",
 							}
 						: (noteStep ??
+							openingStep ??
 							queued?.step ??
 							(await plan(
 								background
@@ -2640,6 +2654,13 @@ export function createMacAssist(
 						: (repeated ? "Repeat this action? " : "") +
 							describeAction(action, name),
 				automatic: Boolean(grant),
+				fixedAppLaunch:
+					!!pending.launch &&
+					!partial &&
+					action.action === "open_app" &&
+					!destination &&
+					(next === openingStep ||
+						!!requestedDestination(action.text, task, !!local)),
 				reviewReason: grant ? undefined : reviewReason(),
 				// A step that belongs to the task can open it for the window.
 				// Any other step is allowed once.

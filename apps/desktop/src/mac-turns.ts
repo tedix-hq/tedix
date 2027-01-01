@@ -52,3 +52,15 @@ export const spokenWords = (text: string) =>
 	plain(text)
 		.replace(/[\p{P}\s]+/gu, " ")
 		.trim();
+
+/** Only explicit corrections and continuations inherit unfinished work. */
+export function spokenRedirect(text: string) {
+	if (macTurn(text) === "after") return "continue";
+	if (
+		/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,:]? .+/u.test(
+			plain(text),
+		) ||
+		refersToPriorTurn(text)
+	)
+		return "correct";
+}

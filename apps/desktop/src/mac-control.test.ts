@@ -21,6 +21,7 @@ import { OsStreamTimeout, type OsStreamPhase } from "./os-call";
 import {
 	describeAction,
 	requestedDestination,
+	firstRequestedApp,
 	returnKeyboard,
 	canFollowWindow,
 	heldKeys,
@@ -726,6 +727,22 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 	expect(canFollowWindow(scope, "a", 9, target, { ...target, pid: 5 })).toBe(
 		false,
 	);
+	expect(
+		firstRequestedApp("Open Calculator and add 12", "com.apple.Safari")?.action
+			.text,
+	).toBe("Calculator");
+	expect(
+		firstRequestedApp("Open Calculator and add 12", "com.apple.calculator"),
+	).toBeUndefined();
+	expect(firstRequestedApp("Don't open Calculator and add 12")).toBeUndefined();
+	expect(
+		firstRequestedApp("Calculate thirty seven times nineteen in Calculator")
+			?.action.text,
+	).toBe("Calculator");
+	expect(
+		firstRequestedApp("Calculate 2+2 without opening it in Calculator"),
+	).toBeUndefined();
+	expect(firstRequestedApp("Open Terminal then type")).toBeUndefined();
 	expect(
 		requestedDestination("Calculator", "Open Calculator and add", false)?.path,
 	).toBe("/System/Applications/Calculator.app");

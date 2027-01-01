@@ -16,6 +16,7 @@ import {
 import type { SpeechEvent } from "./mac-listener";
 import {
 	macTurn,
+	spokenRedirect,
 	refersToPriorTurn,
 	spokenWords,
 	stopsWatching,
@@ -124,6 +125,7 @@ declare const macVoice: {
 					description: string;
 					automatic: boolean;
 					reviewReason?: string;
+					fixedAppLaunch?: boolean;
 					/** Whether the card can approve the whole task or this step only. */
 					offer?: "task" | "once";
 					/** The same as the step before. */
@@ -919,6 +921,7 @@ const delegations = new Map<
 	{
 		revision: number;
 		spoken: boolean;
+		redirect?: boolean;
 		progress: Promise<string | undefined>;
 	}
 >();
@@ -985,7 +988,7 @@ function finish(message?: string, ready = false) {
 }
 
 /** The task on the screen, paused as soon as the person speaks. */
-let running: { task: string } | undefined;
+let running: { task: string; sent: string[] } | undefined;
 let tasksRun = 0;
 const speechInterruption =
 	"I heard more speech before the previous request finished.";
@@ -1079,11 +1082,13 @@ async function receive(event: LiveEvent) {
 			liveDelegated = true;
 			clearDelegationTimer();
 		}
+		const redirect = spoken && !!spokenRedirect(directWords);
 		directWords = "";
 		const draft = spoken ? takeDraft() : undefined;
 		delegations.set(id, {
 			revision,
 			spoken,
+			redirect,
 			progress: draft
 				? previous.then(() => speechProgress(draft.sent))
 				: Promise.resolve(undefined),
@@ -1159,6 +1164,7 @@ async function receive(event: LiveEvent) {
 					undefined,
 					undefined,
 					progress,
+					task.redirect ? running : undefined,
 				);
 		} catch {
 			result = "Could not perform the Mac action.";
@@ -1287,6 +1293,7 @@ async function drive(
 	timing = macTurnTiming(),
 	refuseAction?: () => never,
 	speechHistory?: string,
+	paused?: typeof running,
 ) {
 	if (stopsWatching(task)) {
 		if (!watching) return "Nothing is being watched.";
@@ -1335,7 +1342,11 @@ async function drive(
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 		refuseAction();
 	}
-	return runTask(task, version, timing, { speechHistory, spoken: conversing });
+	return runTask(task, version, timing, {
+		speechHistory,
+		spoken: conversing,
+		paused,
+	});
 }
 function runTask(
 	task: string,
@@ -1344,10 +1355,12 @@ function runTask(
 	{
 		speechHistory,
 		correctionSteps,
+		paused,
 		spoken,
 	}: {
 		speechHistory?: string;
 		correctionSteps?: string[];
+		paused?: typeof running;
 		spoken?: boolean;
 	} = {},
 ) {
@@ -1360,12 +1373,25 @@ function runTask(
 		tasksRun++;
 		goal = task;
 		answer = "";
-		const own = { task };
+		// Read only after the previous dispatch has settled. Carry actions, never grants.
+		const sent =
+			correctionSteps ??
+			[
+				...(paused?.sent ?? []),
+				...(speechHistory ? [speechHistory] : []),
+			].slice(-8);
+		const own = { task, sent };
 		running = own;
-		const sent = correctionSteps ?? (speechHistory ? [speechHistory] : []);
 		const prior =
-			spoken && refersToPriorTurn(task) ? lastSpokenTask : undefined;
+			spoken && !paused && refersToPriorTurn(task) ? lastSpokenTask : undefined;
 		const context = [
+			paused &&
+				[
+					"Interrupted request (context only): " +
+						JSON.stringify(paused.task.slice(0, 3000)),
+					...paused.sent.slice(-8),
+					"Follow only the current request. Check the current screen and do not repeat completed steps unless explicitly requested.",
+				].join("\n"),
 			prior &&
 				"Previous spoken turn, for resolving references only. Follow only the current request and check the current screen before acting. " +
 					JSON.stringify(prior),
@@ -1373,7 +1399,7 @@ function runTask(
 		]
 			.filter(Boolean)
 			.join("\n");
-		lastTask = { task, sent };
+		lastTask = own;
 		const progress = {
 			taskId: crypto.randomUUID(),
 			turns: 0,
@@ -2010,8 +2036,9 @@ async function execute(
 				continue;
 			}
 			// The picture was taken before the model answered. Review only a
-			// proposal whose window still shows what the model saw.
-			if (!background.checked) {
+			// proposal whose window still shows what the model saw. Launching
+			// a fixed app does not interact with pixels in the outgoing window.
+			if (!background.checked && !request.fixedAppLaunch) {
 				let fresh = false;
 				const checked = timing.stage("freshness");
 				try {
@@ -2730,18 +2757,19 @@ async function share(task?: string) {
 			});
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
-				void runTask(paused.task, version, undefined, { spoken: true }).then(
-					(result) => {
-						if (stopped || muted || revision !== version) return;
-						tell(result);
-						state("listening");
-						label.textContent = remote
-							? "Listening · Live"
-							: cloud
-								? "Listening"
-								: "Listening locally";
-					},
-				);
+				void runTask(paused.task, version, undefined, {
+					spoken: true,
+					paused,
+				}).then((result) => {
+					if (stopped || muted || revision !== version) return;
+					tell(result);
+					state("listening");
+					label.textContent = remote
+						? "Listening · Live"
+						: cloud
+							? "Listening"
+							: "Listening locally";
+				});
 			};
 			const turn = async (input: Uint8Array | string) => {
 				const draft = takeDraft();
@@ -2789,7 +2817,8 @@ async function share(task?: string) {
 					if (words) {
 						const before = tasksRun;
 						const progress = speechProgress(draft?.sent ?? []);
-						const response = await (paused && macTurn(words) === "after"
+						const redirect = paused && spokenRedirect(words);
+						const response = await (paused && redirect === "continue"
 							? runTask(
 									`${paused.task}\nWhen that is finished: ${words}`.slice(
 										0,
@@ -2797,9 +2826,17 @@ async function share(task?: string) {
 									),
 									v,
 									timing,
-									{ speechHistory: progress, spoken: true },
+									{ speechHistory: progress, spoken: true, paused },
 								)
-							: drive(words, v, true, timing, undefined, progress));
+							: drive(
+									words,
+									v,
+									true,
+									timing,
+									undefined,
+									progress,
+									redirect ? paused : undefined,
+								));
 						if (stopped || muted || revision !== v) {
 							// Newer words came before this answer. The task still waits.
 							if (tasksRun === before && v >= latestCorrection)

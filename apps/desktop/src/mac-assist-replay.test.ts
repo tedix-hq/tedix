@@ -417,6 +417,7 @@ async function replay(
 		| "noScreenRecording"
 		| "captureRetry"
 		| "voiceDraft"
+		| "directLaunch"
 		| "namedLaunch"
 		| "suggestedLaunch"
 		| "crossAppCopy"
@@ -718,19 +719,24 @@ async function replay(
 		readWatch: "Tell me when the apple appears",
 		questionAction: "Can you see the apple and select it?",
 	};
-	const launchTest = mode === "namedLaunch" || mode === "suggestedLaunch";
+	const launchTest =
+		mode === "directLaunch" ||
+		mode === "namedLaunch" ||
+		mode === "suggestedLaunch";
 	const typedTask =
-		mode === "namedLaunch"
-			? "Show the document in TextEdit and save it."
-			: mode === "wordEffect"
-				? 'Type "hi".'
-				: mode === "note"
-					? "Update the title and body of the current note to Draft and Hello."
-					: mode === "crossAppCopy"
-						? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
-						: readOnly || mode === "questionAction"
-							? readingTasks[mode]
-							: apple;
+		mode === "directLaunch"
+			? "Open TextEdit and save the document."
+			: mode === "namedLaunch"
+				? "Show the document in TextEdit and save it."
+				: mode === "wordEffect"
+					? 'Type "hi".'
+					: mode === "note"
+						? "Update the title and body of the current note to Draft and Hello."
+						: mode === "crossAppCopy"
+							? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
+							: readOnly || mode === "questionAction"
+								? readingTasks[mode]
+								: apple;
 	const noteEdits: string[] = [];
 	let copied = "";
 	let destination = "";
@@ -1196,8 +1202,10 @@ async function replay(
 					() => !element("review").hidden,
 					"save or unrequested launch asks",
 				);
+				if (mode === "directLaunch")
+					expect(plans.map((p) => p.task)).toEqual([typedTask]);
 				expect(inputs.map((i) => i.text)).toEqual(
-					mode === "namedLaunch" ? ["TextEdit"] : [],
+					mode === "suggestedLaunch" ? [] : ["TextEdit"],
 				);
 				return;
 			}
@@ -1819,7 +1827,7 @@ async function replay(
 		expect(inputs).toHaveLength(1);
 		activateFixture(42);
 
-		// A correction cancels the in-flight plan and starts a fresh context.
+		// A correction drops the pending plan but remembers the input already sent.
 		await say(started(5));
 		await Bun.sleep(40);
 		await say(words("final", 5, fig));
@@ -1844,7 +1852,9 @@ async function replay(
 		);
 		const corrected = plans.at(-1)!;
 		expect(corrected.task).toBe(lime);
-		expect(corrected.steps).toEqual([]);
+		expect(corrected.steps).toHaveLength(1);
+		expect(corrected.steps[0]).toContain('"7+8="\nAction sent.');
+		expect(corrected.steps[0]).not.toContain(apple);
 		expect(inputs).toHaveLength(2);
 		expect(calls("approve")).toBe(approved);
 		element("allow").click();
@@ -1858,6 +1868,7 @@ async function replay(
 		// Stop while the planner is returning a proposal.
 		await say(started(7), words("final", 7, peach));
 		await until(() => plans.some(({ task }) => task === peach), "peach plan");
+		expect(plans.at(-1)?.steps).toEqual([]);
 		const beforeStop = calls("planStep");
 		element("stop").click();
 		await until(
@@ -1921,6 +1932,7 @@ test(
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
 test("Local Build follows a named app but reviews Save and unsolicited launches", async () => {
+	await replay("directLaunch", undefined, undefined, undefined, "editor");
 	await replay("namedLaunch", undefined, undefined, undefined, "editor");
 	await replay("suggestedLaunch", undefined, undefined, undefined, "editor");
 });

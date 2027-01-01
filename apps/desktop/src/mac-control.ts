@@ -444,6 +444,33 @@ const destinations = new Map([
 	["Pages", "com.apple.iWork.Pages"],
 	["Keynote", "com.apple.iWork.Keynote"],
 ]);
+/** Resolve only the first imperative. The planner still gets the entire
+ * task after activation, with a new picture of the destination. */
+export function firstRequestedApp(task: string, frontBundle?: string) {
+	const name =
+		/^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte) (?:the )?([a-z ]+?),? (?:and then|then|and|und dann|und|dann) \S/iu.exec(
+			task.trim(),
+		)?.[1] ??
+		// Resolve the destination only. The expression still goes to the planner.
+		/^(?:please )?calculate ((?:[0-9.,+*/×÷−=()-]+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|point|times|plus|minus|divided|by|multiplied|x) )+in (calculator)[.!?]?$/i.exec(
+			task.trim(),
+		)?.[2];
+	if (!name) return;
+	for (const [app, bundle] of destinations) {
+		if (bundle !== frontBundle && app.toLowerCase() === name.toLowerCase()) {
+			const action = parseAction({
+				action: "open_app",
+				text: app,
+				x: 0,
+				y: 0,
+				x2: 0,
+				y2: 0,
+			});
+			if (action)
+				return { action, routineEdit: false, message: "Cannot open that app." };
+		}
+	}
+}
 export function requestedDestination(
 	name: string,
 	task: string,
