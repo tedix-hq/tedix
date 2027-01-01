@@ -30,6 +30,7 @@ import {
 	osGadgetCode,
 	osGadgetCodeBlobs,
 	osGadgetExecutions,
+	osGadgetOutputPins,
 	osGadgetRevisions,
 	osGadgets,
 } from "@tedix/db/schema-pg/tables/os-apps";
@@ -1144,6 +1145,33 @@ describe("workspace app runtime API under attack", () => {
 			}),
 			"FORBIDDEN",
 		);
+
+		const pins = () => f.db.select().from(osGadgetOutputPins);
+		const pin = {
+			view: "pin",
+			files: [
+				{ outputId, revisionId: outputRevisionId },
+				{ outputId, revisionId: crypto.randomUUID() },
+			],
+		};
+		const viewer = await viewerClient(f).open(scope);
+		await expectErrorCode(
+			f.internal.capability({
+				...versions,
+				session: viewer.session,
+				args: pin,
+			}),
+			"FORBIDDEN",
+		);
+		expect(await pins()).toEqual([]);
+		for (let attempt = 0; attempt < 2; attempt++)
+			expect(await f.internal.capability({ ...versions, args: pin })).toEqual({
+				files: [file],
+				nextOffset: null,
+			});
+		expect(await pins()).toMatchObject([
+			{ gadgetId, outputId, revisionId: outputRevisionId },
+		]);
 	});
 
 	it("reads a granted Output beyond 200 resources and returns NOT_FOUND for a missing slot", async () => {

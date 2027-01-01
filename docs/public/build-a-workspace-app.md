@@ -1010,6 +1010,17 @@ have `outputsPatch`, `outputsWrite(slot, {content, expectedRevision})`,
 `connectionsCall` and `skillsRun` where authorized. Discover their current
 argument schemas before adding effects.
 
+To work with exact saved versions of files in the app's own workspace, grant
+`outputs.versions`. `await this.env.TEDIX.outputVersions(slot, { view: "list" })`
+lists the files the caller can read with their current versions, and
+`{ view: "resolve", files: [{ outputId, revisionId }] }` looks up named ones.
+Both return names and version numbers, never content. When the app stores a
+version to open later, use `view: "pin"` with the same `files`. It returns the
+versions that were kept, and they stay when older auto-saves are cleaned up,
+for as long as the app exists. Store only what it returned. Pinning needs the
+`build` or `owner` role and is refused in a preview. It does not change who can
+open the file or stop someone from deleting the whole file.
+
 To change part of an Output, grant `outputs.patch` rather than
 `outputs.write`. A patch edits in place, so anything the app does not show
 (other blocks, slides, rows or columns) stays as it was:
@@ -1417,11 +1428,11 @@ endpoint is `osAppRuntime.reportClientErrors`.
 
 ### Roles, errors and limits
 
-| Role             | Allowed runtime operations                                                                                                 |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `owner`, `build` | `app.call`, `outputs.read`, `outputs.patch`, `outputs.write`, `connections.call`, `skills.read`, `skills.run`, `work.read` |
-| `use`            | `app.call`, `outputs.read`, `skills.read`, `work.read`                                                                     |
-| `viewer`         | None                                                                                                                       |
+| Role             | Allowed runtime operations                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner`, `build` | `app.call`, `outputs.read`, `outputs.versions`, `outputs.patch`, `outputs.write`, `connections.call`, `skills.read`, `skills.run`, `work.read` |
+| `use`            | `app.call`, `outputs.read`, `outputs.versions`, `skills.read`, `work.read`                                                                     |
+| `viewer`         | None                                                                                                                                           |
 
 `context` exposes presentation context. Every resource operation also requires
 a matching slot and operation in `resourceGrants`, plus current source access.

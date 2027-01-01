@@ -263,10 +263,12 @@ describe("thinning auto-save revisions", () => {
 			"review",
 			"evidence-id",
 			"evidence-export",
+			"app-pin-earlier",
+			"app-pin-latest",
 		];
 		await f.save("first", "12:00:00");
 		for (const [index, id] of pinned.entries()) {
-			await f.save(id, `12:01:0${index}`);
+			await f.save(id, `12:01:${10 + index}`);
 		}
 		await f.save("unprotected", "12:02:00");
 		await f.save("current", "12:03:00");
@@ -278,6 +280,10 @@ describe("thinning auto-save revisions", () => {
 				('result', 'org-1', 'ws-1', 'output', 'file', 'other', 1, 'user', 'u1', '', 'user', 'u1', 'proposal-result');
 			INSERT INTO kernel_runtime_runs (id, organization_id, conversation_id, output_revision_id) VALUES ('run-1', 'org-1', 'conversation', 'run');
 			INSERT INTO os_review_batches (id, organization_id, share_link_id, source_output_id, source_revision_id, title, cards, access_envelope, created_by_id, created_at) VALUES ('batch', 'org-1', 'share-link', 'file', 'review', 'Review', '[]', '{}', 'u1', '${DAY}');
+			INSERT INTO os_gadgets (id, organization_id, workspace_id, name, created_by_kind, created_by_id) VALUES ('month-close', 'org-1', 'ws-1', 'Month close', 'user', 'u1');
+			INSERT INTO os_gadget_output_pins (organization_id, output_id, revision_id, gadget_id, created_at) VALUES
+				('org-1', 'file', 'app-pin-earlier', 'month-close', '${DAY}'),
+				('org-1', 'file', 'app-pin-latest', 'month-close', '${DAY}');
 		`);
 		// Only the evidence link matters here, not the Work it belongs to.
 		await seedUnchecked(

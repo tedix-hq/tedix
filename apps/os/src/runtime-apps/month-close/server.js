@@ -107,8 +107,9 @@ export class App {
 				files.length > 52
 			)
 				return { error: copy.selectionRequired };
+			// Pinning keeps these versions when auto-saves are cleaned up later.
 			const result = await this.env.TEDIX.outputVersions(slot, {
-				view: "resolve",
+				view: "pin",
 				files,
 			});
 			const byRevision = new Map(

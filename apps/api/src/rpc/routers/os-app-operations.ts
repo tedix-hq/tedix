@@ -237,7 +237,15 @@ export const capability = internal.capability.handler(
 				await import("./os-app-output-versions");
 			return readWorkspaceAppOutputVersions(
 				acting,
-				scope.workspaceId,
+				{
+					workspaceId: scope.workspaceId,
+					gadgetId: scope.gadgetId,
+					mayPin:
+						!session.previewId &&
+						[session.role, scope.role].every(
+							(role) => role === "owner" || role === "build",
+						),
+				},
 				input.args,
 			);
 		}

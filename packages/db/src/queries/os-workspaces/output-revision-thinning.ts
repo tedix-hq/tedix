@@ -3,6 +3,7 @@ import { and, eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 
 import { kernelRuntimeRuns } from "../../schema-pg/tables/kernel";
+import { osGadgetOutputPins } from "../../schema-pg/tables/os-apps";
 import { workEvidence } from "../../schema-pg/tables/work";
 import {
 	osCollaborationProposals,
@@ -29,7 +30,8 @@ import {
  * - a later revision of the same file by the same person exists in the same
  *   ten-minute window, so one per window always stays;
  * - nothing points at it: no activity entry, share link, change proposal
- *   (as base or result), chat run receipt, review batch or Work evidence.
+ *   (as base or result), chat run receipt, review batch, app pin (a version
+ *   an app keeps, such as a closed month's files) or Work evidence.
  *
  * Revisions written by agents, saves someone asked for, restores and merged
  * proposals never carry the auto-save note, so they are never candidates.
@@ -84,8 +86,8 @@ function assertExportOrigin(exportOrigin: string) {
 
 /**
  * Core references protect revisions regardless of which store owns their
- * bodies. Each check is an index search: share links, proposals, chat runs
- * and review batches are scoped by organization (a file keeps its
+ * bodies. Each check is an index search: share links, proposals, chat runs,
+ * review batches and app pins are scoped by organization (a file keeps its
  * organization but can move between workspaces), and evidence URIs are
  * compared by equality.
  */
@@ -133,6 +135,11 @@ function outputRevisionUnreferenced(
 				SELECT 1 FROM ${osReviewBatches}
 				WHERE ${osReviewBatches.organizationId} = ${organizationId}
 				AND ${osReviewBatches.sourceRevisionId} = ${revisionId})
+			AND NOT EXISTS (
+				SELECT 1 FROM ${osGadgetOutputPins}
+				WHERE ${osGadgetOutputPins.organizationId} = ${organizationId}
+				AND ${osGadgetOutputPins.outputId} = ${outputId}
+				AND ${osGadgetOutputPins.revisionId} = ${revisionId})
 			AND NOT EXISTS (
 				SELECT 1 FROM ${workEvidence}
 				WHERE ${workEvidence.uri} IN (

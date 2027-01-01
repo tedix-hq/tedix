@@ -590,6 +590,41 @@ export const runtimeApprovalPolicyDecisions = pgTable(
 			.onUpdate("no action"),
 	],
 );
+/**
+ * Exact saved versions an app keeps in its own storage, such as the files of a
+ * closed month. Auto-save thinning never removes a version listed here. Rows
+ * are only added; they go away with the app.
+ */
+export const osGadgetOutputPins = pgTable(
+	"os_gadget_output_pins",
+	{
+		organizationId: text("organization_id").notNull(),
+		outputId: text("output_id").notNull(),
+		revisionId: text("revision_id").notNull(),
+		gadgetId: text("gadget_id").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t.organizationId, t.outputId, t.revisionId, t.gadgetId],
+		}),
+		index("os_gadget_output_pins_gadget_idx").on(t.gadgetId),
+		foreignKey({
+			name: "os_gadget_output_pins_organization_id_organizations_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "os_gadget_output_pins_gadget_id_os_gadgets_id_fk",
+			columns: [t.gadgetId],
+			foreignColumns: [osGadgets.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const osGadgetState = pgTable(
 	"os_gadget_state",
 	{

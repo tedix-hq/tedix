@@ -437,7 +437,16 @@ export const APP_RUNTIME_OPERATIONS = [
 export const AppRuntimeOperationSchema = z.enum(APP_RUNTIME_OPERATIONS);
 export type AppRuntimeOperation = z.infer<typeof AppRuntimeOperationSchema>;
 
-/** Metadata only, for files in the app's own workspace. No content or signed URLs. */
+const AppRuntimeOutputVersionRefsSchema = z
+	.array(z.strictObject({ outputId: z.uuid(), revisionId: z.uuid() }))
+	.min(1)
+	.max(52);
+
+/**
+ * Metadata only, for files in the app's own workspace. No content or signed
+ * URLs. `pin` also keeps the named versions from auto-save cleanup for as long
+ * as the app exists; only an owner or builder of a live app may pin.
+ */
 export const AppRuntimeOutputVersionsSchema = z.discriminatedUnion("view", [
 	z.strictObject({
 		view: z.literal("list"),
@@ -445,10 +454,11 @@ export const AppRuntimeOutputVersionsSchema = z.discriminatedUnion("view", [
 	}),
 	z.strictObject({
 		view: z.literal("resolve"),
-		files: z
-			.array(z.strictObject({ outputId: z.uuid(), revisionId: z.uuid() }))
-			.min(1)
-			.max(52),
+		files: AppRuntimeOutputVersionRefsSchema,
+	}),
+	z.strictObject({
+		view: z.literal("pin"),
+		files: AppRuntimeOutputVersionRefsSchema,
 	}),
 ]);
 

@@ -1,4 +1,5 @@
 import { AppRuntimeOutputVersionsSchema } from "@tedix/api-contract/schemas/os-app-runtime";
+import { pinOsGadgetOutputRevisions } from "@tedix/db/queries/os-workspaces/gadget-output-pins";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
 import {
@@ -9,17 +10,20 @@ import {
 import { canReadDerivedRevision } from "./os-output-access";
 import { requireWorkspace } from "./workspace-guards";
 import { queryDb } from "./workspace-request-context";
-import type { BaseContext } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 
 const pageSize = 50;
 
 /** A manifest grant can list version metadata, but only inside this app's workspace. */
 export async function readWorkspaceAppOutputVersions(
 	context: BaseContext,
-	workspaceId: string,
+	app: { workspaceId: string; gadgetId: string; mayPin: boolean },
 	input: unknown,
 ) {
 	const args = AppRuntimeOutputVersionsSchema.parse(input);
+	if (args.view === "pin" && !app.mayPin)
+		throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
+	const { workspaceId } = app;
 	const workspace = await requireWorkspace(context, workspaceId);
 	const scope = { organizationId: workspace.organizationId, workspaceId };
 	const db = queryDb(context);
@@ -53,7 +57,7 @@ export async function readWorkspaceAppOutputVersions(
 			)
 			.map((resource) => resource.id),
 	);
-	const files = await Promise.all(
+	const found = await Promise.all(
 		candidates.map(async ({ file, revisionId }) => {
 			if (!file || !revisionId || file.workspaceId !== workspaceId) return null;
 			const revision = await readOutputRevisionRow(db, {
@@ -76,8 +80,23 @@ export async function readWorkspaceAppOutputVersions(
 			};
 		}),
 	);
+	let files = found.filter((file) => file !== null);
+	if (args.view === "pin") {
+		await pinOsGadgetOutputRevisions(
+			db,
+			{ organizationId: scope.organizationId, gadgetId: app.gadgetId },
+			files,
+		);
+		// Cleanup may have removed a version just before its pin was saved.
+		const kept = await Promise.all(
+			files.map(({ revisionId }) =>
+				readOutputRevisionRow(db, { ...scope, revisionId }),
+			),
+		);
+		files = files.filter((_, index) => kept[index]);
+	}
 	return {
-		files: files.filter((file) => file !== null),
+		files,
 		nextOffset:
 			args.view === "list" && list.length > pageSize && args.offset < 10000
 				? args.offset + pageSize

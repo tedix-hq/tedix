@@ -138,7 +138,9 @@ try {
 					TEDIX: {
 						outputVersions: (
 							_slot: string,
-							input: { view: "list" } | { view: "resolve"; files: Ref[] },
+							input:
+								| { view: "list" }
+								| { view: "resolve" | "pin"; files: Ref[] },
 						) => ({
 							files:
 								input.view === "list"

@@ -7,7 +7,9 @@ link opens the exact saved version read-only. To replace a selection, choose
 reopened; closing it again leaves earlier closes and corrections in **History**.
 
 The app keeps version references, the named record and its events in app
-storage. It does not copy the files or change their permissions. All links
+storage. Closing or correcting also keeps the chosen versions when older
+auto-saves are cleaned up, including those of earlier closes. It does not copy
+the files or change their permissions. All links
 follow existing file access; a file that is permanently deleted or moved out
 of the workspace may no longer open from the record.
 

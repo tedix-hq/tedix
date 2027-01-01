@@ -80,6 +80,7 @@ workspace. Families written in one batch move together:
   `os_collaboration_proposals`. They share batches with `os_blueprints`,
   `os_blueprint_revisions` and `os_gadget_code_blobs`.
 - Gadget state: `os_gadget_state`, `os_gadget_state_mutations`.
+- File versions an app keeps: `os_gadget_output_pins`.
 - Workspace feed: `workspace_activity`, `workspace_feed_cursors`,
   `workspace_output_index`.
 - Alone: `kernel_conversations`, `os_gadget_executions`,
