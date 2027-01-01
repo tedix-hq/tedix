@@ -263,6 +263,10 @@ let frontPid = 42;
 let frontBundle = "test.fixture";
 let fixtureFocus = "field-a";
 let protectedControl = false;
+/** The name the Mac reports for the control. Empty: an unnamed one. */
+let controlName = "";
+/** The helper once finds another control than the one that was reviewed. */
+let replaceOnFirstReturn = false;
 let screenAlert: Promise<string> | undefined;
 let frontMonitor: PassThrough;
 const restored: number[] = [];
@@ -513,7 +517,7 @@ mock.module("node:child_process", () => ({
 							? reply(Error("Secure input"), "Secure input")
 							: reply(
 									null,
-									"fixture-control\n\nAXWebArea" +
+									`fixture-control\n${controlName}\nAXWebArea` +
 										// The note's body field is marked as private.
 										(JSON.parse(data).text === "Hello" ? "\nprivate" : ""),
 								);
@@ -527,6 +531,10 @@ mock.module("node:child_process", () => ({
 					if (refuseFirstPasteStep && text === "cmd+down") {
 						refuseFirstPasteStep = false;
 						return reply(Error("Refused"), "Focus changed");
+					}
+					if (replaceOnFirstReturn && text === "enter") {
+						replaceOnFirstReturn = false;
+						return reply(Error("Control changed"), "Control changed");
 					}
 					// Record input dispatched by the fixture even if its signal is already aborted.
 					inputs.push({ action, x, window, text, at: performance.now() });
@@ -604,6 +612,7 @@ async function replay(
 		| "questionAction"
 		| "ambiguous"
 		| "coveredClick"
+		| "keptApproval"
 		| "panel"
 		| "stopActivation"
 		| "wordEffect"
@@ -634,6 +643,8 @@ async function replay(
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
+	controlName = mode === "keptApproval" ? "Apple" : "";
+	replaceOnFirstReturn = mode === "keptApproval";
 	const alert = Promise.withResolvers<string>();
 	screenAlert =
 		mode === "screenAlert" ||
@@ -1204,6 +1215,25 @@ async function replay(
 				: { action: "click", x: 750, y: 600, text: "apple" };
 			return Response.json({
 				choices: [{ message: { content: JSON.stringify(step) } }],
+			});
+		}
+		if (mode === "keptApproval") {
+			// A routine click, Return, and another routine click.
+			const [action, text, x] = [
+				["click", "", 750],
+				["press", "enter", 750],
+				["click", "", 500],
+				["done", "The apple is selected.", 0],
+			][inputs.length]!;
+			const step = { action, text, x, y: 600, x2: 0, y2: 0 };
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({ ...step, routineEdit: true }),
+						},
+					},
+				],
 			});
 		}
 		if (delayed || request === pear) await oldPlan.promise;
@@ -1897,6 +1927,34 @@ async function replay(
 				if (acts === "runs") await runAgain();
 				return;
 			}
+			if (mode === "keptApproval") {
+				const cards: string[] = [];
+				while (true) {
+					await until(
+						() => !element("review").hidden || calls("end") > 0,
+						"card or end",
+					);
+					if (element("review").hidden) break;
+					const whole = !element("task").hidden;
+					cards.push(whole ? "task" : "once");
+					// Submitted twice: one approval goes out.
+					element(whole ? "task" : "allow").click();
+					element(whole ? "task" : "allow").click();
+					await until(() => element("review").hidden, "card answered");
+				}
+				// Return asks again once its control was replaced. The routine
+				// click after it belongs to the approved task.
+				expect(cards).toEqual(["task", "once", "once"]);
+				expect(inputs.map(({ action, text }) => text || action)).toEqual([
+					"click",
+					"enter",
+					"click",
+				]);
+				expect(element("status").textContent).toContain(
+					"The apple is selected.",
+				);
+				return;
+			}
 			await until(() => !!expireReview, "typed action awaiting review");
 			if (mode === "coveredClick") {
 				expect(plans).toHaveLength(2);
@@ -2445,6 +2503,8 @@ test("Stop aborts pending activation and ignores a late refusal", () =>
 
 test("the selected window can recover focus from Tedix before planning and after Allow once", () =>
 	replay("panel"));
+test("an approved task asks only for its risky step, also when that step is planned again", () =>
+	replay("keptApproval"));
 test("a 1024×768 click moves the toolbar and keeps its approval card off the target", () =>
 	replay("coveredClick"));
 test("a 1024×768 click moves the toolbar in Nightly without an approval card", () =>

@@ -1391,7 +1391,6 @@ export function createMacAssist(
 					navigationTask?: string;
 					/** The screen the step was planned on. */
 					from?: Parameters<ReturnType<typeof macLoops>["sent"]>[1];
-					resume?: typeof grant;
 					destination?: Awaited<ReturnType<typeof input.snapshot>>;
 					launch?: ReturnType<typeof requestedDestination>;
 					fingerprint: string;
@@ -2736,14 +2735,15 @@ export function createMacAssist(
 				grant.expires < Date.now()
 			)
 				grant = undefined;
-			// A step that asks does not end the task's approval: the steps after it
-			// go on in the same window. Opening another app does end it.
-			const resume =
-				!routine && grant && watching && action.action !== "open_app"
-					? grant
-					: undefined;
-			if (!routine || (launch && !grant?.display)) grant = undefined;
-			if (partial && !grant)
+			// A step that asks does not end the task's approval: only that step
+			// gets a card, also when it is planned again before it goes out.
+			// Opening another app ends the approval.
+			if (!routine && (!watching || action.action === "open_app"))
+				grant = undefined;
+			if (launch && !grant?.display) grant = undefined;
+			/** Belongs to the approved task, so it goes without a card. */
+			const automatic = routine && !!grant;
+			if (partial && !automatic)
 				return ends("partialRequest", {
 					message: "Waiting for the full request.",
 				});
@@ -2762,7 +2762,7 @@ export function createMacAssist(
 			};
 			// Without cards there is nothing to ask: outside the task's window, or
 			// in an app Tedix keeps out of, the task ends with a plain message.
-			if (acts && !grant)
+			if (acts && !automatic)
 				return ends("appNotControlled", {
 					message: !eligible(bundle)
 						? "Tedix does not act in this app. Do this step yourself."
@@ -2896,7 +2896,6 @@ export function createMacAssist(
 			pending = {
 				from,
 				alertPossible,
-				resume,
 				destination,
 				launch: grant?.display ? launch : undefined,
 				// Only a click can go to where its target is by now.
@@ -2943,12 +2942,15 @@ export function createMacAssist(
 				bounds,
 				focusRevision,
 				ticket,
-				automatic: Boolean(grant),
+				automatic,
 				action,
 				pid,
 				revision,
 				partial,
-				expires: Math.min(Date.now() + 30000, grant?.expires ?? Infinity),
+				expires: Math.min(
+					Date.now() + 30000,
+					(automatic && grant?.expires) || Infinity,
+				),
 				delivery,
 				window: routine ? target : 0,
 				taskId,
@@ -2986,7 +2988,7 @@ export function createMacAssist(
 					steps: queued?.rest.steps ?? [],
 					tail,
 				};
-			if (!grant) {
+			if (!automatic) {
 				acting = false;
 				resize(REVIEW_HEIGHT);
 				job?.progress("review");
@@ -3013,7 +3015,7 @@ export function createMacAssist(
 								: `Press “${button}” in the shared ${name} window?`
 						: (repeated ? "Repeat this action? " : "") +
 							describeAction(action, name),
-				automatic: Boolean(grant),
+				automatic,
 				fixedAppLaunch:
 					!!pending.launch &&
 					!partial &&
@@ -3021,7 +3023,7 @@ export function createMacAssist(
 					!destination &&
 					(next === openingStep ||
 						!!requestedDestination(installed, task, !!local)),
-				reviewReason: grant ? undefined : reviewReason(),
+				reviewReason: automatic ? undefined : reviewReason(),
 				// A step that belongs to the task can open it for the window.
 				// Any other step is allowed once.
 				offer: routine ? ("task" as const) : ("once" as const),
@@ -3491,7 +3493,8 @@ export function createMacAssist(
 						request.fingerprint,
 						timing || recoverForeground
 							? request.frontWindow
-							: selected || grant?.window,
+							: // A step that had its own card may leave the window.
+								selected || (request.window ? grant?.window : undefined),
 						background,
 						timing,
 					)
@@ -3520,14 +3523,6 @@ export function createMacAssist(
 								? inPicture(target)
 								: null,
 				});
-				if (
-					request.resume &&
-					!operation.aborted &&
-					watching &&
-					request.resume.expires > Date.now() &&
-					!grant
-				)
-					grant = request.resume;
 				const previous =
 					last?.taskId === request.taskId ? last.action : undefined;
 				last = { taskId: request.taskId, action: a };
@@ -3546,7 +3541,11 @@ export function createMacAssist(
 					taskApp.wrote = false;
 				settling = undefined;
 				// The approval lasts while the task keeps going in its window.
-				if (grant?.taskId === request.taskId)
+				// A card can outlast the approval: its step does not renew it.
+				if (
+					grant?.taskId === request.taskId &&
+					(request.automatic || grant.expires > Date.now())
+				)
 					grant.expires = Date.now() + 120000;
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
