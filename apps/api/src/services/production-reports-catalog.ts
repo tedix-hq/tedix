@@ -165,4 +165,23 @@ export const PRODUCTION_REPORTS: Readonly<
 		pages: true,
 		postgresOnly: true,
 	},
+	count_old_live_records: {
+		title: "Records left in live document rooms before `copy:`",
+		description:
+			"In every live document room, the recovery records of the previous editor and the document copies stored before the current layout, and how many of those copies held unsaved edits. Reads keys and version numbers; returns counts only. The cursor `org:<organizationId>` limits it to that organization's files. Pages by room.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12_000,
+		pages: true,
+	},
+	delete_old_live_records: {
+		title: "Delete the records left in live document rooms before `copy:`",
+		description:
+			"Writes. Deletes the keys `count_old_live_records` counts, in small batches, and nothing else. The first cursor must be `all` or `org:<organizationId>`. A room holding any other key under the old prefixes is left as it is. Pages by room.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 12_000,
+		pages: true,
+		writes: true,
+	},
 });

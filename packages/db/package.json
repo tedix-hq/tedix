@@ -20,6 +20,7 @@
 		"./queries/billing-figure-stores-report": "./src/queries/billing-figure-stores-report.ts",
 		"./queries/billing-figure-withholding": "./src/queries/billing-figure-withholding.ts",
 		"./queries/quoted-billing-answers": "./src/queries/quoted-billing-answers.ts",
+		"./queries/old-live-records-report": "./src/queries/old-live-records-report.ts",
 		"./queries/catalog-link-health": "./src/queries/catalog-link-health.ts",
 		"./queries/duplicate-index-report": "./src/queries/duplicate-index-report.ts",
 		"./queries/unapproved-rule-report": "./src/queries/unapproved-rule-report.ts",

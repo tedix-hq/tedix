@@ -26,6 +26,10 @@ import { runUnapprovedRulesInGraph } from "./production-reports-graph";
 import { runGatewayFileReads } from "./production-reports-gateway-file-reads";
 import { runOlderHomeChats } from "./production-reports-older-chats";
 import {
+	countOldLiveRecords,
+	deleteOldLiveRecords,
+} from "./production-reports-old-live-records";
+import {
 	runGatewayToolCalls,
 	runStoredToolReferences,
 } from "./production-reports-tool-calls";
@@ -104,6 +108,8 @@ const RUNNERS: Record<
 	catalog_link_health: runCatalogLinkHealth,
 	older_home_chats: runOlderHomeChats,
 	gateway_file_reads: runGatewayFileReads,
+	count_old_live_records: countOldLiveRecords,
+	delete_old_live_records: deleteOldLiveRecords,
 };
 
 export async function runProductionReport(

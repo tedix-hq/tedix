@@ -50,6 +50,28 @@ export interface WorkspaceOutputCommentsNotice {
 /** Internal route on every room that counts its rows naming a billing read. */
 export const ROOM_BILLING_READ_COUNTS_PATH = "/__internal/billing-read-counts";
 
+/** One-time clean-up of the document copies and records stored before `copy:`. */
+export const ROOM_OLD_LIVE_RECORDS_PATH = "/__internal/old-live-records";
+
+export interface RoomOldLiveRecordsRequest {
+	delete?: boolean;
+	/** Only these files; every file when absent. */
+	outputIds?: string[];
+}
+
+export interface RoomOldLiveRecords {
+	recoveryRecords: number;
+	oldCopies: number;
+	oldCopyKeys: number;
+	/** Old copies that held edits their saved file never got. */
+	unsavedOldCopies: number;
+	/** Keys under the old prefixes that fit neither kind; nothing is deleted then. */
+	otherKeys: number;
+	/** How many this call removed, and whether more are left to remove. */
+	deletedKeys: number;
+	more: boolean;
+}
+
 /** Which app changed. The new state is not sent: a screen reads it as its own caller. */
 export interface WorkspaceAppStateNotice {
 	appId: string;

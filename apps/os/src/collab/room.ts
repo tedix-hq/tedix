@@ -61,6 +61,8 @@ import {
 } from "@tedix/api-contract/utils/billing-read-counts";
 import {
 	ROOM_BILLING_READ_COUNTS_PATH,
+	ROOM_OLD_LIVE_RECORDS_PATH,
+	type RoomOldLiveRecordsRequest,
 	WORKSPACE_ROOM_APP_STATE_PATH,
 	WORKSPACE_ROOM_OUTPUT_COMMENTS_PATH,
 	WORKSPACE_ROOM_OUTPUT_REVISION_PATH,
@@ -69,6 +71,7 @@ import { RepositoryCandidateRoom } from "./repository-candidate-room";
 import { OtAuthority } from "./ot/authority";
 import { ChunkedRoomStorage } from "./chunked-storage";
 import { LiveDocuments } from "./live-documents";
+import { type OldRecordStorage, oldLiveRecords } from "./old-live-records";
 import {
 	isOversizedMessage,
 	MAX_MESSAGE_BYTES,
@@ -177,6 +180,14 @@ export class CollabRoom {
 		// Operator count over every room, from the API's namespace binding.
 		if (new URL(request.url).pathname === ROOM_BILLING_READ_COUNTS_PATH)
 			return billingReadCounts(room.state.storage, await request.json());
+		// One-time clean-up, from the API's namespace binding.
+		if (new URL(request.url).pathname === ROOM_OLD_LIVE_RECORDS_PATH)
+			return Response.json(
+				await oldLiveRecords(
+					room.state.storage as unknown as OldRecordStorage,
+					(await request.json()) as RoomOldLiveRecordsRequest,
+				),
+			);
 		return upgrade(room, request);
 	}
 

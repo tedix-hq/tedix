@@ -89,7 +89,7 @@ export async function cloudflareGet(
 }
 
 /** The one namespace of a class in the installation's account. */
-async function findNamespaceId(
+export async function findNamespaceId(
 	credentials: { token: string; accountId: string },
 	className: string,
 ): Promise<string> {
