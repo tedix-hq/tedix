@@ -312,7 +312,7 @@
 
 .workspace-chat-message-actions.workspace-chat-user-actions {
 	justify-content: flex-end;
-	gap: 8px;
+	gap: 4px 8px;
 	padding-inline-end: 4px;
 	min-height: 28px;
 }
@@ -571,7 +571,9 @@
 /* Message actions appear on hover or keyboard focus. */
 :is(.workspace-chat-reply-hover, .workspace-chat-message-actions) {
 	display: flex;
+	flex-wrap: wrap;
 	min-height: 32px;
+	max-width: 100%;
 	align-items: center;
 	gap: 2px;
 	opacity: 0;
