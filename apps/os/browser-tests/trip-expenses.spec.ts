@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { Database } from "bun:sqlite";
 import { chromium, type Page } from "playwright";
 import { WORKSPACE_REVENUE } from "../dev/local-fixtures/core";
 import { buildReceiptReviewStarter } from "../scripts/build-receipt-review-starter";
+import { buildTeamAbsencesStarter } from "../scripts/build-team-absences-starter";
 import { App } from "../src/runtime-apps/receipt-review/server.js";
+import { App as TeamAbsences } from "../src/runtime-apps/team-absences/server.js";
 import { startFixtureServer } from "./fixture-server";
 import { routeSandboxProxy } from "./sandbox-proxy-router";
 
@@ -15,6 +18,20 @@ const {
 	people: ["Ana", "Ben", "Cleo"],
 });
 assert(starter?.files);
+const {
+	gadgets: [absences],
+} = await buildTeamAbsencesStarter();
+assert(absences?.files);
+const teamManifest = {
+	...absences.manifest,
+	config: {
+		...absences.manifest.config,
+		settings: {
+			...absences.manifest.config.settings,
+			roster: [{ id: "dev-operator", name: "Maya", manager: true }],
+		},
+	},
+};
 const server = await startFixtureServer("/", { shared: false });
 const workspaceId = WORKSPACE_REVENUE;
 
@@ -30,6 +47,7 @@ async function rpc<T>(page: Page, method: string, json: unknown): Promise<T> {
 try {
 	const browser = await chromium.launch();
 	try {
+		let teamGadgetId: string | undefined;
 		for (const width of [1440, 375]) {
 			const options = {
 				viewport: { width, height: 900 },
@@ -37,6 +55,11 @@ try {
 				colorScheme: width === 375 ? ("dark" as const) : ("light" as const),
 			};
 			const traveller = await browser.newPage(options);
+			if (width === 375) {
+				await traveller.addInitScript(() => {
+					Reflect.deleteProperty(Element.prototype, "moveBefore");
+				});
+			}
 			const reviewer = await browser.newPage({
 				...options,
 				extraHTTPHeaders: { "x-tedix-sample-person": "demo-alex" },
@@ -54,6 +77,42 @@ try {
 				manifest: starter.manifest,
 				files: starter.files,
 			});
+			if (!teamGadgetId) {
+				const { gadget: teamGadget } = await rpc<{ gadget: { id: string } }>(
+					traveller,
+					"osWorkspaces/gadgets/create",
+					{ workspaceId, name: absences.name },
+				);
+				teamGadgetId = teamGadget.id;
+				await rpc(traveller, "osWorkspaces/gadgets/revise", {
+					workspaceId,
+					gadgetId: teamGadgetId,
+					expectedRevision: 0,
+					manifest: teamManifest,
+					files: absences.files,
+				});
+			}
+			using db = new Database(":memory:");
+			const team = new TeamAbsences(
+				{
+					storage: {
+						sql: {
+							exec: (sql: string, ...params: string[]) => ({
+								toArray: () => db.query(sql).all(...params),
+							}),
+						},
+						transactionSync: <T>(run: () => T) => db.transaction(run)(),
+					},
+				},
+				{
+					CONFIG: teamManifest.config,
+					CALLER: {
+						principal: { kind: "user", id: "dev-operator" },
+						actorUserId: "dev-operator",
+						role: "use",
+					},
+				},
+			);
 			const store = new Map<string, unknown>();
 			const pinned: FileRef[] = [];
 			const app = new App(
@@ -119,6 +178,10 @@ try {
 			// Sample OS supplies Files and Decisions. Only the Dynamic Worker
 			// and its restricted photo upload transport are stood in locally.
 			await traveller.route("**/api/rpc/osAppRuntime/client", async (route) => {
+				if (route.request().postDataJSON().json.gadgetId !== gadget.id) {
+					await route.continue();
+					return;
+				}
 				const response = await route.fetch();
 				const { json } = await response.json();
 				await route.fulfill({
@@ -150,11 +213,12 @@ try {
 				},
 			);
 			await traveller.route("**/api/rpc/osAppRuntime/call", async (route) => {
-				const { method, args } = route.request().postDataJSON().json;
+				const { gadgetId, method, args } = route.request().postDataJSON().json;
+				const runtime = gadgetId === teamGadgetId ? team : app;
 				try {
 					const result = await Reflect.apply(
-						Reflect.get(app, method),
-						app,
+						Reflect.get(runtime, method),
+						runtime,
 						args,
 					);
 					await route.fulfill({ json: { json: { result } } });
@@ -171,6 +235,85 @@ try {
 				.frameLocator('iframe[title="Trip expenses"]')
 				.frameLocator("iframe");
 			const field = (name: string) => frame.getByLabel(name, { exact: true });
+			await field("Merchant").fill("Fictional cafe");
+			const teamFrame = traveller.locator(`iframe[title="${absences.name}"]`);
+			const teamApp = teamFrame.contentFrame().frameLocator("iframe");
+			const teamDate = teamApp.getByLabel("First day");
+			if (width === 375) {
+				await traveller
+					.getByRole("button", { name: "Files", exact: true })
+					.click();
+			}
+			await traveller
+				.getByRole("complementary", { name: "Workspace files" })
+				.getByRole("button", { name: /^Team absences\b/ })
+				.click();
+			const tripTab = traveller.getByRole("tab", { name: /^Trip expenses \(/ });
+			const teamTab = traveller.getByRole("tab", { name: /^Team absences \(/ });
+			const tripFrame = traveller.locator('iframe[title="Trip expenses"]');
+			await teamDate.fill("2027-07-05");
+			const split = traveller.getByRole("button", { name: "Side by side" });
+			const proof = process.env.WORKSPACE_APPS_PROOF_DIR;
+			if (width === 375) {
+				assert.equal(await split.count(), 0);
+				await tripTab.click();
+				await tripFrame.waitFor({ state: "visible" });
+				assert.equal(await field("Merchant").inputValue(), "Fictional cafe");
+				assert.equal(await teamFrame.isVisible(), false);
+				if (proof)
+					await traveller.screenshot({ path: `${proof}/apps-phone-trip.png` });
+				await teamTab.click();
+				await teamDate.waitFor();
+				assert.equal(await teamDate.inputValue(), "2027-07-05");
+				assert.equal(await tripFrame.isVisible(), false);
+				if (proof)
+					await traveller.screenshot({ path: `${proof}/apps-phone-team.png` });
+				const scrollY = await teamDate.evaluate(() => {
+					window.scrollTo(0, document.documentElement.scrollHeight);
+					return window.scrollY;
+				});
+				assert(scrollY > 0);
+				await tripTab.click();
+				await teamTab.click();
+				await teamFrame.waitFor({ state: "visible" });
+				assert.equal(await teamDate.evaluate(() => window.scrollY), scrollY);
+			} else {
+				await split.click();
+				await traveller
+					.getByRole("menuitem", { name: "Show with Trip expenses" })
+					.click();
+				await field("Merchant").waitFor();
+				const teamBox = await teamFrame.boundingBox();
+				const tripBox = await tripFrame.boundingBox();
+				assert(teamBox && tripBox);
+				assert(
+					teamBox.x + teamBox.width <= tripBox.x + 1 ||
+						tripBox.x + tripBox.width <= teamBox.x + 1,
+					"the apps occupy separate columns",
+				);
+				assert.equal(await field("Merchant").inputValue(), "Fictional cafe");
+				await field("Merchant").fill("Fictional station cafe");
+				await teamApp.getByLabel("Last day").fill("2027-07-06");
+				if (proof)
+					await traveller.screenshot({ path: `${proof}/apps-desktop.png` });
+				await tripTab.click();
+				await teamFrame.waitFor({ state: "visible" });
+				assert.equal(
+					await teamApp.getByLabel("Last day").inputValue(),
+					"2027-07-06",
+				);
+				await split.click();
+				await traveller.getByRole("menuitem", { name: "Show one app" }).click();
+				await teamFrame.waitFor({ state: "hidden" });
+			}
+			await tripTab.click();
+			assert.equal(
+				await field("Merchant").inputValue(),
+				width === 375 ? "Fictional cafe" : "Fictional station cafe",
+			);
+			console.log(
+				`PASS at ${width}px: workspace apps and unsaved input across tab switches.`,
+			);
 			for (const [
 				merchant,
 				photoText,

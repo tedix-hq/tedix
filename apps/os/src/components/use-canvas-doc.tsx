@@ -203,7 +203,7 @@ export function useCanvasDoc({
 	const showRuntimePreview = active && effectiveGadgetView === "preview";
 	const openingFile = detail.isPending && sharesFile && showRuntimePreview;
 	const [openedRuntimePreview, setOpenedRuntimePreview] = useState(false);
-	if (sharesFile && showRuntimePreview && !openedRuntimePreview)
+	if (isRuntimeApp && showRuntimePreview && !openedRuntimePreview)
 		setOpenedRuntimePreview(true);
 	const gadgetViewOptions = useMemo(
 		() => gadgetViewOptionsFor(isRuntimeApp ? appDrafts.length : 0),

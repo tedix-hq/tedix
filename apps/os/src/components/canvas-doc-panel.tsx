@@ -368,7 +368,7 @@ export function CanvasDocPanel({
 						)}
 					{isRuntimeApp &&
 					gadgetDetail.data?.currentRevision &&
-					(showRuntimePreview || (sharesFile && openedRuntimePreview)) ? (
+					(showRuntimePreview || openedRuntimePreview) ? (
 						<KeepAliveSlot
 							id={`app:${workspaceId}:${gadgetDetail.data.gadget.id}`}
 							// A file's editor closes with its tab, so nobody seems to be in it.

@@ -1,4 +1,4 @@
-import { FileX } from "@phosphor-icons/react";
+import { Columns, FileX } from "@phosphor-icons/react";
 import {
 	type ComponentProps,
 	type CSSProperties,
@@ -30,6 +30,12 @@ import {
 } from "@/components/kumo/empty";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
 import {
 	canvasDocKey,
 	isSidePanelView,
@@ -74,14 +80,22 @@ const CanvasDocPanel = lazy(async () => ({
 	default: (await import("@/components/canvas-doc-panel")).CanvasDocPanel,
 }));
 
-function CanvasGadgetTab(props: ComponentProps<typeof CanvasDocPanel>) {
+function CanvasGadgetTab({
+	split,
+	...props
+}: ComponentProps<typeof CanvasDocPanel> & { split: boolean }) {
 	const [opened, setOpened] = useState(props.active);
 	if (props.active && !opened) setOpened(true);
-	// Background tabs load only on first use. File editors then stay in place
-	// until their tabs close so hiding one never moves its iframe.
-	if (!props.active && !(opened && props.file)) return null;
+	// Load tabs on first use, then hide their existing DOM on switch. Moving
+	// an iframe to another pane can reload it and lose unfinished input.
+	if (!opened) return null;
 	return (
-		<div className={props.active ? "contents" : "hidden"}>
+		<div
+			aria-labelledby={split ? canvasWorkpieceTabId(props.doc) : undefined}
+			className="canvas-gadget-pane"
+			hidden={!props.active}
+			role={split ? "region" : undefined}
+		>
 			<Suspense
 				fallback={
 					props.file && props.gadgetViewOverride === "preview" ? (
@@ -291,12 +305,42 @@ export function CanvasStagePane({
 	const shareItem = selectedWorkspace
 		? () => setFocusShareOpen(true)
 		: undefined;
+	const [pair, setPair] = useState<{
+		workspaceId: string | null;
+		appIds: readonly [string, string];
+	} | null>(null);
+	const openApps = namedApps.filter(
+		(app) =>
+			!editedOutputIds.has(app.id) &&
+			gadgetTabs.some(({ id }) => id === app.id),
+	);
+	const pairIsOpen =
+		pair?.workspaceId === workspaceId &&
+		pair.appIds.every((id) => openApps.some((app) => app.id === id));
+	if (pair && !pairIsOpen) setPair(null);
+	const selectedAppId = selectedDoc?.type === "gadget" ? selectedDoc.id : null;
+	const otherApps = openApps.filter(({ id }) => id !== selectedAppId);
+	const canSplit =
+		!narrow &&
+		!focusMode &&
+		!closeStagedPreview &&
+		canvasView === "doc" &&
+		showSelectedGadget &&
+		shownWorkpieceMode === "workpiece" &&
+		selectedAppId !== null &&
+		openApps.some(({ id }) => id === selectedAppId) &&
+		otherApps.length > 0;
+	const splitAppIds =
+		canSplit && pairIsOpen && pair.appIds.includes(selectedAppId)
+			? pair.appIds
+			: null;
 	return (
 		<section
 			aria-label={germanCopy("Side panel", "Seitenleiste")}
 			aria-hidden={!stageOpen || undefined}
 			className="canvas-stage"
 			data-simple-mode={simpleMode}
+			data-app-split={splitAppIds ? "" : undefined}
 			data-staged-preview={closeStagedPreview ? "" : undefined}
 			inert={!stageOpen}
 			style={
@@ -404,6 +448,41 @@ export function CanvasStagePane({
 							actionsRef={setWorkpieceActionsSlot}
 							onClose={closeStage}
 						>
+							{canSplit && (
+								<DropdownMenu>
+									<DropdownMenuTrigger
+										render={
+											<Button
+												icon={<Columns size={16} />}
+												size="sm"
+												variant={splitAppIds ? "secondary" : "ghost"}
+											/>
+										}
+									>
+										{germanCopy("Side by side", "Nebeneinander")}
+									</DropdownMenuTrigger>
+									<DropdownMenuContent align="end">
+										{splitAppIds && (
+											<DropdownMenuItem onClick={() => setPair(null)}>
+												{germanCopy("Show one app", "Eine App anzeigen")}
+											</DropdownMenuItem>
+										)}
+										{otherApps.map(({ id, name }) => (
+											<DropdownMenuItem
+												key={id}
+												onClick={() =>
+													setPair({ workspaceId, appIds: [selectedAppId, id] })
+												}
+											>
+												{germanCopy(
+													`Show with ${name}`,
+													`Mit ${name} anzeigen`,
+												)}
+											</DropdownMenuItem>
+										))}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							)}
 							{canvasView === "doc" ? workpieceViewControls : null}
 						</CanvasStageControls>
 					</div>
@@ -540,7 +619,9 @@ export function CanvasStagePane({
 				>
 					{workspaceId !== null &&
 						gadgetTabs.map((doc) => {
-							const active = showSelectedGadget && doc.id === selectedDoc?.id;
+							const selected = showSelectedGadget && doc.id === selectedAppId;
+							const split = splitAppIds?.includes(doc.id) ?? false;
+							const active = selected || split;
 							const outputId = editedOutputIds.get(doc.id);
 							const output = outputs.data?.items.find(
 								({ id }) => id === outputId,
@@ -549,21 +630,30 @@ export function CanvasStagePane({
 								<CanvasGadgetTab
 									key={`${workspaceId}:${doc.id}`}
 									active={active}
-									passage={active ? canvasSearch.passage : undefined}
+									split={split}
+									passage={selected ? canvasSearch.passage : undefined}
 									workspaceId={workspaceId}
 									doc={doc}
 									gadgetViewOverride={
-										active && workpieceMode === "edit"
+										selected && workpieceMode === "edit"
 											? "source"
-											: active && shownWorkpieceMode === "history"
+											: selected && shownWorkpieceMode === "history"
 												? "runs"
 												: "preview"
 									}
-									focusMode={active && focusMode}
-									onAppDraftSaved={() => selectWorkpieceMode("edit")}
-									onOpenDrafts={() => selectWorkpieceMode("edit")}
-									onAppDraftMerged={() => selectWorkpieceMode("workpiece")}
-									actionsSlot={active ? workpieceActionsSlot : null}
+									focusMode={selected && focusMode}
+									onAppDraftSaved={
+										selected ? () => selectWorkpieceMode("edit") : undefined
+									}
+									onOpenDrafts={
+										selected ? () => selectWorkpieceMode("edit") : undefined
+									}
+									onAppDraftMerged={
+										selected
+											? () => selectWorkpieceMode("workpiece")
+											: undefined
+									}
+									actionsSlot={selected ? workpieceActionsSlot : null}
 									onFocusModeChange={(focused) => {
 										setFocusMode(focused);
 										if (focused) {
@@ -576,7 +666,7 @@ export function CanvasStagePane({
 											focus: focused ? true : undefined,
 										});
 									}}
-									onShare={shareItem}
+									onShare={selected ? shareItem : undefined}
 									file={
 										outputId
 											? {
