@@ -109,12 +109,7 @@ import {
 	type Sequence,
 	type SequenceStep,
 } from "./mac-sequence";
-import {
-	asksForCopy,
-	givenByPerson,
-	notChecked,
-	sourceVerdict,
-} from "./mac-source";
+import { givenByPerson, notChecked, sourceVerdict } from "./mac-source";
 import { macLoops } from "./mac-loop";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { type MacReport, plainStep } from "./mac-steps";
@@ -2775,12 +2770,10 @@ export function createMacAssist(
 				// A request that names another app asks for its text. Finding no
 				// source for it is no proof.
 				unverified = verdict === "unknown" && named.length > 0;
-				// A copy from another window waits until that text is found there.
-				const unfound =
-					verdict === "unknown" &&
-					(named.length > 0 || earlier.length > 0) &&
-					asksForCopy(task);
-				if (unfound) {
+				// Copied text waits until it is found in a source. With no source
+				// to read, as within one window, it is not typed either.
+				const copied = "copied" in next && next.copied === true;
+				if (copied && verdict === "unknown") {
 					log("Control Mac step held back: source text not found");
 					if (misread === taskId)
 						return ends("sourceDiffers", {

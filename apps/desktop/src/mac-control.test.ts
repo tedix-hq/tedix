@@ -432,6 +432,8 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 				y2: 0,
 			})!,
 			routineEdit: true,
+			// Sent without a declaration, so it is held as a copy.
+			copied: true,
 		},
 	];
 	const later = async (

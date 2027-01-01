@@ -62,6 +62,7 @@ export const ScreenContextSchema = z.strictObject({
 	timedSteps: z.boolean().optional(),
 	verifiedCompletion: z.boolean().optional(),
 	notes: z.boolean().optional(),
+	checksCopies: z.boolean().optional(),
 });
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),
@@ -71,6 +72,7 @@ const record = {
 	routineEdit: z.boolean(),
 	text: z.string().max(8192),
 	exactText: z.boolean().optional(),
+	copied: z.boolean().optional(),
 	timing: StepTimingSchema.nullish(),
 	completes: z.boolean().optional(),
 };

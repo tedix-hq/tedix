@@ -967,6 +967,8 @@ type PlannedInput = {
 	action: Action;
 	routineEdit: boolean;
 	completes?: boolean;
+	/** The text is taken over from its source, unless declared otherwise. */
+	copied?: boolean;
 	timing?: StepTiming;
 };
 type ScreenPlan =
@@ -1084,6 +1086,7 @@ export function screenPlanner(
 			if (!local && Number.isFinite(capturedAt)) context.timedSteps = true;
 		}
 		if (verifiedCompletion && !show && !look) context.verifiedCompletion = true;
+		if (!show && !look) context.checksCopies = true;
 		if (memory && !local && !show && !look) context.notes = true;
 		const acting = local && !show && !look;
 		// Make loops apparent without filling the prompt with copies of an action.
@@ -1106,6 +1109,7 @@ export function screenPlanner(
 			routineEdit?: boolean;
 			exactText?: boolean;
 			completes?: boolean;
+			copied?: boolean;
 			timing?: unknown;
 			then?: unknown[];
 		};
@@ -1209,7 +1213,7 @@ export function screenPlanner(
 								(acting
 									? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
 									: "") +
-								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
+								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.checksCopies ? ", copied boolean" : ""}${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
 						},
 						{
 							role: "user",
@@ -1566,6 +1570,10 @@ export function screenPlanner(
 				then.push({
 					action: follow,
 					routineEdit: item.routineEdit === true,
+					// Without a declaration, typed text is held as a copy.
+					...(follow.action === "type"
+						? { copied: item.copied !== false }
+						: {}),
 					...(context.verifiedCompletion &&
 					item.completes === true &&
 					item.routineEdit === true &&
@@ -1583,6 +1591,7 @@ export function screenPlanner(
 		return {
 			action,
 			routineEdit: step.routineEdit === true,
+			...(action.action === "type" ? { copied: step.copied !== false } : {}),
 			completes:
 				!!context.verifiedCompletion &&
 				step.completes === true &&

@@ -50,20 +50,6 @@ function holds(source: string, text: string) {
 export const givenByPerson = (task: string, text: string) =>
 	holds(spaced(task).toLowerCase(), spaced(text).toLowerCase());
 
-const COPY = [
-	/(?<!\p{L})(?:copy|paste|transfer|transcribe|kopier\p{L}*|übertr[aä]g\p{L}*|übernimm|abschreib\p{L}*)(?!\p{L})/u,
-	// "Read the code from Mail into the form", but not "read it and reply".
-	/(?<!\p{L})(?:read|take|get|put|enter|type) (?:(?!(?:and|then) )[^.!?;,])*?from (?:(?!(?:and|then) )[^.!?;,])*?into(?!\p{L})/u,
-	/(?<!\p{L})lies (?:(?!(?:und|dann) )[^.!?;,])*?aus (?:(?!(?:und|dann) )[^.!?;,])*?(?:in|ins) /u,
-];
-
-/**
- * Whether the request is to take text over as it stands. Its text must then be
- * found in the source before it is typed. Anything else may be composed.
- */
-export const asksForCopy = (task: string) =>
-	COPY.some((pattern) => pattern.test(spaced(task).toLowerCase()));
-
 /** Whether one text becomes the other with at most `limit` characters changed. */
 function near(a: string, b: string, limit: number) {
 	if (Math.abs(a.length - b.length) > limit) return false;

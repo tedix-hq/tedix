@@ -156,10 +156,14 @@ same, such as a number with one digit too many, it reads again and stops without
 typing if it still differs. If you name another app and the text cannot be found
 there, it types it but does not say the task is done: check it yourself.
 
-If you ask it to copy text from another window, for example "Copy the code from
-Mail into this note", it types only text it finds there exactly. Otherwise it
-reads again once and then stops without typing. Replies, summaries and other
-text it writes itself are not held this way.
+When Control Mac takes text over from something already written, in whatever
+language you ask, it types only text it can read exactly in the source. Otherwise
+it reads again once and then stops without typing. It can read the other app you
+name and other windows the task has already had in front, not the window it is
+typing into. To copy within one window, it has to copy and paste instead, or it
+stops. Replies, summaries and other text it writes itself are not held this way.
+The planning model decides which of the two a text is, so still check text that
+matters.
 
 When you stop sharing, or a typed task ends, Control Mac lists what the last
 task did: what you asked, each step that went through, how long it took, and the

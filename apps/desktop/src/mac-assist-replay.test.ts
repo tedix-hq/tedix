@@ -1330,6 +1330,7 @@ async function replay(
 								? "7+8="
 								: "",
 					routineEdit: true,
+					copied: false,
 				};
 		return Response.json({
 			choices: [{ message: { content: JSON.stringify(step) } }],
@@ -2877,6 +2878,7 @@ for (const [how, back] of [
 
 for (const sheet of [false, true])
 	test(`two windows: after the save the task ${sheet ? "looks again when a sheet asks where to save" : "ends without looking again"}`, async () => {
+		windowTexts = ["Ada, Paris"];
 		const run = await twoWindows({
 			task: "Write Ada, Paris from Safari into the open TextEdit note and save it.",
 			plan: [
@@ -2911,6 +2913,7 @@ for (const sheet of [false, true])
 				? "A sheet asks where to save."
 				: "Typed the text and pressed Save.",
 		);
+		windowTexts = [];
 	});
 
 // A part of TextEdit that Safari, in front, does not cover.
@@ -3009,6 +3012,7 @@ test("two windows: text is noted before a click covers the window that shows it"
 				? step("type", " " + noted)
 				: step("open_app", "Safari");
 	};
+	windowTexts = ["River Stone"];
 	try {
 		const run = await twoWindows({
 			task: "Read the two words in Safari and append them after a space in the open TextEdit note.",
@@ -3019,6 +3023,7 @@ test("two windows: text is noted before a click covers the window that shows it"
 		expect(hints).toHaveLength(1);
 		expect(source.slice(0, 3)).toEqual(["Safari", "Safari", "TextEdit"]);
 	} finally {
+		windowTexts = [];
 		cloudPlan = undefined;
 	}
 });
@@ -3104,7 +3109,7 @@ const fromSafari =
 	"Read the reference phrase from Safari into the open TextEdit note.";
 const checked = "done: Text inserted.";
 const unconfirmed = "could not check it against its source";
-for (const [name, source, plans, typed, status] of [
+for (const [name, source, plans, typed, status, task, copied] of [
 	[
 		"a correct value",
 		"Cobalt Meadow 481",
@@ -3161,6 +3166,15 @@ for (const [name, source, plans, typed, status] of [
 		"Cobalt Meadow 481",
 		checked,
 	],
+	[
+		"a composed summary",
+		"Cobalt Meadow 481 arrives on Friday after the warehouse count.",
+		["Delivery due Friday"],
+		"Delivery due Friday",
+		unconfirmed,
+		"Summarize the message from Safari and paste your summary into TextEdit.",
+		false,
+	],
 ] as const)
 	test(`two windows: typing ${name}`, async () => {
 		const planned: string[] = [...plans];
@@ -3187,13 +3201,14 @@ for (const [name, source, plans, typed, status] of [
 					routineEdit: true,
 					// The planner's own claim that typing finishes the task.
 					completes: !!text,
+					...(copied === false && { copied }),
 				},
 				then: Promise.resolve([]),
 			};
 		};
 		try {
 			const run = await twoWindows({
-				task: fromSafari,
+				task: task ?? fromSafari,
 				plan: [],
 				switches: ["ok"],
 			});
@@ -3234,6 +3249,7 @@ test("two windows: composing from an unread source is typed, not called checked"
 				x2: 0,
 				y2: 0,
 				routineEdit: true,
+				copied: false,
 				completes: write,
 			},
 			then: Promise.resolve([]),
@@ -3259,6 +3275,7 @@ test("two windows: composing with no other app named reads no window", async () 
 		step: {
 			action: "type",
 			text: "Notes for Friday",
+			copied: false,
 			x: 51,
 			y: 24,
 			x2: 0,
@@ -3281,3 +3298,37 @@ test("two windows: composing with no other app named reads no window", async () 
 		cloudPlan = undefined;
 	}
 });
+
+// Nothing in the request's wording decides this: only the planner's declaration.
+for (const [task, copied] of [
+	["Put the exact reference shown on the left in the blank field.", true],
+	["Mets exactement la référence affichée à gauche dans le champ vide.", true],
+	["左に表示されている参照番号を空欄にそのまま入れてください。", true],
+	["Rédige un court titre pour mes notes.", false],
+] as const)
+	test(`two windows: with no source to read, ${copied ? "copied" : "composed"} text is ${copied ? "not typed" : "typed"}: ${task}`, async () => {
+		noteInput = (action) => (action === "type" ? "Text inserted." : "");
+		cloudPlan = async () => ({
+			step: {
+				action: "type",
+				text: "Cobalt Meadow 4810",
+				x: 51,
+				y: 24,
+				x2: 0,
+				y2: 0,
+				routineEdit: true,
+				completes: true,
+				copied,
+			},
+			then: Promise.resolve([]),
+		});
+		try {
+			const run = await twoWindows({ task, plan: [], switches: [] });
+			expect(run.sent).toEqual(copied ? [] : ["Cobalt Meadow 4810"]);
+			expect(run.status).toContain(
+				copied ? "Not typed" : "done: Text inserted.",
+			);
+		} finally {
+			cloudPlan = undefined;
+		}
+	});

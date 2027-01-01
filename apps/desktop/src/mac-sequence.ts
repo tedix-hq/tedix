@@ -27,6 +27,7 @@ export type SequenceStep = {
 	action: Action;
 	routineEdit: boolean;
 	completes?: boolean;
+	copied?: boolean;
 	timing?: StepTiming;
 };
 

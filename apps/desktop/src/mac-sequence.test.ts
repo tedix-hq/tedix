@@ -49,6 +49,7 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 						x: 9,
 						y: 9,
 						text: "Ada",
+						copied: false,
 						timing: laterTiming,
 					},
 					{ routineEdit: false, action: "click", x: 60, y: 40, text: "Save" },
@@ -75,6 +76,7 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 		{
 			action: act("type", "Ada").action,
 			routineEdit: true,
+			copied: false,
 			timing: laterTiming,
 		},
 		{ action: act("click", "Save", 250, 250).action, routineEdit: false },
@@ -111,7 +113,7 @@ test("only asked-for follow-ups are planned, and an invalid one ends the list", 
 		"step",
 		"then",
 	]);
-	expect(screenRequest(inputs[0]!, undefined, true).text.format.schema).toBe(
+	expect(screenRequest(inputs[0]!, undefined, true).text.format.schema).toEqual(
 		screenRequest(inputs[0]!).text.format.schema,
 	);
 });
