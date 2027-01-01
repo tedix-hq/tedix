@@ -128,7 +128,11 @@ export class App {
 	}
 
 	#rows() {
-		return [...this.kv.list({ prefix: "receipt:" }).values()];
+		const rows = [];
+		for (const [, row] of this.kv.list({ prefix: "receipt:" })) {
+			rows.push(row);
+		}
+		return rows;
 	}
 
 	#current(id, version, authorize) {

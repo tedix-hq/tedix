@@ -117,12 +117,12 @@ try {
 								get: (key: string) => structuredClone(storage.get(key)),
 								put: (key: string, value: unknown) =>
 									storage.set(key, structuredClone(value)),
-								list: ({ prefix }: { prefix: string }) =>
-									new Map(
-										[...storage]
-											.filter(([key]) => key.startsWith(prefix))
-											.map(([key, value]) => [key, structuredClone(value)]),
-									),
+								*list({ prefix }: { prefix: string }) {
+									for (const [key, value] of storage) {
+										if (key.startsWith(prefix))
+											yield [key, structuredClone(value)];
+									}
+								},
 							},
 						},
 					},
