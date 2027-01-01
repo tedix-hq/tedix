@@ -55,7 +55,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
 			userProfile: { getMine: async () => ({ id: "me" }) },
 			osShares: { shares: { received } },
 			osWorkspaces: override(api.osApi.osWorkspaces, {
-				outputs: { library, restore: vi.fn() },
+				outputs: override(api.osApi.osWorkspaces.outputs, {
+					library,
+					restore: vi.fn(),
+				}),
 				workspaces: override(api.osApi.osWorkspaces.workspaces, {
 					list: workspaces,
 				}),
