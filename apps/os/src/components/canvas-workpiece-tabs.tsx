@@ -44,15 +44,9 @@ import {
 	canvasDocKey,
 	type CanvasWorkpieceSelection,
 } from "@/lib/canvas-search";
+import { workspaceShortcutLabel } from "@/lib/keyboard";
 
 export const CANVAS_WORKPIECE_PANEL_ID = "canvas-workpiece-panel";
-
-export function workspaceShortcutLabel(keys: string): string {
-	const apple = /Mac|iPhone|iPad/.test(navigator.platform);
-	return apple
-		? `⌘${keys.replaceAll("Shift+", "⇧").replaceAll("Alt+", "⌥")}`
-		: `Ctrl+${keys}`;
-}
 
 export function canvasWorkpieceTabId(doc: CanvasWorkpieceSelection): string {
 	return `canvas-workpiece-tab-${encodeURIComponent(canvasDocKey(doc))}`;

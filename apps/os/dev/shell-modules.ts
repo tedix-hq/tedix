@@ -4,11 +4,11 @@ interface ModuleGraph {
 	getModuleInfo(id: string): { importedIds: readonly string[] } | null;
 }
 
-/** The layouts around every signed-in page, and Home. */
-const SHELL_ROUTES = ["_session", "_session/_tenant", "_session/_tenant/index"];
+/** Home preloads its own route; other pages need only the shared layouts. */
+const SHELL_ROUTES = ["_session", "_session/_tenant"];
 
 /**
- * Names the build file for a module that the signed-in shell or Home needs
+ * Names the build file for a module that the signed-in shell needs
  * before it can show. Without it, a table, form or date picker that many other
  * pages share comes along with the first page.
  */

@@ -14,7 +14,7 @@ import {
 	Tray,
 	X,
 } from "@phosphor-icons/react";
-import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
+import { workspaceShortcutLabel } from "@/lib/keyboard";
 import { findPacingSetting } from "@/components/subscription-pacing-search";
 import type {
 	PaletteCommand,

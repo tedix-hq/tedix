@@ -17,6 +17,12 @@ export function usesAppleKeyboard(): boolean {
 	return /Mac|iPhone|iPad/.test(navigator.platform);
 }
 
+export function workspaceShortcutLabel(keys: string): string {
+	return usesAppleKeyboard()
+		? `⌘${keys.replaceAll("Shift+", "⇧").replaceAll("Alt+", "⌥")}`
+		: `Ctrl+${keys}`;
+}
+
 // Only text-entry inputs: a focused checkbox, radio, range or button input
 // takes no typing, so it must not switch page shortcuts off.
 const EDITABLE_SELECTOR =

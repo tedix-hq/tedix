@@ -14,7 +14,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
 import { CanvasPresence } from "@/components/canvas-presence";
-import { workspaceShortcutLabel } from "@/components/canvas-workpiece-tabs";
+import { workspaceShortcutLabel } from "@/lib/keyboard";
 import { CanvasWorkspaceControls } from "@/components/canvas-workspace-controls";
 import { ApprovalNotifications } from "@/components/approval-notifications";
 import { buttonVariants } from "@/components/kumo/button";
