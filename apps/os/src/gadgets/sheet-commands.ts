@@ -558,7 +558,11 @@ export function createSheetCommands(ctx: CommandsContext) {
 			return;
 		}
 		const sourceRange = workbookRangeText(selected);
-		q("#pivot-source").textContent = `${source.name} · ${sourceRange}`;
+		q("#pivot-source").textContent =
+			`${source.name} · ${sourceRange}. ${germanCopy(
+				"The pivot uses only this range. To include other rows or columns, close this dialog and select them first.",
+				"Die Pivot-Tabelle verwendet nur diesen Bereich. Schließe dieses Fenster und wähle weitere Zeilen oder Spalten aus, um sie einzubeziehen.",
+			)}`;
 		pivotHeaders.disabled = selected.rowStart === selected.rowEnd;
 		pivotHeaders.checked = !pivotHeaders.disabled;
 		pivotAggregate.value = "sum";

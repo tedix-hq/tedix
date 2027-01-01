@@ -246,7 +246,7 @@ const SHEET_CHROME_DE = {
 	"Value field": "Wertfeld",
 	"Summarize by": "Zusammenfassen nach",
 	Sum: "Summe",
-	Count: "Anzahl",
+	"Count non-empty cells": "Nicht leere Zellen zählen",
 	Average: "Durchschnitt",
 	"Create pivot": "Erstellen",
 	"Add row": "Zeile hinzufügen",
@@ -352,7 +352,7 @@ export async function mountSheetClient(
 		<label>Value field <select id="pivot-value" required></select></label>
 		<label>Summarize by <select id="pivot-aggregate">
 			<option value="sum">Sum</option>
-			<option value="count">Count</option>
+			<option value="count">Count non-empty cells</option>
 			<option value="average">Average</option>
 			<option value="min">Minimum</option>
 			<option value="max">Maximum</option>
