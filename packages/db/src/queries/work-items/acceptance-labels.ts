@@ -13,8 +13,35 @@ const financialChanges = [
 	/\b(?:billing|refunds?|payments?|payroll|invoices?|invoicing)\.[\w.-]+\b/i,
 ];
 
+const accessChanges = [
+	/^(?:add|allow|block|change|configure|create|delete|disable|edit|enable|enforce|fix|grant|implement|modify|remove|replace|require|reset|restore|restrict|revoke|set|turn (?:on|off)|update)\s+(?:(?:a|an|the|this|that|our|their|existing|new|live|production|organi[sz]ation|workspace|project|user|member|admin|guest|viewer|editor|owner|role|read|write|read-only|single|[\w@.-]+['’]s)\s+){0,5}(?:sign[- ]?in|log[- ]?in|authentication|authori[sz]ation|permissions?|access|roles?|memberships?|SSO|MFA|passwords?)\b/i,
+	/^(?:assign|give|grant|remove|revoke)\s+(?:[\w@.'’-]+\s+){1,4}(?:access|permissions?|(?:admin|editor|viewer|owner)\s+roles?)\b/i,
+	/^(?:(?:add|invite|remove)\s+(?:[\w@.'’-]+\s+){1,4}(?:to|from)\s+(?:the\s+)?(?:organi[sz]ation|workspace|project)|(?:sign|log)[- ]in\s+(?:to|as|using|with))\b/i,
+	/^(?:(?:change|limit|restrict) who can (?:sign in|log in|access)|(?:make|promote)\s+[\w@.'’-]+\s+(?:to\s+)?(?:an?\s+)?(?:admin|editor|viewer|owner))\b/i,
+	/^(?:call|execute|run|use)\s+`?(?:(?:auth|access|permissions?|roles?)\.[\w.]+|[\w.]+\.(?:add|apply|assign|change|grant|invite|remove|revoke|update)_(?:[\w]+_)?(?:access|members?|permissions?|roles?|sign_in|login)(?:_\w+)?)\b/i,
+];
+
+// Match requested actions at clause boundaries. Embedded instructions in a
+// guide, such as "explain how to grant and revoke access", are text to write.
+function requestsAccessChange(scope: string) {
+	return scope
+		.split(/\r?\n|[.!?;](?:\s|$)|,\s+(?:and\s+)?then\s+/i)
+		.some((sentence) => {
+			const clauses = /\b(?:how to|steps to|instructions (?:for|to))\b/i.test(
+				sentence,
+			)
+				? [sentence]
+				: sentence.split(/\s+(?:and(?:\s+then)?|then)\s+/i);
+			return clauses.some((clause) => {
+				const action = clause
+					.trim()
+					.replace(/^(?:[-*]\s+)?(?:please\s+)?/i, "");
+				return accessChanges.some((signal) => signal.test(action));
+			});
+		});
+}
+
 const highRiskScope = [
-	/\b(?:sign[- ]?in|log[- ]?in|authentication|authorization|permissions?|access[- ]control|access grants?|role grants?)\b/i,
 	...financialChanges,
 	/\b(?:destructive (?:data |database )?migrations?|(?:drop|delete|purge|overwrite) (?:the )?(?:existing |production |live )?(?:tables?|data(?:bases?)?|records?|columns?))\b/i,
 	/\b(?:outbound (?:communications?|messages?|e-?mail)|(?:send|publish) (?:an? |the )?(?:customer |external |public |outbound )?(?:e-?mails?|messages? to (?:customers?|external recipients?)|public announcements?))\b/i,
@@ -46,6 +73,7 @@ export function acceptedWorkRiskLevel(
 	);
 	return item.workKind === "finance" ||
 		item.workKind === "outbound" ||
+		requestsAccessChange(scope) ||
 		highRiskScope.some((signal) => signal.test(scope))
 		? "high"
 		: item.riskLevel;
@@ -56,15 +84,17 @@ export function workAcceptanceLabels(
 	item: LabelInput,
 	doneLooksLike?: string,
 ): Record<string, JsonValue> {
-	const scope = withoutReadToolNames(
+	const scopeByField = withoutReadToolNames(
 		[item.title, item.description, doneLooksLike]
 			.map((part) => part?.slice(0, 4000))
-			.join(" "),
+			.join("\n"),
 	);
+	const scope = scopeByField.replaceAll("\n", " ");
 	const high =
-		/\b(?:production|live)\s+(?:data|database|records|credentials|customers?|migration|deployment|system)\b|\b(?:deploy(?:ed|ing|ments?|s)?|roll\s*back|permissions?|credentials?|access\s+(?:rules|control|grants?))\b/i.test(
+		/\b(?:production|live)\s+(?:data|database|records|credentials|customers?|migration|deployment|system)\b|\b(?:deploy(?:ed|ing|ments?|s)?|roll\s*back|credentials?)\b/i.test(
 			scope,
 		) ||
+		requestsAccessChange(withoutEscalationLists(scopeByField)) ||
 		financialChanges.some((signal) => signal.test(scope)) ||
 		item.riskLevel === "high" ||
 		item.riskLevel === "critical";

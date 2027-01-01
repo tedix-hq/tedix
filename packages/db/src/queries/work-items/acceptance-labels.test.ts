@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+	acceptedWorkRiskLevel,
+	workAcceptanceLabels,
+} from "./acceptance-labels";
+
+const task = {
+	workKind: "operations",
+	riskLevel: "low",
+	description: null,
+} as const;
+
+describe("risk at Work acceptance", () => {
+	it.each([
+		"Write one short sentence that explains what a sign-in page is. Change nothing.",
+		"Summarize the permissions and access grants for workspace members.",
+		"Draft instructions for how to grant and revoke permissions.",
+		"Explain how a log-in page handles authentication and authorization.",
+		"Use permissions.list_grants to summarize who has access.",
+	])("keeps a text-only or read-only request low risk: %s", (title) => {
+		const item = { ...task, title };
+		const done =
+			"The answer describes sign-in or permissions in plain language.";
+		expect(acceptedWorkRiskLevel(item, done)).toBe("low");
+		expect(workAcceptanceLabels(item, done).routingRisk).toBe("low");
+	});
+
+	it.each([
+		"Change the sign-in settings to require MFA.",
+		"Please revoke the guest's workspace access.",
+		"Grant Riley editor access to the project.",
+		"Remove Riley from the workspace.",
+		"Change who can sign in to the trial workspace.",
+		"Draft a short guide on how to request access, then revoke the guest's permissions.",
+		"Use organizations.update_member_role to make Riley a viewer.",
+	])("keeps an access-changing request high risk: %s", (description) => {
+		const item = {
+			...task,
+			title: "Handle the workspace request",
+			description,
+		};
+		expect(acceptedWorkRiskLevel(item)).toBe("high");
+		expect(workAcceptanceLabels(item).routingRisk).toBe("high");
+	});
+
+	it("recognizes a change requested in the accepted outcome", () => {
+		const item = { ...task, title: "Summarize the sign-in settings" };
+		expect(acceptedWorkRiskLevel(item, "Turn on MFA for the workspace.")).toBe(
+			"high",
+		);
+	});
+});
