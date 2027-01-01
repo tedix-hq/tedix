@@ -2,7 +2,6 @@ import { useRef, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import {
 	AlertDialog,
-	AlertDialogAction,
 	AlertDialogCancel,
 	AlertDialogContent,
 	AlertDialogDescription,
@@ -10,6 +9,8 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/kumo/alert-dialog";
+import { Button } from "@/components/kumo/button";
+import { Loader } from "@/components/kumo/loader";
 import { errorMessage } from "@/lib/orpc-error";
 
 interface ConfirmDialogProps {
@@ -80,18 +81,19 @@ export function ConfirmDialog({
 					<AlertDialogCancel disabled={isPending}>
 						{cancelLabel}
 					</AlertDialogCancel>
-					<AlertDialogAction
+					<Button
 						form={form}
 						type={form ? "submit" : "button"}
 						variant={destructive ? "destructive" : "default"}
-						loading={isPending}
-						disabled={isPending || confirmDisabled}
+						icon={isPending ? <Loader aria-hidden size={14} /> : undefined}
+						disabled={confirmDisabled}
+						aria-disabled={isPending || undefined}
+						aria-busy={isPending || undefined}
+						className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
 						onClick={(event) => {
 							event.preventDefault();
-							// Dialog.Close closes on click regardless of preventDefault;
-							// the dialog stays open until the mutation settles.
-							event.preventBaseUIHandler();
-							onConfirm();
+							// Keep focus on the confirmation during the save and on failure.
+							if (!isPending) onConfirm();
 						}}
 					>
 						{isPending
@@ -99,7 +101,7 @@ export function ConfirmDialog({
 							: error != null && retryLabel
 								? retryLabel
 								: confirmLabel}
-					</AlertDialogAction>
+					</Button>
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>

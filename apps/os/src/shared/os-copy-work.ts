@@ -134,6 +134,9 @@ export const WORK_COPY = {
 		get accepting() {
 			return germanCopy("Accepting…", "Wird angenommen …");
 		},
+		get acceptSaved() {
+			return germanCopy("Task accepted.", "Aufgabe angenommen.");
+		},
 		get acceptError() {
 			return germanCopy(
 				"Could not accept this task. Please try again.",
@@ -159,6 +162,9 @@ export const WORK_COPY = {
 		},
 		get completing() {
 			return germanCopy("Marking complete…", "Wird abgeschlossen …");
+		},
+		get completeSaved() {
+			return germanCopy("Task completed.", "Aufgabe abgeschlossen.");
 		},
 		ready: ATTENTION_COPY.readyToPickUp,
 		inProgress: (who = germanCopy("an agent", "ein Agent")) =>

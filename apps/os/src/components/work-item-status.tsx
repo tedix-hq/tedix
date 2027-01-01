@@ -27,6 +27,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -405,6 +406,7 @@ export function WorkItemAcceptance({
 						? { ...current, workItem, canWithdraw: false }
 						: current,
 			);
+			toast.success(OS_COPY.work.acceptSaved);
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
 			});
@@ -458,8 +460,13 @@ export function WorkItemAcceptance({
 			{mayDecide && (
 				<div className="flex flex-wrap gap-2">
 					<Button
-						disabled={accept.isPending || savingAssignment}
-						onClick={() => accept.mutate()}
+						disabled={savingAssignment}
+						aria-disabled={accept.isPending || undefined}
+						aria-busy={accept.isPending || undefined}
+						className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+						onClick={() => {
+							if (!accept.isPending) accept.mutate();
+						}}
 					>
 						{accept.isPending ? OS_COPY.work.accepting : OS_COPY.work.accept}
 					</Button>
@@ -732,6 +739,7 @@ export function WorkItemCompletion({
 			);
 			// The button that opened this dialog leaves with the open task.
 			focusWhenDropped();
+			toast.success(OS_COPY.work.completeSaved);
 			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
 			});
