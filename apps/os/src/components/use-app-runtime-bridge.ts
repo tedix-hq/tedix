@@ -11,7 +11,7 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { outputLiveChannel } from "@/lib/output-live-channel";
 import { readOutputPlace } from "@/lib/output-places";
 import { SavedOutputDecisionSourceSchema } from "@tedix/api-contract/schemas/os-recommendation-review";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import {
 	membersListQueryOptions,
 	operationalContextQueryOptions,

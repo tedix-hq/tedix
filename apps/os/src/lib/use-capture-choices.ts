@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { memberDirectoryQueryOptions } from "./query-options/admin";
 import { activeWorkspacesQueryOptions } from "./query-options/workspaces";

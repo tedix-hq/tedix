@@ -11,7 +11,7 @@ import {
 	type WorkItemRow,
 	type WorkItemsFilters,
 } from "@/components/work-items-columns";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import {
 	ActiveWorkFilters,
 	MoreFilters,

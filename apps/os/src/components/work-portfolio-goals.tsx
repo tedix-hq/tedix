@@ -24,7 +24,7 @@ import {
 	goalOwnerValue,
 	RetireGoalDialog,
 } from "@/components/work-goal-dialogs";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { WorkEmpty } from "@/components/work-surface-primitives";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { sentenceCase } from "@/lib/format";

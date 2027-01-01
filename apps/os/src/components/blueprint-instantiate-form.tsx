@@ -25,7 +25,7 @@ import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { Link } from "@/components/kumo/link";
 import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { workHref } from "@/lib/work-home-search";

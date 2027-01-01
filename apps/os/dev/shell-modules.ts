@@ -4,11 +4,15 @@ interface ModuleGraph {
 	getModuleInfo(id: string): { importedIds: readonly string[] } | null;
 }
 
-/** Home preloads its own route; other pages need only the shared layouts. */
-const SHELL_ROUTES = ["_session", "_session/_tenant"];
+/**
+ * The layouts around every signed-in page, and Home. Without Home here its own
+ * file asks for the whole shared app file, Markdown included, to use a few parts
+ * of it, and Home downloads far more than the other pages save.
+ */
+const SHELL_ROUTES = ["_session", "_session/_tenant", "_session/_tenant/index"];
 
 /**
- * Names the build file for a module that the signed-in shell needs
+ * Names the build file for a module that the signed-in shell or Home needs
  * before it can show. Without it, a table, form or date picker that many other
  * pages share comes along with the first page.
  */

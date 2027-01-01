@@ -2,6 +2,7 @@ import type { Member } from "@tedix/api-contract/schemas/organization";
 import type { AnyFieldApi } from "@tanstack/react-form";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import {
@@ -122,38 +123,6 @@ export function useEpicOptions(): PickerSource {
 		status: pickerStatus(cases),
 		retry: () => void cases.refetch(),
 	};
-}
-
-export function activeMemberOptions(
-	members: readonly Member[],
-	excludedUserId?: string,
-): Option[] {
-	const byId = new Map<string, Member>();
-	for (const member of members) {
-		if (
-			member.status === "active" &&
-			member.userId &&
-			(!excludedUserId ||
-				(member.userId !== excludedUserId &&
-					member.descopeUserId !== excludedUserId))
-		)
-			byId.set(member.userId, member);
-	}
-	const labelCounts = new Map<string, number>();
-	for (const { name, email } of byId.values()) {
-		const label = name || email;
-		labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
-	}
-	return Array.from(byId, ([value, { name, email }]) => {
-		const label = name || email;
-		return {
-			value,
-			label:
-				name && (labelCounts.get(label) ?? 0) > 1
-					? `${name} (${email})`
-					: label,
-		};
-	}).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /** People, tedis or agents by name, for the given principal kind. */

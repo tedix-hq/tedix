@@ -30,7 +30,7 @@ import {
 	OperationPicker,
 	type PickerStatus,
 } from "@/components/operation-picker";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { isLocalSession } from "@/lib/local-inference";
 import {

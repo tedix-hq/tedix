@@ -18,7 +18,7 @@ import { orpcErrorCode } from "@/lib/orpc-error";
 import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { projectPortfolioQueryOptions } from "@/lib/query-options/projects";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { activeMemberOptions } from "./work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { MutationError } from "./work-operations-shared";
 import { OperationPicker } from "./operation-picker";
 

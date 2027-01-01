@@ -318,13 +318,15 @@ export function OsShell({
 	}, []);
 
 	// Give a saved language a chance to load before showing Home or the welcome.
-	if (loadingPreferences && (pathname === "/" || getStartedOpen === "welcome"))
-		return (
-			<LoadingArea
-				className="h-[var(--viewport-tedix-height)]"
-				label={germanCopy("Loading", "Wird geladen")}
-			/>
-		);
+	// Home loads hidden meanwhile, so its own reads do not wait for the language.
+	const languageLoading = loadingPreferences ? (
+		<LoadingArea
+			className="h-[var(--viewport-tedix-height)]"
+			label={germanCopy("Loading", "Wird geladen")}
+		/>
+	) : null;
+	if (languageLoading && getStartedOpen === "welcome") return languageLoading;
+	const hideForLanguage = loadingPreferences && pathname === "/";
 
 	const languageSwitch = (
 		<OsLanguageSwitch ready={canSetLocale} onChange={setLocale} />
@@ -457,7 +459,8 @@ export function OsShell({
 	);
 	return (
 		<HomeOutageContext.Provider value={homeOutage}>
-			{shell}
+			{hideForLanguage ? languageLoading : null}
+			<div className={hideForLanguage ? "hidden" : "contents"}>{shell}</div>
 		</HomeOutageContext.Provider>
 	);
 }

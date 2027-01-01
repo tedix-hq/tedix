@@ -47,7 +47,7 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { OperationPicker } from "@/components/operation-picker";
-import { activeMemberOptions } from "@/components/work-form-pickers";
+import { activeMemberOptions } from "@/lib/active-member-options";
 import { createNamedProject } from "@/components/work-home-project-picker";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { sendKeys } from "@/lib/send-key";
