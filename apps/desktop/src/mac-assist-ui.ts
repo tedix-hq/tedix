@@ -934,8 +934,6 @@ let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
 let revision = 0;
-let directWords = "";
-let directReply = "";
 // Only a fresh microphone onset opens another turn after delegation.
 let liveDelegated = false;
 // A loud microphone frame is only a candidate correction. Keep the current
@@ -961,17 +959,6 @@ function confirmOnset(text: string) {
 }
 let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
-const delegations = new Map<
-	string,
-	{
-		revision: number;
-		spoken: boolean;
-		redirect?: boolean;
-		progress: Promise<string | undefined>;
-	}
->();
-const calls = new Set<string>();
-
 function send(event: object) {
 	if (events?.readyState === "open") events.send(JSON.stringify(event));
 }
@@ -1109,148 +1096,8 @@ function interrupt(source: string, bySpeech = false) {
 type LiveEvent = {
 	delta?: string;
 	type: string;
-	delegation?: { id: string };
-	delegation_id?: string;
-	event?: {
-		type: string;
-		item?: { type: string; name: string; call_id: string; arguments: string };
-	};
+	delegation?: { id: string; target?: string };
 };
-
-async function receive(event: LiveEvent) {
-	if (stopped) return;
-	if (event.type === "error") {
-		finish(
-			"Azure reported a voice session error. Reopen Control Mac to try again.",
-		);
-		return;
-	}
-	if (event.type === "session.started") {
-		setup.hidden = true;
-		mute.hidden = false;
-		label.textContent = "Listening · Screen shared";
-		await makeRoom();
-		if (!stopped) revise.disabled = revise.hidden = false;
-	}
-	if (event.type === "session.delegation.created" && event.delegation?.id) {
-		const id = event.delegation.id;
-		if (delegations.has(id)) return;
-		const spoken = !liveDelegated && !muted && !!spokenWords(directWords);
-		if (spoken) {
-			liveDelegated = true;
-			clearDelegationTimer();
-		}
-		const redirect = spoken && !!spokenRedirect(directWords);
-		directWords = "";
-		const draft = spoken ? takeDraft() : undefined;
-		delegations.set(id, {
-			revision,
-			spoken,
-			redirect,
-			progress: draft
-				? previous.then(() => speechProgress(draft.sent))
-				: Promise.resolve(undefined),
-		});
-	}
-	if (
-		event.type === "session.input_transcript.delta" &&
-		event.delta &&
-		!muted &&
-		confirmOnset(event.delta) &&
-		!liveDelegated
-	) {
-		if (!directWords && !spokenWords(event.delta)) return;
-		directWords = (directWords + event.delta).slice(0, 2000);
-		caption.textContent = directWords;
-		partialSpeech(directWords);
-	}
-	if (
-		event.type === "session.output_transcript.delta" &&
-		event.delta &&
-		!muted
-	) {
-		if (directWords) {
-			directWords = "";
-			takeDraft();
-			reportGap("live-reply-without-delegation");
-			directReply = voiceDidNotDelegate;
-		}
-		if (!liveDelegated) {
-			directReply = (directReply + event.delta).slice(0, 2000);
-			caption.textContent = directReply;
-		}
-	}
-
-	const item = event.event?.item;
-	const task = event.delegation_id
-		? delegations.get(event.delegation_id)
-		: undefined;
-	if (
-		event.type !== "response.event" ||
-		event.event?.type !== "response.output_item.done" ||
-		item?.type !== "function_call" ||
-		!item.call_id ||
-		calls.has(item.call_id)
-	)
-		return;
-	calls.add(item.call_id);
-	if (correctionEdit) await correctionEdit.promise;
-	await advancing;
-	const progress = await task?.progress;
-	const spoken = task?.spoken;
-	let result = spoken
-		? "The Mac action was interrupted or unavailable."
-		: "No Mac action was taken. I didn't receive a new spoken request.";
-	if (
-		task?.spoken &&
-		task.revision === revision &&
-		!stopped &&
-		!muted &&
-		(item.name === "control_mac" || item.name === "use_finder")
-	) {
-		try {
-			task.spoken = false;
-			const input = JSON.parse(item.arguments);
-			if (item.name === "use_finder") {
-				goal = input.action;
-				currentRun = undefined;
-				answer = result = await macVoice.finder(input.action, task.revision);
-			} else
-				result = await drive(
-					input.task,
-					task.revision,
-					true,
-					undefined,
-					undefined,
-					progress,
-					task.redirect ? running : undefined,
-				);
-		} catch {
-			result = "Could not perform the Mac action.";
-		}
-	}
-	if (stopped) return;
-	if (!muted && task?.revision === revision && (spoken || !liveDelegated)) {
-		label.textContent = result;
-		label.title = result;
-		caption.textContent = result.replace(/^(done|blocked):\s*/, "");
-		state("listening");
-		setTimeout(() => {
-			if (label.textContent === result && !muted && !stopped)
-				label.textContent = "Listening · Screen shared";
-		}, 3500);
-	}
-	send({
-		type: "response.item.create",
-		item: {
-			type: "function_call_output",
-			call_id: item.call_id,
-			output: result,
-		},
-	});
-	if (task?.revision === revision && (spoken || !liveDelegated))
-		send({ type: "response.create" });
-}
 
 const monitor = document.createElement("video");
 monitor.muted = true;
@@ -2781,15 +2628,24 @@ async function share(task?: string) {
 				track.addEventListener("ended", () =>
 					finish("Sharing ended. Reopen Control Mac to start again."),
 				);
-		if (cloud || model.value) {
-			const result = await macVoice.connect(null, model.value);
+		{
+			// Direct Azure connects once the WebRTC offer is ready. Both live
+			// transports hand the transcript to the same scoped action loop.
+			const direct = !cloud && !model.value;
+			const result: Awaited<ReturnType<typeof macVoice.connect>> = direct
+				? { live: true }
+				: await macVoice.connect(null, model.value);
 			if (result.error) throw Error(result.error);
 			if (stopped) return;
 			setup.hidden = true;
 			await makeRoom();
 			if (stopped) return;
 			revise.disabled = revise.hidden = mute.hidden = false;
-			label.textContent = cloud ? "Listening" : "Listening locally";
+			label.textContent = direct
+				? "Connecting live voice…"
+				: cloud
+					? "Listening"
+					: "Listening locally";
 			state("listening");
 			speechRevision = revision;
 			let remote = false,
@@ -2847,7 +2703,12 @@ async function share(task?: string) {
 					return;
 				}
 				const id = event.delegation?.id;
-				if (event.type !== "session.delegation.created" || !id || seen.has(id))
+				if (
+					event.type !== "session.delegation.created" ||
+					!id ||
+					seen.has(id) ||
+					(event.delegation?.target && event.delegation.target !== "client")
+				)
 					return;
 				seen.add(id);
 				if (liveDelegated) return;
@@ -2880,7 +2741,7 @@ async function share(task?: string) {
 				remote = true;
 				label.textContent = "Connecting live voice…";
 				try {
-					if (sound.checked && !mixed)
+					if (cloud && sound.checked && !mixed)
 						streams.push((mixed = withSound(microphone)).stream);
 					await openPeer(mixed?.stream ?? microphone, screen, online);
 					hearMac(true);
@@ -2889,7 +2750,7 @@ async function share(task?: string) {
 				} catch (error) {
 					disconnect();
 					if (stopped) return;
-					await macVoice.disconnect();
+					if (!direct) await macVoice.disconnect();
 					if (!result.onDevice) throw error;
 					label.textContent = "Listening on this Mac";
 					caption.textContent =
@@ -2911,9 +2772,11 @@ async function share(task?: string) {
 				state("listening");
 				label.textContent = interrupted
 					? speechInterruption
-					: cloud
-						? "Listening"
-						: "Listening locally";
+					: remote
+						? "Listening · Live"
+						: cloud
+							? "Listening"
+							: "Listening locally";
 			});
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
@@ -2975,6 +2838,27 @@ async function share(task?: string) {
 						return;
 					}
 					if (words) {
+						if (direct && !teach.checked && !sharedWindow()) {
+							const request = spokenWords(words);
+							const action =
+								/^(?:please )?open (?:my |the )?downloads(?: folder)?$/.test(
+									request,
+								)
+									? "open_downloads"
+									: /^(?:please )?(?:show|reveal|select) (?:the |my )?(?:latest|newest|most recent) pdf in downloads$/.test(
+												request,
+										  )
+										? "reveal_latest_pdf"
+										: undefined;
+							if (action) {
+								const result = await macVoice.finder(action, v);
+								if (!stopped && !muted && revision === v) {
+									tell(result);
+									state("listening");
+								}
+								return result;
+							}
+						}
 						const before = tasksRun;
 						const progress = speechProgress(draft?.sent ?? []);
 						const redirect = paused && spokenRedirect(words);
@@ -3066,14 +2950,15 @@ async function share(task?: string) {
 				}
 			};
 			if (result.live) {
-				macVoice.liveEnded((reason, message) => {
-					if (stopped || !remote) return;
-					disconnect();
-					if (reason !== "idle") return finish(message);
-					resetSpeech?.();
-					wake = true;
-					label.textContent = muted ? mutedStatus : "Listening · Live paused";
-				});
+				if (!direct)
+					macVoice.liveEnded((reason, message) => {
+						if (stopped || !remote) return;
+						disconnect();
+						if (reason !== "idle") return finish(message);
+						resetSpeech?.();
+						wake = true;
+						label.textContent = muted ? mutedStatus : "Listening · Live paused";
+					});
 				await startLive();
 				if (stopped) return;
 			}
@@ -3149,34 +3034,6 @@ async function share(task?: string) {
 			if (stopped) cleanup();
 			return;
 		}
-		await openPeer(microphone, screen, receive);
-		if (stopped) return;
-		resetSpeech = () => {
-			pendingOnset = undefined;
-			directWords = "";
-			directReply = "";
-			liveDelegated = true;
-			takeDraft();
-		};
-		cleanup = await listenLocally(
-			microphone,
-			() => stopped || muted,
-			async () => speechEnded(),
-			onSpeech(() => {
-				beginSpeech();
-				directWords = directReply = "";
-				clearCaption();
-				if (running || liveDelegated) {
-					if (stateIsWorking()) label.textContent = speechInterruption;
-					void interrupt("speech-onset", true);
-					state("listening");
-				}
-				liveDelegated = false;
-			}),
-			listenFor,
-			() => false,
-		);
-		if (stopped) cleanup();
 	} catch (error) {
 		if (stopped) return;
 		finish(error instanceof Error ? error.message : "Could not start sharing.");
@@ -3246,7 +3103,6 @@ correction.addEventListener("keydown", (event) => {
 	const cancelled = interrupt("typed-correction");
 	const version = (latestCorrection = revision);
 	resetSpeech?.();
-	directWords = "";
 	speechRevision = revision;
 	watching?.stop();
 	clearCaption();

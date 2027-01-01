@@ -27,19 +27,6 @@ import type { LocalModelProvider } from "./local-model-client";
 import type { Area } from "./mac-show";
 import type { MacTaskContext } from "./mac-task-context";
 
-export const controlTool = {
-	type: "function",
-	name: "control_mac",
-	strict: true,
-	description:
-		"Carry out one complete spoken Mac task. Pass the entire user's request including all steps and exact text. The local controller checks a fresh screenshot after each step.",
-	parameters: {
-		type: "object",
-		properties: { task: { type: "string" } },
-		required: ["task"],
-		additionalProperties: false,
-	},
-};
 export type Action = {
 	noteBody?: boolean;
 	exactText?: true;

@@ -1223,13 +1223,16 @@ async function replay(
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (mode === "voiceDraft")
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
+		let fixtureModel = "";
 		if (mode === "liveVoice") {
 			const voice = Reflect.get(globalThis, "macVoice");
 			const connect = voice.connect;
-			voice.connect = async (offer: string | null, model: string) =>
-				offer
-					? { sdp: "answer" }
-					: { ...(await connect(null, model)), live: true };
+			// Use the Azure offer path, with the replay planner behind the fake peer.
+			voice.connect = async (offer: string | null) => {
+				expect(offer).toBe("offer");
+				await connect(null, fixtureModel);
+				return { sdp: "answer" };
+			};
 		}
 		await import(`./mac-assist-ui.ts?${run}`);
 		const firstPanel = panel;
@@ -1811,6 +1814,15 @@ async function replay(
 			expect(log.mock.calls.flat().join("\n")).not.toContain(apple);
 			return;
 		}
+		if (mode === "liveVoice") {
+			const picker =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLSelectElement>
+				>("#model")!;
+			fixtureModel = picker.value;
+			picker.value = "";
+			Object.assign(element("resource"), { value: "fixture" });
+		}
 		element("start").click();
 		await until(() => {
 			if (element("label").textContent === "Sharing stopped")
@@ -1831,7 +1843,12 @@ async function replay(
 			for (let i = 0; i < 8; i++) audio();
 			deliver("session.input_transcript.delta", { delta: pear });
 			deliver("session.delegation.created", {
-				delegation: { id: "pear" },
+				delegation: { id: "wrong", target: "responses" },
+			});
+			await Bun.sleep(0);
+			expect(plans).toHaveLength(0);
+			deliver("session.delegation.created", {
+				delegation: { id: "pear", target: "client" },
 				offset_ms: 250,
 			});
 			await until(() => plans.length === 1, "live delegated plan");
