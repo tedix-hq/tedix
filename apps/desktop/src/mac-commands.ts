@@ -35,25 +35,72 @@ export type MacCommand =
 
 export type PreferredApps = { browser?: string; editor?: string };
 
-export function appChoices(installed: readonly string[]) {
-	const available = (name: string) => installed.includes(name);
+/** What this Mac's app bundles say about themselves, by their names in `apps`. */
+export interface DiscoveredApps {
+	/** Localized and bundle names of an app, beside the name it is installed as. */
+	spoken: Readonly<Record<string, readonly string[]>>;
+	/** Apps that declare web addresses. */
+	browsers: ReadonlyArray<{ name: string; bundle: string }>;
+	/** Apps that declare they edit plain text. */
+	editors: readonly string[];
+}
+
+/** Installed names, as `open -a` takes them. The list may carry what was found. */
+export type InstalledApps = readonly string[] & {
+	readonly discovered?: DiscoveredApps;
+};
+
+/** The screen planner never works in these, so they are not opened here. */
+const NEVER_OPEN = /terminal|iterm|keychain|schlüsselbund|passwords|tedix/i;
+
+export function appChoices(installed: InstalledApps) {
+	const choices = (usual: string[], found: readonly string[] = []) =>
+		[...new Set([...usual, ...[...found].sort()])].filter(
+			(name) => installed.includes(name) && !NEVER_OPEN.test(name),
+		);
 	return {
-		browser: ["Safari", "Google Chrome"].filter(available),
-		editor: ["TextEdit", "Pages"].filter(available),
+		browser: choices(
+			["Safari", "Google Chrome"],
+			installed.discovered?.browsers.map((app) => app.name),
+		),
+		editor: choices(["TextEdit", "Pages"], installed.discovered?.editors),
 	};
 }
 
-function appName(name: string, preferred?: PreferredApps) {
+const lower = (name: string) => name.normalize("NFC").toLowerCase();
+
+/** The installed apps that go by this name: as installed, or as they say. */
+function called(said: string, apps: InstalledApps) {
+	const exact = apps.filter((name) => lower(name) === said);
+	if (exact.length) return exact;
+	const spoken = apps.discovered?.spoken;
+	return apps.filter(
+		(name) =>
+			spoken &&
+			Object.hasOwn(spoken, name) &&
+			spoken[name]!.some((other) => lower(other) === said),
+	);
+}
+
+/**
+ * The name to look for. A name that an installed or visible app has counts
+ * before the hints, which only say what people tend to call some apps.
+ */
+function appName(
+	name: string,
+	preferred?: PreferredApps,
+	apps: InstalledApps = [],
+) {
 	if (name === "browser" && preferred?.browser) return preferred.browser;
 	if ((name === "text editor" || name === "texteditor") && preferred?.editor)
 		return preferred.editor;
+	if (called(name, apps).length) return name;
 	return Object.hasOwn(APP_NAMES, name) ? APP_NAMES[name]! : name;
 }
 
 export interface MacCommandContext {
 	preferred?: PreferredApps;
-	/** Names of the installed apps, as `open -a` takes them. */
-	apps: readonly string[];
+	apps: InstalledApps;
 	/** The bundle id of the app the action would go to. */
 	bundle?: string;
 	/** From the same foreground snapshot as bundle, only for whole-display control. */
@@ -82,7 +129,7 @@ const BROWSERS = new Set([
  */
 const HAS_BACK = new Set([...BROWSERS, "com.apple.finder"]);
 
-/** What people call an app, in English and German, and its name on the Mac. */
+/** Hints: what people call some apps, in English and German. */
 const APP_NAMES: Record<string, string> = {
 	browser: "Safari",
 	chrome: "Google Chrome",
@@ -112,9 +159,6 @@ const APP_NAMES: Record<string, string> = {
 	wetter: "Weather",
 	uhr: "Clock",
 };
-
-/** The screen planner never works in these, so they are not opened here. */
-const NEVER_OPEN = /terminal|iterm|keychain|schlüsselbund|passwords|tedix/i;
 
 const STOP =
 	/^(?:stop|stop it|stop now|stop that|stop sharing|end (?:the )?session|cancel|cancel that|stopp|halt|hör auf|abbrechen|abbruch|anhalten)$/;
@@ -413,14 +457,15 @@ function pressCommand(said: string) {
 	return act("press " + text, "press", text, MOVING_KEYS.test(text));
 }
 
-function openApp(
-	said: string,
-	apps: readonly string[],
-	preferred?: PreferredApps,
-) {
-	const wanted = appName(said, preferred).toLowerCase();
-	const app = apps.find((name) => name.toLowerCase() === wanted);
-	return app && !NEVER_OPEN.test(app)
+/** One installed app by this name, or none: two of them are not guessed. */
+function openApp(said: string, apps: InstalledApps, preferred?: PreferredApps) {
+	const wanted = lower(appName(said, preferred, apps));
+	const [app, second] = called(wanted, apps);
+	return app &&
+		!second &&
+		![app, ...(apps.discovered?.spoken[app] ?? [])].some((name) =>
+			NEVER_OPEN.test(name),
+		)
 		? act(`open ${app}`, "open_app", app)
 		: undefined;
 }
@@ -471,7 +516,7 @@ export function keyCommand(text: string) {
  */
 export function requestedWindow(
 	text: string,
-	known?: readonly string[],
+	known?: InstalledApps,
 	preferred?: PreferredApps,
 ) {
 	const said = spoken(text);
@@ -499,7 +544,7 @@ export function requestedWindow(
 	// "Switch to Notes and write a list" names a window and a task. The
 	// model gets all of it.
 	if (!app || /(?:^| )(?:and|then|und|dann) |\. /.test(app)) return;
-	const wanted = appName(app, preferred)
+	const wanted = appName(app, preferred, known)
 		.toLowerCase()
 		.replace(/^([a-z]) (\d)/, "$1$2");
 	if (
@@ -557,12 +602,16 @@ export function macCommand(
 	const left =
 		pair && pair.app === frontApp?.toLowerCase() ? pair.navigation : said;
 	const known = KEYS.find(([words]) => words.test(left));
+	// An app that only says it is a browser gets the keys after a review.
+	const declared = !!apps.discovered?.browsers.some(
+		(app) => app.bundle === bundle,
+	);
 	if (known) {
 		const [, name, keys, where, routine] = known;
 		if (
 			!bundle ||
-			(where === "browser" && !BROWSERS.has(bundle)) ||
-			(where !== "front" && !HAS_BACK.has(bundle))
+			(where === "browser" && !BROWSERS.has(bundle) && !declared) ||
+			(where !== "front" && !HAS_BACK.has(bundle) && !declared)
 		)
 			return undefined;
 		// Any app may have tabs. Only where Control+Tab is known to switch
@@ -571,11 +620,12 @@ export function macCommand(
 			name,
 			"press",
 			keys,
-			routine && (!keys.endsWith("tab") || HAS_BACK.has(bundle)),
+			routine &&
+				(HAS_BACK.has(bundle) || (where === "front" && !keys.endsWith("tab"))),
 		);
 	}
 	if (BACK.test(said))
-		return bundle && HAS_BACK.has(bundle)
+		return bundle && (HAS_BACK.has(bundle) || declared)
 			? act("go back", "press", "cmd+[")
 			: undefined;
 	if (UNDO.test(said)) return act("undo", "press", "cmd+z");
@@ -607,12 +657,17 @@ export function earlyMacCommand(text: string, context: MacCommandContext) {
 	const command = macCommand(text, context);
 	if (command?.type !== "action" || command.action.action === "press") return;
 	// "Open Notion" may still become "Open Notion Calendar".
-	const prefix = command.action.text.toLowerCase() + " ";
-	if (
-		command.action.action === "open_app" &&
-		context.apps.some((app) => app.toLowerCase().startsWith(prefix))
-	)
-		return;
+	if (command.action.action === "open_app") {
+		const app = command.action.text;
+		const names = context.apps.discovered?.spoken;
+		const begun = [app, ...(names?.[app] ?? [])].map(
+			(name) => lower(name) + " ",
+		);
+		const longer = context.apps
+			.flatMap((other) => [other, ...(names?.[other] ?? [])])
+			.some((other) => begun.some((prefix) => lower(other).startsWith(prefix)));
+		if (longer) return;
+	}
 	return command;
 }
 

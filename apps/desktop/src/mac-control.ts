@@ -463,17 +463,20 @@ export function requestedDestination(
 	mentioned = false,
 ) {
 	if (!target) return;
-	const { name, path, bundle } = target;
+	const { name, path, bundle, spoken = [] } = target;
 	if (!direct) {
 		const words = task
 			.normalize("NFC")
 			.toLowerCase()
 			.trim()
 			.replace(/\s+/gu, " ");
-		const app = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const pattern = (other: string) =>
+			other.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const app = pattern(name);
 		const explicit = new RegExp(
 			"^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte|switch to|wechsle zu) (?:the )?" +
-				app +
+				// Only a leading "open …" takes the app's other names.
+				`(?:${[app, ...spoken.map(pattern)].join("|")})` +
 				"(?:[.!?,]?$|,? (?:and|then|und|dann)\\b)",
 			"u",
 		).test(words);

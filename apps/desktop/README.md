@@ -69,6 +69,9 @@ local vision model or configure your own Azure resource with Azure CLI.
 Local voice also needs whisper.cpp on port 8081.
 Choosing Azure sends requests to that provider.
 
+Say **Open** and an app's name as it is installed, as it is translated, or as
+the app calls itself. When two apps share a name, Tedix does not pick one.
+
 Allow screen recording, microphone access for voice, and Accessibility for
 mouse and keyboard input when macOS asks. Review proposed actions in the
 floating panel. **Mute** pauses voice input. **Stop** ends sharing and goes back

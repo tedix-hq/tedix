@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { correctionWindow } from "./mac-audio";
 import {
 	appChoices,
@@ -10,6 +13,8 @@ import {
 	requestedWindow,
 	focusTarget,
 } from "./mac-commands";
+import { requestedDestination } from "./mac-control";
+import { installedMacApps } from "./mac-installed-apps";
 import { macTurn, spokenWords, stopsWatching } from "./mac-turns";
 
 const safari = {
@@ -444,3 +449,112 @@ describe("short spoken Mac commands", () => {
 		expect(more()).toEqual({ do: "ask_model" });
 	});
 });
+
+test.skipIf(process.platform !== "darwin")(
+	"apps nobody listed are known by what their bundles say, without guessing",
+	async () => {
+		const root = mkdtempSync(join(tmpdir(), "mac-unseen-"));
+		const dict = (entries: Record<string, string>) =>
+			Object.entries(entries)
+				.map(([name, value]) => `<key>${name}</key>${value}`)
+				.join("");
+		const text = (value: string) => `<string>${value}</string>`;
+		const add = async (
+			app: string,
+			id: string,
+			info: Record<string, string> = {},
+			resources: Record<string, string> = {},
+		) => {
+			const contents = join(root, app + ".app", "Contents");
+			await Bun.write(
+				join(contents, "Info.plist"),
+				`<plist version="1.0"><dict>${dict({ CFBundleIdentifier: text(id), ...info })}</dict></plist>`,
+			);
+			for (const [file, body] of Object.entries(resources))
+				await Bun.write(join(contents, "Resources", file), body);
+		};
+		try {
+			await add(
+				"Quillon",
+				"example.quillon",
+				{},
+				{
+					"de.lproj/InfoPlist.strings": '"CFBundleDisplayName" = "Federkiel";',
+				},
+			);
+			await add(
+				"Abacus Pro",
+				"example.abacus",
+				{ CFBundleName: text("Abacus") },
+				{
+					"InfoPlist.loctable": `<plist version="1.0"><dict><key>de</key><dict>${dict({ CFBundleDisplayName: text("Rechenbrett") })}</dict></dict></plist>`,
+				},
+			);
+			await add("Ledger One", "example.one", { CFBundleName: text("Ledger") });
+			await add("Ledger Two", "example.two", { CFBundleName: text("Ledger") });
+			await add("Word", "example.word");
+			await add("Microsoft Word", "com.microsoft.Word");
+			await add("Shellbox", "example.terminal", {
+				CFBundleName: text("Helper"),
+			});
+			await add("Vault", "example.vault", {
+				CFBundleDisplayName: text("Passwords"),
+			});
+			await add("Drifter", "example.drifter", {
+				CFBundleURLTypes: `<array><dict><key>CFBundleURLSchemes</key><array>${text("http")}${text("https")}</array></dict></array>`,
+			});
+			await add("Scrivet", "example.scrivet", {
+				CFBundleDocumentTypes: `<array><dict>${dict({ CFBundleTypeRole: text("Editor"), LSItemContentTypes: `<array>${text("public.plain-text")}</array>` })}</dict></array>`,
+			});
+
+			const { names: apps, resolve } = await installedMacApps([root]);
+			const context = { apps, bundle: "example.drifter" };
+			const opens = (words: string) => {
+				const command = macCommand(words, context);
+				return command?.type === "action" ? command.action.text : undefined;
+			};
+			expect(opens("Open Quillon")).toBe("Quillon");
+			expect(opens("Öffne Federkiel")).toBe("Quillon");
+			expect(opens("Open Abacus")).toBe("Abacus Pro");
+			expect(opens("Rechenbrett öffnen")).toBe("Abacus Pro");
+			// Two apps by one name, a protected one, and a hint an installed name beats.
+			expect(opens("Open Ledger")).toBeUndefined();
+			expect(await resolve("Ledger", "Open Ledger")).toBeUndefined();
+			expect(opens("Open Passwords")).toBeUndefined();
+			expect(opens("Open Vault")).toBeUndefined();
+			expect(await resolve("Vault", "Open Vault")).toBeUndefined();
+			expect(await resolve("Helper", "Open Helper")).toBeUndefined();
+			expect(opens("Open Word")).toBe("Word");
+
+			const quillon = await resolve("Federkiel", "Öffne Federkiel");
+			expect(quillon?.bundle).toBe("example.quillon");
+			expect(
+				requestedDestination(quillon, "Öffne Federkiel und schreibe", false),
+			).toMatchObject({ bundle: "example.quillon" });
+			// A mere mention of another name does not launch without review.
+			expect(
+				requestedDestination(
+					quillon,
+					"write about Federkiel",
+					false,
+					false,
+					true,
+				),
+			).toBeUndefined();
+			expect(await resolve("Abacus", "Open Abacus Pro and add")).toBeDefined();
+
+			expect(appChoices(apps)).toEqual({
+				browser: ["Drifter"],
+				editor: ["Scrivet"],
+			});
+			// A browser only by its own word: its keys are offered, never run alone.
+			for (const words of ["New tab", "Focus the address bar", "Go back"])
+				expect(macCommand(words, context)).toMatchObject({ routine: false });
+			expect(
+				macCommand("New tab", { apps, bundle: "example.scrivet" }),
+			).toBeUndefined();
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	},
+);
