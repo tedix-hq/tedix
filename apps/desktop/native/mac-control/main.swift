@@ -353,6 +353,37 @@ func rect(_ window: UInt32) -> CGRect? {
 func windowBounds(_ frame: CGRect) -> String {
     [frame.minX,frame.minY,frame.width,frame.height].map { String(Double($0)) }.joined(separator:",")
 }
+// ReplayKit can show a system alert after capture has already returned. It
+// can float over another app without becoming the frontmost application.
+if CommandLine.arguments.last == "wait-screen-alert" {
+    let presenters = ["com.apple.UserNotificationCenter", "com.apple.CoreServicesUIAgent"]
+    func alertVisible() -> Bool {
+        let owners = Set(presenters.flatMap {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).map(\.processIdentifier)
+        })
+        guard !owners.isEmpty else { return false }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String:Any]]
+        return list?.contains { info in
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int32,
+                  owners.contains(pid),
+                  let box = info[kCGWindowBounds as String] as? [String:Any],
+                  let frame = CGRect(dictionaryRepresentation: box as CFDictionary) else { return false }
+            return frame.width > 1 && frame.height > 1
+        } ?? false
+    }
+    let startup = ProcessInfo.processInfo.systemUptime + 0.6
+    var sawAlert = false
+    repeat {
+        if alertVisible() { sawAlert = true }
+        else if sawAlert || ProcessInfo.processInfo.systemUptime >= startup { break }
+        Thread.sleep(forTimeInterval: 0.15)
+    } while true
+    if sawAlert && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences" {
+        fail("Check Screen Recording in System Settings before sharing your screen.")
+    }
+    print(sawAlert ? "dismissed" : "none")
+    exit(0)
+}
 // Activation history is separate from Input Monitoring. Manual review must
 // work without permission to observe keyboard or pointer events.
 if CommandLine.arguments.last == "front-monitor" {

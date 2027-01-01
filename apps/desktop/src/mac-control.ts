@@ -562,13 +562,13 @@ export function macInput(root: string) {
 		args: string[],
 		signal: AbortSignal,
 		input?: string,
-		busy = 0,
+		timeout = 4000,
 	) {
 		return new Promise<string>((resolve, reject) => {
 			const child = execFile(
 				file,
 				args,
-				{ signal, timeout: 4000 + busy },
+				{ signal, timeout },
 				// The helper prints why it refused.
 				(err, out) =>
 					err
@@ -596,6 +596,12 @@ export function macInput(root: string) {
 		});
 	}
 	return {
+		async waitForScreenAlert(signal: AbortSignal) {
+			return (
+				(await run(helper, ["wait-screen-alert"], signal, undefined, 0)) ===
+				"dismissed"
+			);
+		},
 		watch(signal: AbortSignal, receive: (event: string) => void) {
 			observe("monitor", signal, receive);
 		},
@@ -771,7 +777,7 @@ export function macInput(root: string) {
 					target,
 					timing,
 				}),
-				action.action === "hold" ? action.x2 : 0,
+				4000 + (action.action === "hold" ? action.x2 : 0),
 			);
 		},
 	};

@@ -46,7 +46,7 @@ window.addEventListener("DOMContentLoaded", () => {
 				? "Control Mac is ready"
 				: "Finish setup when you’re ready";
 			document.querySelector("#ready p")!.textContent = granted
-				? "Choose Start voice or type a task. Nothing is shared until you start."
+				? "Start voice or type a task. The first time, macOS may ask to access your screen and audio directly. Choose Allow to continue the task."
 				: "Open the tour in Control Mac settings to finish permissions.";
 		}
 		if (page === "practice") {

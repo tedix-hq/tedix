@@ -517,6 +517,12 @@ export function createMacAssist(
 		const screenRefused = () =>
 			systemPreferences.getMediaAccessStatus("screen") !== "granted";
 		handle("screenRefused", screenRefused);
+		handle("waitForScreenAlert", async () => {
+			const dismissed = await input.waitForScreenAlert(controller.signal);
+			if (dismissed && screenRefused())
+				throw Error("Screen Recording is not allowed in System Settings.");
+			return dismissed;
+		});
 		// Only shows the page. The person changes the permission there.
 		handle("screenSettings", () => {
 			stepBehind();

@@ -192,6 +192,7 @@ let frontWindow = 30;
 let frontPid = 42;
 let fixtureFocus = "field-a";
 let protectedControl = false;
+let screenAlert: Promise<string> | undefined;
 let frontMonitor: PassThrough;
 const restored: number[] = [];
 function activateFixture(pid: number) {
@@ -238,6 +239,12 @@ mock.module("node:child_process", () => ({
 			stdin: {
 				on: noop,
 				end(data: string) {
+					if (mode === "wait-screen-alert") {
+						void (screenAlert ?? Promise.resolve("none")).then((result) =>
+							reply(null, result),
+						);
+						return;
+					}
 					if (mode === "front" || mode === "focus" || mode === "plan-front")
 						return reply(
 							null,
@@ -325,6 +332,8 @@ async function until(check: () => boolean, description: string) {
 async function replay(
 	mode:
 		| "voice"
+		| "screenAlert"
+		| "captureRetry"
 		| "noTarget"
 		| "timeout"
 		| "stop"
@@ -356,6 +365,11 @@ async function replay(
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
+	const alert = Promise.withResolvers<string>();
+	screenAlert =
+		mode === "screenAlert" || mode === "captureRetry"
+			? alert.promise
+			: undefined;
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
 	fixtureFocus = delayed?.change === "neverFocus" ? "-" : "field-a";
 	let shade = 160;
@@ -484,14 +498,18 @@ async function replay(
 			} as VideoFrameCallbackMetadata);
 	}, 16);
 	const track = Object.assign(new EventTarget(), { stop: noop });
+	let captureAttempts = 0;
 	Object.defineProperty(browser.navigator, "mediaDevices", {
 		value: {
-			getDisplayMedia: async () =>
-				Object.assign(new browser.MediaStream(), {
+			getDisplayMedia: async () => {
+				if (++captureAttempts === 1 && mode === "captureRetry")
+					throw Error("Could not start capture");
+				return Object.assign(new browser.MediaStream(), {
 					getTracks: () => [track],
 					getVideoTracks: () => [track],
 					getAudioTracks: () => [],
-				}),
+				});
+			},
 			getUserMedia: async () =>
 				Object.assign(new browser.MediaStream(), {
 					getTracks: () => [track],
@@ -784,6 +802,23 @@ async function replay(
 						if (line.startsWith("Control Mac dispatch timing: "))
 							console.log(line);
 				}
+				return;
+			}
+			if (mode === "screenAlert" || mode === "captureRetry") {
+				await until(() => calls("waitForScreenAlert") === 1, "screen prompt");
+				expect(calls("connect")).toBe(0);
+				expect(calls("end")).toBe(0);
+				expect(inputs).toHaveLength(0);
+				alert.resolve("dismissed");
+				await until(
+					() => !element("review").hidden,
+					"same task ready for review",
+				);
+				element("allow").click();
+				await until(() => calls("end") === 1, "same task finished");
+				expect(calls("share")).toBe(1);
+				expect(captureAttempts).toBe(mode === "captureRetry" ? 2 : 1);
+				expect(inputs).toHaveLength(1);
 				return;
 			}
 			if (delayed) {
@@ -1114,6 +1149,8 @@ async function replay(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
 	} finally {
+		alert.resolve("none");
+		screenAlert = undefined;
 		element("stop").click();
 		oldPlan.resolve();
 		stoppedPlan.resolve();
@@ -1141,6 +1178,10 @@ test(
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
+test("a typed task waits for the screen alert and continues without another Run", () =>
+	replay("screenAlert"));
+test("capture that failed during the alert is retried after dismissal", () =>
+	replay("captureRetry"));
 test("Stop cancels a typed task with an open approval immediately", () =>
 	replay("stop"));
 

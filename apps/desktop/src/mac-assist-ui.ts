@@ -57,6 +57,7 @@ declare const macVoice: {
 	openTedix: () => Promise<void>;
 	access: (request: boolean) => Promise<boolean>;
 	screenRefused: () => Promise<boolean>;
+	waitForScreenAlert: () => Promise<boolean>;
 	/** Opens the Screen Recording page. */
 	screenSettings: () => Promise<void>;
 	/** The names of hidden windows if the pictures come through `picture`. */
@@ -1814,6 +1815,34 @@ async function pictureStream(names: string[]): Promise<MediaStream> {
 	line.hidden = false;
 	return canvas.captureStream(15);
 }
+async function displayStream() {
+	const captureDisplay = () =>
+		navigator.mediaDevices.getDisplayMedia({
+			video: { frameRate: { max: 30 } },
+			audio: false,
+		});
+	let first: MediaStream | undefined;
+	let failure: unknown;
+	try {
+		first = await captureDisplay();
+	} catch (error) {
+		failure = error;
+	}
+	try {
+		if (stopped) return;
+		const dismissed = await macVoice.waitForScreenAlert();
+		if (stopped) return;
+		if (first && first.getVideoTracks()[0]?.readyState !== "ended") {
+			const live = first;
+			first = undefined;
+			return live;
+		}
+		if (dismissed) return captureDisplay();
+		throw failure ?? Error("Screen sharing ended.");
+	} finally {
+		for (const track of first?.getTracks() ?? []) track.stop();
+	}
+}
 async function share(task?: string) {
 	if (capture.disabled || capture.value === "pick") return;
 	if (!cloud && !model.value && !resource.value.trim()) {
@@ -1834,21 +1863,28 @@ async function share(task?: string) {
 		prompt.disabled =
 		model.disabled =
 			true;
-	statusMessage.textContent = task
-		? "Connecting screen…"
-		: "Connecting microphone and screen…";
+	statusMessage.textContent = wording(
+		"Starting screen sharing. If macOS asks for direct screen and audio access, choose Allow to continue.",
+		"Die Bildschirmfreigabe startet. Wenn macOS nach direktem Bildschirm- und Audiozugriff fragt, wähle „Erlauben“, um fortzufahren.",
+	);
 	start.disabled = true;
 
 	const typedTiming = task ? macTurnTiming() : undefined;
 	const screenReady = typedTiming?.stage("screenSetup");
 	try {
-		const shared = await macVoice.share({
+		const config = {
 			windowId: sharedWindow(),
 			display: sharedDisplay(),
 			background: background.checked,
 			teach: teach.checked,
 			resource: resource.value.trim(),
-		});
+		};
+		let shared = await macVoice.share(config);
+		if (!shared && !stopped) {
+			const dismissed = await macVoice.waitForScreenAlert();
+			if (stopped) return;
+			if (dismissed) shared = await macVoice.share(config);
+		}
 		if (!shared)
 			throw new Error(
 				(await screenRefusal(statusMessage)) ??
@@ -1857,14 +1893,18 @@ async function share(task?: string) {
 						"Dein Bildschirm konnte nicht geteilt werden. Öffne Control Mac erneut.",
 					),
 			);
-		const screen = Array.isArray(shared)
-			? await pictureStream(shared)
-			: await navigator.mediaDevices.getDisplayMedia({
-					video: { frameRate: { max: 30 } },
-					audio: false,
-				});
+		let screen: MediaStream | undefined;
+		if (Array.isArray(shared)) {
+			await macVoice.waitForScreenAlert();
+			if (stopped) return;
+			screen = await pictureStream(shared);
+		} else screen = await displayStream();
+		if (!screen) return;
+		if (stopped) {
+			for (const track of screen.getTracks()) track.stop();
+			return;
+		}
 		streams.push(screen);
-		if (stopped) return finish();
 		monitor.srcObject = screen;
 		await monitor.play();
 		if (stopped) return finish();
