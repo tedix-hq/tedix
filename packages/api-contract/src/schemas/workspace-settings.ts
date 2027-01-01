@@ -40,6 +40,7 @@ export const WorkspaceSettingsReadSchema = z.discriminatedUnion("view", [
 	z.strictObject({ view: z.literal("preferences") }),
 	z.strictObject({ view: z.literal("models") }),
 	z.strictObject({ view: z.literal("new_chat_model") }),
+	z.strictObject({ view: z.literal("chat_models") }),
 	z.strictObject({ view: z.literal("computers") }),
 	z.strictObject({
 		view: z.literal("computer_grants"),
@@ -175,6 +176,17 @@ export const WorkspaceSettingsActionSchema = z.discriminatedUnion("operation", [
 		}),
 	}),
 	z.strictObject({
+		operation: z.literal("setChatModels"),
+		input: z
+			.strictObject({
+				show: z.array(ModelRefSchema).max(50).optional(),
+				hide: z.array(ModelRefSchema).max(50).optional(),
+			})
+			.refine(({ show, hide }) => (show?.length ?? 0) + (hide?.length ?? 0), {
+				message: "Name at least one model to show or hide",
+			}),
+	}),
+	z.strictObject({
 		operation: z.literal("setRoutingProfile"),
 		input: SetRoutingProfileInputSchema,
 	}),
@@ -200,6 +212,7 @@ export const APPROVED_SETTINGS_OPERATIONS = [
 	"manageRule",
 	"setRoutingMode",
 	"setNewChatModel",
+	"setChatModels",
 	"setRoutingProfile",
 	"promoteAgentVersion",
 	"requestSupport",

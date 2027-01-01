@@ -434,6 +434,7 @@ export function stepLabel(
 			setRoutingMode: "Changing how work is routed",
 			setNewChatModel:
 				"Changing the organization’s default model for new chats",
+			setChatModels: "Changing which models people can pick in chat",
 			setRoutingProfile: "Changing the preferred agents and models",
 			promoteAgentVersion: "Promoting an agent version",
 			requestSupport: "Sending a support request",

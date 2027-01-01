@@ -637,6 +637,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	setNewChatModel(...args: unknown[]) {
 		return this.#call("setNewChatModel", args);
 	}
+	setChatModels(...args: unknown[]) {
+		return this.#call("setChatModels", args);
+	}
 	/** `settings.setRoutingProfile`. */
 	setRoutingProfile(...args: unknown[]) {
 		return this.#call("setRoutingProfile", args);

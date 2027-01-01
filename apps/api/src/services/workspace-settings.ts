@@ -1,5 +1,6 @@
 import { call, ORPCError } from "@orpc/server";
 import { canBeChatDefault } from "@tedix/api-contract/schemas/model-catalog-projection";
+import { modelUnavailableReason } from "@tedix/api-contract/utils/model-guide";
 import { withChatDefault } from "@tedix/api-contract/schemas/model-catalog-preferences";
 import { getOrganizationChatModelPreferences } from "@tedix/db/queries/model-catalog";
 import {
@@ -208,6 +209,41 @@ async function newChatModel(context: Context) {
 	};
 }
 
+/**
+ * Every chat model this organization has, with whether people can pick it
+ * for a new chat now. A model no provider of the organization serves is not
+ * in its catalog and so not listed.
+ */
+async function chatModels(context: Context) {
+	const { modelCatalogContractRouter } =
+		await import("../rpc/routers/model-catalog");
+	const [preferences, { models }] = await Promise.all([
+		getOrganizationChatModelPreferences(context.db, requireOrgId(context)),
+		call(modelCatalogContractRouter.list, { includeDenied: true }, { context }),
+	]);
+	return {
+		preferences,
+		models: models.map((model) => ({
+			ref: model.ref,
+			label: model.label,
+			provider: model.provider,
+			payer: model.payer,
+			state: model.hiddenByOrganization
+				? ("hidden" as const)
+				: model.lifecycle !== "active"
+					? ("retired" as const)
+					: !model.selectable
+						? ("hidden_by_provider" as const)
+						: model.allowed
+							? ("offered" as const)
+							: ("unavailable" as const),
+			...(model.allowed
+				? {}
+				: { reason: modelUnavailableReason(model) ?? undefined }),
+		})),
+	};
+}
+
 async function readSettings(
 	context: Context,
 	input: WorkspaceSettingsRead,
@@ -225,6 +261,10 @@ async function readSettings(
 			const { modelRef, available, effectiveModelRef } =
 				await newChatModel(context);
 			return { modelRef, available, effectiveModelRef };
+		}
+		case "chat_models": {
+			const { preferences, models } = await chatModels(context);
+			return { defaultRef: preferences?.defaultRef ?? null, models };
 		}
 		case "computers": {
 			const { listDevicesProcedure } =
@@ -649,6 +689,59 @@ async function applySettings(
 				{ context },
 			);
 			return { modelRef };
+		}
+		case "setChatModels": {
+			approved();
+			const { show = [], hide = [] } = action.input;
+			const { preferences, models } = await chatModels(context);
+			const known = new Map(models.map((model) => [model.ref, model]));
+			const unknown = [...show, ...hide].filter((ref) => !known.has(ref));
+			if (unknown.length)
+				throw new SettingsRefusal(
+					`This organization has no model ${unknown.join(", ")}. Read chat_models for the ones it has. Nothing was changed.`,
+				);
+			const fixed = show.filter((ref) => {
+				const state = known.get(ref)?.state;
+				return state === "retired" || state === "hidden_by_provider";
+			});
+			if (fixed.length)
+				throw new SettingsRefusal(
+					`${fixed.join(", ")} cannot be shown from here: a retired model is no longer offered by Tedix, and a model hidden on its provider is shown again in Settings > Providers. Nothing was changed.`,
+				);
+			if (preferences?.defaultRef && hide.includes(preferences.defaultRef))
+				throw new SettingsRefusal(
+					"New chats start with that model, so it cannot be hidden. Change what new chats start with first. Nothing was changed.",
+				);
+			const hidden = new Set(preferences?.hiddenRefs ?? []);
+			for (const ref of hide) hidden.add(ref);
+			for (const ref of show) hidden.delete(ref);
+			if (
+				!models.some(
+					({ ref, state }) =>
+						state !== "retired" &&
+						state !== "hidden_by_provider" &&
+						!hidden.has(ref),
+				)
+			)
+				throw new SettingsRefusal(
+					"That would leave no model to chat with. Nothing was changed.",
+				);
+			const { updateOrganizationContract } =
+				await import("../rpc/routers/organization-update");
+			await call(
+				updateOrganizationContract,
+				{
+					organizationId: requireOrgId(context),
+					metadata: {
+						chatModels: {
+							...(preferences ?? { order: [] }),
+							hiddenRefs: [...hidden],
+						},
+					},
+				},
+				{ context },
+			);
+			return { shown: show, hidden: hide };
 		}
 		case "setRoutingProfile": {
 			approved();

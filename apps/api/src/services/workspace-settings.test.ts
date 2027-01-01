@@ -1,4 +1,7 @@
-import { modelCatalogConfig } from "@tedix/api-contract/test/model-catalog";
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
 import { policyPacks } from "@tedix/db/schema-pg/tables/organizations";
 import { SupportConfigurationSchema } from "@tedix/api-contract/schemas/support";
 import type {
@@ -324,6 +327,76 @@ it("changes what new chats start with only on an owner's or admin's approval", a
 			{ approvalId },
 		),
 	).toMatchObject({ status: "refused" });
+});
+
+it("hides and shows chat models only on an owner's or admin's approval, and never the last one", async () => {
+	const { db, run } = await fixture();
+	const [first, second] = [
+		"workers-ai/@cf/example/first",
+		"workers-ai/@cf/example/second",
+	];
+	await db.insert(policyPacks).values({
+		id: "registry",
+		name: "Registry",
+		slug: "model-catalog",
+		scope: "system",
+		target: "shared",
+		status: "active",
+		version: 1,
+		publishedAt: "2026-01-01T00:00:00Z",
+		publishedBy: "operator",
+		definition: {
+			modelCatalog: modelCatalogConfig([
+				modelCatalogEntry(first),
+				modelCatalogEntry(second),
+			]),
+		},
+	});
+	const states = async () => {
+		const result = await run("owner", {
+			operation: "read",
+			input: { view: "chat_models" },
+		});
+		return (
+			result as {
+				value: { models: { ref: string; state: string }[] };
+			}
+		).value.models.map(({ ref, state }) => [ref, state === "hidden"]);
+	};
+	const hide = (refs: string[]) =>
+		({ operation: "setChatModels", input: { hide: refs } }) as const;
+	const approvalId = "approval-1";
+	expect(await run("owner", hide([first]))).toMatchObject({
+		status: "refused",
+	});
+	expect(await run("robin", hide([first]), { approvalId })).toMatchObject({
+		status: "refused",
+	});
+	expect(await states()).toEqual([
+		[first, false],
+		[second, false],
+	]);
+	expect(await run("owner", hide([first]), { approvalId })).toMatchObject({
+		status: "ok",
+	});
+	expect(await states()).toEqual([
+		[first, true],
+		[second, false],
+	]);
+	expect(await run("owner", hide([second]), { approvalId })).toMatchObject({
+		status: "refused",
+	});
+	expect(
+		await run(
+			"owner",
+			{ operation: "setChatModels", input: { show: [first] } },
+			{ approvalId },
+		),
+	).toMatchObject({ status: "ok" });
+	expect(await states()).toEqual([
+		[first, false],
+		[second, false],
+	]);
 });
 
 it("sends a support request once per approved card, without addresses or tokens", async () => {
