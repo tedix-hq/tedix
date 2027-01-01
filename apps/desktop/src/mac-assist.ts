@@ -2599,6 +2599,19 @@ export function createMacAssist(
 					return "Moved. Check the latest screen.";
 				if (String(error).includes("Could not verify text"))
 					return "Could not verify the edit. Check the field before trying again.";
+				// Another app or window came to the front before the helper sent
+				// the step, or covers the point. Nothing was sent.
+				if (
+					!operation.aborted &&
+					/App changed|Window changed|Outside approved window/.test(
+						String(error),
+					)
+				) {
+					log("Control Mac action refused: front changed at dispatch");
+					return acts
+						? "Moved. Check the latest screen."
+						: "Target changed. Check the window and ask again.";
+				}
 				if (!operation.aborted && String(error).includes("Focus changed"))
 					return "Target changed. Check the window and ask again.";
 				commands.failed();

@@ -833,9 +833,14 @@ case "press": action = .press(keys: r.text.lowercased().components(separatedBy: 
 case "hold": action = .hold(x: r.x, y: r.y, keys: r.text.isEmpty ? [] : r.text.lowercased().components(separatedBy: "+"), milliseconds: r.x2)
 default: fail("Unknown action")
 }
-guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { fail("App changed") }
-if let window = r.window {
-    guard frontWindow(r.pid) == window else { fail("Window changed") }
+// The task's app and window are in front, and the point lies on that window
+// with nothing above it. Run first, and again as the last thing before the
+// event goes out: reading the control takes long enough on a busy Mac for
+// another app to come forward.
+func stillInFront(_ r: Request) -> String? {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == r.pid else { return "App changed" }
+    guard let window = r.window else { return nil }
+    guard frontWindow(r.pid) == window else { return "Window changed" }
     let display = CGDisplayBounds(r.display)
     func inside(_ x: Double, _ y: Double) -> Bool {
         let pt = CGPoint(x: display.minX + x * display.width / 1000, y: display.minY + y * display.height / 1000)
@@ -847,9 +852,11 @@ if let window = r.window {
         return hit?[kCGWindowNumber as String] as? UInt32 == window
     }
     if !usesKeys(r) {
-        guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { fail("Outside approved window") }
+        guard inside(r.x,r.y), r.action != "drag" || inside(r.x2,r.y2) else { return "Outside approved window" }
     }
+    return nil
 }
+if let changed = stillInFront(r) { fail(changed) }
 // Only confirm a change in the inspected editor, and never retry a possibly
 // partial write. Returns whether it happened and where the new text ends.
 func insertionCheck(_ field: AXUIElement, _ r: Request) -> (end: Int, done: () -> Bool)? {
@@ -945,9 +952,12 @@ let pointed = ["click", "double_click", "right_click"].contains(r.action) ? clic
 checkDeadline()
 if let beats = r.beats {
     guard let original, !fingerprint.hasPrefix("dialog:"), fingerprint != "unknown" else { fail("No stable target") }
+    if let changed = stillInFront(r) { fail(changed) }
     if let error = QuartzActionExecutor().cycle(beats, r, original) { fail(error) }
     exit(0)
 }
+if let changed = stillInFront(r) { fail(changed) }
+if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed") }
 if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {
     fail(error)
 }
