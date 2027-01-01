@@ -13,6 +13,7 @@ import { Text } from "@/components/kumo/text";
 import { useWorkspaceFileUploads } from "@/components/workspace-file-upload";
 import { googleShortcutProblem } from "@/lib/cloud-shortcut-file";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
+import { isWorkspaceZip } from "@/lib/workspace-file-upload";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
@@ -41,7 +42,10 @@ function fileProblem(file: File) {
 			"This file name is invalid. Rename the file and choose it again.",
 			"Dieser Dateiname ist ungültig. Benenne die Datei um und wähle sie erneut aus.",
 		);
-	if (workspaceUploadKind(file.type, file.name) === "file")
+	if (
+		!isWorkspaceZip(file.name) &&
+		workspaceUploadKind(file.type, file.name) === "file"
+	)
 		return germanCopy(
 			"This file type cannot be previewed in Files. Choose an Office file (.docx, .xlsx or .pptx), PDF, text, image, audio or video.",
 			"Für diesen Dateityp gibt es keine Vorschau. Wähle eine Office-Datei (.docx, .xlsx oder .pptx), ein PDF, eine Text-, Bild-, Audio- oder Videodatei.",
@@ -65,6 +69,7 @@ export function FilesUploadDialog({
 	useEffect(() => () => lookup.current?.abort(), []);
 
 	const single = files.length === 1;
+	const opensAfterUpload = single && !isWorkspaceZip(files[0]!.name);
 	const selected = files.map((file) => ({ file, problem: fileProblem(file) }));
 	const ready = selected.filter(({ problem }) => !problem);
 	const workspaces = useQuery({
@@ -78,7 +83,7 @@ export function FilesUploadDialog({
 	const uploads = useWorkspaceFileUploads(workspaceId, {
 		keepCompleted: true,
 		onStarted: () => setStarted(true),
-		onUploaded: single ? onUploaded : undefined,
+		onUploaded: opensAfterUpload ? onUploaded : undefined,
 	});
 	const pending = preparing || uploads.conflictPending;
 	const cannotClose = uploads.uploading && !preparing;

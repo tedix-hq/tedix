@@ -14,6 +14,7 @@ import {
 	type WorkspaceFileSource,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { googleShortcutProblem } from "@/lib/cloud-shortcut-file";
+import { isWorkspaceZip } from "@/lib/workspace-file-upload";
 import { FILE_LINK_FRESH_MS } from "@/lib/workspace-file-link";
 import { LoadingArea } from "@/components/loading-area";
 import { formatBytes } from "@/lib/format";
@@ -317,8 +318,8 @@ export function FilePreviewContent({
 			) : (
 				<Text as="p" role="body">
 					{googleShortcutProblem(file.filename) ??
-						(/\.zip$/i.test(file.filename)
-							? "Tedix can’t show what is inside a ZIP file. Unzip it on your computer, then choose New and Upload folder."
+						(isWorkspaceZip(file.filename)
+							? "Upload this ZIP to a workspace again to import the files inside."
 							: "Download this file to open it.")}
 				</Text>
 			)}

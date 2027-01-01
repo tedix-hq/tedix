@@ -6,11 +6,16 @@ export type FolderFile = { file: File; folderPath?: string };
 /** Files a computer keeps in folders for itself. */
 const SYSTEM_FILES = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 
+export function isFolderSystemFile(name: string, folders: string[]) {
+	return (
+		SYSTEM_FILES.has(name) ||
+		[name, ...folders].some((part) => part.startsWith("."))
+	);
+}
+
 function placed(file: File, path: string): FolderFile[] {
 	const parts = path.split("/").filter(Boolean);
-	// A hidden folder, such as .git, holds nothing a person put there.
-	if (SYSTEM_FILES.has(file.name) || parts.some((part) => part.startsWith(".")))
-		return [];
+	if (isFolderSystemFile(file.name, parts.slice(0, -1))) return [];
 	const folder = normalizeFolderInput(
 		parts
 			.slice(0, -1)

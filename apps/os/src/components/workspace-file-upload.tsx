@@ -18,6 +18,7 @@ import { Surface } from "@/components/kumo/surface";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	holdPageForUpload,
+	isWorkspaceZip,
 	resumeOnReconnect,
 	uploadProblem,
 	uploadUnanswered,
@@ -41,6 +42,7 @@ import { canEditOutputs } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useArchiveWorkspaceItems } from "@/lib/workspace-item-archive";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
+import { WorkspaceZipDialog } from "./workspace-zip-dialog";
 
 const RECONCILIATION_RETRY_MS = 1_000;
 
@@ -205,6 +207,11 @@ export function useWorkspaceFileUploads(
 		{ workspaceId: string; files: UploadChoice[] }[]
 	>([]);
 	const batch = batches.find((item) => item.workspaceId === workspaceId);
+	const [zips, setZips] = useState<{ workspaceId: string; file: File }[]>([]);
+	const [checkingZipUploads, setCheckingZipUploads] = useState(false);
+	const zip = zips.find((item) => item.workspaceId === workspaceId);
+	const zipLookup = useRef<AbortController | null>(null);
+	useEffect(() => () => zipLookup.current?.abort(), [workspaceId]);
 	const currentWorkspace = useRef(workspaceId);
 	currentWorkspace.current = workspaceId;
 	const [dragging, setDragging] = useState(false);
@@ -445,6 +452,28 @@ export function useWorkspaceFileUploads(
 			});
 		}
 	};
+	const chooseFiles = async (files: FolderFile[], signal?: AbortSignal) => {
+		if (
+			!workspaceId ||
+			currentWorkspace.current !== workspaceId ||
+			signal?.aborted
+		)
+			return;
+		const ordinary: FolderFile[] = [];
+		const archives: typeof zips = [];
+		for (const item of files) {
+			if (!item.folderPath && isWorkspaceZip(item.file.name))
+				archives.push({ workspaceId, file: item.file });
+			else ordinary.push(item);
+		}
+		await prepareBatch(ordinary, signal);
+		if (
+			archives.length &&
+			currentWorkspace.current === workspaceId &&
+			!signal?.aborted
+		)
+			setZips((pending) => [...pending, ...archives]);
+	};
 	const retry = (items: FileUpload[]) => {
 		for (const item of items) remove(item.id);
 		// Files chosen apart stay apart, so each Undo keeps its own files.
@@ -466,8 +495,8 @@ export function useWorkspaceFileUploads(
 	const openUploads =
 		activeUploads.length - failedUploads.length - completedUploads;
 	return {
-		prepareBatch,
-		conflictPending: Boolean(batch),
+		prepareBatch: chooseFiles,
+		conflictPending: Boolean(batch || zip || checkingZipUploads),
 		pick: () => input.current?.click(),
 		/** Missing where the browser cannot choose a folder. */
 		pickFolder: canPickFolder()
@@ -490,6 +519,21 @@ export function useWorkspaceFileUploads(
 							);
 					}}
 				/>
+				<WorkspaceZipDialog
+					file={!batch && !checkingZipUploads ? zip?.file : undefined}
+					onChoose={(files) => {
+						if (!zip || batch || zipLookup.current) return;
+						setZips((pending) => pending.filter((item) => item !== zip));
+						if (!files.length) return;
+						const controller = new AbortController();
+						zipLookup.current = controller;
+						setCheckingZipUploads(true);
+						void prepareBatch(files, controller.signal).finally(() => {
+							zipLookup.current = null;
+							setCheckingZipUploads(false);
+						});
+					}}
+				/>
 				<input
 					ref={input}
 					type="file"
@@ -497,7 +541,7 @@ export function useWorkspaceFileUploads(
 					className="hidden"
 					aria-label="Upload workspace files"
 					onChange={(event) => {
-						void prepareBatch(
+						void chooseFiles(
 							pickedFolderFiles(event.currentTarget.files ?? []),
 						);
 						event.currentTarget.value = "";
@@ -645,7 +689,7 @@ export function useWorkspaceFileUploads(
 				event.preventDefault();
 				event.stopPropagation();
 				resetDrag();
-				void droppedFolderFiles(event.dataTransfer).then(prepareBatch, () =>
+				void droppedFolderFiles(event.dataTransfer).then(chooseFiles, () =>
 					toast.error("Could not read the dropped folder", {
 						description: "Choose New, then Upload folder.",
 					}),

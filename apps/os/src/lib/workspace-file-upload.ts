@@ -213,6 +213,8 @@ type UploadTicket = Pick<
 	"resourceId" | "partSize" | "parts"
 >;
 
+export const isWorkspaceZip = (filename: string) => /\.zip$/i.test(filename);
+
 /** Why this file can never be uploaded, however often someone tries. */
 export function uploadProblem(file: File): string | undefined {
 	const shortcut = googleShortcutProblem(file.name);
