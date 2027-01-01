@@ -17,7 +17,10 @@ export const APPROVAL_MODES = [
 export const ApprovalModeSchema = z.enum(APPROVAL_MODES);
 export type ApprovalMode = z.infer<typeof ApprovalModeSchema>;
 
-/** A person's mode before they pick one: how the chat has always asked. */
+/**
+ * Where a run nobody sent starts (a schedule, an app), and the limit when a
+ * workspace's own cannot be read. A person's new chat starts in Auto instead.
+ */
 export const DEFAULT_APPROVAL_MODE: ApprovalMode = "ask_every_time";
 
 interface AgentAccessSettings {

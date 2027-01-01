@@ -137,6 +137,7 @@ describe("Home lists each person's workspace chats", () => {
 
 	test("an agent organizes its sender's chats in another workspace, and none the sender cannot open", async () => {
 		const { own, ws } = await newWorkspace("private");
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		const other = await newWorkspace("private");
 		const theirs = await newWorkspaceScope();
 		await privateTo(theirs, "u2");

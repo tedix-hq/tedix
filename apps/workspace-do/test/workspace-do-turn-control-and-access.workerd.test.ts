@@ -40,6 +40,7 @@ import {
 	seedCore,
 	coreSql,
 	expectSettled,
+	seedWorkspaceApprovalPreference,
 } from "./storage-fence-setup";
 import {
 	personIndex,
@@ -1701,6 +1702,7 @@ describe("managing conversations", () => {
 
 	test("a staged output preview is private to the sender's subscribed conversation and requires output access", async () => {
 		const { ws, privateScope, say } = await fixture();
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		const differentConversation = await say("Another conversation");
 		const { turnId, conversationId } = await runCode(
 			ws,

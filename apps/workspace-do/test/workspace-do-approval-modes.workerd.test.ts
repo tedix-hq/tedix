@@ -189,6 +189,7 @@ describe("approval modes and computer access", () => {
 		"accepting the document card from a task page hands it in for review (tedi: %s)",
 		async (tediId) => {
 			const { own, ws } = await setup("private");
+			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 			const workId = crypto.randomUUID();
 			await coreSql.batch([
 				fixtureSql(
@@ -284,6 +285,7 @@ describe("approval modes and computer access", () => {
 
 	test("an edit to a document stands in it as suggestions that one decision settles", async () => {
 		const { own, ws } = await setup("private");
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		await seedOutputs(ws, own);
 		const edit = (text: string) =>
 			`export default async env => { const doc = await env.documents.read({outputId:"out-doc"}); return (await env.documents.edit({outputId:doc.id,expectedRevision:doc.revision,ops:[{op:"insert",index:0,block:{type:"paragraph",text:${JSON.stringify(text)}}}]})).revision; }`;
@@ -345,6 +347,7 @@ describe("approval modes and computer access", () => {
 
 	test("a chat card follows what people decide in the document", async () => {
 		const { own, ws } = await setup("private");
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		await seedOutputs(ws, own);
 		const { conversationId } = await runCode(
 			ws,
@@ -451,6 +454,7 @@ describe("approval modes and computer access", () => {
 
 	test("a staged edit is not force-applied once its file moved, and a later Auto write cannot overwrite it", async () => {
 		const { own, ws } = await setup("private");
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		await seedOutputs(ws, own);
 		const revision = async () =>
 			(await readOutput(ws, own, "out-sheet"))?.currentRevisionId;
@@ -580,6 +584,7 @@ describe("approval modes and computer access", () => {
 
 	test("a saved Mac command skips its card, keeps runner refusals, and can be removed", async () => {
 		const { own, ws } = await setup("private");
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		const at = "2026-11-20T10:00:00.000Z";
 		const studio = studioMachine("run_command", at);
 		const command = "printf fictional";

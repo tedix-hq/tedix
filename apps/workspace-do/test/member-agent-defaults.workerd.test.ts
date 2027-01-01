@@ -95,38 +95,25 @@ test("only the opted-in member and organization can use personal chat, backgroun
 				(frame) => frame.type === "turn.accepted" && frame.turnId === turnId,
 			)!;
 			const conversationId = String(receipt.conversationId);
-			expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject(
-				enabled ? { status: "finished" } : { waitingForApproval: true },
-			);
+			// A new chat starts in Auto for everyone, opted in or not.
+			expect(await ws.awaitTurn(scope, turnId, 20_000)).toMatchObject({
+				status: "finished",
+			});
 			const events = await ws.readEvents(scope, { conversationId });
 			expect(ofType(events, "turn.started")[0]).toMatchObject({
 				memberChat: true,
 			});
 			const schedules = await ws.listPersonSchedules(scope, actorId);
-			expect(await ws.webFetchCount(scope)).toBe(beforeReads + Number(enabled));
-			if (enabled) {
-				expect(schedules).toHaveLength(1);
-				await ws.cancelPersonSchedule(scope, actorId, schedules[0]!.id);
-			} else {
-				expect(schedules).toHaveLength(0);
-				expect(
-					ofType(events, "approval.requested").map(
-						(event) => event.reviewExplanation,
-					),
-				).toContainEqual(
-					expect.stringMatching(
-						/^Every hour, first time on .+: “Summarize changes\.” Ask every time: this background task requires review\.$/,
-					),
-				);
-			}
+			expect(await ws.webFetchCount(scope)).toBe(beforeReads + 1);
+			expect(schedules).toHaveLength(1);
+			await ws.cancelPersonSchedule(scope, actorId, schedules[0]!.id);
 			client.send({ type: "subscribe", conversationId, cursor: 0 });
 			await client.got({
 				type: "hello",
 				approvalMode: {
 					conversationId,
 					highest: "auto",
-					mode: enabled ? "ask_for_changes" : "ask_every_time",
-					...(enabled ? { backgroundMode: "auto" } : {}),
+					mode: "auto",
 				},
 			});
 			await privateTo(scope, actorId);

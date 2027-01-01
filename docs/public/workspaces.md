@@ -252,9 +252,10 @@ members may give the agent**. The initial limit is Auto in a private
 workspace and Ask for changes in a shared one. Computer access has its own
 switch in the same workspace settings.
 
-Unless your organization sets another starting mode, you start in Ask for
-changes in a private workspace and Ask every time in a shared one. Scheduled and
-app-started runs start from Ask every time. The workspace limit applies in all
+Unless your organization sets another starting mode, you start in Auto, up to
+the workspace limit: Auto in a private workspace and Ask for changes in a shared
+one whose limit nobody raised. Scheduled and app-started runs start from Ask
+every time. The workspace limit applies in all
 cases. Your role, the workspace's links and access to each resource still apply.
 
 | What the agent wants to do                                                                                                                                                                                                                      | Read only | Ask every time | Ask for changes | Auto                          |

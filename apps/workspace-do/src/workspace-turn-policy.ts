@@ -58,15 +58,13 @@ interface WorkspaceChatSettings {
 
 /**
  * A person's mode before they pick one: the organization's default when it
- * set one, else "Ask for changes" where only they can open the workspace and
- * how the chat has always asked elsewhere.
+ * set one, else Auto. The workspace's highest mode caps it afterwards, so a
+ * shared workspace still starts at its own limit.
  */
 function defaultApprovalMode(
-	onlyOwner: boolean,
 	organizationDefault: ApprovalMode | null | undefined,
 ): ApprovalMode {
-	if (organizationDefault) return organizationDefault;
-	return onlyOwner ? "ask_for_changes" : DEFAULT_APPROVAL_MODE;
+	return organizationDefault ?? "auto";
 }
 
 interface WorkspaceTurnPolicyHost {
@@ -165,15 +163,13 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		conversationId: string | null,
 	) {
 		const settings = await readSettings(scope, true);
-		const privateChat = await onlyOpenableBy(scope, userId).catch(() => false);
-		return personalModes(scope, userId, conversationId, privateChat, settings);
+		return personalModes(scope, userId, conversationId, settings);
 	}
 
 	async function personalModes(
 		scope: WorkspaceScope,
 		userId: string,
 		conversationId: string | null,
-		privateChat: boolean,
 		settings: WorkspaceChatSettings,
 		newPick?: ApprovalMode,
 	) {
@@ -181,7 +177,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		const picked = newPick ?? pickedApprovalMode(conversationId, userId);
 		const highest = settings.highestApprovalMode;
 		const inherited = capApprovalMode(
-			picked ?? defaultApprovalMode(privateChat, settings.defaultApprovalMode),
+			picked ?? defaultApprovalMode(settings.defaultApprovalMode),
 			highest,
 		);
 		const ceiling = capApprovalMode(
@@ -229,7 +225,6 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 					scope,
 					userId,
 					conversationId,
-					privateChat,
 					settings,
 					initialApprovalMode,
 				)
@@ -242,7 +237,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 				defaults?.backgroundMode ??
 					defaults?.mode ??
 					picked ??
-					defaultApprovalMode(privateChat, settings.defaultApprovalMode),
+					defaultApprovalMode(settings.defaultApprovalMode),
 				settings.highestApprovalMode,
 			),
 		};
@@ -271,7 +266,6 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 				scope,
 				userId,
 				conversationId,
-				false,
 				settings,
 				mode,
 			);
@@ -317,7 +311,6 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 						scope,
 						turn.actor_id,
 						turn.conversation_id,
-						!shared,
 						settings,
 					)
 				: undefined;
@@ -338,7 +331,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 						picked ??
 							defaults?.mode ??
 							(personSent
-								? defaultApprovalMode(!shared, settings?.defaultApprovalMode)
+								? defaultApprovalMode(settings?.defaultApprovalMode)
 								: DEFAULT_APPROVAL_MODE),
 						settings?.highestApprovalMode ?? DEFAULT_APPROVAL_MODE,
 					),

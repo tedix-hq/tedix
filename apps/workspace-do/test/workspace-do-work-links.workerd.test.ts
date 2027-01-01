@@ -1704,7 +1704,7 @@ test.each([false, true, "ship"] as const)(
 			disposition: "accepted",
 			dispatch_state: "ready",
 			source: "os.workspace.start_run",
-			approval_mode: "ask_for_changes",
+			approval_mode: "auto",
 			requires_repository: !!requiresRepository,
 		});
 		expect((await ws.readMachineCalls(own))[1]).toMatchObject({

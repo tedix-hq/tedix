@@ -1379,6 +1379,7 @@ test.each(["restart", "timeout"])(
 	"a lost approval reply on %s is unknown and never resent",
 	async (fault) => {
 		const { ws, run, chatEvents, decide } = workspaceChat(scope);
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
 		const { conversationId, turnId } = await run(
 			"Read the prices",
 			'export default ({ web }) => web.fetch("https://example.com/prices")',
@@ -1452,6 +1453,7 @@ test.each(["restart", "timeout"])(
 
 test("a workspace approval resumes the held web read, which fetches only once approved", async () => {
 	const { ws, run, chatEvents, decide, finished } = workspaceChat(scope);
+	await seedWorkspaceApprovalPreference(ws, "ask_every_time");
 	const { conversationId, turnId } = await run(
 		"Read the prices",
 		'export default ({ web }) => web.fetch("https://example.com/prices")',
