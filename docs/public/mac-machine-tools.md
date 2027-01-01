@@ -154,7 +154,9 @@ source window says. It reads only windows the task already had in front and the
 front window of an app you name. If the text is close to the source but not the
 same, such as a number with one digit too many, it reads again and stops without
 typing if it still differs. If you name another app and the text cannot be found
-there, it types it but does not say the task is done: check it yourself.
+there, it types it but does not say the task is done: check it yourself. A field
+marked as private is checked the same way. The check reads the source windows,
+never the field it types into.
 
 When Control Mac takes text over from something already written, in whatever
 language you ask, it types only text it can read exactly in the source. Otherwise

@@ -345,6 +345,8 @@ let noteInput: ((action: string, text: string) => string | Error) | undefined;
 let windowTexts: string[] = [];
 /** The scope of each read of source windows. */
 const textReads: string[][] = [];
+/** Marks every inspected control as private, as the native helper can. */
+let privateField = false;
 const inputs: {
 	action: string;
 	x: number;
@@ -501,7 +503,8 @@ mock.module("node:child_process", () => ({
 							null,
 							two.sheet && inputs.some(({ text }) => text === "cmd+s")
 								? "dialog:save\n\nAXTextField\nsave-panel"
-								: "fixture-control\n\nAXTextArea\ndocument",
+								: "fixture-control\n\nAXTextArea\ndocument" +
+										(privateField ? " private" : ""),
 						);
 					if (mode === "window" && args[0] === "30")
 						return reply(
@@ -3200,56 +3203,73 @@ for (const [name, source, plans, typed, status, task, copied] of [
 		false,
 	],
 ] as const)
-	test(`two windows: typing ${name}`, async () => {
-		const planned: string[] = [...plans];
-		windowTexts = source ? [source] : [];
-		const later = name.includes("once its source can be read");
-		textReads.length = 0;
-		noteInput = (action) => (action === "type" ? "Text inserted." : "");
-		cloudPlan = async ({ timeline }) => {
-			const context = (timeline?.entries ?? [])
-				.map((entry) => entry.text ?? "")
-				.join("\n");
-			const opened = context.includes("Brought TextEdit");
-			const text = opened ? planned.shift() : undefined;
-			if (later && planned.length === 0) windowTexts = ["Cobalt Meadow 481"];
-			const action = text ? "type" : opened ? "done" : "open_app";
-			return {
-				step: {
-					action,
-					text: text ?? (opened ? "The phrase is there." : "TextEdit"),
-					x: text ? 51 : 0,
-					y: text ? 24 : 0,
-					x2: 0,
-					y2: 0,
-					routineEdit: true,
-					// The planner's own claim that typing finishes the task.
-					completes: !!text,
-					...(copied !== undefined && { copied }),
-				},
-				then: Promise.resolve([]),
+	// The private mark hides what was typed; it must not skip the source check.
+	for (const marked of [false, true])
+		test(`two windows: typing ${name}${marked ? " into a private field" : ""}`, async () => {
+			privateField = marked;
+			log.mockClear();
+			const planned: string[] = [...plans];
+			windowTexts = source ? [source] : [];
+			const later = name.includes("once its source can be read");
+			textReads.length = 0;
+			noteInput = (action) => (action === "type" ? "Text inserted." : "");
+			const contexts: string[] = [];
+			cloudPlan = async ({ timeline }) => {
+				const context = (timeline?.entries ?? [])
+					.map((entry) => entry.text ?? "")
+					.join("\n");
+				contexts.push(context);
+				const opened = context.includes("Brought TextEdit");
+				const text = opened ? planned.shift() : undefined;
+				if (later && planned.length === 0) windowTexts = ["Cobalt Meadow 481"];
+				const action = text ? "type" : opened ? "done" : "open_app";
+				return {
+					step: {
+						action,
+						text: text ?? (opened ? "The phrase is there." : "TextEdit"),
+						x: text ? 51 : 0,
+						y: text ? 24 : 0,
+						x2: 0,
+						y2: 0,
+						routineEdit: true,
+						// The planner's own claim that typing finishes the task.
+						completes: !!text,
+						...(copied !== undefined && { copied }),
+					},
+					then: Promise.resolve([]),
+				};
 			};
-		};
-		try {
-			const run = await twoWindows({
-				task: task ?? fromSafari,
-				plan: [],
-				switches: ["ok"],
-			});
-			expect(run.sent.filter((sent) => sent !== "TextEdit")).toEqual(
-				typed ? [typed] : [],
-			);
-			expect(run.status).toContain(status);
-			if (status !== checked) expect(run.status).not.toContain("done:");
-			// Only the named source and the window the task came from: never
-			// the window typed into, here 32.
-			expect(textReads[0]!.slice(2)).toEqual(["32", "app:Safari", "window:30"]);
-			expect(log.mock.calls.flat().join("\n")).not.toContain("Meadow");
-		} finally {
-			cloudPlan = undefined;
-			windowTexts = [];
-		}
-	});
+			try {
+				const run = await twoWindows({
+					task: task ?? fromSafari,
+					plan: [],
+					switches: ["ok"],
+				});
+				expect(run.sent.filter((sent) => sent !== "TextEdit")).toEqual(
+					typed ? [typed] : [],
+				);
+				expect(run.status).toContain(status);
+				if (status !== checked) expect(run.status).not.toContain("done:");
+				// Only the named source and the window the task came from: never
+				// the window typed into, here 32.
+				expect(textReads[0]!.slice(2)).toEqual([
+					"32",
+					"app:Safari",
+					"window:30",
+				]);
+				// Neither the log, the status nor what the planner hears back holds
+				// the proposed text.
+				const told = [...log.mock.calls.flat(), run.status].join("\n");
+				for (const plan of plans) expect(told).not.toContain(plan);
+				// Text that was held back is not repeated to the planner either.
+				for (const plan of plans)
+					if (plan !== typed) expect(contexts.join("\n")).not.toContain(plan);
+			} finally {
+				cloudPlan = undefined;
+				windowTexts = [];
+				privateField = false;
+			}
+		});
 
 test("two windows: composing from an unread source is typed, not called checked", async () => {
 	noteInput = (action) => (action === "type" ? "Text inserted." : "");

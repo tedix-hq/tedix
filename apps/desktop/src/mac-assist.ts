@@ -2730,8 +2730,9 @@ export function createMacAssist(
 			// The planner's declaration, never the request's wording.
 			const copied = "copied" in next && next.copied === true;
 			if (
+				// A private field is checked too: its mark only keeps the text out of
+				// lists. The check reads source windows, never the field typed into.
 				action.action === "type" &&
-				!secret &&
 				!action.noteBody &&
 				// A separator between two copied values has nothing to compare.
 				/[\p{L}\p{N}]/u.test(action.text) &&
