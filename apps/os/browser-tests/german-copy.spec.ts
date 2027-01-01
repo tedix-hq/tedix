@@ -167,12 +167,10 @@ try {
 							.getByText(german ? "2 Wörter" : "2 words", { exact: true })
 							.waitFor();
 						for (const name of [
-							german
-								? "Als Word mit Kommentaren exportieren"
-								: "Export as Word with comments",
+							german ? "Word mit Kommentaren" : "Word with comments",
 							german
 								? "PDF-Vorschau mit Titel und Revision"
-								: "PDF with title and revision preview",
+								: "PDF preview with title and revision",
 						])
 							await frame
 								.getByRole("menuitem", { name, exact: true })

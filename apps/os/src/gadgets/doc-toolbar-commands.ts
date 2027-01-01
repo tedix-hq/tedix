@@ -122,12 +122,25 @@ export function buildDocToolbarCommands(
 		buttons.push({ node, active, can });
 		return node;
 	}
-	const divider = (target: HTMLElement = toolbar) => {
-		const line = document.createElement(target === menu ? "hr" : "span");
+	const divider = () => {
+		const line = document.createElement("span");
 		line.className = "doc-sep";
 		line.setAttribute("aria-hidden", "true");
-		target.append(line);
+		toolbar.append(line);
 	};
+	const group = (label: string) => {
+		const section = document.createElement("div");
+		section.className = "doc-menu-group";
+		section.setAttribute("role", "group");
+		section.setAttribute("aria-label", label);
+		const heading = document.createElement("p");
+		heading.setAttribute("aria-hidden", "true");
+		heading.textContent = label;
+		section.append(heading);
+		menu.append(section);
+		return section;
+	};
+
 	const addSection = () =>
 		run()
 			.insertContent({
@@ -145,7 +158,55 @@ export function buildDocToolbarCommands(
 		run()
 			.insertContent({ type: "callout", content: [{ type: "paragraph" }] })
 			.run();
+	if (openSourceTasks || (editable && (taskDraft || taskBatch))) {
+		const tasks = group(germanCopy("Tasks", "Aufgaben"));
+		if (openSourceTasks)
+			button(
+				tasks,
+				germanCopy("Document tasks", "Dokumentaufgaben"),
+				undefined,
+				openSourceTasks,
+			);
+		if (editable && taskDraft)
+			button(
+				tasks,
+				germanCopy("Create task from to-do", "Aufgabe aus To-do erstellen"),
+				undefined,
+				taskDraft.open,
+				undefined,
+				taskDraft.canOpen,
+			);
+		if (editable && taskBatch)
+			button(
+				tasks,
+				germanCopy(
+					"Create tasks from table or list",
+					"Aufgaben aus Tabelle oder Liste erstellen",
+				),
+				undefined,
+				taskBatch.open,
+				undefined,
+				taskBatch.canOpen,
+			);
+	}
 	if (editable) {
+		const tools = group(germanCopy("Tools", "Werkzeuge"));
+		button(
+			tools,
+			germanCopy("Find and replace", "Suchen und ersetzen") + keys("H", true),
+			undefined,
+			() => openFind(true),
+		);
+		if (openReportFigures)
+			button(
+				tools,
+				germanCopy(
+					"Check figures against a sheet",
+					"Zahlen mit einer Tabelle abgleichen",
+				),
+				undefined,
+				openReportFigures,
+			);
 		button(
 			toolbar,
 			germanCopy("Undo", "Rückgängig") + keys("Z"),
@@ -347,9 +408,9 @@ export function buildDocToolbarCommands(
 			() => openTablePicker(tableButton),
 		);
 		tableButton.dataset.phoneFirst = "";
+		const format = group(germanCopy("Formatting", "Formatierung"));
 		const row = document.createElement("div");
-		row.setAttribute("role", "group");
-		menu.append(row);
+		format.append(row);
 		for (const [align, icon, label] of [
 			["left", "alignLeft", germanCopy("Align left", "Linksbündig")],
 			["center", "alignCenter", germanCopy("Align center", "Zentriert")],
@@ -364,8 +425,7 @@ export function buildDocToolbarCommands(
 				() => context.editor!.isActive({ textAlign: align }),
 			);
 		const raised = document.createElement("div");
-		raised.setAttribute("role", "group");
-		menu.append(raised);
+		format.append(raised);
 		for (const [name, label, key] of [
 			["superscript", germanCopy("Superscript", "Hochstellen"), "."],
 			["subscript", germanCopy("Subscript", "Tiefstellen"), ","],
@@ -383,108 +443,59 @@ export function buildDocToolbarCommands(
 			"eraser",
 			() => clearFormatting(context.editor!),
 		);
-		divider(menu);
-		button(menu, germanCopy("Note", "Hinweis"), undefined, addNote);
+		const insert = group(germanCopy("Insert", "Einfügen"));
+		button(insert, germanCopy("Note", "Hinweis"), undefined, addNote);
 		button(
-			menu,
+			insert,
 			germanCopy("Collapsible section", "Aufklappbarer Abschnitt"),
 			undefined,
 			addSection,
 		);
-		button(menu, germanCopy("Divider", "Trennlinie"), undefined, () =>
+		button(insert, germanCopy("Divider", "Trennlinie"), undefined, () =>
 			run().setHorizontalRule().run(),
 		);
 		button(
-			menu,
+			insert,
 			germanCopy("Page break", "Seitenumbruch") + keys("↵"),
 			undefined,
 			() => insertPageBreak(context.editor!),
 		);
 		button(
-			menu,
+			insert,
 			germanCopy("Table of contents", "Inhaltsverzeichnis"),
 			undefined,
 			() => run().insertContent({ type: "tableOfContents" }).run(),
 		);
-		divider(menu);
-		button(
-			menu,
-			germanCopy("Find and replace", "Suchen und ersetzen") + keys("H", true),
-			undefined,
-			() => openFind(true),
-		);
-		if (openReportFigures)
-			button(
-				menu,
-				germanCopy(
-					"Check figures against a sheet",
-					"Zahlen mit einer Tabelle abgleichen",
-				),
-				undefined,
-				openReportFigures,
-			);
-		if (taskDraft)
-			button(
-				menu,
-				germanCopy(
-					"Create task from to-do",
-					"Aufgabe aus Listeneintrag erstellen",
-				),
-				undefined,
-				taskDraft.open,
-				undefined,
-				taskDraft.canOpen,
-			);
-		if (taskBatch)
-			button(
-				menu,
-				germanCopy(
-					"Create tasks from this table or list",
-					"Aufgaben aus Tabelle oder Liste erstellen",
-				),
-				undefined,
-				taskBatch.open,
-				undefined,
-				taskBatch.canOpen,
-			);
-		button(
-			menu,
-			germanCopy("Keyboard shortcuts", "Tastenkürzel") + keys("/"),
-			undefined,
-			showShortcuts,
-		);
-		divider(menu);
 	} else {
 		const note = document.createElement("span");
 		note.className = "doc-readonly";
 		note.textContent = germanCopy("Read only", "Nur lesen");
 		toolbar.append(note);
 	}
-	if (openSourceTasks) {
-		const sourceTasks = button(
-			menu,
-			germanCopy("Tasks from this document", "Aufgaben aus diesem Dokument"),
-			undefined,
-			openSourceTasks,
-		);
-		menu.prepend(sourceTasks);
-	}
+	const exportGroup = group(germanCopy("Export", "Exportieren"));
 	for (const [format, name, options] of exports)
 		button(
-			menu,
+			exportGroup,
 			format === "pdf"
-				? germanCopy(
-						`${name} preview`,
-						options?.revisionHeader
-							? "PDF-Vorschau mit Titel und Revision"
-							: "PDF-Vorschau",
-					)
-				: germanCopy(`Export as ${name}`, `Als ${name} exportieren`),
+				? options?.revisionHeader
+					? germanCopy(
+							"PDF preview with title and revision",
+							"PDF-Vorschau mit Titel und Revision",
+						)
+					: germanCopy("PDF preview", "PDF-Vorschau")
+				: name,
 			undefined,
 			() => exportAs(format, name, options),
 		);
 	// Exporting and the menu itself also work for someone who can only read.
 	buttons.splice(-exports.length);
+	if (editable)
+		button(
+			menu,
+			germanCopy("Keyboard shortcuts", "Tastenkürzel") + keys("/"),
+			undefined,
+			showShortcuts,
+		);
 	for (const node of menu.querySelectorAll("button"))
 		node.setAttribute("role", "menuitem");
 	const words = document.createElement("span");
@@ -507,6 +518,8 @@ export function buildDocToolbarCommands(
 		if (isPopOpen(menu)) return closePop(menu);
 		const box = more.getBoundingClientRect();
 		words.textContent = wordCount(context.editor);
+		const top = Math.ceil(box.bottom) + 4;
+		menu.style.setProperty("--doc-more-top", `${top}px`);
 		showPop(
 			{
 				pop: menu,
@@ -516,8 +529,9 @@ export function buildDocToolbarCommands(
 					if (restoreFocus) more.focus();
 				},
 			},
-			{ left: box.right, top: box.bottom + 4, alignRight: true },
+			{ left: box.right, top, alignRight: true },
 		);
+		menu.scrollTop = 0;
 	});
 	buttons.pop();
 	more.className = "doc-more";

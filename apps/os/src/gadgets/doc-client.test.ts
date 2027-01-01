@@ -294,7 +294,7 @@ describe("portable rich Doc client", () => {
 			);
 		const action = find(root, "Create task from to-do")!;
 		expect(action.disabled).toBe(true);
-		const batch = find(root, "Create tasks from this table or list")!;
+		const batch = find(root, "Create tasks from table or list")!;
 		expect(batch.disabled).toBe(true);
 		root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
 		expect(draftCalls()).toEqual([]);
@@ -360,7 +360,7 @@ describe("portable rich Doc client", () => {
 		});
 		expect(reserve).toBeGreaterThan(0);
 		editor.commands.setTextSelection(reserve);
-		const batch = find(root, "Create tasks from this table or list")!;
+		const batch = find(root, "Create tasks from table or list")!;
 		await vi.waitFor(() => expect(batch.disabled).toBe(false));
 		find(root, "More")!.click();
 		batch.click();
@@ -535,7 +535,9 @@ describe("portable rich Doc client", () => {
 		more.click();
 		expect(block.hidden).toBe(true);
 		expect(menu.hidden).toBe(false);
-		const firstItem = menu.querySelector("button")!;
+		const firstItem = [...menu.querySelectorAll("button")].find(
+			(button) => !button.disabled,
+		)!;
 		firstItem.focus();
 		expect(document.activeElement).toBe(firstItem);
 		press(firstItem, { key: "Escape" });
@@ -692,9 +694,9 @@ describe("portable rich Doc client", () => {
 		const exports = () =>
 			test.calls.mock.calls.filter(([method]) => method === "app.exportOutput");
 		for (const [label, choice] of [
-			["Export as Word", "cancel"],
-			["Export as Word", "clean"],
-			["Export as Word with comments", "tracked"],
+			["Word", "cancel"],
+			["Word", "clean"],
+			["Word with comments", "tracked"],
 		]) {
 			find(root, "More")!.click();
 			find(root, label!)!.click();
@@ -853,7 +855,7 @@ describe("portable rich Doc client", () => {
 		});
 		const { root } = await test.mount();
 		find(root, "More")!.click();
-		find(root, "Export as Markdown")!.click();
+		find(root, "Markdown")!.click();
 
 		await vi.waitFor(() => {
 			expect(statusText(root)).toContain("2 pictures couldn't be embedded");
@@ -943,7 +945,7 @@ describe("portable rich Doc client", () => {
 		const { root, editor } = await test.mount();
 		expect(root.querySelector(".doc-field")!.textContent).toBe("Total");
 		find(root, "More")!.click();
-		find(root, "Export as Markdown")!.click();
+		find(root, "Markdown")!.click();
 		await vi.waitFor(() =>
 			expect(statusText(root)).toContain("Still empty: Total."),
 		);

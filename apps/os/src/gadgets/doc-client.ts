@@ -588,7 +588,9 @@ export async function mountDocClient(
 		changed: session.changed,
 	});
 
-	menu.onclick = () => closePop(menu);
+	menu.onclick = (event) => {
+		if ((event.target as Element).closest("button")) closePop(menu);
+	};
 	menu.onkeydown = (event) => {
 		const items = [
 				...menu.querySelectorAll<HTMLButtonElement>("button:enabled"),

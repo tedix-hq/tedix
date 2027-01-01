@@ -42,6 +42,34 @@ export function createDocSlashMenu(context: {
 			add: () => applyDocumentStyle(context.editor!, "paragraph"),
 		},
 		{
+			label: "To-do list",
+			tile: "☐",
+			hint: "[]",
+			words: "todo checkbox task checklist",
+			add: () => addList("taskList"),
+		},
+		{
+			label: "Bulleted list",
+			tile: "•",
+			hint: "-",
+			words: "bullet unordered list",
+			add: () => addList("bulletList"),
+		},
+		{
+			label: "Numbered list",
+			tile: "1.",
+			hint: "1.",
+			words: "number ordered list",
+			add: () => addList("orderedList"),
+		},
+		{
+			label: "Table",
+			tile: "▦",
+			hint: "| |",
+			words: "grid rows columns cells spreadsheet",
+			add: addTable,
+		},
+		{
 			label: "Heading 1",
 			tile: "H1",
 			hint: "#",
@@ -61,27 +89,6 @@ export function createDocSlashMenu(context: {
 			hint: "###",
 			words: "heading small subheading",
 			add: () => applyDocumentStyle(context.editor!, "3"),
-		},
-		{
-			label: "Bulleted list",
-			tile: "•",
-			hint: "-",
-			words: "bullet unordered list",
-			add: () => addList("bulletList"),
-		},
-		{
-			label: "Numbered list",
-			tile: "1.",
-			hint: "1.",
-			words: "number ordered list",
-			add: () => addList("orderedList"),
-		},
-		{
-			label: "To-do list",
-			tile: "☐",
-			hint: "[]",
-			words: "todo checkbox task checklist",
-			add: () => addList("taskList"),
 		},
 		{
 			label: "Quote",
@@ -117,7 +124,7 @@ export function createDocSlashMenu(context: {
 			add: () => run().insertContent({ type: "tableOfContents" }).run(),
 		},
 		{
-			label: "Field",
+			label: "Text field",
 			tile: "{ }",
 			words: "template placeholder fill customer name number variable",
 			add: () => insertDocumentField(context.editor!, "text"),
@@ -144,13 +151,6 @@ export function createDocSlashMenu(context: {
 						add: () => void chooseWorkspaceFile(),
 					},
 				]),
-		{
-			label: "Table",
-			tile: "▦",
-			hint: "| |",
-			words: "grid rows columns cells spreadsheet",
-			add: addTable,
-		},
 	];
 	/** Label starts first, then a word of the label, then anywhere in label and words. */
 	function slashMatches(query: string) {

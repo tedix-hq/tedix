@@ -50,10 +50,7 @@ export function DocumentSourceTasks({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>
-						{germanCopy(
-							"Tasks from this document",
-							"Aufgaben aus diesem Dokument",
-						)}
+						{germanCopy("Document tasks", "Dokumentaufgaben")}
 					</DialogTitle>
 					<DialogDescription>
 						{germanCopy(
@@ -132,7 +129,10 @@ function DraftNextAgenda({
 			>
 				{create.isPending
 					? germanCopy("Drafting agenda…", "Agenda wird erstellt…")
-					: germanCopy("Draft next agenda", "Nächste Agenda entwerfen")}
+					: germanCopy(
+							"Draft next meeting agenda",
+							"Nächste Meeting-Agenda entwerfen",
+						)}
 			</Button>
 		</DialogFooter>
 	);
