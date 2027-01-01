@@ -44,7 +44,14 @@ export function parseOutputShow(options: CliOptions): OutputShowRequest {
 }
 
 const CurrentOutputSchema = z.object({
-	currentRevision: OsOutputRevisionSchema,
+	// The gateway defaults to a compact current read. Older gateways return
+	// these fields; keep them in JSON only when the server actually sends them.
+	currentRevision: OsOutputRevisionSchema.partial({
+		organizationId: true,
+		accessEnvelope: true,
+		createdByKind: true,
+		createdById: true,
+	}),
 });
 const OutputHistorySchema = z.object({
 	revisions: z.array(OsOutputRevisionSchema),

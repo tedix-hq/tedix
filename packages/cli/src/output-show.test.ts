@@ -3,17 +3,20 @@ import { parseOptions } from "./options";
 import { parseOutputShow, showOutput } from "./output-show";
 
 const outputId = "11111111-1111-4111-8111-111111111111";
-const revision = {
+const compactRevision = {
 	id: "22222222-2222-4222-8222-222222222222",
-	organizationId: "test-org",
 	outputId,
 	revision: 1,
 	note: null,
 	producedBy: null,
+	createdAt: "2026-12-11T00:00:00Z",
+};
+const fullRevision = {
+	...compactRevision,
+	organizationId: "test-org",
 	accessEnvelope: null,
 	createdByKind: "user",
 	createdById: "test-user",
-	createdAt: "2026-12-11T00:00:00Z",
 };
 
 function showArgs(...args: string[]) {
@@ -35,7 +38,7 @@ test("prints the current document's rich text as Markdown", async () => {
 		expect(input).toEqual({ outputId });
 		return {
 			currentRevision: {
-				...revision,
+				...compactRevision,
 				revision: 2,
 				content: {
 					kind: "document",
@@ -60,7 +63,7 @@ test("prints the current document's rich text as Markdown", async () => {
 test("--sheet rejects a document Output", async () => {
 	const read = async () => ({
 		currentRevision: {
-			...revision,
+			...compactRevision,
 			content: {
 				kind: "document",
 				blocks: [],
@@ -91,7 +94,7 @@ test("prints an exact earlier sheet revision and preserves all tabs in JSON", as
 		return {
 			revisions: [
 				{
-					...revision,
+					...fullRevision,
 					content: {
 						kind: "sheet",
 						rows: [],
@@ -132,7 +135,7 @@ test("--sheet picks a tab by name or position and rejects unknown tabs", async (
 	});
 	const read = async () => ({
 		currentRevision: {
-			...revision,
+			...compactRevision,
 			content: {
 				kind: "sheet",
 				rows: [],
@@ -158,4 +161,20 @@ test("--sheet picks a tab by name or position and rejects unknown tabs", async (
 		"No sheet",
 	);
 	expect(() => showArgs("--format", "json", "--sheet", "2")).toThrow();
+});
+
+test("prints a presentation as JSON with only the revision metadata returned", async () => {
+	const content = {
+		kind: "presentation",
+		slides: [],
+		deck: { width: 1200, height: 675, activeSlideId: "one", slides: [] },
+	};
+	for (const revision of [compactRevision, fullRevision]) {
+		const currentRevision = { ...revision, content };
+		const json = await showOutput(
+			async () => ({ currentRevision }),
+			showArgs(),
+		);
+		expect(JSON.parse(json)).toEqual(currentRevision);
+	}
 });
