@@ -51,7 +51,8 @@ try {
 			get: (key: string) => stored.get(key),
 			put: (key: string, value: unknown) =>
 				stored.set(key, structuredClone(value)),
-			list: () => stored,
+			// Like app storage: pairs to iterate, not a Map.
+			list: () => stored.entries(),
 		};
 		const makeApp = (role: string) =>
 			new App(

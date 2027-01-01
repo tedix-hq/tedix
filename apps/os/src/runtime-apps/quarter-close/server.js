@@ -29,8 +29,10 @@ export class App {
 	async recent() {
 		this.#authorize();
 		await this.#goalRead({ view: "access" });
-		return [...this.kv.list({ prefix, reverse: true, limit: 20 }).values()].map(
-			({ quarter, name }) => ({ quarter, name }),
+		// App storage lists [key, value] pairs.
+		return Array.from(
+			this.kv.list({ prefix, reverse: true, limit: 20 }),
+			([, { quarter, name }]) => ({ quarter, name }),
 		);
 	}
 
