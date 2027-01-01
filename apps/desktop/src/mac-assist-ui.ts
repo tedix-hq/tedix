@@ -1526,8 +1526,13 @@ function refuseRoom(
 }
 
 /** Makes the panel small, and waits until the picture shows what was behind. */
-async function makeRoom(draft?: string) {
-	const ready = await macVoice.compact(!!draft);
+async function makeRoom(
+	draft?: string,
+	/** Already asked for while the screen stream was starting. */
+	early?: Promise<{ ready: boolean | "wrongWindow" | "gone"; at: number }>,
+) {
+	const made = await early;
+	const ready = made ? made.ready : await macVoice.compact(!!draft);
 	// A selected window still has its own capture. Defer this refusal until
 	// the request needs more than the picture.
 	if (ready === "wrongWindow") return ready;
@@ -1535,9 +1540,13 @@ async function makeRoom(draft?: string) {
 	if (!ready) refuseRoom(false, draft);
 	if (sharedWindow()) return;
 	// The display shows the new size about 140 ms after it was set.
-	const since = performance.now() + 200;
+	const set = made?.at ?? performance.now();
+	const since = set + 200;
 	await new Promise<void>((resolve) => {
-		const late = setTimeout(resolve, 600);
+		const late = setTimeout(
+			resolve,
+			Math.max(0, set + 600 - performance.now()),
+		);
 		const next = (_: number, { captureTime }: VideoFrameCallbackMetadata) => {
 			if (captureTime && captureTime < since)
 				return void monitor.requestVideoFrameCallback(next);
@@ -2602,6 +2611,15 @@ async function share(task?: string) {
 					),
 			);
 		let screen: MediaStream | undefined;
+		// The stream waits over half a second for a possible macOS alert. The
+		// panel gets out of the way meanwhile; its answer is read further down.
+		const early =
+			task && cloud && !Array.isArray(shared)
+				? macVoice
+						.compact(true)
+						.then((ready) => ({ ready, at: performance.now() }))
+				: undefined;
+		early?.catch(() => {});
 		const streamed = typedTiming?.stage("setupStream");
 		if (Array.isArray(shared)) {
 			await macVoice.waitForScreenAlert();
@@ -2631,7 +2649,7 @@ async function share(task?: string) {
 			if (stopped) return;
 			setup.hidden = true;
 			const roomy = typedTiming?.stage("setupRoom");
-			const room = await makeRoom(task);
+			const room = await makeRoom(task, early);
 			roomy?.();
 			screenReady?.();
 			if (stopped) return;
