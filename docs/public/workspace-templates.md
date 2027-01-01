@@ -9,6 +9,7 @@ summary: "A guide to creating, sharing and updating workspaces with templates in
 read_when:
   - Starting a workspace from an existing template
   - Saving or sharing a workspace setup for others to reuse
+  - Giving a new teammate a first-week list
   - Reviewing a new version of a workspace template
 visibility: public
 ---
@@ -62,6 +63,41 @@ workspace when you save from this menu.
 
 You need permission to save and publish templates. If Tedix refuses an
 action, ask your organization admin who can do it.
+
+## Give a new teammate a first-week list
+
+Save the list once, then start it for each person who joins.
+
+### Make the list
+
+1. In a workspace, write the tasks, such as "Read the handbook" and "Set
+   up your tools". Add any documents the new teammate should get.
+2. Open **Workspace actions → Save as template** and turn on **Choose
+   starter documents and tasks**.
+3. Tick each task. Set **Due on day** (day 1 is their first day), and if
+   useful a **Handbook section link** (a web address or a `/outputs/…`
+   path) and a **Person to ask**. Leave the day empty for a task without
+   a date.
+4. Save, then publish the draft in **Templates → My templates**.
+
+### Start it for someone
+
+Invite the person to your organization first. Then open the template, enter
+a workspace name, their **Start date** and a **Buddy**, choose them under
+**New teammate** and click **Create workspace**. Only an owner or admin can
+choose a teammate. Each task is theirs, accepted and dated from the start
+date. Without a teammate, the tasks stay unassigned suggestions.
+
+The new teammate finds their own tasks under **Your tasks** on Home. To
+finish one, they open it and click **Hand in**; an owner or admin then
+completes it or sends it back. To see what is still open, follow **See their
+open tasks**, or filter **Work** by owner.
+
+Starting a list gives nobody access to anything. Each task says whom to ask
+when access is missing: the task's person to ask, or else the buddy. The list
+does not hide anything either: the workspace and its tasks follow your
+organization's usual [access rules](./workspaces.md#work-access-in-chat), so
+teammates can see them. Keep private notes out of the list.
 
 ## Share a template in the gallery
 

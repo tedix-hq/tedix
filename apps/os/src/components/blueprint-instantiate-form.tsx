@@ -9,7 +9,7 @@ import {
 	OsBlueprintStarterSetupSchema,
 } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import type { OsBlueprintResourceBinding } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
 import { type ReactNode, useMemo, useState } from "react";
 import { FormInput } from "@/components/forms/form-input";
@@ -24,6 +24,11 @@ import { Button, buttonVariants } from "@/components/kumo/button";
 import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { Link } from "@/components/kumo/link";
 import { Input } from "@/components/kumo/input";
+import { KumoSelect } from "@/components/kumo/select";
+import { activeMemberOptions } from "@/components/work-form-pickers";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
+import { workHref } from "@/lib/work-home-search";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -47,6 +52,7 @@ interface InstantiateSuccess {
 	workspaceName: string;
 	gadgetCount: number;
 	singleAppId?: string;
+	memberUserId?: string;
 }
 
 /** The instantiate result subset the form reports back; both blueprint verbs return it. */
@@ -108,6 +114,54 @@ export function TemplateAppAlternative({ name }: { name: string }) {
 	);
 }
 
+type TeammatePickerProps = {
+	value: string;
+	onChange: (memberUserId: string) => void;
+};
+
+/** Only an owner or admin may hand someone accepted tasks. */
+function NewTeammatePicker(props: TeammatePickerProps) {
+	const { authority, organization } = useOsOperationalContext().data ?? {};
+	if (authority?.role !== "owner" && authority?.role !== "admin") return null;
+	return <TeammateSelect organizationId={organization?.id ?? ""} {...props} />;
+}
+
+function TeammateSelect({
+	organizationId,
+	value,
+	onChange,
+}: TeammatePickerProps & { organizationId: string }) {
+	const members = useInfiniteQuery(
+		memberDirectoryQueryOptions(organizationId, "active"),
+	);
+	useLoadRemainingPages(members);
+	if (members.isError)
+		return (
+			<LoadError
+				title="Teammates could not be loaded"
+				error={members.error}
+				onRetry={() => void members.refetch()}
+				retrying={members.isFetching}
+			/>
+		);
+	const people = activeMemberOptions(
+		members.data?.pages.flatMap((page) =>
+			page.data.filter((member) => !member.kind || member.kind === "human"),
+		) ?? [],
+	);
+	return (
+		<KumoSelect
+			label="New teammate"
+			value={value}
+			items={{
+				"": "No one yet (tasks stay unassigned)",
+				...Object.fromEntries(people.map(({ value, label }) => [value, label])),
+			}}
+			onValueChange={(next) => onChange(next ? String(next) : "")}
+		/>
+	);
+}
+
 /**
  * Workspace-name input plus instantiate button, shared by the own-blueprint
  * detail panel (`blueprints.instantiate`) and the Explore gallery cards
@@ -148,10 +202,12 @@ export function InstantiateForm({
 	const [success, setSuccess] = useState<InstantiateSuccess | null>(null);
 	const [startDate, setStartDate] = useState("");
 	const [buddy, setBuddy] = useState("");
+	const [memberUserId, setMemberUserId] = useState("");
 	const starterSetup = OsBlueprintStarterSetupSchema.safeParse({
 		revisionId: starterRevisionId,
 		startDate,
 		buddy,
+		...(memberUserId && { memberUserId }),
 	});
 	const [calendarSelections, setCalendarSelections] = useState<
 		Record<
@@ -266,11 +322,13 @@ export function InstantiateForm({
 					result.gadgets.length === 1
 						? result.gadgets[0]?.gadget.id
 						: undefined,
+				memberUserId: memberUserId || undefined,
 			});
 			form.reset();
 			setCalendarSelections({});
 			setStartDate("");
 			setBuddy("");
+			setMemberUserId("");
 		},
 	});
 	const canSubmit =
@@ -298,8 +356,10 @@ export function InstantiateForm({
 					<legend>Onboarding setup</legend>
 					<Text role="label" tone="secondary">
 						The new workspace records the start date and buddy in an onboarding
-						document. Naming a buddy doesn’t grant access.
+						document. Task dates count from the start date. This doesn’t give
+						anyone access: each task says whom to ask.
 					</Text>
+					<NewTeammatePicker value={memberUserId} onChange={setMemberUserId} />
 					<label className="grid min-w-0 gap-1">
 						Start date
 						<Input
@@ -465,6 +525,13 @@ export function InstantiateForm({
 							</Link>
 						)}
 						<Link href={success.workspaceHref}>Open workspace</Link>
+						{success.memberUserId && (
+							<Link
+								href={workHref({ tab: "planned", owner: success.memberUserId })}
+							>
+								See their open tasks
+							</Link>
+						)}
 					</div>
 				</div>
 			)}

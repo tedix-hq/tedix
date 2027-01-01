@@ -50,6 +50,11 @@ import {
 	buildBlueprintStarterRows,
 	requireStarterSetup,
 } from "./blueprint-starter-content";
+import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import {
+	assertActiveWorkItemOwner,
+	requireOwnerAdminWorkItemAuthor,
+} from "./work-items/access-guards";
 
 const osWorkspacesOs = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = osWorkspacesOs.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
@@ -89,6 +94,23 @@ export async function materializeBlueprintWorkspace(
 			ErrorCodes.BAD_REQUEST,
 			"This blueprint declares project/Work provisioning; import it into your organization, then use blueprints.previewApply and blueprints.apply with an instance key and parameters",
 		);
+	// Checked before anything is written: only an owner or admin may hand a
+	// member accepted tasks, the same rule as bringing in a task list.
+	let listOwner: { memberUserId: string; adminUserId: string } | undefined;
+	if (starterSetup?.memberUserId) {
+		const adminUserId = await requireOwnerAdminWorkItemAuthor(
+			context,
+			blueprint.organizationId,
+			"Starting a list for a member",
+		);
+		await assertActiveWorkItemOwner(
+			context.db,
+			blueprint.organizationId,
+			"user",
+			starterSetup.memberUserId,
+		);
+		listOwner = { memberUserId: starterSetup.memberUserId, adminUserId };
+	}
 	const declaredNames = new Set<string>();
 	for (const declared of definition.gadgets) {
 		if (declaredNames.has(declared.name)) {
@@ -206,24 +228,44 @@ export async function materializeBlueprintWorkspace(
 		instantiationPreflight: JSON.stringify(preflight),
 		updatedAt: now,
 	};
+	const starterRows =
+		definition.starterContent && starterSetup
+			? buildBlueprintStarterRows(
+					workspace,
+					definition.starterContent,
+					starterSetup,
+				)
+			: undefined;
 	const result = await instantiateOsBlueprint(queryDb(context), {
 		blueprintCopy,
 		workspace,
 		discardOnFailure: Boolean(starterSetup),
-		provisioning:
-			definition.starterContent && starterSetup
-				? buildBlueprintStarterRows(
-						workspace,
-						definition.starterContent,
-						starterSetup,
-					)
-				: undefined,
+		provisioning: starterRows,
 		...outputRows,
 		resources: [...resourceRows, ...outputRows.resources],
 		code: codeRows,
 		gadgets: gadgetRows,
 		revisions: revisionRows,
 	});
+	// Accepted tasks appear under the member's "Your tasks", where they can
+	// finish them. A task that cannot be accepted stays proposed in the list.
+	if (listOwner)
+		for (const item of starterRows?.items ?? [])
+			await acceptWorkItem(context.db, {
+				orgId: blueprint.organizationId,
+				workItemId: item.id,
+				acceptanceContract: { version: 1, doneLooksLike: item.title },
+				actor: { type: "user", id: listOwner.adminUserId },
+				expectedWorkItemVersion: 1,
+				applyHumanAcceptanceDefaults: true,
+				imported: true,
+			}).catch((error: unknown) =>
+				console.warn("blueprint_starter_task_not_accepted", {
+					workspaceId,
+					workItemId: item.id,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+			);
 	await linkBlueprintPortableAssets(context, {
 		organizationId: blueprint.organizationId,
 		workspaceId: result.workspace.id,

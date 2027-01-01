@@ -2635,7 +2635,12 @@ describe("save workspace as blueprint", () => {
 				],
 				tasks: [
 					"Review the starter guide",
-					"Set up your tools",
+					{
+						title: "Set up your tools",
+						day: 3,
+						link: "https://handbook.example.test/tools",
+						ask: "Priya",
+					},
 					"Meet the team",
 				],
 			},
@@ -2706,9 +2711,62 @@ describe("save workspace as blueprint", () => {
 			expect(task).toMatchObject({
 				disposition: "proposed",
 				accountableOwnerId: null,
-				dueDate: null,
 			});
 		}
+
+		await c.env.engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, role, status) VALUES ('starter-sam', $1, 'sam-user', 'sam@example.test', 'member', 'active')",
+			[organizationId],
+		);
+		const forSam = await org1.blueprints.instantiate({
+			blueprintId: blueprint.id,
+			workspaceName: "Sam's first week",
+			starterSetup: {
+				revisionId: revision.id,
+				startDate: "2027-01-30",
+				buddy: "Jamie",
+				memberUserId: "sam-user",
+			},
+		});
+		const { data: samTasks } = await work.list({
+			workspaceId: forSam.workspace.id,
+			openOnly: true,
+		});
+		const tools = samTasks.find(({ title }) => title === "Set up your tools")!;
+		// Day 1 is the start date, so day 3 crosses into February.
+		expect(tools).toMatchObject({
+			disposition: "accepted",
+			accountableOwnerId: "sam-user",
+			dueDate: "2027-02-01",
+		});
+		expect(tools.description).toContain("https://handbook.example.test/tools");
+		expect(tools.description).toContain(
+			"No access to something this needs? Ask Priya.",
+		);
+		const sam = createRouterClient(workItemsContractRouter, {
+			context: userContext({
+				env: c.env,
+				organizationId,
+				sub: "sam-user",
+			}),
+			interceptors: [workspaceTestRequest],
+		});
+		// A member hands their task in; an owner or admin closes it.
+		await expect(sam.complete({ id: tools.id })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const handedIn = await sam.handInHumanTask({
+			id: tools.id,
+			expectedVersion: tools.version,
+		});
+		const done = await work.complete({
+			id: tools.id,
+			expectedHandInVersion: handedIn.version,
+		});
+		expect(done.disposition).toBe("completed");
+		await expect(
+			sam.list({ workspaceId: forSam.workspace.id, openOnly: true }),
+		).resolves.toMatchObject({ data: { length: 2 } });
 	});
 
 	it("freezes committed runtime files and installs independent apps without workspace data", async () => {

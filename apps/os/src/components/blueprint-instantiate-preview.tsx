@@ -2,6 +2,7 @@ import type {
 	OsBlueprintDefinition,
 	OsBlueprintPreflight,
 } from "@tedix/api-contract/schemas/os-blueprint-definition";
+import { starterTask } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import { Link } from "@/components/kumo/link";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -87,7 +88,10 @@ export function blueprintAdditionsFromDefinition(
 			...(definition.starterContent?.documents.map(({ title }) => title) ?? []),
 			...(definition.starterContent ? ["Onboarding setup"] : []),
 		],
-		tasks: definition.starterContent?.tasks,
+		tasks: definition.starterContent?.tasks.map((task) => {
+			const { title, day } = starterTask(task);
+			return day ? `${title} (day ${day})` : title;
+		}),
 		skills: [...new Set([...carried, ...pinned])],
 		steward: requirements?.steward?.tediSlug,
 	};

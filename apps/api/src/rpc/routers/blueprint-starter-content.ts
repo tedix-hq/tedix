@@ -1,6 +1,8 @@
-import type {
-	OsBlueprintStarterContent,
-	OsBlueprintStarterSetup,
+import {
+	type OsBlueprintStarterContent,
+	type OsBlueprintStarterSetup,
+	type OsBlueprintStarterTask,
+	starterTask,
 } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import type { OsDocumentBlock } from "@tedix/api-contract/schemas/os-output-document";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
@@ -43,6 +45,28 @@ export function starterDocumentBlocks(text: string): OsDocumentBlock[] {
 		}
 	}
 	return blocks;
+}
+
+/** Day 1 is the start date itself. */
+function dayFrom(startDate: string, day: number): string {
+	const date = new Date(`${startDate}T00:00:00.000Z`);
+	date.setUTCDate(date.getUTCDate() + day - 1);
+	return date.toISOString().slice(0, 10);
+}
+
+/** What the new teammate reads on the task: where to look and whom to ask. */
+function starterTaskDescription(
+	task: OsBlueprintStarterTask,
+	buddy: string,
+): string {
+	const { link, ask = buddy } = starterTask(task);
+	return [
+		link && `Handbook: [Open the section](${link})`,
+		`Ask ${ask} if you have questions.`,
+		`No access to something this needs? Ask ${ask}. This list doesn't give access.`,
+	]
+		.filter(Boolean)
+		.join("\n\n");
 }
 
 export function buildBlueprintStarterRows(
@@ -103,15 +127,26 @@ export function buildBlueprintStarterRows(
 		schedules: [],
 		outputs: pairs.map(({ output }) => output),
 		outputRevisions: pairs.map(({ revision }) => revision),
-		items: content.tasks.map((title) => {
+		items: content.tasks.map((task) => {
 			const id = crypto.randomUUID();
+			const { title, day } = starterTask(task);
 			return {
 				id,
 				orgId: organizationId,
 				title,
+				description: starterTaskDescription(task, setup.buddy),
+				dueDate: day ? dayFrom(setup.startDate, day) : undefined,
+				...(setup.memberUserId && {
+					accountableOwnerType: "user" as const,
+					accountableOwnerId: setup.memberUserId,
+					executorType: "human" as const,
+					executorId: "human",
+				}),
 				createdAt: createdAt!,
 				updatedAt: updatedAt!,
 				disposition: "proposed",
+				// As a task created by hand: the person doing it can hand it in.
+				reviewPolicy: "none" as const,
 				workClass: "maintenance",
 				admissionSpecRevision: crypto.randomUUID(),
 				workspaceId,

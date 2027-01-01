@@ -10,6 +10,7 @@ import docClient from "../../../../packages/api-contract/src/blueprints/docs/doc
 import sheetClient from "../../../../packages/api-contract/src/blueprints/sheets/sheet-client.v3.generated.json";
 import slidesClient from "../../../../packages/api-contract/src/blueprints/slides/slides-client.v2.generated.json";
 import { documentBlockText } from "@tedix/api-contract/utils/os-document";
+import { starterTask } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import { gallerySheetInputs } from "@tedix/api-contract/utils/os-app-starter";
 import type { CatalogAppDetail } from "@tedix/api-contract/schemas/catalog-apps";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
@@ -427,7 +428,9 @@ export function localGalleryPage(blueprintId: string) {
 				documents: revision.definition.starterContent.documents.map(
 					({ title }) => title,
 				),
-				tasks: revision.definition.starterContent.tasks,
+				tasks: revision.definition.starterContent.tasks.map(
+					(task) => starterTask(task).title,
+				),
 			},
 		}),
 		sheetInputs: revision

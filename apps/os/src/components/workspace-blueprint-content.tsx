@@ -10,10 +10,27 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { workItemListQueryOptions } from "@/lib/query-options/work";
 
+export type StarterTaskDraft = {
+	title: string;
+	day: string;
+	link: string;
+	ask: string;
+};
+
 export type StarterSelection = {
 	documents: Record<string, OsBlueprintStarterContent["documents"][number]>;
-	tasks: Record<string, string>;
+	tasks: Record<string, StarterTaskDraft>;
 };
+
+/** What the template saves: only the fields the person filled in. */
+export function starterTaskInput({ title, day, link, ask }: StarterTaskDraft) {
+	return {
+		title,
+		...(day.trim() && { day: Number(day) }),
+		...(link.trim() && { link: link.trim() }),
+		...(ask.trim() && { ask: ask.trim() }),
+	};
+}
 
 function blockText(block: OsDocumentBlock): string {
 	switch (block.type) {
@@ -36,6 +53,48 @@ function blockText(block: OsDocumentBlock): string {
 		default:
 			return block.text;
 	}
+}
+
+function StarterTaskFields({
+	draft,
+	onChange,
+}: {
+	draft: StarterTaskDraft;
+	onChange: (draft: StarterTaskDraft) => void;
+}) {
+	const field = (
+		key: keyof StarterTaskDraft,
+		label: string,
+		props: Record<string, string | number>,
+	) => (
+		<label className="grid min-w-0 gap-1">
+			{label}
+			<Input
+				aria-label={label}
+				value={draft[key]}
+				onChange={(event) => onChange({ ...draft, [key]: event.target.value })}
+				{...props}
+			/>
+		</label>
+	);
+	return (
+		<div className="grid min-w-0 gap-2 pl-5">
+			{field("title", "Starter task title", { maxLength: 200 })}
+			{field("day", "Due on day (1 is the first day)", {
+				type: "number",
+				min: 1,
+				max: 365,
+			})}
+			{field("link", "Handbook section link", {
+				maxLength: 2000,
+				placeholder: "https://… or /outputs/…",
+			})}
+			{field("ask", "Person to ask", {
+				maxLength: 120,
+				placeholder: "The buddy, if empty",
+			})}
+		</div>
+	);
 }
 
 export function WorkspaceBlueprintContent({
@@ -81,9 +140,10 @@ export function WorkspaceBlueprintContent({
 		<section className="grid min-w-0 gap-3" aria-label="Choose starter content">
 			<p className="text-sm">
 				Choose documents and tasks to reuse. Edit the preview to remove names,
-				dates, links, and private details from the text before saving.
-				Checklists start unchecked. Task assignments, dates, comments, and
-				access aren’t copied.
+				dates, and private details from the text before saving. Checklists start
+				unchecked. Task assignments, dates, comments, and access aren’t copied.
+				For each task you can set the day it’s due, a handbook section and who
+				to ask.
 			</p>
 			{(documents.isPending || tasks.isPending) && (
 				<p role="status">Loading documents and tasks…</p>
@@ -189,26 +249,26 @@ export function WorkspaceBlueprintContent({
 									const { [id]: _removed, ...remaining } = selection.tasks;
 									onChange({
 										...selection,
-										tasks: checked ? remaining : { ...remaining, [id]: title },
+										tasks: checked
+											? remaining
+											: {
+													...remaining,
+													[id]: { title, day: "1", link: "", ask: "" },
+												},
 									});
 								}}
 								disabled={!checked && Object.keys(selection.tasks).length >= 25}
 							/>
 							{checked && (
-								<label className="grid min-w-0 gap-1 pl-5">
-									Starter task title
-									<Input
-										aria-label="Starter task title"
-										value={selection.tasks[id]}
-										maxLength={200}
-										onChange={(event) =>
-											onChange({
-												...selection,
-												tasks: { ...selection.tasks, [id]: event.target.value },
-											})
-										}
-									/>
-								</label>
+								<StarterTaskFields
+									draft={selection.tasks[id]!}
+									onChange={(draft) =>
+										onChange({
+											...selection,
+											tasks: { ...selection.tasks, [id]: draft },
+										})
+									}
+								/>
 							)}
 						</div>
 					);

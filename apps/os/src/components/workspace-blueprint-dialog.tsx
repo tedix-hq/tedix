@@ -21,6 +21,7 @@ import { osQueryKeys } from "@/lib/os-query-options";
 import { OsBlueprintStarterContentSchema } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import {
 	type StarterSelection,
+	starterTaskInput,
 	WorkspaceBlueprintContent,
 } from "./workspace-blueprint-content";
 
@@ -39,7 +40,7 @@ export function WorkspaceBlueprintDialog({
 	});
 	const starterContent = OsBlueprintStarterContentSchema.safeParse({
 		documents: Object.values(selection.documents),
-		tasks: Object.values(selection.tasks),
+		tasks: Object.values(selection.tasks).map(starterTaskInput),
 	});
 	const canSave =
 		Boolean(name.trim()) && (!includeContent || starterContent.success);
@@ -113,6 +114,14 @@ export function WorkspaceBlueprintDialog({
 								selection={selection}
 								onChange={setSelection}
 							/>
+						)}
+						{includeContent && !starterContent.success && (
+							<p className="text-sm" role="status">
+								{Object.keys(selection.documents).length +
+								Object.keys(selection.tasks).length
+									? "Check each title, day (1–365) and link (a web address or /outputs/… path) before saving."
+									: "Choose at least one document or task."}
+							</p>
 						)}
 						{save.isError ? (
 							<Alert variant="destructive">

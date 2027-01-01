@@ -8,6 +8,7 @@
  * the strict `OsBlueprintPublicPageSchema` before it leaves, so a field added
  * to the row or the definition later cannot ride along.
  */
+import { starterTask } from "@tedix/api-contract/schemas/os-blueprint-starter-content";
 import {
 	type OsBlueprintGalleryPage,
 	type OsBlueprintPublicPage,
@@ -79,7 +80,9 @@ export async function readGalleryBlueprintPage(
 				documents: definition.starterContent.documents.map(
 					({ title }) => title,
 				),
-				tasks: definition.starterContent.tasks,
+				tasks: definition.starterContent.tasks.map(
+					(task) => starterTask(task).title,
+				),
 			},
 		}),
 		sheetInputs: gallerySheetInputs(definition).map(
