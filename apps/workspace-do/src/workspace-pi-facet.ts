@@ -602,11 +602,14 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 			// Writing the code can take minutes; the chat shows the step from
 			// its first token instead of when the code is complete.
 			const call = event.partial.content[event.contentIndex];
-			if (call?.type === "toolCall" && call.name === RUN_CODE_TOOL && call.id)
+			if (call?.type === "toolCall" && call.name === RUN_CODE_TOOL && call.id) {
+				// The chat orders text and steps as they reach it.
+				await this.#textShown();
 				await this.#emit(plan, {
 					type: "tool_call_started",
 					data: { toolCallId: call.id },
 				});
+			}
 		}
 	}
 

@@ -119,7 +119,13 @@ export function publish(core: WorkspaceChatCore): void {
 			? {
 					...core.state,
 					turns: core.state.turns.map((item) =>
-						item === turn ? { ...turn, reply: frozen.reply } : item,
+						item === turn
+							? {
+									...turn,
+									reply: frozen.reply,
+									replyThroughSeq: frozen.replyThroughSeq,
+								}
+							: item,
 					),
 				}
 			: core.state;

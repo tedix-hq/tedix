@@ -53,6 +53,8 @@ export type ChatStep = {
 	/** It edited a change that still waits on the review card. */
 	prepared?: boolean;
 	stepId: string;
+	/** Where in the ledger the step began; it sorts it among the reply's text. */
+	seq?: number;
 	label: string;
 	kind: StepKind;
 	tool?: string;
@@ -233,6 +235,8 @@ export type ChatTurn = {
 	/** Assistant prose so far; grows with every delta and settles on done. */
 	reply: string;
 	replyDeltas?: Array<{ seq: number; text: string }>;
+	/** Every streamed piece, kept after done to show what came before a step. */
+	written?: Array<{ seq: number; text: string }>;
 	replyThroughSeq?: number;
 	/** Cut-off attempts at the reply: text between the two events is dropped. */
 	replyRestarts?: Array<{ afterSeq: number; seq: number }>;

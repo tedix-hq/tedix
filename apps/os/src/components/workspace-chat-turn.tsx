@@ -7,6 +7,7 @@ import { InvestigationBlockCard } from "@/components/workspace-chat-investigatio
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { chatImportCaption } from "@tedix/api-contract/schemas/chat-import";
 import {
+	Fragment,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -48,6 +49,7 @@ import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { ChatApproval, ChatTurn } from "@/lib/workspace-chat-state";
 import { JobProgress, workspaceJobs } from "./job-progress";
 import { finishedStepsSetting } from "@/lib/browser-setting";
+import { replyParts } from "@/lib/workspace-chat-reply-parts";
 import { Activity } from "./workspace-chat-activity";
 import { AddedMessages } from "./workspace-chat-queued";
 import {
@@ -219,6 +221,9 @@ export function TurnView({
 	onStopPart?: (turnId: string) => void;
 	onInspectMemory?: (command: string) => void;
 }) {
+	const parts = replyParts(turn);
+	// Text shown above its steps is not repeated as the final reply.
+	const shownReply = parts ? parts.final : turn.reply;
 	const checklistFile =
 		turn.attachments?.length === 1 ? turn.attachments[0] : undefined;
 	const stopped = isTurnStopped(turn);
@@ -425,7 +430,7 @@ export function TurnView({
 						</Text>
 					) : null}
 					<TurnReplyTime turn={turn} />
-					{turn.steps.length > 0 ? (
+					{!parts && turn.steps.length > 0 ? (
 						<Activity
 							steps={turn.steps}
 							approvals={turn.approvals}
@@ -437,6 +442,32 @@ export function TurnView({
 				{turn.answererNote ? (
 					<Text role="caption" tone="secondary">
 						{turn.answererNote}
+					</Text>
+				) : null}
+				{parts?.sections.map(({ text, steps }, index) => (
+					<Fragment key={steps[0]!.stepId}>
+						{text.trim() && !foldedReply ? (
+							<div className="workspace-chat-prose">
+								<ChatMarkdown content={text} preserveLineBreaks />
+							</div>
+						) : null}
+						<Activity
+							steps={steps}
+							// An approval with no step of its own belongs to the latest.
+							approvals={turn.approvals.filter((approval) =>
+								steps.some((step) => step.stepId === approval.stepId)
+									? true
+									: index === parts.sections.length - 1 &&
+										!turn.steps.some((step) => step.stepId === approval.stepId),
+							)}
+							ranOn={ranOn}
+							hideFinished={hideSteps && turn.status === "done"}
+						/>
+					</Fragment>
+				))}
+				{turn.replyRestarts?.length ? (
+					<Text role="caption" tone="secondary">
+						The reply restarted partway, so the cut-off text was written again.
 					</Text>
 				) : null}
 				{Array.from(workspaceJobs(turn.steps), ([id, action]) => (
@@ -499,7 +530,7 @@ export function TurnView({
 						{reviewResult.map(({ id, text }) => (
 							<p key={id}>{text}</p>
 						))}
-						{turn.reply && !replyAfterReview ? (
+						{shownReply && !replyAfterReview ? (
 							// Written before the decision, and often the only place the
 							// agent's reasons and caveats are: it stays open to read.
 							<Collapsible defaultOpen>
@@ -507,14 +538,14 @@ export function TurnView({
 									Reply before review
 								</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent>
-									<ChatMarkdown content={turn.reply} preserveLineBreaks />
+									<ChatMarkdown content={shownReply} preserveLineBreaks />
 								</CollapsibleDefaultContent>
 							</Collapsible>
 						) : null}
 					</div>
 				) : null}
 				<ScheduledRunChanges turn={turn} />
-				{turn.reply && (!reviewResult || replyAfterReview) ? (
+				{shownReply && (!reviewResult || replyAfterReview) ? (
 					<div
 						className="workspace-chat-prose"
 						data-streaming={!turn.replyDone}
@@ -525,12 +556,12 @@ export function TurnView({
 							<WorkspaceChatNotice turn={turn} />
 						) : latest &&
 						  turn.status === "done" &&
-						  turn.reply.includes("/work?") ? (
-							<ChatInsightReply key={turn.reply}>
-								<ChatMarkdown content={turn.reply} preserveLineBreaks />
+						  shownReply.includes("/work?") ? (
+							<ChatInsightReply key={shownReply}>
+								<ChatMarkdown content={shownReply} preserveLineBreaks />
 							</ChatInsightReply>
 						) : (
-							<ChatMarkdown content={turn.reply} preserveLineBreaks />
+							<ChatMarkdown content={shownReply} preserveLineBreaks />
 						)}
 					</div>
 				) : null}

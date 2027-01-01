@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import type { WorkspaceChatLedgerEvent } from "./workspace-chat-protocol";
 import { applyWorkspaceChatEvents } from "./workspace-chat-turn-events";
 import { initialWorkspaceChatState } from "./workspace-chat-state";
+import { replyParts } from "./workspace-chat-reply-parts";
 
 const at = (seconds: number) =>
 	new Date(Date.UTC(2026, 10, 7, 12, 0, seconds)).toISOString();
@@ -186,4 +187,52 @@ it("keeps a renamed chat in place, and moves it up on a new message", () => {
 	expect(
 		replayed.conversations.find((row) => row.id === "beyond-the-page"),
 	).toMatchObject({ title: "Renamed", olderThanPage: true });
+});
+
+it("keeps the text written before a tool call, live, finished and restarted", () => {
+	const event = (seq: number, body: object) =>
+		({
+			seq,
+			at: at(seq),
+			conversationId: "c1",
+			turnId: "t1",
+			messageId: "t1",
+			...body,
+		}) as WorkspaceChatLedgerEvent;
+	const delta = (seq: number, text: string) =>
+		event(seq, { type: "assistant.delta", text });
+	const events = [
+		event(1, {
+			type: "turn.started",
+			text: "Check it",
+			authorId: "person:aaron",
+			authorKind: "person",
+		}),
+		delta(2, "Here is the answer."),
+		event(3, {
+			type: "step.started",
+			stepId: "s1",
+			label: "Running a script",
+			kind: "code",
+		}),
+		delta(4, "Cut o"),
+		event(5, { type: "reply.restarted", afterSeq: 3 }),
+		delta(6, "Confirmed."),
+		event(7, { type: "assistant.done", text: "Confirmed." }),
+	];
+	const parts = (list: WorkspaceChatLedgerEvent[]) => {
+		const [turn] = applyWorkspaceChatEvents(
+			initialWorkspaceChatState("c1"),
+			list,
+		).turns;
+		const found = replyParts(turn!);
+		return [found?.sections.map(({ text }) => text), found?.final];
+	};
+	const expected = [["Here is the answer."], "Confirmed."];
+	expect(parts(events.slice(0, 6))).toEqual(expected);
+	expect(parts(events)).toEqual(expected);
+	// An earlier history page arrives after the newer one.
+	expect(
+		parts([events[0]!, ...events.slice(4), ...events.slice(1, 4)]),
+	).toEqual(expected);
 });

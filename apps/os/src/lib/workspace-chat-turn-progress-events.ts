@@ -46,7 +46,14 @@ export function reduceTurnProgressEvent(
 				ownKeyFallback: event.fallback,
 			}));
 		case "assistant.delta":
-			return place(event.turnId)((turn) => {
+			return place(event.turnId)((before) => {
+				const turn = {
+					...before,
+					written: [
+						...(before.written ?? []),
+						{ seq: event.seq, text: event.text },
+					],
+				};
 				if (event.seq > (turn.replyThroughSeq ?? Infinity)) return turn;
 				// Earlier history can bring text of a cut-off attempt after the restart.
 				if (turn.replyRestarts?.some((cut) => inRestart(cut, event.seq)))
@@ -96,6 +103,7 @@ export function reduceTurnProgressEvent(
 											file: event.file,
 											input: event.input,
 											startedAt: event.at,
+											seq: Math.min(event.seq, step.seq ?? event.seq),
 										}
 									: step,
 							),
@@ -106,6 +114,7 @@ export function reduceTurnProgressEvent(
 								...turn.steps,
 								{
 									stepId: event.stepId,
+									seq: event.seq,
 									label: event.label,
 									kind: event.kind,
 									tool: event.tool,
@@ -142,6 +151,7 @@ export function reduceTurnProgressEvent(
 							...turn.steps,
 							{
 								stepId: event.stepId,
+								seq: event.seq,
 								label: event.summary ?? "Step",
 								kind: "tool" as const,
 								tool: event.tool,
@@ -165,16 +175,17 @@ export function reduceTurnProgressEvent(
 			}));
 		case "reply.restarted":
 			return place(event.turnId)((turn) => {
-				// A finished or stopped reply already says which text counts.
-				if (turn.replyDone || event.seq > (turn.replyThroughSeq ?? Infinity))
-					return turn;
+				if (event.seq > (turn.replyThroughSeq ?? Infinity)) return turn;
 				const cut = { afterSeq: event.afterSeq, seq: event.seq };
+				const replyRestarts = [...(turn.replyRestarts ?? []), cut];
+				// A finished reply already says which final text counts.
+				if (turn.replyDone) return { ...turn, replyRestarts };
 				const replyDeltas = (turn.replyDeltas ?? []).filter(
 					(delta) => !inRestart(cut, delta.seq),
 				);
 				return {
 					...turn,
-					replyRestarts: [...(turn.replyRestarts ?? []), cut],
+					replyRestarts,
 					replyDeltas,
 					reply: replyDeltas.map((delta) => delta.text).join(""),
 				};
@@ -188,6 +199,7 @@ export function reduceTurnProgressEvent(
 				finishedAt: null,
 				reply: "",
 				replyDeltas: undefined,
+				written: undefined,
 				replyDone: false,
 				replyDoneSeq: undefined,
 				replyCompletedAt: undefined,
