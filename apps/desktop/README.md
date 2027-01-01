@@ -434,6 +434,34 @@ For steps without an account, choose **Try on this Mac**.
 - The image has its own security settings, so it does not show how macOS
   treats a downloaded app on a normal Mac.
 
+### Swap test builds without granting permissions again
+
+macOS ties Accessibility and Screen Recording to an app's signature. An ad-hoc
+build gets a new one each time, so build for the test Mac with `--test`:
+
+```sh
+bun scripts/fetch-cli.ts arm64
+bun run package nightly 0.2.0-nightly.20261130.1 arm64 --dir --test
+```
+
+This writes `dist/test/mac-arm64/Tedix Nightly.app` and the public certificate
+`dist/test/tedix-test-build.pem`. The first run creates a signing identity in
+its own keychain under `~/Library/Application Support/Tedix Test Signing`. Keep
+that folder private and in place, and never trust the certificate on your own
+Mac. Copy both files to the test Mac and trust the certificate there once:
+
+```sh
+sudo security add-trusted-cert -d -r trustRoot -p codeSign \
+  -k /Library/Keychains/System.keychain tedix-test-build.pem
+```
+
+Install the app, and allow Accessibility and Screen Recording once. For the
+next build, quit the app, replace it at the same path and open it again. An
+app that was allowed while ad-hoc signed has to be removed and allowed once more.
+
+A `--test` build is never published. Release builds do not use this identity:
+the signer refuses an app that was not packaged with `--test`.
+
 ## Package a nightly
 
 From `apps/desktop`, run the following with a release version such as

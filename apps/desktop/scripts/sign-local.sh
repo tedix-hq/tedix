@@ -1,13 +1,26 @@
 #!/bin/bash
-# Keep the Local Build's designated requirement stable across source changes.
-# Never add this developer identity to the trust store or keychain search list.
+# Keep the designated requirement of Local Build and of Nightly test builds
+# stable across source changes, so macOS keeps their permissions. Each has its
+# own identity. Never add either to this Mac's trust store or keychain search
+# list, and never sign a release with them.
 set -euo pipefail
 umask 077
 export PATH=/usr/bin:/bin
 app=$1
-id=dev.tedix.desktop.local
-[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") == "$id" ]] || exit 1
-dir="$HOME/Library/Application Support/Tedix Local Signing"
+plist="$app/Contents/Info.plist"
+id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")
+case "$id" in
+    dev.tedix.desktop.local) name='Tedix Local Build' folder='Tedix Local Signing' ;;
+    dev.tedix.desktop.nightly)
+        # Only `package.ts --test` writes this key. A release has no such key.
+        if [[ $(/usr/libexec/PlistBuddy -c 'Print :TedixTestBuild' "$plist" 2>/dev/null) != true ]]; then
+            echo 'Refused: this Nightly is not a test build.' >&2
+            exit 1
+        fi
+        name='Tedix Test Build' folder='Tedix Test Signing' ;;
+    *) echo "Refused: $id is not a local or test build." >&2; exit 1 ;;
+esac
+dir="$HOME/Library/Application Support/$folder"
 if [[ ! -d "$dir" ]]; then
     tmp=$(mktemp -d "$dir.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
@@ -21,13 +34,13 @@ if [[ ! -d "$dir" ]]; then
         exit(SecKeychainCreate(CommandLine.arguments[1], UInt32(password.utf8.count),
             password, false, nil, &keychain))' "$kc" "$pw"
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -sha256 \
-        -keyout "$tmp/key" -out "$tmp/cert" -config /dev/stdin <<'CONFIG'
+        -keyout "$tmp/key" -out "$tmp/cert" -config /dev/stdin <<CONFIG
 [req]
 distinguished_name=dn
 x509_extensions=ext
 prompt=no
 [dn]
-CN=Tedix Local Build
+CN=$name
 [ext]
 basicConstraints=critical,CA:false
 keyUsage=critical,digitalSignature
@@ -54,3 +67,7 @@ requirement="identifier \"$id\" and certificate leaf = H\"$fp\""
 codesign --force --sign "$fp" --keychain "$kc" --timestamp=none \
     --preserve-metadata=entitlements,flags,runtime --requirements "=designated => $requirement" "$app"
 codesign --verify --strict -R="$requirement" "$app"
+# The public certificate, for the test Mac only. It holds no private key.
+if [[ $# -gt 1 ]]; then
+    security find-certificate -p "$kc" > "$2"
+fi

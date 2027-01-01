@@ -17,14 +17,20 @@ const [channel, version, ...args] = process.argv.slice(2);
 const dir = args.includes("--dir");
 /** A .deb and an AppImage for Linux instead of the Mac app. A Mac can build them. */
 const linux = args.includes("--linux");
+/**
+ * A Nightly for a test Mac, signed with this Mac's own test identity so macOS
+ * keeps its permissions when the next test build replaces it. Never a release.
+ */
+const test = args.includes("--test");
 const architectures = args.filter(
-	(arg) => arg !== "--dir" && arg !== "--linux",
+	(arg) => arg !== "--dir" && arg !== "--linux" && arg !== "--test",
 );
 const local = channel === "local";
 const nightly = channel === "nightly";
 if (
 	(!local && !nightly && channel !== "stable") ||
 	(local && linux) ||
+	(test && (!nightly || !dir || linux)) ||
 	(local
 		? version !== undefined
 		: !version ||
@@ -33,9 +39,13 @@ if (
 			architectures.some((arch) => arch !== "arm64" && arch !== "x64"))
 ) {
 	throw new Error(
-		"Usage: bun run package stable|nightly VERSION arm64 [x64] [--linux] [--dir], or bun run build:local",
+		"Usage: bun run package stable|nightly VERSION arm64 [x64] [--linux] [--dir], bun run package nightly VERSION arm64 --dir --test, or bun run build:local",
 	);
 }
+if (test && Object.keys(process.env).some((key) => key.startsWith("CSC_")))
+	throw new Error(
+		"A test build is never a release: unset the CSC_ signing variables.",
+	);
 const archs = local ? [machine() === "arm64" ? "arm64" : "x64"] : architectures;
 const name = local ? "Tedix Local Build" : nightly ? "Tedix Nightly" : "Tedix";
 const artifactName = nightly
@@ -49,7 +59,13 @@ const linuxName = nightly
 	? "tedix-desktop-nightly"
 	: pkg.build.linux.executableName;
 const icon = nightly ? "assets/icon-nightly.png" : pkg.build.icon;
-const output = local ? "dist/local" : nightly ? "dist/nightly" : "dist";
+const output = local
+	? "dist/local"
+	: test
+		? "dist/test"
+		: nightly
+			? "dist/nightly"
+			: "dist";
 
 if (local) {
 	execFileSync("bun", ["scripts/fetch-cli.ts", archs[0]!], {
@@ -78,6 +94,14 @@ const config = {
 			? "dev.tedix.desktop.local"
 			: pkg.build.appId,
 	productName: name,
+	...(test
+		? {
+				mac: {
+					...pkg.build.mac,
+					extendInfo: { ...pkg.build.mac.extendInfo, TedixTestBuild: true },
+				},
+			}
+		: {}),
 	icon,
 	files: [...pkg.build.files, ...(nightly ? [icon] : [])],
 	// The Linux app has its own command-line tool (`fetch-cli.ts --linux`) and
@@ -140,6 +164,18 @@ if (linux && !dir && archs.includes("x64"))
 			join(output, built.replace("${arch}", "x64")),
 		);
 	}
+
+if (test)
+	for (const arch of archs)
+		execFileSync(
+			"/bin/bash",
+			[
+				join(import.meta.dirname, "sign-local.sh"),
+				join(output, arch === "arm64" ? "mac-arm64" : "mac", `${name}.app`),
+				join(output, "tedix-test-build.pem"),
+			],
+			{ stdio: "inherit" },
+		);
 
 if (local) {
 	const applications = join(homedir(), "Applications");
