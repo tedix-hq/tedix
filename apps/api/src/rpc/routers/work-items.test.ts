@@ -1210,7 +1210,7 @@ describe("Work Item router collaboration ledgers", () => {
 			title: "Hang the signs",
 			projectId: PROJECT_ID,
 			accountableOwnerType: "user",
-			accountableOwnerId: "owner-1",
+			accountableOwnerId: "bystander",
 			executorReference: { type: "human", id: "human" },
 		});
 		const open = await author.accept({
@@ -1224,6 +1224,32 @@ describe("Work Item router collaboration ledgers", () => {
 			accountableOwnerType: "user",
 			accountableOwnerId: "recipient",
 		});
+		const readAsFormerOwner = clientFor({
+			...context("owner"),
+			user: { sub: "bystander" },
+			userId: "bystander",
+			userRole: "member",
+		});
+		const handoff = {
+			eventType: "work.specification_updated",
+			actorType: "user",
+			actorId: "owner-1",
+			occurredAt: mine.updatedAt,
+			payload: {
+				ownerChange: {
+					from: { type: "user", id: "bystander" },
+					to: { type: "user", id: "recipient" },
+				},
+			},
+		};
+		for (const reader of [readAsFormerOwner, readAsRecipient]) {
+			expect((await reader.listEvents({ id: given.id })).events).toContainEqual(
+				expect.objectContaining({
+					...handoff,
+					payload: expect.objectContaining(handoff.payload),
+				}),
+			);
+		}
 		const news = (await recipient.list({})).taskNews;
 		expect(news).toMatchObject([
 			{ workItemId: given.id, kind: "task_assigned", title: "Hang the signs" },

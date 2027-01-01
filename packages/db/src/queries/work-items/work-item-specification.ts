@@ -402,6 +402,26 @@ export async function updateWorkItemSpecification(
 	const movedDates = (["dueDate", "startAt"] as const).filter((field) =>
 		changedFields.includes(field),
 	);
+	const ownerChange =
+		changedFields.includes("accountableOwnerType") ||
+		changedFields.includes("accountableOwnerId")
+			? {
+					from: {
+						type: prior.accountableOwnerType,
+						id: prior.accountableOwnerId,
+					},
+					to: {
+						type:
+							params.accountableOwnerType === undefined
+								? prior.accountableOwnerType
+								: params.accountableOwnerType,
+						id:
+							params.accountableOwnerId === undefined
+								? prior.accountableOwnerId
+								: params.accountableOwnerId,
+					},
+				}
+			: undefined;
 	const updateMutation = db
 		.update(storeWorkItems)
 		.set({
@@ -547,6 +567,7 @@ export async function updateWorkItemSpecification(
 			...(projectMove ? { projectMove } : {}),
 			...(workspaceMove ? { workspaceMove } : {}),
 			changedFields,
+			...(ownerChange ? { ownerChange } : {}),
 			...(params.runtimeAppProof
 				? { runtimeAppProof: params.runtimeAppProof }
 				: {}),

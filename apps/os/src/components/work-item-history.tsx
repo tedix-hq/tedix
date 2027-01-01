@@ -1,7 +1,7 @@
 import { TaskDatesMovedSchema } from "@tedix/api-contract/schemas/workspace-unread";
 import { repeatText, taskRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { SectionCollection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { WorkActorAvatar } from "@/components/work-actor-avatar";
@@ -11,7 +11,7 @@ import { sentenceCase, useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
 import { workActorReference } from "@/lib/work-actor";
 import { workDatesMoved } from "@/lib/work-detail";
-import { workPrincipalTooltip } from "@/lib/work-display";
+import { workOwnerName, workPrincipalTooltip } from "@/lib/work-display";
 import type { PrincipalNames } from "./work-item-status";
 
 type WorkEventRow = {
@@ -65,6 +65,26 @@ function repeatChange(payload: WorkEventRow["payload"]): string | null {
 			: null;
 	const repeat = taskRepeat({ repeats: change.to });
 	return repeat ? `Repeats: ${repeatText(repeat)}` : "Stopped repeating";
+}
+
+function changedOwner(
+	payload: WorkEventRow["payload"],
+	names: PrincipalNames | undefined,
+): ReactNode {
+	const change = payload?.ownerChange;
+	if (!isRecord(change) || !isRecord(change.from) || !isRecord(change.to))
+		return null;
+	const label = ({ id, type }: Record<string, unknown>) =>
+		workOwnerName(
+			typeof type === "string" ? type : null,
+			typeof id === "string" ? id : null,
+			names,
+		);
+	return (
+		<Text>
+			Accountable owner changed from {label(change.from)} to {label(change.to)}
+		</Text>
+	);
 }
 
 /** An event in the words the task page uses; unknown ones keep their name. */
@@ -127,6 +147,7 @@ export function WorkHistory({
 										restoreProjectId={move.from}
 									/>
 								) : null}
+								{changedOwner(event.payload, principalNames)}
 								{movedDates(event.payload).map((line) => (
 									<Text key={line}>{line}</Text>
 								))}
