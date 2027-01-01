@@ -51,7 +51,11 @@ import type { workspaceMachine } from "./machine";
 import type { workspaceTeam } from "./team";
 import type { ReadOnlyCommandPattern } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { workspacePerson } from "./person";
-import type { PrioritiesInput, savePriorities } from "./person-priorities";
+import type {
+	ownPriorities,
+	PrioritiesInput,
+	savePriorities,
+} from "./person-priorities";
 import type { personSettings } from "./person-settings";
 import type { workspaceTedi } from "./tedi";
 import type { workspaceChat } from "./chat";
@@ -190,6 +194,8 @@ export interface BindingDeps {
 	folder?: FolderPort;
 	/** Absent unless a signed-in person sent the turn themself. */
 	person?: ReturnType<typeof workspacePerson>;
+	/** The sender's saved priorities. Absent unless they sent the turn. */
+	priorities?: () => ReturnType<typeof ownPriorities>;
 	/** Saves the sender's current priorities. Absent unless they sent the turn. */
 	savePriorities?: (
 		input: PrioritiesInput,

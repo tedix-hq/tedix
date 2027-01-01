@@ -22,7 +22,7 @@ import { OTHER_MOVE_UNAVAILABLE, workspaceChat, type OtherChat } from "./chat";
 import { readReferencedChat } from "./workspace-chat-reference";
 import { chatSchedules } from "./chat-schedules";
 import { workspacePerson } from "./person";
-import { savePriorities } from "./person-priorities";
+import { ownPriorities, savePriorities } from "./person-priorities";
 import { personSettings } from "./person-settings";
 import { workspaceTeam } from "./team";
 import { workspaceTedi } from "./tedi";
@@ -71,6 +71,7 @@ export function workspaceChatBindingDeps(
 	| "diagnosticsRead"
 	| "usageLimits"
 	| "person"
+	| "priorities"
 	| "savePriorities"
 	| "settings"
 	| "tedi"
@@ -335,6 +336,15 @@ export function workspaceChatBindingDeps(
 				onlyOpenableBySender: () => host.onlyOpenableBy(scope, accountActor.id),
 				api: host.personService(),
 			}),
+		priorities:
+			accountActor && policy.personSent
+				? async () =>
+						ownPriorities(host.env, scope, {
+							actorId: accountActor.id,
+							// Read live: the workspace may have been shared since the turn began.
+							shared: !(await host.onlyOpenableBy(scope, accountActor.id)),
+						})
+				: undefined,
 		savePriorities:
 			accountActor && policy.personSent
 				? async (input) =>

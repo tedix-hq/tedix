@@ -784,6 +784,10 @@ export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 			if (!deps.person) throw new CallNotApplied(PERSON_UNAVAILABLE);
 			return deps.person.memory(input);
 		},
+		priorities: () => {
+			if (!deps.priorities) throw new CallNotApplied(PRIORITIES_UNAVAILABLE);
+			return deps.priorities();
+		},
 		savePriorities: (input: PrioritiesInput) => {
 			if (!deps.savePriorities)
 				throw new CallNotApplied(PRIORITIES_UNAVAILABLE);
@@ -796,6 +800,7 @@ export function buildPersonBinding(deps: BindingDeps, common: BindingCommon) {
 		resource: "person",
 		methods: {
 			memory: { riskTier: "read", blastRadius: "none" },
+			priorities: { riskTier: "read", blastRadius: "none" },
 			savePriorities: {
 				riskTier: "bounded_write",
 				blastRadius: "single_resource",

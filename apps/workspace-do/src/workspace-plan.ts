@@ -225,7 +225,8 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						.some(
 							(event) =>
 								event.type === "step.started" &&
-								(event.tool === "person.savePriorities" ||
+								(event.tool === "person.priorities" ||
+									event.tool === "person.savePriorities" ||
 									event.tool?.startsWith("settings.")),
 						) ||
 					(priorities.status === "saved" &&

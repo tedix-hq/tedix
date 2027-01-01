@@ -29,7 +29,7 @@ export function withoutOwnerNotes(systemPrompt: string): string {
 const MEMORY_CALLS: Record<string, readonly string[] | "all"> = {
 	memory: "all",
 	organization: ["searchMemory", "openMemory"],
-	person: ["memory", "savePriorities"],
+	person: ["memory", "priorities", "savePriorities"],
 };
 
 /** A tedi's own tools that read or keep what Tedix remembers. */

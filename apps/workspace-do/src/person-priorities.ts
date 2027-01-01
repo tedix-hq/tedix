@@ -18,7 +18,7 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
 
 export const PRIORITIES_UNAVAILABLE =
-	"Priorities can be saved only in a turn the signed-in person sent themself.";
+	"Priorities can be read or saved only in a turn the signed-in person sent themself.";
 
 /** What a turn may say about the sender's priorities. */
 export type TurnPriorities =
@@ -60,6 +60,27 @@ export async function readPriorities(
 	return saved
 		? { status: "saved", text: saved.text, confirmedAt: saved.confirmedAt }
 		: { status: "none" };
+}
+
+/** What `person.priorities` answers: the list itself, only where nobody else reads it. */
+export async function ownPriorities(
+	env: WorkspaceEnv,
+	scope: WorkspaceScope,
+	input: { actorId: string; shared: boolean },
+) {
+	if (input.shared)
+		throw new CallNotApplied(
+			"Saved priorities can be read only in a chat nobody else can open. The person also sees them in Settings > Memory.",
+		);
+	const saved = await readPriorities(env, scope, input.actorId);
+	if (saved.status === "saved")
+		return {
+			status: saved.status,
+			text: saved.text,
+			confirmedAt: saved.confirmedAt,
+		};
+	if (saved.status === "none") return { status: saved.status, text: "" };
+	throw new CallNotApplied("An active organization membership is required.");
 }
 
 export interface PrioritiesInput {

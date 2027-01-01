@@ -125,7 +125,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 		"checkMcpHealth",
 	],
 	usage: ["limits"],
-	person: ["memory"],
+	person: ["memory", "priorities"],
 	settings: ["read"],
 	team: ["read"],
 	tedi: ["list", "describe", "githubCommit"],

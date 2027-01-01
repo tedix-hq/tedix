@@ -422,6 +422,7 @@ export function stepLabel(
 		},
 		person: {
 			memory: "Reading your personal memory",
+			priorities: "Reading your current priorities",
 			savePriorities: "Saving your current priorities",
 		},
 		settings: {

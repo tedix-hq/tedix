@@ -1,7 +1,7 @@
 import { signInIdentities } from "@tedix/db/test/sign-in-identity";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
-import { beforeEach, expect, test } from "vite-plus/test";
+import { beforeEach, expect, test, vi } from "vite-plus/test";
 import type { WorkspaceScope } from "../src/env";
 import { type ScriptStep } from "./worker";
 import {
@@ -1116,6 +1116,17 @@ test("a person's priorities are saved only after they agree, and only their priv
 		{ conversationId: back.conversationId },
 	);
 
+	// Read back on request, and only where nobody else reads the chat.
+	const READ = `export default async ({person}) => person.priorities().catch(e => e.message)`;
+	const read = async (ws: Stub, scope: WorkspaceScope) => {
+		const { conversationId } = await runCode(ws, scope, "Read them.", READ);
+		return JSON.stringify(await conversationEvents(ws, scope, conversationId));
+	};
+	expect(await read(mine, own)).toContain("Hire two engineers");
+	const refused = await read(shared, team);
+	expect(refused).toContain("only in a chat nobody else can open");
+	expect(refused).not.toContain("Hire two engineers");
+
 	// Area goals: every area in the private chat, only linked ones elsewhere.
 	await fixtureSql(
 		"INSERT INTO projects (id, org_id, key, name, description, created_at, updated_at) VALUES (?, ?, 'BIL', 'Billing', 'Area: standing work. Goal: Every run is metered.', ?, ?)",
@@ -1172,6 +1183,21 @@ test("a person's priorities are saved only after they agree, and only their priv
 	};
 	expect(await learned("Nothing special today.")).toBe(true);
 	expect(await learned("First: ship the pilot.")).toBe(false);
+
+	// Removing them all waits on a card, and the next read finds none.
+	const removal = await runSettledTurn(mine, own, "Remove my priorities.", [
+		{ code: save("", true) },
+		{ text: "Waiting for you." },
+	]);
+	const [remove] = await cards(removal.conversationId);
+	await mine.decideApproval(own, {
+		approvalId: remove!.approvalId,
+		decision: "approve",
+		by: "u1",
+	});
+	await vi.waitFor(async () =>
+		expect(await read(mine, own)).toContain('\\"status\\":\\"none'),
+	);
 }, 60_000);
 
 test("personal memory is read only in a workspace nobody but the sender can open", async () => {

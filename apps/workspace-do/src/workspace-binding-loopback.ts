@@ -536,6 +536,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	memory(...args: unknown[]) {
 		return this.#call("memory", args);
 	}
+	/** `person.priorities`. */
+	priorities(...args: unknown[]) {
+		return this.#call("priorities", args);
+	}
 	/** `person.savePriorities`. */
 	savePriorities(...args: unknown[]) {
 		return this.#call("savePriorities", args);
