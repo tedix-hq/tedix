@@ -16,6 +16,9 @@ import { mergeChoiceLists } from "@tedix/api-contract/utils/sheet-choice-lists";
 /** Keys that record what one viewer had open, never content worth a conflict. */
 const VIEW_STATE_KEYS = new Set(["activeSheetId", "activeSlideId"]);
 
+/** What a cell keeps of its last calculation. */
+const CACHED_CELL_KEYS = new Set(["value", "valueFormat"]);
+
 export function mergeJson(
 	base: Json,
 	mine: Json,
@@ -56,8 +59,8 @@ function mergeObject(
 		...Object.keys(mine),
 		...Object.keys(base),
 	])) {
-		// A cell's cached value follows whichever side changed its input.
-		const cached = name === "value" && "input" in base;
+		// A cell's cached value and its format follow whichever side changed its input.
+		const cached = CACHED_CELL_KEYS.has(name) && "input" in base;
 		const value =
 			VIEW_STATE_KEYS.has(name) || cached
 				? mergeLoose(base, mine, theirs, name)
@@ -79,8 +82,8 @@ function mergeLoose(
 	theirs: { [key: string]: JsonValue },
 	name: string,
 ): Json {
-	if (name === "value")
-		return same(base.input, mine.input) ? theirs.value : mine.value;
+	if (CACHED_CELL_KEYS.has(name))
+		return same(base.input, mine.input) ? theirs[name] : mine[name];
 	return same(base[name], mine[name]) ? theirs[name] : mine[name];
 }
 

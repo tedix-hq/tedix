@@ -14,7 +14,10 @@ import {
 	uncomparedRows,
 } from "@tedix/api-contract/utils/workbook-filter";
 import { isFormulaCell } from "@tedix/api-contract/utils/workbook-literals";
-import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	formatWorkbookNumber,
+	shownNumberFormat,
+} from "@tedix/api-contract/utils/workbook-number-format";
 
 /** Row numbers as people read them, joined where they follow each other. */
 export interface RowRanges {
@@ -153,7 +156,7 @@ function sameFormat(before: Cell, after: Cell): boolean {
 function shownText(cell: Cell, { locale, currency }: Context): string {
 	if (!cell) return "";
 	const { numberFormat, currency: ownCurrency } = cell.format ?? {};
-	const isDay = ["date", "datetime", "time"].includes(numberFormat ?? "");
+	const isDay = ["date", "datetime", "time"].includes(shownNumberFormat(cell));
 	return (
 		formatWorkbookNumber(
 			numberFormat === "currency" && !ownCurrency && !currency && !locale
@@ -168,7 +171,7 @@ function cellType(cell: Cell): CellType {
 	const value = cell?.value ?? cell?.input;
 	if (typeof value === "boolean") return "boolean";
 	if (typeof value !== "number") return "text";
-	return ["date", "datetime"].includes(cell?.format?.numberFormat ?? "")
+	return ["date", "datetime"].includes(shownNumberFormat(cell))
 		? "date"
 		: "number";
 }

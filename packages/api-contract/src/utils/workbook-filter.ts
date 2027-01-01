@@ -3,7 +3,10 @@ import {
 	checkColumnDate,
 	type DateValidationSheet,
 } from "@tedix/api-contract/utils/workbook-dates";
-import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	shownNumberFormat,
+	workbookDateInputSerial,
+} from "@tedix/api-contract/utils/workbook-number-format";
 
 type SheetFilter = NonNullable<OsWorkbookSheet["filter"]>;
 
@@ -61,7 +64,7 @@ export function filterDateDay(
 		return workbookDateInputSerial(value, { numberFormat: "date" });
 	if (
 		typeof value !== "number" ||
-		!["date", "datetime"].includes(cell?.format?.numberFormat ?? "")
+		!["date", "datetime"].includes(shownNumberFormat(cell))
 	)
 		return undefined;
 	const day = Math.floor(value);

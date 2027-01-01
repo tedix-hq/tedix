@@ -9,6 +9,10 @@ import type {
 import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
 import {
+	type DateFormat,
+	hasConditionalDateFormat,
+} from "./workbook-date-formulas";
+import {
 	spreadsheetSerial,
 	workbookDateInputSerial,
 } from "./workbook-number-format";
@@ -128,9 +132,23 @@ function evaluateWorkbookPass(
 ): OsWorkbook {
 	const memo = new Map<string, FormulaValue>();
 	const destinations = new Map<string, string>();
+	const dateFormats = new Map<string, DateFormat | undefined>();
 	const evaluating = new Set<string>();
 	// The parser knows no circular error and turns it into a general one.
 	let circular = 0;
+
+	const dateFormatAt = (
+		sheet: OsWorkbookSheet,
+		rowIndex: number,
+		columnIndex_: number,
+	): DateFormat | undefined => {
+		const format =
+			cellAt(sheet, rowIndex, columnIndex_)?.format?.numberFormat ??
+			"automatic";
+		if (format === "automatic")
+			return dateFormats.get(`${sheet.id}:${rowIndex}:${columnIndex_}`);
+		return format === "date" || format === "datetime" ? format : undefined;
+	};
 
 	const evaluateCell = (
 		sheet: OsWorkbookSheet,
@@ -192,6 +210,7 @@ function evaluateWorkbookPass(
 			);
 		});
 
+		const referenceFormats = new Map<string, DateFormat | undefined>();
 		let variableIndex = 0;
 		const expression = input
 			.slice(1)
@@ -224,6 +243,15 @@ function evaluateWorkbookPass(
 									)
 								: new Error("#REF!"),
 						);
+						if (target)
+							referenceFormats.set(
+								variable,
+								dateFormatAt(
+									target,
+									Number(startRow) - 1,
+									columnIndex(startColumn),
+								),
+							);
 						return variable;
 					}
 					const variable = `TEDIX_RANGE_${variableIndex++}`;
@@ -244,7 +272,17 @@ function evaluateWorkbookPass(
 				},
 			);
 		const before = circular;
-		const result = parseWorkbookExpression(parser, expression);
+		const { value: result, dateFormat } = parseWorkbookExpression(
+			parser,
+			expression,
+			(name) => {
+				const label = /^\$?([A-Z]+)\$?(\d+)$/.exec(name);
+				return label
+					? dateFormatAt(sheet, Number(label[2]) - 1, columnIndex(label[1]!))
+					: referenceFormats.get(name);
+			},
+		);
+		dateFormats.set(key, dateFormat);
 		const parsed =
 			result instanceof Error &&
 			result.message === "#ERROR!" &&
@@ -267,14 +305,25 @@ function evaluateWorkbookPass(
 					const linkFormula =
 						isFormulaCell(current) && isWorkbookLinkFormula(current.input);
 					const withValue = (value: FormulaValue) => {
-						const { formulaLink: _cached, ...cell } = current;
+						const {
+							formulaLink: _cached,
+							valueFormat: _cachedFormat,
+							...cell
+						} = current;
 						const target =
 							linkFormula && !(value instanceof Error)
 								? destinations.get(`${sheet.id}:${rowIndex}:${columnIndex_}`)
 								: undefined;
+						const valueFormat =
+							typeof value === "number" &&
+							(cell.format?.numberFormat ?? "automatic") === "automatic" &&
+							hasConditionalDateFormat(cell.input)
+								? dateFormatAt(sheet, rowIndex, columnIndex_)
+								: undefined;
 						return {
 							...cell,
 							value: scalarResult(value),
+							...(valueFormat ? { valueFormat } : {}),
 							...(target ? { formulaLink: target } : {}),
 						};
 					};
@@ -282,7 +331,11 @@ function evaluateWorkbookPass(
 						if (
 							current.format?.numberFormat === "text" ||
 							!current.input.startsWith("=") ||
-							!(linkFormula || TEXT_FORMULA.test(current.input.slice(1)))
+							!(
+								linkFormula ||
+								TEXT_FORMULA.test(current.input.slice(1)) ||
+								hasConditionalDateFormat(current.input)
+							)
 						)
 							return current;
 						const result = evaluateCell(sheet, rowIndex, columnIndex_);
@@ -302,7 +355,10 @@ function evaluateWorkbookPass(
 	};
 }
 
-/** Refresh TEXT strings even when an older revision saved an incorrect cache. */
+/**
+ * Refresh TEXT strings even when an older revision saved an incorrect cache,
+ * and formulas whose result is a date only under some conditions.
+ */
 export function refreshWorkbookTextCaches(workbook: OsWorkbook): OsWorkbook {
 	return evaluateWorkbookPass(workbook, true);
 }

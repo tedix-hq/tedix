@@ -1,4 +1,5 @@
 import type { Parser } from "hot-formula-parser";
+import { type DateFormat, resolvedDateFormat } from "./workbook-date-formulas";
 import { same } from "./workbook-function-matching";
 
 // The underlying grammar eagerly throws on errors. Resolve only these calls
@@ -24,11 +25,19 @@ const errorNames = [
 	"#N/A",
 	"#CYCLE!",
 ];
+/**
+ * The value of an expression, and the date format of the branch it came from.
+ * `referenceFormat` gives the date format of a cell the expression names.
+ */
 export function parseWorkbookExpression(
 	parser: Parser,
 	expression: string,
-): unknown {
+	referenceFormat: (name: string) => DateFormat | undefined,
+): { value: unknown; dateFormat: DateFormat | undefined } {
 	let variable = 0;
+	// The format of the expression evaluated last.
+	let dateFormat: DateFormat | undefined;
+	const branchFormats = new Map<string, DateFormat | undefined>();
 	const evaluate = (source: string): unknown => {
 		let rewritten = "";
 		for (let i = 0; i < source.length;) {
@@ -149,11 +158,17 @@ export function parseWorkbookExpression(
 			}
 			const key = `TEDIX_LAZY_${variable++}`;
 			parser.setVariable(key, value);
+			// A call that returns one of its arguments evaluates that one last.
+			branchFormats.set(key, name === "ERRORTYPE" ? undefined : dateFormat);
 			rewritten += key;
 			i = end;
 		}
 		const result = parser.parse(rewritten);
+		dateFormat = resolvedDateFormat(rewritten, (name) =>
+			branchFormats.has(name) ? branchFormats.get(name) : referenceFormat(name),
+		);
 		return result.error ? new Error(result.error) : result.result;
 	};
-	return evaluate(expression);
+	const value = evaluate(expression);
+	return { value, dateFormat };
 }

@@ -133,6 +133,12 @@ export const OsWorkbookCellSchema = z.object({
 		.max(WORKBOOK_LINK_MAX_LENGTH)
 		.optional()
 		.describe("Cached destination of a HYPERLINK formula."),
+	valueFormat: z
+		.enum(["date", "datetime"])
+		.optional()
+		.describe(
+			"Cached date format of a formula whose conditions decide whether it results in a date; recalculated with the value",
+		),
 	format: OsWorkbookCellFormatSchema.optional().describe(
 		"Cell-local visual formatting; omitted when the workbook defaults apply",
 	),

@@ -3,6 +3,7 @@ import type {
 	OsWorkbookSheet,
 } from "../schemas/os-output-workbook";
 import {
+	shownNumberFormat,
 	spreadsheetDate,
 	spreadsheetSerial,
 } from "@tedix/api-contract/utils/workbook-number-format";
@@ -96,7 +97,7 @@ export function checkColumnDate(
 	if (
 		typeof cell?.value === "number" &&
 		(typeof raw === "number" || /^-?\d+$/.test(text)) &&
-		cell.format?.numberFormat === "date"
+		shownNumberFormat(cell) === "date"
 	) {
 		const serial = cell.value;
 		const year = spreadsheetDate(serial).getUTCFullYear();

@@ -7,7 +7,10 @@ import type {
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { parseWorkbookRange } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { colorRuleValue } from "@tedix/api-contract/utils/workbook-color-rules";
-import { workbookDateInputSerial } from "@tedix/api-contract/utils/workbook-number-format";
+import {
+	shownNumberFormat,
+	workbookDateInputSerial,
+} from "@tedix/api-contract/utils/workbook-number-format";
 import {
 	externalWorkbookLink,
 	isWorkbookLinkFormula,
@@ -377,7 +380,11 @@ export function worksheetXml(
 				}
 				return cellXml(
 					ref,
-					styles.indexFor(cell?.format),
+					styles.indexFor(
+						cell?.valueFormat
+							? { ...cell.format, numberFormat: shownNumberFormat(cell) }
+							: cell?.format,
+					),
 					cell ?? null,
 					shiftFormula,
 					choicesAt(sheet, rowIndex, columnIndex),

@@ -140,6 +140,19 @@ export function formatComputedWorkbookNumber(value: number): string {
 	return String(value);
 }
 
+/**
+ * The number format a cell shows with: its own, else the one its calculated
+ * result brought along.
+ */
+export function shownNumberFormat(
+	cell: OsWorkbookCell | null | undefined,
+): NonNullable<OsWorkbookCellFormat["numberFormat"]> {
+	const format = cell?.format?.numberFormat ?? "automatic";
+	return format === "automatic" && cell?.input.startsWith("=")
+		? (cell.valueFormat ?? format)
+		: format;
+}
+
 export function formatWorkbookNumber(
 	cell: OsWorkbookCell | null,
 	context: WorkbookNumberContext = {},
@@ -147,7 +160,7 @@ export function formatWorkbookNumber(
 ): string {
 	const value = cell?.value ?? null;
 	if (value === null) return "";
-	const format = cell?.format?.numberFormat ?? "automatic";
+	const format = shownNumberFormat(cell);
 	if (format === "text")
 		return cell?.input.startsWith("=")
 			? String(value)
