@@ -401,6 +401,30 @@ describe("short spoken Mac commands", () => {
 		expect(spokenWords("[BLANK_AUDIO]")).toBe("");
 	});
 
+	test("the recognizer's sentence breaks neither lose nor invent a correction", () => {
+		const cases: [string, ReturnType<typeof macHeard>][] = [
+			["No,", "cancel"],
+			["- No.", "cancel"],
+			["No, never mind.", "cancel"],
+			["Wait... never mind.", "cancel"],
+			["Stop,", "stop"],
+			["(music) Stop,", "stop"],
+			["No. Stop.", "stop"],
+			["Actually, stop.", "stop"],
+			["No. The blue one.", "redirect"],
+			["Actually. Open Notes instead.", "redirect"],
+			["No, don't stop", "redirect"],
+			["Then. Open the mail.", "follow_up"],
+			// Quoted words are dictation, not talk about the task.
+			['Type "do that again" into the chat', "unclear"],
+			["Type “no, stop” in the field", "unclear"],
+		];
+		for (const [words, heard] of cases)
+			expect([words, macHeard(words)]).toEqual([words, heard]);
+		// Partial speech asks this before it plans a step.
+		expect(macTurn("[BLANK_AUDIO] No. [BLANK_AUDIO]")).toBe("stop");
+	});
+
 	test("a final full stop does not make other words", () => {
 		expect(spokenWords("Make the title bold")).toBe(
 			spokenWords("Make the title bold."),

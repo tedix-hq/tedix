@@ -13,8 +13,14 @@ export type MacTurn =
 	/** Stop the running task, then do this. */
 	| "replace";
 
+// A recognizer may end the sentence right after the opening word.
 const AFTER =
-	/^(?:and then|then|and|also|next|after that|afterwards|und dann|dann|und|danach|anschließend|außerdem|als nächstes)[,:]? \S/;
+	/^(?:and then|then|and|also|next|after that|afterwards|und dann|dann|und|danach|anschließend|außerdem|als nächstes)[,.;:!…—–-]* \S/;
+const CORRECTION =
+	/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,.;:!…—–-]* \S/;
+/** Opens a correction and asks for nothing by itself. */
+const LEAD_IN =
+	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay)$/;
 const NO =
 	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
@@ -35,13 +41,40 @@ const plain = (text: string) =>
 		.normalize("NFC")
 		.toLowerCase()
 		.replaceAll("’", "'")
-		.replace(/[.!?…]+$/u, "")
 		.replace(/\s+/g, " ")
-		.trim();
+		.trim()
+		// A sentence split by the recognizer starts or ends with its punctuation.
+		.replace(/^[\s,.;:!?…—–-]+|[\s,.;:!?…—–-]+$/gu, "");
+
+/** Quoted words are text to write, not a word about the task. */
+const unquoted = (said: string) =>
+	said.replace(/"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»/gu, '""');
+
+const isStopCommand = (said: string) =>
+	macCommand(said, { apps: [] })?.type === "stop";
+
+/**
+ * Whether the sentence only calls the task off, clause by clause: "No, stop."
+ * stops like "Stop.", while "No, the blue one." asks for something.
+ */
+function calledOff(said: string): "stop" | "cancel" | undefined {
+	if (NO.test(said)) return "cancel";
+	if (isStopCommand(said)) return "stop";
+	const clauses = said
+		.split(/[,.;:!?…—–]+| - /u)
+		.map((clause) => clause.trim())
+		.filter(Boolean);
+	let off = false;
+	for (const clause of clauses) {
+		if (NO.test(clause) || isStopCommand(clause)) off = true;
+		else if (!LEAD_IN.test(clause)) return;
+	}
+	if (off) return isStopCommand(clauses.at(-1)!) ? "stop" : "cancel";
+}
 
 export function macTurn(text: string): MacTurn {
 	const said = plain(text);
-	if (NO.test(said)) return "stop";
+	if (calledOff(said)) return "stop";
 	// "Next tab" is a new command, even when a review is still open.
 	return AFTER.test(said) && !keyCommand(text) ? "after" : "replace";
 }
@@ -49,7 +82,7 @@ export function macTurn(text: string): MacTurn {
 /** The last result can explain a reference without becoming a new request. */
 export function refersToPriorTurn(text: string): boolean {
 	return /\b(?:(?:that|this|the (?:last|previous)) (?:result|answer|number|summary)|(?:that|it) again|(?:das|dieses|das letzte|das vorige) ergebnis|noch einmal)\b/u.test(
-		plain(text),
+		unquoted(plain(text)),
 	);
 }
 
@@ -68,13 +101,7 @@ export const spokenWords = (text: string) =>
 /** Only explicit corrections and continuations inherit unfinished work. */
 export function spokenRedirect(text: string) {
 	if (macTurn(text) === "after") return "continue";
-	if (
-		/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,:]? .+/u.test(
-			plain(text),
-		) ||
-		refersToPriorTurn(text)
-	)
-		return "correct";
+	if (CORRECTION.test(plain(text)) || refersToPriorTurn(text)) return "correct";
 }
 
 /**
@@ -104,8 +131,8 @@ export type MacHeard =
 export function macHeard(text: string): MacHeard {
 	const words = plain(text);
 	if (!spokenWords(words)) return "noise";
-	if (macTurn(words) === "stop") return "cancel";
-	if (macCommand(words, { apps: [] })?.type === "stop") return "stop";
+	const off = calledOff(words);
+	if (off) return off;
 	if (stopsWatching(words)) return "stop_watching";
 	const redirect = spokenRedirect(words);
 	if (redirect) return redirect === "continue" ? "follow_up" : "redirect";
