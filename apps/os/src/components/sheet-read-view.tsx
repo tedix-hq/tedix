@@ -16,6 +16,7 @@ import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals
 import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
 import { type ViewSort, viewRowOrder } from "@/lib/sheet-grid";
 import { frozenCellStyle } from "@/lib/workbook-rows-columns";
+import { sortHasHeaders } from "@/lib/workbook-sort-fill";
 import {
 	DEFAULT_ROW_HEIGHT,
 	HEADER_HEIGHT,
@@ -56,6 +57,18 @@ function isEmptySheet(sheet: OsWorkbookSheet) {
 	);
 }
 
+/** A heading row stays on top while rows are filtered, sorted or scrolled. */
+function withHeadingPinned(sheet: OsWorkbookSheet): OsWorkbookSheet {
+	if (sheet.frozenRows || invisibleRows(sheet).has(0)) return sheet;
+	const headed = sortHasHeaders(sheet, {
+		rowStart: 0,
+		rowEnd: sheet.rows.length - 1,
+		columnStart: 0,
+		columnEnd: sheet.columns.length - 1,
+	});
+	return headed ? { ...sheet, frozenRows: 1 } : sheet;
+}
+
 /**
  * The committed revision of a sheet. Read-only, but not inert: headers stay put
  * while the grid scrolls, columns sort and rows filter as view state, and
@@ -73,7 +86,10 @@ export function WorkbookView({
 }) {
 	const { t, shared } = useShareCopy();
 	// Evaluate formulas once per content, not on every tab click.
-	const workbook = useMemo(() => evaluateWorkbook(content.workbook), [content]);
+	const workbook = useMemo(() => {
+		const evaluated = evaluateWorkbook(content.workbook);
+		return { ...evaluated, sheets: evaluated.sheets.map(withHeadingPinned) };
+	}, [content]);
 	const [jump, setJump] = useState<string>();
 	const [tab, matchedRow, matchedColumn] =
 		(jump ?? cellLocation)?.split(":").map(Number) ?? [];
