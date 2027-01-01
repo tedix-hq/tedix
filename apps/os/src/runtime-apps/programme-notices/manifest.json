@@ -1,0 +1,56 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Review changes to a published programme and tell selected guests and helpers.",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "programme", "operations": ["outputs.notice"] },
+		{ "slot": "contacts", "operations": ["outputs.read"] }
+	],
+	"operations": [
+		{
+			"name": "review",
+			"description": "Read the latest saved programme change and email preview for the signed-in organizer.",
+			"effect": "read",
+			"input": { "type": "object", "additionalProperties": false }
+		}
+	],
+	"config": {
+		"version": 1,
+		"privateDocumentSlots": ["programme"],
+		"privateOutputSlots": ["contacts"],
+		"settings": {
+			"locale": "en",
+			"programmeSlot": "programme",
+			"contactsSlot": "contacts",
+			"copy": {
+				"title": "Programme notices",
+				"description": "Compare the latest saved programme text with the previous version.",
+				"previous": "Previous version",
+				"latest": "Latest version",
+				"noPrevious": "Previous text is unavailable.",
+				"open": "Open public programme",
+				"openFailed": "Could not open the programme.",
+				"notice": "Email preview",
+				"recipients": "Guests and assigned helpers",
+				"selectionHelp": "Choose up to 50 people. The public link does not identify its readers.",
+				"noContacts": "Add guests and assigned helpers to the private contacts sheet.",
+				"guest": "Guest",
+				"helper": "Helper",
+				"send": "Send to selected people",
+				"reload": "Review latest version",
+				"loading": "Reading the programme and contacts…",
+				"sending": "Sending notices…",
+				"sent": "Sent",
+				"unconfirmed": "Send unconfirmed",
+				"results": "Check the send status beside each person.",
+				"already_attempted": "A send was already attempted for these people.",
+				"disabled": "Email sending is off. No notices were sent.",
+				"changed": "The programme, link or contacts changed. Review them and choose people again.",
+				"unchanged": "There are no saved edits since the programme was published.",
+				"unavailable": "Publish the programme with an Anyone with the link setting that shows the latest version. Check that the contacts sheet has Name, Email and Role columns.",
+				"access": "Open this app with organizer access to review and send notices.",
+				"sendUnknown": "Could not confirm the send. Check the status beside each person."
+			}
+		}
+	}
+}

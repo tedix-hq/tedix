@@ -197,7 +197,12 @@ export async function runAppRuntimeCall(
 	const executionId = input.executionId ?? crypto.randomUUID();
 	const started = Date.now();
 	const receiptScope = { organizationId: input.organizationId, executionId };
-	const privateCallData = input.code.config.privateCallData === true;
+	// Notice calls can carry a private contacts list and per-person receipts.
+	const privateCallData =
+		input.code.config.privateCallData === true ||
+		input.code.grants.some(({ operations }) =>
+			operations.includes("outputs.notice"),
+		);
 	const declaredRead =
 		input.declaredRead === true && !input.recordBeforeCalling;
 	let receipt: Promise<void> | undefined;

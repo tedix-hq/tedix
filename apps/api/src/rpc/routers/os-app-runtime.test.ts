@@ -4,13 +4,17 @@ import {
 	createWorkspaceTestCore,
 	workspaceTestRequest,
 } from "../../../test/workspace-test-core";
-import { saveNewOutput } from "../../services/workspace-output-revisions";
+import {
+	saveNewOutput,
+	saveOutputRevision,
+} from "../../services/workspace-output-revisions";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
 import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interaction-creation";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
+import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
 import type { DbClient } from "@tedix/db/client";
 import {
@@ -48,6 +52,7 @@ import {
 } from "@tedix/db/schema-pg/tables/work";
 import {
 	osCollaborationProposals,
+	osShareLinks,
 	osWorkspaceAccessEdges,
 	osWorkspaceCollaborators,
 	osWorkspaceResources,
@@ -1109,6 +1114,175 @@ describe("workspace app runtime API under attack", () => {
 		return { ...f, internal: internalClient(f) };
 	}
 
+	it("sends only selected programme contacts for the reviewed public revision", async () => {
+		const f = await outputFixture({
+			resourceGrants: [
+				{ slot: "sheet", operations: ["outputs.notice"] },
+				{ slot: "contacts", operations: ["outputs.read"] },
+			],
+		});
+		const contactsId = crypto.randomUUID();
+		const contactsRevision = crypto.randomUUID();
+		const latestRevision = crypto.randomUUID();
+		const shareId = crypto.randomUUID();
+		const accessEnvelope = JSON.stringify({ version: 1, sources: [] });
+		const now = Date.now();
+		const date = (secondsAgo: number) =>
+			new Date(now - secondsAgo * 1000).toISOString();
+		await f.outputs.tenant
+			.update(osOutputRevisions)
+			.set({ createdAt: date(60) })
+			.where(eq(osOutputRevisions.id, outputRevisionId));
+		expect(
+			await saveOutputRevision(f.db, {
+				...appOwner,
+				id: latestRevision,
+				outputId,
+				expectedRevision: 1,
+				accessEnvelope,
+				content: JSON.stringify({
+					kind: "document",
+					blocks: [{ type: "paragraph", text: "New venue" }],
+				}),
+			}),
+		).toMatchObject({ ok: true });
+		await f.db.insert(osShareLinks).values({
+			...appOwner,
+			id: shareId,
+			publicId: "FictionalPublicShareId",
+			resourceType: "output",
+			resourceId: outputId,
+			tokenHash: "fictional-programme-token",
+			createdAt: date(30),
+		});
+		await saveNewOutput(
+			f.db,
+			{
+				...appOwner,
+				id: contactsId,
+				workspaceId,
+				kind: "sheet",
+				title: "Private contacts",
+				currentRevisionId: contactsRevision,
+			},
+			{
+				...appOwner,
+				id: contactsRevision,
+				outputId: contactsId,
+				revision: 1,
+				accessEnvelope,
+				content: JSON.stringify(
+					canonicalizeOutputContent({
+						kind: "sheet",
+						columns: ["Name", "Email", "Role", "Dietary", "Access"],
+						rows: [
+							["Ada Guest", "ada@example.test", "guest", "Private diet", ""],
+							["Jo Helper", "jo@example.test", "helper", "", "Private access"],
+							["Lee Guest", "lee@example.test", "guest", "", ""],
+						],
+					}),
+				),
+			},
+		);
+		await f.db.insert(osWorkspaceResources).values({
+			...appOwner,
+			id: crypto.randomUUID(),
+			workspaceId,
+			slot: "contacts",
+			providerId: "tedix",
+			connectionScope: "tenant",
+			resourceType: "output",
+			providerResourceId: contactsId,
+			name: "Private contacts",
+		});
+		const send = vi.fn(async (_message: unknown) => ({
+			messageId: "fictional-message",
+		}));
+		send.mockRejectedValueOnce(
+			new Error("Test transport refused first message"),
+		);
+		Object.assign(f.env, {
+			EMAIL: { send },
+			SHARE_EMAIL_FROM: "sender@example.test",
+		});
+		const { session } = await f.client.open(scope);
+		const notice = (args: object) =>
+			f.internal.capability({
+				session,
+				operation: "outputs.notice",
+				slot: "sheet",
+				args: { contactsSlot: "contacts", ...args },
+			});
+		const review = {
+			shareId,
+			programmeRevision: latestRevision,
+			contactsRevision,
+		};
+		const preview = await notice({ action: "review" });
+		expect(preview).toMatchObject({
+			status: "review",
+			review,
+			before: "Granted content",
+			after: "New venue",
+			contacts: [
+				{ name: "Ada Guest", email: "ada@example.test", role: "guest" },
+				{ name: "Jo Helper", email: "jo@example.test", role: "helper" },
+				{ name: "Lee Guest", email: "lee@example.test", role: "guest" },
+			],
+		});
+		expect(JSON.stringify(preview)).not.toMatch(/Private diet|Private access/);
+		const request = {
+			action: "send",
+			review,
+			emails: ["jo@example.test", "ada@example.test"],
+		};
+		await expect(
+			notice({
+				...request,
+				review: { ...review, programmeRevision: outputRevisionId },
+			}),
+		).resolves.toEqual({ status: "changed" });
+		await expectErrorCode(
+			notice({ ...request, emails: ["unknown@example.test"] }),
+			"BAD_REQUEST",
+		);
+		Object.assign(f.env, { TEDIX_LOCAL_DEMO_ENABLED: "true" });
+		await expect(notice(request)).resolves.toEqual({ status: "disabled" });
+		expect(send).not.toHaveBeenCalled();
+
+		Object.assign(f.env, { TEDIX_LOCAL_DEMO_ENABLED: "false" });
+		await expect(notice(request)).resolves.toEqual({
+			status: "results",
+			results: [
+				{ email: "jo@example.test", status: "unconfirmed" },
+				{ email: "ada@example.test", status: "sent" },
+			],
+		});
+		const message = {
+			from: "sender@example.test",
+			subject: "The programme has changed",
+			text: "See the latest programme: https://fictional.os.example.test/s/FictionalPublicShareId",
+		};
+		expect(send.mock.calls).toEqual([
+			[{ ...message, to: ["jo@example.test"] }],
+			[{ ...message, to: ["ada@example.test"] }],
+		]);
+		f.fetch.mockResolvedValueOnce(Response.json(preview));
+		await expect(
+			f.client.call({
+				...scope,
+				session,
+				method: "review",
+				args: [request],
+			}),
+		).resolves.toEqual({ result: preview });
+		const [execution] = await f.db.select().from(osGadgetExecutions);
+		expect(execution).toMatchObject({
+			input: '{"method":"review"}',
+			output: null,
+		});
+	});
+
 	const write = (session: string, expectedRevision = 1) => ({
 		session,
 		operation: "outputs.write" as const,
@@ -1287,7 +1461,11 @@ describe("workspace app runtime API under attack", () => {
 			"FORBIDDEN",
 		);
 		await expectErrorCode(internal.capability(write(session)), "FORBIDDEN");
-		for (const operation of ["skills.run", "connections.call"] as const)
+		for (const operation of [
+			"skills.run",
+			"connections.call",
+			"outputs.notice",
+		] as const)
 			await expectErrorCode(
 				internal.capability({ ...read(session), operation }),
 				"FORBIDDEN",
