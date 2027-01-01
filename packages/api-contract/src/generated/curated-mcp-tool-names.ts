@@ -68,6 +68,7 @@ export const CURATED_MCP_TOOL_NAMES: readonly string[] = [
 	"get_tedi_email_message_source",
 	"get_tedi_runtime_status",
 	"get_work_graph_health",
+	"get_work_item_file",
 	"get_work_item_readiness",
 	"get_work_items_by_id",
 	"get_workflow_step_tedi_activity",

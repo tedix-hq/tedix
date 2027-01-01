@@ -1,5 +1,6 @@
 import {
 	TASK_FILE_PROVIDER,
+	taskFileMediaUrl,
 	type TaskFile,
 } from "@tedix/api-contract/schemas/task-files";
 import {
@@ -229,7 +230,7 @@ export const getTaskFileProcedure = authOs
 		);
 		return {
 			...file,
-			url: `/api/workspace-files/${encodeURIComponent(task.orgId)}/${task.id}/${file.fileId}/media?${new URLSearchParams({ task: "1", exp: String(exp), sig })}`,
+			url: `${taskFileMediaUrl(task.orgId, task.id, file.fileId)}&${new URLSearchParams({ exp: String(exp), sig })}`,
 			expiresAt: new Date(exp * 1000).toISOString(),
 			canRemove: await requireFileRemover(context, task, manifest).then(
 				() => true,

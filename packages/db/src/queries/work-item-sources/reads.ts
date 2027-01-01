@@ -1,3 +1,7 @@
+import {
+	TASK_FILE_PROVIDER,
+	TaskFileSchema,
+} from "@tedix/api-contract/schemas/task-files";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { workItemSources } from "../../schema-pg/tables/work";
@@ -86,6 +90,34 @@ export async function listWorkItemSources(
 		.where(where);
 
 	return { data, total: counted?.total ?? 0 };
+}
+
+/** Call only after checking access to this task. */
+export async function listTaskFiles(
+	db: DbQueryClient,
+	scope: { orgId: string; workItemId: string },
+	offset = 0,
+) {
+	const { data, total } = await listWorkItemSources(db, {
+		...scope,
+		provider: TASK_FILE_PROVIDER,
+		limit: 50,
+		offset,
+	});
+	return {
+		taskFiles: data.flatMap(({ externalId, title, metadata }) => {
+			const file = TaskFileSchema.safeParse({
+				...metadata,
+				fileId: externalId,
+				filename: title,
+			});
+			return file.success ? [file.data] : [];
+		}),
+		taskFilesNextOffset:
+			offset + data.length < total && data.length > 0
+				? offset + data.length
+				: null,
+	};
 }
 
 /**

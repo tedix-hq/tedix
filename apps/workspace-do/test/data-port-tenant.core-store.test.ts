@@ -1,3 +1,5 @@
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import { attachWorkItemSource } from "@tedix/db/queries/work-item-sources/attach";
 import { withSignIn } from "@tedix/db/test/sign-in-identity";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { createMigratedPostgres } from "@tedix/db/test/test-postgres";
@@ -353,7 +355,7 @@ describe("workspace agent data storage on Postgres", () => {
 		]);
 	});
 
-	test("a shared workspace can only change Work and projects it links", async () => {
+	test("a shared workspace can only reach Work in projects it links", async () => {
 		const { db, engine } = await corePostgres();
 		const userId = "shared-owner";
 		const linked = crypto.randomUUID();
@@ -380,13 +382,78 @@ describe("workspace agent data storage on Postgres", () => {
 				"INSERT INTO work_items (id, org_id, title, disposition, accountable_owner_type, accountable_owner_id, admission_spec_revision, created_at, updated_at, project_id) VALUES ($1, $2, 'Item', 'proposed', 'user', $3, 'test', now()::text, now()::text, $4)",
 				[item.id, organizationId, userId, item.projectId],
 			);
+		const [mine, theirs] = items.map((item) => item.id);
+		const files = new Map<string, R2ObjectBody>();
+		const image = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+		async function attach(workItemId: string, filename: string) {
+			const fileId = crypto.randomUUID();
+			const now = new Date().toISOString();
+			const file = {
+				fileId,
+				filename,
+				mimeType: "image/png",
+				size: image.length,
+			};
+			await attachWorkItemSource(db, {
+				id: crypto.randomUUID(),
+				orgId: organizationId,
+				workItemId,
+				provider: "tedix-task-file",
+				externalId: fileId,
+				kind: "file",
+				title: filename,
+				metadata: { mimeType: file.mimeType, size: file.size },
+				now,
+			});
+			const key = workspaceFileKey(organizationId, workItemId, fileId);
+			files.set(key + ".json", {
+				json: async () => ({
+					...file,
+					organizationId,
+					workspaceId: workItemId,
+					resourceId: fileId,
+					createdByKind: "user",
+					createdById: userId,
+					createdAt: now,
+					expiresAt: now,
+					mimeValidated: true,
+					taskFile: true,
+				}),
+			} as R2ObjectBody);
+			files.set(key, {
+				size: image.length,
+				arrayBuffer: async () => image.buffer,
+			} as R2ObjectBody);
+			return file;
+		}
+		const photo = await attach(mine!, "shelf.png");
+		const hidden = await attach(theirs!, "hidden.png");
 		const data = port({
 			core: db,
 			actingUserId: userId,
 			conversationId: "shared-chat",
 			agentTurnId: "shared-turn",
+			workspaceFiles: { get: async (key: string) => files.get(key) ?? null },
 		});
-		const [mine, theirs] = items.map((item) => item.id);
+		expect((await data.getWork(mine!)).taskFiles).toMatchObject([
+			{ ...photo, filename: expect.stringContaining("shelf.png") },
+		]);
+		expect(
+			await data.openWorkFile({ workItemId: mine, fileId: photo.fileId }, 1024),
+		).toMatchObject({
+			image: {
+				resourceId: photo.fileId,
+				mimeType: "image/png",
+				data: image.toBase64(),
+			},
+		});
+		await expect(data.getWork(theirs!)).rejects.toThrow(/reachable/);
+		await expect(
+			data.openWorkFile({ workItemId: theirs, fileId: hidden.fileId }, 1024),
+		).rejects.toThrow(/reachable/);
+		await expect(
+			data.openWorkFile({ workItemId: mine, fileId: hidden.fileId }, 1024),
+		).rejects.toThrow(/File not found/);
 		await data.checkWorkAction({
 			type: "item.snooze",
 			workItemId: mine!,

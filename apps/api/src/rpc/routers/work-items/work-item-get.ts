@@ -18,6 +18,7 @@ import {
 	listWorkItemChecklistStates,
 	listWorkItemCommentPage,
 } from "@tedix/db/queries/work-items/comments";
+import { listTaskFiles } from "@tedix/db/queries/work-item-sources/reads";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import { latestStartReceipts } from "@tedix/db/queries/work-items/repeating-tasks";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
@@ -96,12 +97,23 @@ export const getByIdProcedure = authOs.getById.handler(
 			limit: WORK_ITEM_COMMENT_PAGE_SIZE,
 			withTotal: true,
 		};
+		const files = () =>
+			listTaskFiles(
+				context.db,
+				commentScope,
+				"taskFileOffset" in input ? input.taskFileOffset : undefined,
+			);
 		if ("view" in input && input.view) {
+			const [taskFiles, comments] = await Promise.all([
+				files(),
+				input.view === "comments"
+					? listWorkItemCommentPage(context.db, commentPageInput)
+					: { comments: [], commentCount: null, commentsNextCursor: null },
+			]);
 			return {
 				workItem: workItemReadOutput(workItem),
-				...(input.view === "comments"
-					? await listWorkItemCommentPage(context.db, commentPageInput)
-					: { comments: [], commentCount: null, commentsNextCursor: null }),
+				...taskFiles,
+				...comments,
 				project: null,
 				epics: [],
 				evidence: [],
@@ -123,6 +135,7 @@ export const getByIdProcedure = authOs.getById.handler(
 			relationPage,
 			tediStartComment,
 			repeats,
+			taskFiles,
 		] = await Promise.all([
 			listWorkItemCommentPage(context.db, commentPageInput),
 			checklistKeys.length
@@ -163,6 +176,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				typeof workItem.metadata?.repeatSeries === "string")
 				? readRepeatRuns(context, workItem)
 				: undefined,
+			files(),
 		]);
 		const start = tediStartComment?.metadata?.receipt;
 		const tediStart =
@@ -274,6 +288,7 @@ export const getByIdProcedure = authOs.getById.handler(
 				WorkCaseSchema.parse(epic),
 			),
 			...commentPage,
+			...taskFiles,
 			checklistStates,
 			ownCommentIds: await ownCommentIds(
 				context,

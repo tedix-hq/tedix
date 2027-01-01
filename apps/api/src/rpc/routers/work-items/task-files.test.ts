@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { taskFileMediaUrl } from "@tedix/api-contract/schemas/task-files";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -107,6 +108,27 @@ it("opens a task's files only for people who can open the task, until they are d
 	const ada = person("ada");
 	const ben = person("ben");
 	const eve = person("eve", otherOrg, "owner");
+	const namedTedi = (organizationId: string, tediId: string) => {
+		const context: BaseContext = {
+			...ben.context,
+			authType: "service-binding",
+			user: undefined,
+			userRole: undefined,
+			headers: new Headers({ "X-Service-Binding": "true" }),
+			organizationId,
+			tediId,
+			tediScopes: ["mcp:work.read"],
+		};
+		return {
+			context,
+			work: createRouterClient(workItemsContractRouter, {
+				context,
+				interceptors: [workspaceTestRequest],
+			}),
+		};
+	};
+	const nova = namedTedi(org, "nova");
+	const orion = namedTedi(otherOrg, "orion");
 	const notFound = { code: "NOT_FOUND" };
 
 	const create = (title: string) =>
@@ -170,11 +192,23 @@ it("opens a task's files only for people who can open the task, until they are d
 		size: PNG.length,
 	});
 
-	const link = await ben.work.getTaskFile(file);
+	expect(await nova.work.getById({ id: task.id, view: "item" })).toMatchObject({
+		taskFiles: [saved],
+		taskFilesNextOffset: null,
+	});
+	await expect(orion.work.getById({ id: task.id })).rejects.toMatchObject(
+		notFound,
+	);
+	await expect(orion.work.getTaskFile(file)).rejects.toMatchObject(notFound);
+	const link = await nova.work.getTaskFile(file);
 	expect(link).toMatchObject({ ...saved, canRemove: false });
-	const opened = await open(ben.context, link.url);
+	const opened = await open(nova.context, link.url);
 	expect(opened.status).toBe(200);
 	expect(new Uint8Array(await opened.arrayBuffer())).toEqual(PNG);
+
+	const directLink = taskFileMediaUrl(org, task.id, sent.fileId);
+	expect((await open(ben.context, directLink)).status).toBe(200);
+	expect((await open(orion.context, directLink)).status).toBe(404);
 
 	// Someone outside the organization gets nothing, even with a copied link.
 	await expect(eve.work.getTaskFile(file)).rejects.toMatchObject(notFound);
@@ -226,7 +260,8 @@ it("opens a task's files only for people who can open the task, until they are d
 		metadata: { taskFiles: [{ ...saved, filename: "made-up.png" }] },
 	});
 	expect(comment.metadata).toMatchObject({ taskFiles: [inComment] });
-	const detail = await ben.work.getById({ id: task.id });
+	const detail = await nova.work.getById({ id: task.id, view: "comments" });
+	expect(detail.taskFiles).toEqual([inComment]);
 	expect(detail.comments[0]?.metadata).toMatchObject({
 		taskFiles: [inComment],
 	});
@@ -234,5 +269,8 @@ it("opens a task's files only for people who can open the task, until they are d
 	await expect(
 		ben.work.getTaskFile({ workItemId: task.id, fileId: second.fileId }),
 	).rejects.toMatchObject(notFound);
+	expect(
+		(await nova.work.getById({ id: task.id, view: "item" })).taskFiles,
+	).toEqual([]);
 	expect([...bucket.objects.keys()]).toEqual([]);
 });

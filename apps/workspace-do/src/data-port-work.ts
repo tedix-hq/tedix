@@ -21,6 +21,22 @@ import {
 } from "@tedix/db/queries/work-items/attempt-reads";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { resolveWorkspaceWorkTedi } from "@tedix/db/queries/os-workspace-access/tedi";
+import {
+	commentTaskFiles,
+	TASK_FILE_PROVIDER,
+	taskFileMediaUrl,
+	TaskFileReferenceSchema,
+} from "@tedix/api-contract/schemas/task-files";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	decodeTextFile,
+	workspaceFileTextFormat,
+} from "@tedix/api-contract/utils/workspace-file-text";
+import {
+	findSource,
+	listTaskFiles,
+} from "@tedix/db/queries/work-item-sources/reads";
+import { workspaceUploadManifest } from "./attachments";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
 	addWorkItemComment,
@@ -372,47 +388,125 @@ export async function prepareChatTaskResult(
 	};
 }
 
+export async function openWorkFile(
+	host: WorkHost,
+	input: unknown,
+	imageRoom: number,
+) {
+	const { workItemId, fileId } = parseInput(TaskFileReferenceSchema, input);
+	await runActor(host);
+	const { id, orgId } = await reachableWork(host, workItemId);
+	const { core, workspaceFiles } = host.deps;
+	const [source, manifest] = await Promise.all([
+		findSource(core, {
+			orgId,
+			workItemId: id,
+			projectId: null,
+			provider: TASK_FILE_PROVIDER,
+			externalId: fileId,
+		}),
+		workspaceUploadManifest(
+			workspaceFiles,
+			{ organizationId: orgId, workspaceId: id },
+			{ workspaceId: id, resourceId: fileId },
+		),
+	]);
+	if (!source || source.state === "tombstoned" || !manifest?.taskFile)
+		throw new CallNotApplied("File not found on this task");
+	const mimeType = manifest.mimeValidated
+		? manifest.mimeType
+		: "application/octet-stream";
+	const filename = wrapUntrustedInput(manifest.filename, "task_filename");
+	const result = {
+		fileId,
+		filename,
+		mimeType,
+		size: manifest.size,
+		url: taskFileMediaUrl(orgId, id, fileId),
+	};
+	const format = workspaceFileTextFormat(manifest.filename, mimeType);
+	const image =
+		["image/png", "image/jpeg", "image/webp"].includes(mimeType) &&
+		manifest.size <= imageRoom;
+	const text =
+		(format === "text" || format === "csv") && manifest.size <= 65_536;
+	if (!image && !text) return { result };
+	const object = await workspaceFiles.get(workspaceFileKey(orgId, id, fileId));
+	if (!object || object.size !== manifest.size)
+		throw new CallNotApplied("File not found on this task");
+	const bytes = new Uint8Array(await object.arrayBuffer());
+	if (image)
+		return {
+			result,
+			image: {
+				resourceId: fileId,
+				mimeType,
+				size: bytes.length,
+				data: bytes.toBase64(),
+			},
+		};
+	const content = decodeTextFile(bytes);
+	return {
+		result:
+			content === null
+				? result
+				: {
+						...result,
+						text: wrapUntrustedInput(content.slice(0, 10_000), "task_file"),
+						textTruncated: content.length > 10_000,
+					},
+	};
+}
+
 export async function getWork(
 	host: WorkHost,
 	workItemId: string,
+	fileOffset = 0,
 ): Promise<WorkItemDetail> {
 	await runActor(host);
 	const item = await reachableWork(host, workItemId);
-	const [project, comments, attempts, evidence, tedis] = await Promise.all([
-		item.projectId
-			? getProjectByIdForOrganization(
-					host.deps.core,
-					item.orgId,
-					item.projectId,
-				)
-			: undefined,
-		listRecentWorkItemComments(host.deps.core, {
-			orgId: item.orgId,
-			workItemId: item.id,
-			limit: 10,
-		}),
-		listWorkItemAttempts(host.deps.core, {
-			orgId: item.orgId,
-			workItemId: item.id,
-			limit: 1,
-		}),
-		listWorkItemEvidence(host.deps.core, {
-			orgId: item.orgId,
-			workItemId: item.id,
-			limit: 10,
-		}),
-		listTediDisplayNamesByIds(host.deps.core, {
-			organizationId: item.orgId,
-			ids: [
-				...(item.accountableOwnerType === "tedi" && item.accountableOwnerId
-					? [item.accountableOwnerId]
-					: []),
-				...(item.stewardType === "tedi" && item.stewardId
-					? [item.stewardId]
-					: []),
-			],
-		}),
-	]);
+	const offset = parseInput(z.number().int().nonnegative(), fileOffset);
+	const [project, comments, attempts, evidence, tedis, files] =
+		await Promise.all([
+			item.projectId
+				? getProjectByIdForOrganization(
+						host.deps.core,
+						item.orgId,
+						item.projectId,
+					)
+				: undefined,
+			listRecentWorkItemComments(host.deps.core, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				limit: 10,
+			}),
+			listWorkItemAttempts(host.deps.core, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				limit: 1,
+			}),
+			listWorkItemEvidence(host.deps.core, {
+				orgId: item.orgId,
+				workItemId: item.id,
+				limit: 10,
+			}),
+			listTediDisplayNamesByIds(host.deps.core, {
+				organizationId: item.orgId,
+				ids: [
+					...(item.accountableOwnerType === "tedi" && item.accountableOwnerId
+						? [item.accountableOwnerId]
+						: []),
+					...(item.stewardType === "tedi" && item.stewardId
+						? [item.stewardId]
+						: []),
+				],
+			}),
+			listTaskFiles(
+				host.deps.core,
+				{ orgId: item.orgId, workItemId: item.id },
+				offset,
+			),
+		]);
 	const run = attempts.data[0];
 	const lane = item.metadata?.laneDispatch;
 	const hold =
@@ -494,11 +588,17 @@ export async function getWork(
 						: null,
 				}
 			: null,
+		taskFiles: files.taskFiles.map((file) => ({
+			...file,
+			filename: wrapUntrustedInput(file.filename, "task_filename"),
+		})),
+		taskFilesNextOffset: files.taskFilesNextOffset,
 		comments: comments.map((comment) => ({
 			id: comment.id,
 			author: `${comment.authorType}:${comment.authorId}`,
 			createdAt: comment.createdAt,
 			body: wrapUntrustedInput(comment.body.slice(0, 2000), "work_comment"),
+			fileIds: commentTaskFiles(comment.metadata).map(({ fileId }) => fileId),
 		})),
 		url: "/work/items/" + item.id,
 	};

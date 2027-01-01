@@ -168,7 +168,13 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 				projectId: options?.projectId,
 				query: options?.query,
 			}),
-		get: (workItemId: string) => runPort().getWork(workItemId),
+		get: (workItemId: string, fileOffset?: number) =>
+			runPort().getWork(workItemId, fileOffset),
+		openFile: (input: { workItemId: string; fileId: string }) => {
+			if (!deps.openWorkFile)
+				throw new CallNotApplied("Task files are available in workspace chat");
+			return deps.openWorkFile(input);
+		},
 		insights: (input: unknown) => runPort().workInsights(input),
 		searchContent: (input: unknown) => runPort().searchWorkContent(input),
 		link: (workItemId: string) => {
@@ -302,6 +308,7 @@ export function buildWorkBinding(deps: BindingDeps, common: BindingCommon) {
 			list: { riskTier: "read", blastRadius: "none" },
 			listOpen: { riskTier: "read", blastRadius: "none" },
 			get: { riskTier: "read", blastRadius: "none" },
+			openFile: { riskTier: "read", blastRadius: "none" },
 			insights: { riskTier: "read", blastRadius: "none" },
 			searchContent: { riskTier: "read", blastRadius: "none" },
 			link: { riskTier: "read", blastRadius: "none" },

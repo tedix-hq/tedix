@@ -207,7 +207,14 @@ export async function serveWorkspaceFile(
 				: undefined;
 		if (chat && !chat.success)
 			return new Response("Not found", { status: 404 });
+		// Task links can be shared as ordinary authenticated resource URLs.
+		const taskLink =
+			task &&
+			!chat &&
+			!url.searchParams.has("exp") &&
+			!url.searchParams.has("sig");
 		if (
+			!taskLink &&
 			!(await verifyWorkspaceFileSignature(
 				env.SECRETS_MASTER_KEY,
 				task ? TASK_FILE_READ_ACTION : workspaceFileReadAction(chat?.data),

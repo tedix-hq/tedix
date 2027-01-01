@@ -1,8 +1,10 @@
+import { WORK_ATTEMPT_MESSAGE_BODY_MAX } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createMigratedPostgres } from "../../test/test-postgres";
 import { appendRunnerPolicyRevision } from "../runner-policy";
 import { replaceWorkAdmissionSpecification } from "./admission-specifications";
+import { listWorkAttemptSteps } from "./attempt-step-reads";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { addWorkItemComment } from "./comments";
 import { listWorkItemEvents } from "./events";
@@ -162,16 +164,36 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 		});
 		await fixture.engine.exec("SET session_replication_role = origin");
 		try {
-			await addWorkItemComment(db, {
+			const file = {
+				fileId: crypto.randomUUID(),
+				filename: "revised-plan.pdf",
+				mimeType: "application/pdf",
+				size: 500,
+			};
+			const comment = await addWorkItemComment(db, {
 				id: "owner-comment",
 				orgId: "org",
 				workItemId: id,
 				authorType: "user",
 				authorId: "owner",
-				body: "Use the revised coordination horizon.",
+				body: "Use the revised coordination horizon. ".repeat(100),
+				metadata: { taskFiles: [file] },
 				opensOwnerUpdate: true,
 				createdAt: finishedAt,
 			});
+			expect(comment.metadata).toEqual({ taskFiles: [file] });
+			const {
+				messages: [message],
+			} = await listWorkAttemptSteps(db, {
+				orgId: "org",
+				workItemId: id,
+			});
+			expect(message?.body).toContain(file.filename);
+			expect(message?.body).toContain(file.fileId);
+			expect(message?.body).toContain("coordination_update");
+			expect(message!.body.length).toBeLessThanOrEqual(
+				WORK_ATTEMPT_MESSAGE_BODY_MAX,
+			);
 			const params = {
 				...attempt,
 				outcome: "cancelled" as const,

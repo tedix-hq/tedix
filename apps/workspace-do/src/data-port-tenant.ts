@@ -97,6 +97,7 @@ import {
 	workForChat,
 	prepareChatTaskResult,
 	getWork,
+	openWorkFile,
 	checkWorkAction,
 	commentOnWork,
 	acceptWork,
@@ -376,8 +377,15 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 		return searchWorkContent(this.host, input);
 	}
 
-	async getWork(workItemId: string): Promise<WorkItemDetail> {
-		return getWork(this.host, workItemId);
+	async getWork(
+		workItemId: string,
+		fileOffset?: number,
+	): Promise<WorkItemDetail> {
+		return getWork(this.host, workItemId, fileOffset);
+	}
+
+	async openWorkFile(input: unknown, imageRoom: number) {
+		return openWorkFile(this.host, input, imageRoom);
 	}
 
 	async checkWorkAction(action: WorkspaceWorkAction) {

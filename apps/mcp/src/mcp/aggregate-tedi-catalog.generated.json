@@ -11035,7 +11035,7 @@
 		{
 			"name": "get_work_items_by_id",
 			"remoteName": "get_work_items_by_id",
-			"description": "Read Work Item comments, bounded evidence and provider records. Use before evidence review.",
+			"description": "Read a Work Item, its comments, photos and files, bounded evidence and provider records. Open a file with get_work_item_file.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -11043,7 +11043,7 @@
 						"not": {}
 					},
 					"view": {
-						"description": "Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
+						"description": "Return the Work Item and task files, optionally with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
 						"type": "string",
 						"enum": ["item", "comments"]
 					},
@@ -11064,6 +11064,12 @@
 							}
 						],
 						"description": "Canonical Work UUID or an unambiguous UUID prefix of at least eight hex characters. Never pad or invent a UUID; ambiguous prefixes return candidates."
+					},
+					"taskFileOffset": {
+						"description": "Pass taskFilesNextOffset to read the next page of task files.",
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
 					}
 				},
 				"required": ["id"]
@@ -11072,6 +11078,36 @@
 				"readOnlyHint": true
 			},
 			"rpcEndpoint": "workItems/getById"
+		},
+		{
+			"name": "get_work_item_file",
+			"remoteName": "get_work_item_file",
+			"description": "Open a task photo or file by its file ID. The download requires the caller's credential and task access.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"workItemId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+						"description": "Task that holds the file."
+					},
+					"fileId": {
+						"type": "string",
+						"format": "uuid",
+						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+						"description": "File ID from the upload, from a comment's metadata.taskFiles, or the externalId of a task source whose provider is tedix-task-file."
+					}
+				},
+				"required": ["workItemId", "fileId"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "workItems/getTaskFile",
+			"includeTediIdParam": false,
+			"requiresHydratedTedi": true
 		},
 		{
 			"name": "get_work_graph_health",

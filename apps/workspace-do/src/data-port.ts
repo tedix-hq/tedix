@@ -343,8 +343,11 @@ export interface WorkItemDetail extends WorkItemSummary {
 		hasLiveLease: boolean;
 		report: string | null;
 	} | null;
+	taskFiles: import("@tedix/api-contract/schemas/task-files").TaskFile[];
+	taskFilesNextOffset: number | null;
 	comments: Array<{
 		id: string;
+		fileIds: string[];
 		author: string;
 		createdAt: string;
 		body: string;
@@ -445,7 +448,7 @@ export interface WorkspaceRunPort {
 	workInsights(
 		input: unknown,
 	): ReturnType<typeof import("./data-port-work").workInsights>;
-	getWork(workItemId: string): Promise<WorkItemDetail>;
+	getWork(workItemId: string, fileOffset?: number): Promise<WorkItemDetail>;
 	commentOnWork(input: { workItemId: string; body: string }): Promise<{
 		id: string;
 		workItemId: string;

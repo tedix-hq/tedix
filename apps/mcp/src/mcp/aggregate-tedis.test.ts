@@ -29,6 +29,15 @@ describe("aggregate tool access", () => {
 		});
 	}
 
+	it("publishes a named tedi's task file reader with Work read access", () => {
+		const id = "cto__get_work_item_file";
+		expect(byId.get(id)?.config).toMatchObject({
+			endpoint: "workItems/getTaskFile",
+		});
+		expect(visible(id)).toBe(false);
+		expect(visible(id, "mcp:work.read")).toBe(true);
+	});
+
 	it.each([
 		"cto__create_work_item",
 		"cto__update_work_item",

@@ -46,10 +46,23 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		name: "get_work_items_by_id",
 		remoteName: "get_work_items_by_id",
 		description:
-			"Read Work Item comments, bounded evidence and provider records. Use before evidence review.",
+			"Read a Work Item, its comments, photos and files, bounded evidence and provider records. Open a file with get_work_item_file.",
 		inputSchema: GET_WORK_ITEM_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "workItems/getById",
+	},
+	{
+		name: "get_work_item_file",
+		remoteName: "get_work_item_file",
+		description:
+			"Open a task photo or file by its file ID. The download requires the caller's credential and task access.",
+		inputSchema: zodToToolInputJsonSchema(
+			procedureInputSchema(workItemsContract.getTaskFile),
+		),
+		annotations: READ_ONLY,
+		rpcEndpoint: "workItems/getTaskFile",
+		includeTediIdParam: false,
+		requiresHydratedTedi: true,
 	},
 	...WORK_ITEM_GRAPH_TOOLS,
 	...WORK_ITEM_LIFECYCLE_TOOLS,

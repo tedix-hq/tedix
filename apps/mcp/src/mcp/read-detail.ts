@@ -112,6 +112,8 @@ const reads: Readonly<Record<string, ReadProjection | undefined>> = {
 			"workItem.metadata.reviewStep",
 			"workItem.metadata.reviewVersion",
 			"workItem.landedAt",
+			"taskFiles",
+			"taskFilesNextOffset",
 		],
 		required: ["workItem"],
 	},

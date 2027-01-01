@@ -2,6 +2,7 @@ import { TaskRepeatSchema } from "../utils/task-repeat";
 import * as z from "zod";
 import { isRecord } from "../utils/is-record";
 import { WorkItemIdOrPrefixSchema } from "./work-item-id";
+import { TaskFileSchema } from "./task-files";
 import { WorkItemCommentPageSchema } from "./work-item-comments";
 import { ListWorkItemRelationsResultSchema } from "./work-item-graph";
 import {
@@ -23,7 +24,7 @@ export const PublicGetWorkItemInputSchema = z.object({
 		.enum(["item", "comments"])
 		.optional()
 		.describe(
-			"Return only the Work Item, or the item with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
+			"Return the Work Item and task files, optionally with its newest page of comments. Omit for related Work, evidence, project, and permissions.",
 		),
 	includeRunState: z
 		.boolean()
@@ -32,6 +33,12 @@ export const PublicGetWorkItemInputSchema = z.object({
 			"Add latestAttempt and readiness, so one call shows how the last run ended and what the Work Item waits for. Has no effect with view.",
 		),
 	id: WorkItemIdOrPrefixSchema,
+	taskFileOffset: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe("Pass taskFilesNextOffset to read the next page of task files."),
 });
 export const GetWorkItemInputSchema = z.union([
 	PublicGetWorkItemInputSchema,
@@ -240,6 +247,13 @@ export const RepeatWorkItemInputSchema = z.object({
 
 export const GetWorkItemResultSchema = WorkItemCommentPageSchema.extend({
 	workItem: WorkItemSchema,
+	taskFiles: z
+		.array(TaskFileSchema)
+		.optional()
+		.describe(
+			"Photos and files on this task. Open by ID with get_work_item_file.",
+		),
+	taskFilesNextOffset: z.number().int().nonnegative().nullable().optional(),
 	tediStart: z
 		.object({
 			conversationId: z.string().optional(),

@@ -167,8 +167,8 @@ interface Work {
     insightCountsScope: string;
     events: Array<{ eventType: string; createdAt: string; workItemTitle: string; workItemUrl: string; sourceRevision?: { commitSha: string; url: string | null } }>;
   }>;
-  /** One item with its description, project, owner, latest run and newest 10 comments. */
-  get(workItemId: string): Promise<{
+  /** One task with recent comments and a page of photos and files. Pass taskFilesNextOffset for more. */
+  get(workItemId: string, fileOffset?: number): Promise<{
     id: string; title: string; disposition: string; workKind: string; priority: string | null; projectId: string | null; updatedAt: string;
     description: string | null; project: string | null; executor: string | null; accountableOwner: string | null;
     version?: number; handedInAt?: string | null;
@@ -180,8 +180,12 @@ interface Work {
     evidence: Array<{ id: string; attemptId: string | null; claimKey: string; kind: string; uri: string; label: string | null; disposition: string }>;
     moreEvidence: boolean;
     latestRun: { id: string; state: string; outcome: string | null; executor: string; session: string | null; expiresAt: string | null; hasLiveLease: boolean; report: string | null } | null;
-    comments: Array<{ id: string; author: string; createdAt: string; body: string }>; url: string;
+    taskFiles: Array<{ fileId: string; filename: string; mimeType: string; size: number }>;
+    taskFilesNextOffset: number | null;
+    comments: Array<{ id: string; author: string; createdAt: string; body: string; fileIds: string[] }>; url: string;
   }>;
+  /** Open a file on a readable task. Returns an authenticated download link and, when supported, a photo or text preview. */
+  openFile(input: { workItemId: string; fileId: string }): Promise<{ fileId: string; filename: string; mimeType: string; size: number; url: string; text?: string; textTruncated?: boolean; imageShown?: boolean }>;
   /** Change your sender's own comment (author "user:<their id>"); comment ids are in get(). Only when they ask. */
   editComment(input: { workItemId: string; commentId: string; body: string }): Promise<{ commentId: string; edited: true }>;
   deleteComment(input: { workItemId: string; commentId: string }): Promise<{ deleted: true }>;

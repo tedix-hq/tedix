@@ -32,6 +32,7 @@ export function workspaceOutputBindingDeps(
 	| "fileAction"
 	| "chatFile"
 	| "viewOutputImage"
+	| "openWorkFile"
 	| "screenshotLink"
 	| "showOutputImage"
 	| "saveImage"
@@ -137,6 +138,40 @@ export function workspaceOutputBindingDeps(
 			host.events.hasChatFile(turn.conversationId, resourceId)
 				? workspaceChatUpload(host.env.SKILL_ARTIFACTS, scope, resourceId)
 				: Promise.resolve(null),
+		openWorkFile: async (input) => {
+			const images = codeRun?.imageAttachments;
+			// Inline task photos cannot be hydrated using the workspace's storage key.
+			// Bound their stored bytes separately from workspace image references.
+			const room =
+				codeRun?.supportsImages && images && images.length < IMAGE_COUNT
+					? Math.max(
+							0,
+							512 * 1024 -
+								images.reduce((sum, ref) => sum + (ref.data ? ref.size : 0), 0),
+						)
+					: 0;
+			const { result, image } = await data.openWorkFile(input, room);
+			if (!image || !codeRun || !images) return result;
+			if (host.codeRuns.get(turn.turnId) !== codeRun)
+				throw new CallNotApplied(ENDED_CODE_RUN_ERROR);
+			if (
+				!images.some(({ resourceId }) => resourceId === image.resourceId) &&
+				images.length < IMAGE_COUNT &&
+				images.reduce(
+					(sum, ref) => sum + (ref.data ? ref.size : 0),
+					image.size,
+				) <=
+					512 * 1024 &&
+				images.reduce((sum, ref) => sum + ref.size, image.size) <= IMAGE_BYTES
+			)
+				images.push(image);
+			return {
+				...result,
+				imageShown: images.some(
+					({ resourceId }) => resourceId === image.resourceId,
+				),
+			};
+		},
 		viewOutputImage:
 			codeRun && codeRun.id === turn.runId
 				? async (outputId, file) => {

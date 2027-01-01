@@ -102,6 +102,10 @@ export interface BindingDeps {
 		workspaceId: string;
 		filename: string;
 	} | null>;
+	openWorkFile?: (input: {
+		workItemId: string;
+		fileId: string;
+	}) => Promise<unknown>;
 	viewOutputImage?: (outputId: string, file: FileReference) => Promise<void>;
 	/** Shows a workspace picture file in the running turn's answer; throws past the turn's limit. */
 	showOutputImage?: (

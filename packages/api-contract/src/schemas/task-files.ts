@@ -10,6 +10,14 @@ export const TASK_FILE_PROVIDER = "tedix-task-file";
 /** One comment, or one new task, carries at most this many files. */
 export const TASK_FILE_LIMIT = 20;
 
+export function taskFileMediaUrl(
+	orgId: string,
+	workItemId: string,
+	fileId: string,
+) {
+	return `/api/workspace-files/${encodeURIComponent(orgId)}/${workItemId}/${fileId}/media?task=1`;
+}
+
 export const TaskFileSchema = WorkspaceFileMetadataSchema.extend({
 	fileId: z.uuid(),
 });
@@ -49,7 +57,9 @@ export const GetTaskFileResultSchema = TaskFileSchema.extend({
 		.describe("Whether the caller may delete the file from the task."),
 });
 
-const CommentTaskFilesSchema = z.object({ taskFiles: z.array(TaskFileSchema) });
+const CommentTaskFilesSchema = z.object({
+	taskFiles: z.array(TaskFileSchema).max(TASK_FILE_LIMIT),
+});
 
 /** The files a comment was posted with. */
 export function commentTaskFiles(metadata: unknown): TaskFile[] {
