@@ -2228,10 +2228,12 @@ async function execute(
 				const now = capturePicture();
 				// The ring around the target is not a change of the screen.
 				keepParts(now, canvas, request.own);
-				// The same button in another row looks unchanged up close.
-				const place = target?.doubtful()
-					? "changed"
-					: guard.check(canvas, now, request.places ?? []);
+				const place = guard.check(
+					canvas,
+					now,
+					request.places ?? [],
+					target?.doubtful(),
+				);
 				checked();
 				if (place === "changed") {
 					moving.forget(target);
@@ -2268,9 +2270,12 @@ async function execute(
 						const checked = timing.stage("freshness");
 						const reviewed = capturePicture();
 						keepParts(reviewed, now, request.own);
-						const place = target?.doubtful()
-							? "changed"
-							: guard.check(now, reviewed, request.places ?? []);
+						const place = guard.check(
+							now,
+							reviewed,
+							request.places ?? [],
+							target?.doubtful(),
+						);
 						checked();
 						if (place !== "same") {
 							moving.forget(target);

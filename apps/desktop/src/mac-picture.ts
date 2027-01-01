@@ -234,7 +234,10 @@ export function macGuard(
 			planned: HTMLCanvasElement,
 			now: HTMLCanvasElement,
 			places: Place[],
+			/** The followed target may be a look-alike, which looks unchanged here. */
+			doubtful = false,
 		): PlaceState {
+			if (doubtful) return "changed";
 			const place = places.find((point) =>
 				otherContent(look(planned, point), look(now, point)),
 			);

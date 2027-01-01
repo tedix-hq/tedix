@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { follow, followedPosition } from "./mac-follow";
-import { headingTo, type Glance } from "./mac-picture";
+import { headingTo, macGuard, type Glance } from "./mac-picture";
 
 /** Cups that look the same, on a striped table. */
 function table(
@@ -604,4 +604,79 @@ test("one long step is not taken for a speed it keeps", () => {
 	cup.next(scene(100), 66);
 	cup.next(scene(120), 132);
 	expect(cup.place(100)!.y).toBeCloseTo(place(200, 120).y, -1);
+});
+
+// Rows with one and the same button, told apart by five short or tall bars.
+function barred(
+	ids: number[],
+	pitch: number,
+	labelX: number,
+	tall = 7,
+): Glance {
+	const light = new Uint8Array(480 * 300).fill(205);
+	const box = (x: number, y: number, w: number, h: number, shade: number) => {
+		for (let row = y; row < Math.min(300, y + h); row++)
+			light.fill(shade, row * 480 + x, row * 480 + x + w);
+	};
+	box(55, 24, 306, 270, 246);
+	ids.slice(0, 10).forEach((id, i) => {
+		const y = 46 + pitch * i;
+		box(65, y + Math.floor(pitch / 2) - 1, 286, 1, 160);
+		box(303, y - 5, 24, 10, 65);
+		box(309, y - 1, 12, 2, 249);
+		for (let k = 0; k < 5; k++)
+			box(labelX + 9 * k, y - 3, 6, (id >> k) & 1 ? tall : 3, 57);
+	});
+	return { width: 480, height: 300, light };
+}
+
+test("rows that differ in a few points do not swap under a click", () => {
+	const ids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+	const changed = {
+		inserted: [0, 1, 17, 2, 3, 4, 5, 6, 7, 8],
+		removed: [0, 2, 3, 4, 5, 6, 7, 8, 9],
+		reordered: [0, 1, 2, 3, 4, 6, 5, 7, 8, 9],
+	};
+	for (const [pitch, labelX, tall] of [
+		[20, 85, 7],
+		[14, 150, 5],
+		[27, 240, 6],
+	] as const) {
+		const row = 5;
+		const at = button(46 + pitch * row);
+		const draw = (rows: number[]) => barred(rows, pitch, labelX, tall);
+		const planned = draw(ids);
+		const run = (now: Glance) => {
+			const one = follow(planned, at, 0)!;
+			for (let i = 1; i <= 8; i++) one.next(now, i * 66);
+			// The two checks before a click: pending, and again after a review.
+			const guard = macGuard((canvas) => canvas as unknown as Glance);
+			const picture = now as unknown as HTMLCanvasElement;
+			return {
+				found: one.place(),
+				click: guard.check(picture, picture, [at], one.doubtful()),
+			};
+		};
+		for (const rows of Object.values(changed)) {
+			const { found, click } = run(draw(rows));
+			expect(found).toBeUndefined();
+			expect(click).toBe("changed");
+		}
+		// The same list, with capture noise, dimmed, and with a pointer in the row.
+		let seed = 7;
+		const noisy = planned.light.map((shade) =>
+			Math.min(255, shade + ((seed = (seed * 48271) % 2147483647) % 17) - 8),
+		);
+		const pointer = pointing(planned, (labelX + 60) * 3, at.y * 0.9 - 9);
+		for (const now of [
+			planned,
+			{ ...planned, light: noisy },
+			{ ...planned, light: planned.light.map((shade) => shade * 0.7) },
+			pointer,
+		]) {
+			const { found, click } = run(now);
+			expect(found!.y).toBeCloseTo(at.y, -1);
+			expect(click).toBe("same");
+		}
+	}
 });
