@@ -2367,7 +2367,7 @@ export function createMacAssist(
 				if (
 					inspected &&
 					savedFromEditor &&
-					acceptsControl(turn, identity, due.sent?.fingerprint)
+					acceptsControl(turn, identity, due.sent)
 				)
 					queued = {
 						step: turn,

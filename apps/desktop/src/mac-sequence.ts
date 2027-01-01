@@ -288,19 +288,26 @@ function unusedStep(sequence: Sequence, now: SequenceTurn) {
 		return "the typed text already ended with that key";
 }
 
-/** A form can move focus without changing its window, even after a successful click.
- * Replan before typing if the focused field differs from the last control. */
+/**
+ * A form or an overlay can take the focus without changing the window. Words,
+ * and a key after words or after a click into a field, go where the focus is:
+ * replan unless that is still the control of the step before. A key has no place
+ * in the picture, so nothing else would notice.
+ */
 export function acceptsControl(
 	step: SequenceStep,
 	identity: string | undefined,
-	previous: string | undefined,
+	sent: Sequence["sent"],
 ) {
-	return (
-		!!identity &&
-		identity !== "unknown" &&
-		!identity.startsWith("dialog:") &&
-		(step.action.action !== "type" || identity === previous)
-	);
+	if (!identity || identity === "unknown" || identity.startsWith("dialog:"))
+		return false;
+	// Typed text has no Tab or Return, so it leaves the focus in its field.
+	const staysInField =
+		step.action.action === "type" ||
+		(step.action.action === "press" &&
+			!!sent &&
+			(sent.action.action === "type" || clickedTextField(sent)));
+	return !staysInField || identity === sent?.fingerprint;
 }
 
 /**

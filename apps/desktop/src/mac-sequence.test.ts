@@ -211,11 +211,25 @@ test("a waiting step runs only right after its delivered predecessor on the unch
 	expect(nextInSequence(waiting(""), now)).toBeUndefined();
 	expect(nextInSequence(waiting("“Wi-Fi” is on now."), now)).toBeUndefined();
 	const type = act("type", "Ada");
-	expect(acceptsControl(type, "name", "name")).toBe(true);
-	expect(acceptsControl(type, "recipient", "name")).toBe(false);
-	expect(acceptsControl(type, "name", undefined)).toBe(false);
 	const key = act("press", "tab");
-	expect(acceptsControl(key, "dialog:permission", "name")).toBe(false);
+	const after = (before: typeof type, said = "") => ({
+		...waiting(said).sent!,
+		action: before.action,
+		fingerprint: "name",
+	});
+	const clicked = after(act("click", "Name", 5, 5), field);
+	expect(acceptsControl(type, "name", clicked)).toBe(true);
+	expect(acceptsControl(type, "recipient", clicked)).toBe(false);
+	expect(acceptsControl(type, "name", undefined)).toBe(false);
+	expect(acceptsControl(key, "dialog:permission", clicked)).toBe(false);
+	// An overlay in the same window took the focus: a key would act on it.
+	for (const sent of [clicked, after(type, "Text inserted.")]) {
+		expect(acceptsControl(key, "name", sent)).toBe(true);
+		expect(acceptsControl(key, "overlay", sent)).toBe(false);
+	}
+	// A button click or a key may move the focus.
+	for (const sent of [after(act("click", "Next", 5, 5), ""), after(key)])
+		expect(acceptsControl(key, "next field", sent)).toBe(true);
 	expect(nextInSequence(waiting("", key), now)).toEqual(key);
 
 	const save = act("press", "cmd+s");
