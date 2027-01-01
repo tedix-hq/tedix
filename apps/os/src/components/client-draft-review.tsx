@@ -125,7 +125,7 @@ export function ClientDraftReview({
 						<Button
 							type="submit"
 							variant="secondary"
-							className="h-auto min-h-11 whitespace-normal py-2 text-start"
+							className="h-auto min-h-11 w-auto max-w-full whitespace-normal py-2 text-start"
 							disabled={
 								busy || !text || (!saved?.approved && text === saved?.comment)
 							}
