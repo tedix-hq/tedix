@@ -46,7 +46,13 @@ function withCellNumberFormat(
 	format: OsWorkbookCell["format"],
 ): FormulaValue {
 	const kind = format?.numberFormat;
-	if (!kind || kind === "automatic") return value;
+	if (!kind || kind === "automatic") {
+		if (!(value instanceof FormattedFormulaNumber)) return value;
+		// A reference starts with the finished cell's type, not its intermediate counts.
+		return value.format
+			? new FormattedFormulaNumber(value.value, value.format)
+			: value.value;
+	}
 	const number = value instanceof FormattedFormulaNumber ? value.value : value;
 	return typeof number === "number" &&
 		(kind === "date" || kind === "datetime" || kind === "duration")

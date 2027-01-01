@@ -5,6 +5,7 @@ import {
 	WORKBOOK_DATE_FUNCTIONS,
 } from "./workbook-date-text-functions";
 import {
+	carryFormulaDateCounts,
 	dateFunctionFormat,
 	FormattedFormulaNumber,
 	formattedFormulaNumber,
@@ -264,20 +265,7 @@ export function registerWorkbookFunctions(parser: Parser): void {
 		if (failure) throw failure;
 		const result = operate(operator, values);
 		if (operator !== "+" && operator !== "-") return result;
-		const [left, right] = operands.map((operand) =>
-			operand instanceof FormattedFormulaNumber && operand.format !== "duration"
-				? operand.format
-				: undefined,
-		);
-		// Adding a day offset to a date (or subtracting it) yields a date.
-		// Subtracting two dates yields a plain count of days.
-		const format =
-			operator === "+" && (!left || !right)
-				? (left ?? right)
-				: operator === "-" && !right
-					? left
-					: undefined;
-		return formattedFormulaNumber(result, format);
+		return carryFormulaDateCounts(result, operator, operands[0], operands[1]);
 	};
 
 	const toNumber = yy.toNumber;
@@ -285,7 +273,8 @@ export function registerWorkbookFunctions(parser: Parser): void {
 		value instanceof FormattedFormulaNumber ? value : toNumber(value);
 
 	const invertNumber = yy.invertNumber;
-	yy.invertNumber = (value) => invertNumber(formulaOperand(value));
+	yy.invertNumber = (value) =>
+		carryFormulaDateCounts(invertNumber(formulaOperand(value)), "-", 0, value);
 
 	const call = yy.callFunction;
 	yy.callFunction = (name, args = []) => {

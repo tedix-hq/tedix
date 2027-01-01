@@ -163,3 +163,70 @@ it("passes date formats through cross-sheet references and selected branches", (
 		];
 	}
 });
+
+it.each<[string, number, ("date" | "datetime")?]>([
+	["=A1+B1-C1", 46343, "date"],
+	["=A1+(B1-C1)", 46343, "date"],
+	["=B1-C1+A1", 46343, "date"],
+	["=A1-(C1-B1)", 46343, "date"],
+	["=A1+B1", 92679],
+	["=A1-B1", 3],
+	["=2-A1", -46339],
+	["=D1+A1", 46345, "date"],
+	["=A1-D1", 46337, "date"],
+	["=A1+B1+C1-2", 139013],
+	["=A1+B1-C1-D1", 46339, "date"],
+	["=D1+(A1-C1)+B1", 46347, "date"],
+	["=D1-(C1-A1)+B1", 46347, "date"],
+	["=A1+B1-(C1+A1)", 2],
+	["=2-(A1+B1)+C1", -46341],
+	["=A1+E1+B1-C1", 46343, "date"],
+	["=Z1-(B1-(A1+C1))", 46339, "date"],
+	["=E1+Z1+2-1", 1],
+	["=4+3-(2+1)", 4],
+	["=2+A1+B1-C1", 46345, "date"],
+	["=-(B1-C1)+A1", 46339, "date"],
+	["=-(B1-(A1+C1))", 46339, "date"],
+	["=F1-C1", 46343],
+	["=A1+H1-C1", 46343.5, "datetime"],
+	["=A1+H1-H1", 46341, "date"],
+	["=A1+0.5", 46341.5, "datetime"],
+	["=A1*2-B1", 46344],
+	["=DATE(2026,11,15)+DATE(2026,11,12)-DATE(2026,11,10)", 46343, "date"],
+])("evaluates %s with the final date count", (input, value, valueFormat) => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: [
+			"First",
+			"Second",
+			"Third",
+			"Offset",
+			"Blank",
+			"Sum",
+			"Result",
+			"Time",
+		],
+		rows: [
+			[
+				"=DATE(2026,11,15)",
+				46338,
+				"=DATE(2026,11,10)",
+				4,
+				null,
+				"=A1+B1",
+				input,
+				46338.5,
+			],
+		],
+	});
+	const row = workbook.sheets[0]!.rows[0]!;
+	row[1] = { ...row[1]!, format: { numberFormat: "date" } };
+	row[4] = { input: "", value: null, format: { numberFormat: "date" } };
+	row[6] = { ...row[6]!, format: { numberFormat: "automatic" } };
+	row[7] = { ...row[7]!, format: { numberFormat: "datetime" } };
+
+	for (const calculate of [evaluateWorkbook, refreshWorkbookDisplayCaches]) {
+		const result = calculate(workbook).sheets[0]!.rows[0]![6];
+		expect([result?.value, result?.valueFormat]).toEqual([value, valueFormat]);
+	}
+});
