@@ -17,7 +17,11 @@ import type {
 	SheetHistoryCell,
 	SheetRangeRecovery,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
+import type { PivotCountRead } from "@tedix/api-contract/schemas/os-output-pivot-count";
+import {
+	readOsWorkbookPivotCount,
+	workbookRangeText,
+} from "@tedix/api-contract/utils/os-workbook-pivot";
 import {
 	planSheetRangeRecovery,
 	SheetRecoveryError,
@@ -375,6 +379,7 @@ export const outputHandlers = {
 	},
 	"osWorkspaces/outputs/get": (input: {
 		outputId: string;
+		pivotCount?: Omit<PivotCountRead, "offset"> & { offset?: number };
 		sheetSelection?: OsSlideSheetSource;
 		sheetLink?: { presentationId: string; proof?: string };
 	}) => {
@@ -385,7 +390,27 @@ export const outputHandlers = {
 		if (!currentRevision)
 			throw new RpcError("NOT_FOUND", "Output revision not found");
 		const { content } = currentRevision;
-		const { sheetSelection } = input;
+		const { sheetSelection, pivotCount } = input;
+		let pivotCountRows = null;
+		if (pivotCount && output.kind === "sheet" && output.status === "active") {
+			const saved =
+				pivotCount.revision === undefined
+					? currentRevision
+					: state.outputRevisions.find(
+							(row) =>
+								row.outputId === output.id &&
+								row.revision === pivotCount.revision,
+						);
+			if (!saved)
+				throw new RpcError("NOT_FOUND", "Saved workbook version not found");
+			if (saved.content.kind === "sheet") {
+				const result = readOsWorkbookPivotCount(saved.content.workbook, {
+					...pivotCount,
+					offset: pivotCount.offset ?? 0,
+				});
+				if (result) pivotCountRows = { ...result, revision: saved.revision };
+			}
+		}
 		const sheet =
 			content.kind === "sheet" && output.status === "active"
 				? content.workbook.sheets.find(
@@ -396,6 +421,7 @@ export const outputHandlers = {
 			output,
 			currentRevision,
 			authoringHomeRun: null,
+			...(pivotCount ? { pivotCountRows } : {}),
 			...(sheetSelection
 				? {
 						sheetValues:

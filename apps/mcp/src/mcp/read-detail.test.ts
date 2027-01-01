@@ -21,4 +21,27 @@ describe("compactReadFields", () => {
 			compactReadFields(projection, "workItems/getById", {}),
 		).not.toContain("comments");
 	});
+
+	it("keeps requested pivot count rows without returning the workbook body", () => {
+		expect(
+			compactReadFields(
+				{
+					fields: [
+						"output",
+						"currentRevision.id",
+						"currentRevision.revision",
+						"currentRevision.content",
+						"pivotCountRows",
+					],
+				},
+				"osWorkspaces/outputs/get",
+				{ pivotCount: { sheetId: "pivot", row: 2, column: 3 } },
+			),
+		).toEqual([
+			"output",
+			"currentRevision.id",
+			"currentRevision.revision",
+			"pivotCountRows",
+		]);
+	});
 });

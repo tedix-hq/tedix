@@ -1,4 +1,5 @@
 import { workbookFromProjection } from "@tedix/api-contract/utils/os-output-content";
+import { refreshOsWorkbookPivots } from "@tedix/api-contract/utils/os-workbook-pivot";
 import {
 	documentRoomName,
 	workspaceRoomName,
@@ -471,6 +472,141 @@ describe("outputs", () => {
 				message: OS_OUTPUT_NOT_FOUND_MESSAGE,
 			});
 		}
+	});
+
+	it("reads exact pivot count rows at a saved revision with the workbook's access rules", async () => {
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Survey analysis",
+			visibility: "private",
+		});
+		const projection = {
+			kind: "sheet" as const,
+			columns: ["Theme", "Team", "Response", "Status"],
+			rows: [
+				["Theme", "Team", "Response", "Status"],
+				["Access", "Alpha", false, "Include"],
+				["Access", "Alpha", null, "Include"],
+				["Support", "Beta", "Excluded", "Exclude"],
+				["Support", "Beta", "Fictional note", "Include"],
+			],
+		};
+		const workbook = workbookFromProjection(projection);
+		const source = workbook.sheets[0]!;
+		workbook.sheets.push({
+			...source,
+			id: "pivot",
+			name: "Pivot",
+			columns: [],
+			rows: [],
+			pivot: {
+				sourceSheetId: source.id,
+				sourceRange: "A1:D5",
+				firstRowHeaders: true,
+				fieldKey: "columnId",
+				rowField: "column-1",
+				columnField: "column-2",
+				valueField: "column-3",
+				filterField: "column-4",
+				filterValues: ["Include"],
+				aggregate: "count",
+				showRowTotals: true,
+				showColumnTotals: true,
+			},
+		});
+		const { output, revision } = await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Survey responses",
+			content: { ...projection, workbook: refreshOsWorkbookPivots(workbook) },
+		});
+		const input = {
+			outputId: output.id,
+			pivotCount: { sheetId: "pivot", row: 2, column: 3, revision: 1 },
+		};
+		const read = async (client: typeof c.org1) =>
+			(await client.outputs.get(input)).pivotCountRows;
+		const expected = {
+			revision: 1,
+			count: 2,
+			rowLabel: "Grand Total",
+			columnLabel: "Grand Total",
+			sourceSheetId: source.id,
+			sourceSheetName: source.name,
+			sourceRange: "A1:D5",
+			columns: projection.columns.map((label, index) => ({
+				label,
+				address: "ABCD"[index],
+			})),
+			rows: [
+				{ rowNumber: 2, values: projection.rows[1] },
+				{ rowNumber: 5, values: projection.rows[4] },
+			],
+			nextOffset: null,
+		};
+		expect(await read(c.org1)).toEqual(expected);
+		await expect(read(c.org2)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+		const tediId = crypto.randomUUID();
+		await c.env.db.insert(tedis).values({
+			id: tediId,
+			organizationId: "org-1",
+			name: "Survey reader",
+			slug: "survey-reader",
+			runtimeProfileId: "fixture-runtime",
+			status: "active",
+		});
+		const tedi = workspaceClient({
+			context: {
+				...apiKeyContext({ env: c.env, organizationId: "org-1" }),
+				authType: "tedi",
+				tediId,
+				tediScopes: ["apps:read"],
+			},
+		});
+		await expect(read(tedi)).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await c.env.db.insert(osWorkspaceAccessEdges).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId: workspace.id,
+			kind: "tedi",
+			targetUserId: tediId,
+			edgeKey: `tedi:${tediId}`,
+			sharerUserId: "user-1",
+			role: "build",
+		});
+		expect(await read(tedi)).toEqual(expected);
+
+		await c.org1.outputs.setSheetRange({
+			outputId: output.id,
+			startRow: 1,
+			startColumn: 2,
+			cells: [[null]],
+			expectedRevision: 1,
+		});
+		expect(
+			(
+				await tedi.outputs.get({
+					...input,
+					pivotCount: { ...input.pivotCount, revision: 2 },
+				})
+			).pivotCountRows,
+		).toMatchObject({ revision: 2, count: 1, rows: [expected.rows[1]] });
+		expect(await read(tedi)).toEqual(expected);
+
+		await c.outputDb
+			.update(osOutputRevisions)
+			.set({
+				accessEnvelope: JSON.stringify({
+					version: 1,
+					sources: [protectedSource],
+				}),
+			})
+			.where(eq(osOutputRevisions.id, revision.id));
+		mocks.authorizeDerivedOutputSources.mockImplementation(
+			async (_context, input: { accessEnvelope: { sources: unknown[] } }) =>
+				input.accessEnvelope.sources.length === 0,
+		);
+		await expect(read(tedi)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("reads linked slide values without giving a deck reader access to the source Sheet", async () => {

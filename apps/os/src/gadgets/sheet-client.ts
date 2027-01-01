@@ -33,6 +33,12 @@ import { createSheetSync } from "./sheet-sync";
 import type { SheetClientBridge } from "./sheet-sync-types";
 import { bindTouchPresses } from "./sheet-touch-press";
 import { SHEET_MONTHLY_CSS } from "./sheet-monthly";
+import {
+	bindPivotRows,
+	PIVOT_ROWS_CSS,
+	pivotRowsButton,
+	pivotRowsMarkup,
+} from "./sheet-pivot-rows";
 
 /** Icons only the Sheet toolbar uses, drawn like the shared editor icons. */
 const ICONS = {
@@ -54,6 +60,7 @@ const sheetButton = (attrs: string, label: string, name: keyof typeof ICONS) =>
 
 const css = [
 	SHEET_MONTHLY_CSS,
+	PIVOT_ROWS_CSS,
 	`:root{--bg:var(--tedix-bg,Canvas);--fg:var(--tedix-fg,CanvasText);--line:var(--tedix-border,color-mix(in srgb,var(--fg) 14%,transparent));--surface:var(--tedix-surface,color-mix(in srgb,var(--fg) 3%,var(--bg)));--muted:var(--tedix-muted,color-mix(in srgb,var(--fg) 6%,var(--bg)));--muted-fg:var(--tedix-muted-fg,color-mix(in srgb,var(--fg) 62%,var(--bg)));--primary:var(--tedix-primary,Highlight);--on-primary:var(--tedix-on-primary,HighlightText);--danger:var(--tedix-danger,#d92d20);--success:var(--tedix-success,#16a34a);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--ease:cubic-bezier(.23,1,.32,1);font:13px var(--tedix-font,system-ui,sans-serif);color:var(--fg);background:var(--bg)}`,
 	`*{box-sizing:border-box}html,body{height:100%}body{margin:0;padding:0!important;overflow:hidden}[hidden]{display:none!important}`,
 	`button,input,select{font:inherit;color:inherit}`,
@@ -240,6 +247,11 @@ const SHEET_CHROME_DE = {
 	Chart: "Diagramm",
 	"Add pivot table": "Pivot-Tabelle hinzufügen",
 	"Create pivot table": "Pivot-Tabelle erstellen",
+	"View source rows": "Quellzeilen anzeigen",
+	"Rows behind the count": "Zeilen hinter der Anzahl",
+	"Contributing rows": "Beitragende Zeilen",
+	"Previous rows": "Vorherige Zeilen",
+	"Next rows": "Nächste Zeilen",
 	"First row contains headers": "Erste Zeile enthält Überschriften",
 	"Row field": "Zeilenfeld",
 	"Column field (optional)": "Spaltenfeld (optional)",
@@ -311,7 +323,7 @@ export async function mountSheetClient(
 	root.innerHTML = editorChrome(
 		`<h1 class="sr">Sheet</h1>
 <div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1" data-menu-group="edit">${iconButton('id="undo"', "Undo", "undo")}${iconButton('id="redo"', "Redo", "redo")}</span><span class="group" data-priority="1" data-menu-group="format">${formatButtons}</span><span class="group" data-priority="3" data-menu-group="format"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4" data-menu-group="format"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2" data-menu-group="format"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5" data-menu-group="data">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Lock reference" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down", "fillDown")}${iconButton('id="fill-right"', "Fill right", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Create a shared filter" aria-label="Create a shared filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add chart" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Add pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6" data-menu-group="edit">${iconButton('id="add-row" data-menu-group="rows"', "Add row", "addRow")}${iconButton('id="add-column" data-menu-group="columns"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span></div><div class="bar-end">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
-<div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
+<div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false">${pivotRowsButton}</div>
 <div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
 <span class="sr" id="grid-keyboard-help">Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.</span>
 <dialog id="csv-dialog" aria-labelledby="csv-title" aria-describedby="csv-sheet csv-headers">
@@ -372,7 +384,8 @@ ${chartSettingsMarkup}
 		<div class="find-row"><button type="button" id="find-replace-one">Replace current</button><button type="button" id="find-replace-all">Replace all</button><span id="find-replace-status" role="status" aria-live="polite"></span></div>
 	</div>
 </div><div id="updates" role="status" aria-live="polite"></div><div class="command" hidden><label id="command-label" for="command-value"></label><input id="command-value"><button type="button" id="command-apply" class="primary">Apply</button><button type="button" id="command-cancel">Cancel</button></div></div></div>
-<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><button type="button" id="filter-state" hidden></button><button type="button" id="my-filter-state" hidden></button><span id="sheet-locale"></span></div>`,
+<div class="strip">${iconButton('id="add-sheet"', "Add sheet", "plus")}<div id="tab-buttons" role="tablist" aria-label="Sheets"></div><span class="hidden-field"><label>Sheet <select id="tabs" aria-label="Active sheet"></select></label></span><div class="stats"></div><button type="button" id="filter-state" hidden></button><button type="button" id="my-filter-state" hidden></button><span id="sheet-locale"></span></div>
+${pivotRowsMarkup}`,
 		SHEET_CHROME_DE,
 	);
 	const q = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -417,6 +430,7 @@ ${chartSettingsMarkup}
 	const { sheet, put } = createSheetDraft(state, (row, column) =>
 		ensure(row, column),
 	);
+	const pivotRows = bindPivotRows(root, state, sheet);
 	const {
 		bounds,
 		dimensions,
@@ -524,6 +538,7 @@ ${chartSettingsMarkup}
 		else {
 			paintSelection();
 			syncChrome();
+			pivotRows.refreshSelection();
 		}
 		if (!state.loaded || !bridge.reportFocus) return;
 		const { id: sheetId, name: sheetName } = sheet();
@@ -674,6 +689,7 @@ ${chartSettingsMarkup}
 		updateWindow(true);
 		paintSelection(true);
 		syncChrome();
+		pivotRows.refreshSelection();
 		syncFilterState();
 		historyButtons();
 		controls();
@@ -803,6 +819,7 @@ ${chartSettingsMarkup}
 		touched,
 		resetGrid: () => {
 			resetGrid();
+			pivotRows.close();
 			syncPrint();
 		},
 		paintWindow: () => {

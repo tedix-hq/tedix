@@ -95,6 +95,7 @@ const reads: Readonly<Record<string, ReadProjection | undefined>> = {
 			"sheetLinkProof",
 			"sheetValues",
 			"sheetChart",
+			"pivotCountRows",
 			"authoringHomeRun",
 		],
 		required: ["output", "currentRevision"],
@@ -169,6 +170,10 @@ export function compactReadFields(
 	endpoint: unknown,
 	args: Record<string, unknown>,
 ): string[] {
+	if (endpoint === "osWorkspaces/outputs/get" && args.pivotCount)
+		return projection.fields.filter(
+			(field) => field !== "currentRevision.content",
+		);
 	return endpoint === "workItems/getById" && args.view === "comments"
 		? [...projection.fields, "comments", "commentCount", "commentsNextCursor"]
 		: projection.fields;
@@ -281,7 +286,7 @@ const directoryDetailSchema = {
 const outputDetailSchema = {
 	...detailSchema,
 	description:
-		'Defaults to the output, current content and any requested sheet values or link proof. Pass detail: "full" for revision access and author metadata.',
+		'Defaults to the output, current content and any requested sheet values or link proof. With pivotCount, it includes the requested rows and omits the workbook body. Pass detail: "full" for revision access and author metadata.',
 };
 
 const healthDetailSchema = {

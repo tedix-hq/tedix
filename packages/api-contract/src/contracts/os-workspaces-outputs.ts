@@ -34,6 +34,10 @@ import {
 } from "@tedix/api-contract/schemas/os-output-content";
 import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-folder";
 import {
+	PivotCountReadSchema,
+	PivotCountRowsSchema,
+} from "../schemas/os-output-pivot-count";
+import {
 	editOutputResult,
 	outputChangesInput,
 	outputChangesResult,
@@ -400,7 +404,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}",
 			summary: "Get an OS output and its current revision",
 			description:
-				"Read the current revision of an output. For a Sheet, pass sheetSelection to read values for a native Slides chart or table. To create a link, also pass sheetLink.presentationId and store the selection and returned sheetLinkProof in the element props. To refresh, pass the saved proof in sheetLink along with the presentation ID. For existing SVG chart links, sheetTabId and sheetChartId still render the saved chart.",
+				"Read the current revision of an output. For a Sheet pivot count or total, pass pivotCount with the pivot tab ID and zero-based row and column. Read pivotCountRows for the exact contributing source rows; reuse its revision and nextOffset on later pages. For Slides, pass sheetSelection to read native chart or table values. To create a link, also pass sheetLink.presentationId and store the selection and returned sheetLinkProof in the element props. To refresh, pass the saved proof in sheetLink along with the presentation ID. For existing SVG chart links, sheetTabId and sheetChartId still render the saved chart.",
 		})
 		.input(
 			outputIdInput.extend({
@@ -411,6 +415,7 @@ export const outputsContract = oc.router({
 					.describe("Read from this workspace when its ID is known"),
 				sheetTabId: OsSheetChartSourceSchema.shape.sheetId.optional(),
 				sheetChartId: OsSheetChartSourceSchema.shape.chartId.optional(),
+				pivotCount: PivotCountReadSchema.optional(),
 				sheetSelection: OsSlideSheetSourceSchema.optional(),
 				includeSuggestionAuthorName: z.boolean().optional(),
 				sheetLink: z
@@ -426,6 +431,11 @@ export const outputsContract = oc.router({
 				output: OsOutputSchema,
 				currentRevision: OsOutputRevisionSchema,
 				suggestionAuthorName: z.string().optional(),
+				pivotCountRows: PivotCountRowsSchema.nullable()
+					.optional()
+					.describe(
+						"One page of source rows, or null if the saved cell is not a pivot count.",
+					),
 				sheetLinkProof: OsSlideSheetLinkProofSchema.optional(),
 				sheetValues: OsSlideSheetValuesSchema.nullable()
 					.optional()

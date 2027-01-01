@@ -3,6 +3,7 @@ import { authorNames } from "../../services/author-names";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { OsOutputSchema } from "@tedix/api-contract/schemas/os-output-content";
+import type { PivotCountRead } from "@tedix/api-contract/schemas/os-output-pivot-count";
 import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-lookups";
 import { resolveKernelConversationAccess } from "../../kernel/conversation-access";
 import {
@@ -60,6 +61,7 @@ import { describePresentationLook } from "@tedix/api-contract/utils/presentation
 import {
 	canReadDerivedRevision,
 	filterReadableListedOutputs,
+	requireDerivedRevisionAccess,
 	requireDerivedRevisionsAccess,
 	readVisibleOutputRevision,
 } from "./os-output-access";
@@ -405,6 +407,41 @@ export const outputsHistory = readOs.outputs.history.handler(
 	},
 );
 
+async function pivotCountRows(
+	context: BaseContext,
+	output: Awaited<ReturnType<typeof requireSharedOutput>>,
+	current: Awaited<ReturnType<typeof readVisibleOutputRevision>>,
+	selection: PivotCountRead,
+) {
+	if (output.kind !== "sheet" || output.status !== "active") return null;
+	let revision = current;
+	if (
+		selection.revision !== undefined &&
+		selection.revision !== current.revision
+	) {
+		// A current-only share does not grant access to previous versions.
+		await requireOutput(context, output.id);
+		const saved = await readFullOutputRevision(queryDb(context), {
+			organizationId: output.organizationId,
+			workspaceId: output.workspaceId ?? undefined,
+			outputId: output.id,
+			revision: selection.revision,
+		});
+		if (!saved || saved.outputId !== output.id)
+			throw createError(
+				ErrorCodes.NOT_FOUND,
+				"Saved workbook version not found",
+			);
+		await requireDerivedRevisionAccess(context, saved);
+		revision = mapOsOutputRevisionRow(saved);
+	}
+	if (revision.content.kind !== "sheet") return null;
+	const { readOsWorkbookPivotCount } =
+		await import("@tedix/api-contract/utils/os-workbook-pivot");
+	const rows = readOsWorkbookPivotCount(revision.content.workbook, selection);
+	return rows && { ...rows, revision: revision.revision };
+}
+
 // The revision's content is checked when it is read, and a large sheet is slow
 // to check twice. The file's own row is checked here.
 export const outputsGet = skipOutputValidation(
@@ -509,6 +546,16 @@ export const outputsGet = skipOutputValidation(
 		return {
 			output: OsOutputSchema.parse(mapOsOutputRow(output)),
 			currentRevision,
+			...(input.pivotCount
+				? {
+						pivotCountRows: await pivotCountRows(
+							context,
+							output,
+							currentRevision,
+							input.pivotCount,
+						),
+					}
+				: {}),
 			...(authorName ? { suggestionAuthorName: authorName } : {}),
 			...(input.sheetSelection ? { sheetValues } : {}),
 			...(sheetValues && sheetLinkProof ? { sheetLinkProof } : {}),

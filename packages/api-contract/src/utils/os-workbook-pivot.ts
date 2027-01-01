@@ -4,6 +4,7 @@ import type {
 	OsWorkbookPivot,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import type { PivotCountSelection } from "@tedix/api-contract/schemas/os-output-pivot-count";
 import {
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
@@ -181,17 +182,19 @@ function addAggregate(
 	state: PivotAggregate,
 	cell: OsWorkbookCell | null | undefined,
 	mode: OsWorkbookPivot["aggregate"],
-): void {
+): boolean {
 	if (mode === "count") {
-		if (display(cell) !== "") state.count += 1;
-		return;
+		if (display(cell) === "") return false;
+		state.count += 1;
+		return true;
 	}
 	const value = numericValue(cell);
-	if (value === null) return;
+	if (value === null) return false;
 	state.numericCount += 1;
 	state.sum += value;
 	state.min = Math.min(state.min, value);
 	state.max = Math.max(state.max, value);
+	return true;
 }
 
 function aggregateValue(
@@ -232,6 +235,17 @@ export function buildOsWorkbookPivotRows(
 	workbook: OsWorkbook,
 	pivot: OsWorkbookPivot,
 ): { columns: string[]; rows: Array<Array<OsWorkbookCell | null>> } | null {
+	const result = buildPivot(workbook, pivot);
+	return result && { columns: result.columns, rows: result.rows };
+}
+
+type CountContributor = { rowIndex: number; rowKey: string; columnKey: string };
+
+function buildPivot(
+	workbook: OsWorkbook,
+	pivot: OsWorkbookPivot,
+	contributors?: CountContributor[],
+) {
 	const source = workbook.sheets.find(
 		(sheet) => sheet.id === pivot.sourceSheetId,
 	);
@@ -286,7 +300,10 @@ export function buildOsWorkbookPivotRows(
 		const key = JSON.stringify([rowKey, columnKey]);
 		let cell = cellAggregates.get(key);
 		if (!cell) cellAggregates.set(key, (cell = emptyAggregate()));
-		addAggregate(cell, row[valueField.column], pivot.aggregate);
+		const value = row[valueField.column];
+		const contributed = addAggregate(cell, value, pivot.aggregate);
+		if (contributors && contributed)
+			contributors.push({ rowIndex, rowKey, columnKey });
 		if (pivot.showRowTotals && columnField) {
 			let total = rowTotals.get(rowKey);
 			if (!total) rowTotals.set(rowKey, (total = emptyAggregate()));
@@ -367,7 +384,55 @@ export function buildOsWorkbookPivotRows(
 			totals.push(pivotCell(aggregateValue(grandTotal, pivot.aggregate)));
 		rows.push(totals);
 	}
-	return { columns, rows };
+	return { columns, rows, sortedRows, sortedColumns, source, range, fields };
+}
+
+/** Resolve one displayed count against the source cells in the same workbook. */
+export function readOsWorkbookPivotCount(
+	workbook: OsWorkbook,
+	{ sheetId, row, column, offset }: PivotCountSelection,
+) {
+	const sheet = workbook.sheets.find((item) => item.id === sheetId);
+	if (sheet?.pivot?.aggregate !== "count" || column < 1) return null;
+	const contributors: CountContributor[] = [];
+	const result = buildPivot(workbook, sheet.pivot, contributors);
+	const count = result?.rows[row]?.[column]?.value;
+	if (!result || typeof count !== "number") return null;
+
+	const { sortedRows, sortedColumns, source, range, fields } = result;
+	const rowKey = sortedRows[row];
+	const columnKey = sheet.pivot.columnField
+		? sortedColumns[column - 1]
+		: undefined;
+	const pageSize = Math.min(25, Math.floor(2000 / fields.length));
+	const rows = contributors
+		.filter(
+			(item) =>
+				(rowKey === undefined || item.rowKey === rowKey) &&
+				(columnKey === undefined || item.columnKey === columnKey),
+		)
+		.slice(offset, offset + pageSize)
+		.map(({ rowIndex }) => ({
+			rowNumber: rowIndex + 1,
+			values: fields.map(
+				({ column }) => source.rows[rowIndex]?.[column]?.value ?? null,
+			),
+		}));
+
+	return {
+		count,
+		rowLabel: String(result.rows[row]![0]!.value),
+		columnLabel: result.columns[column]!,
+		sourceSheetId: source.id,
+		sourceSheetName: source.name,
+		sourceRange: workbookRangeText(range),
+		columns: fields.map(({ label, column }) => ({
+			label,
+			address: columnName(column),
+		})),
+		rows,
+		nextOffset: offset + pageSize < count ? offset + pageSize : null,
+	};
 }
 
 export function refreshOsWorkbookPivots(workbook: OsWorkbook): OsWorkbook {

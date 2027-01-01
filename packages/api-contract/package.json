@@ -682,6 +682,7 @@
 		"./utils/comment-place": "./src/utils/comment-place.ts",
 		"./schemas/os-output-document": "./src/schemas/os-output-document.ts",
 		"./schemas/os-output-folder": "./src/schemas/os-output-folder.ts",
+		"./schemas/os-output-pivot-count": "./src/schemas/os-output-pivot-count.ts",
 		"./schemas/os-output-presentation": "./src/schemas/os-output-presentation.ts",
 		"./schemas/os-output-workbook": "./src/schemas/os-output-workbook.ts",
 		"./schemas/os-sheet-source": "./src/schemas/os-sheet-source.ts",

@@ -30,6 +30,9 @@ const tabs = await startEditorTabs({
 				"Customer",
 				"Currency",
 				"Balance",
+				"Theme",
+				"Team",
+				"Response",
 			],
 			...Array.from({ length: 500 }, (_, index) => {
 				const [category, person, amount] = expenses[index % expenses.length]!;
@@ -42,7 +45,16 @@ const tabs = await startEditorTabs({
 					person,
 					cost,
 					null,
-					...(invoices[index] ?? []),
+					...(invoices[index] ?? [null, null, null]),
+					...(index < 60
+						? [
+								index % 2 ? "Support" : "Access",
+								index % 4 < 2 ? "Alpha" : "Operations",
+								`Response ${index + 1}`,
+							]
+						: index === 60
+							? ["Access", "Design", null]
+							: []),
 				];
 			}),
 		],
@@ -236,8 +248,106 @@ try {
 		["Birch", 100, 0, 100],
 		["Grand Total", 375.65, 125.5, 501.15],
 	]);
+
+	await frame.getByRole("tab", { name: "Sheet1" }).click();
+	await selectRange("J1:L62");
+	await openPivot();
+	await row.selectOption({ label: "Theme · J" });
+	await column.selectOption({ label: "Team · K" });
+	await value.selectOption({ label: "Response · L" });
+	await aggregate.selectOption("count");
+	const survey = waitForPivot("Pivot 6");
+	await create();
+	await survey;
+	await frame.getByRole("tab", { name: "Pivot 6", selected: true }).waitFor();
+	const savedSurvey = await tabs.saved();
+	const pivot = (savedSurvey.content as SheetContent).workbook.sheets.find(
+		(sheet) => sheet.name === "Pivot 6",
+	)!;
+	const details = frame.getByRole("dialog", { name: "Rows behind the count" });
+	const sourceRows = frame.getByRole("button", { name: "View source rows" });
+	const displayRows = () =>
+		details
+			.locator("tbody tr")
+			.evaluateAll((rows) =>
+				rows.map((row) => Array.from(row.children, (cell) => cell.textContent)),
+			);
+	const checkRows = async (address: string, expected: number[]) => {
+		await selectRange(address);
+		await sourceRows.click();
+		const actual = [];
+		do {
+			actual.push(...(await displayRows()));
+			const next = details.getByRole("button", { name: "Next rows" });
+			if (!(await next.isEnabled())) break;
+			await next.click();
+		} while (true);
+		assert.deepEqual(
+			actual,
+			expected.map((i) => [
+				String(i + 2),
+				i % 2 ? "Support" : "Access",
+				i % 4 < 2 ? "Alpha" : "Operations",
+				`Response ${i + 1}`,
+			]),
+			address,
+		);
+		assert.match(
+			await details.innerText(),
+			new RegExp(`J1:L62 · Revision ${savedSurvey.revision}`),
+		);
+		await details.getByRole("button", { name: "Close", exact: true }).click();
+	};
+	const responses = Array.from({ length: 60 }, (_, index) => index);
+	for (const width of [1024, 375]) {
+		await page.setViewportSize({ width, height: 800 });
+		await checkRows(
+			"B1",
+			responses.filter((i) => i % 4 === 0),
+		);
+		await checkRows("C1", []);
+		await checkRows(
+			"E1",
+			responses.filter((i) => i % 2 === 0),
+		);
+		await checkRows(
+			"B3",
+			responses.filter((i) => i % 4 < 2),
+		);
+		await checkRows("E3", responses);
+		assert.equal((await tabs.saved()).id, savedSurvey.id);
+	}
+
+	const agentRead = await page.request.post(
+		new URL("/api/rpc/osWorkspaces/outputs/get", page.url()).href,
+		{
+			data: {
+				json: {
+					outputId: tabs.outputId,
+					pivotCount: {
+						sheetId: pivot.id,
+						row: 2,
+						column: 4,
+						revision: savedSurvey.revision,
+						offset: 50,
+					},
+				},
+			},
+		},
+	);
+	assert(agentRead.ok(), await agentRead.text());
+	const { pivotCountRows } = (await agentRead.json()).json;
+	assert.equal(pivotCountRows.count, 60);
+	assert.equal(pivotCountRows.revision, savedSurvey.revision);
+	assert.equal(pivotCountRows.nextOffset, null);
+	assert.deepEqual(
+		pivotCountRows.rows.map(
+			({ rowNumber }: { rowNumber: number }) => rowNumber,
+		),
+		responses.slice(50).map((i) => i + 2),
+	);
 	console.log(
-		"PASS Sheet pivot: same-unit totals, currency subtotals and payment updates at 1024 px and 375 px, and explicit cross-currency totals",
+		"PASS Sheet pivot: currency totals and payment updates; exact drill-down rows, zero counts, both subtotals and 60-response grand total at 1024 px and 375 px; matching fixture API rows and unchanged revision",
 	);
 } finally {
 	await tabs.stop();
