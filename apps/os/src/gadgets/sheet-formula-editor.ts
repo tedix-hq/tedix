@@ -546,7 +546,15 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		const formula =
 			format?.numberFormat === "text" ? value : closeFormula(value);
 		const typed = formula.startsWith("=")
-			? { input: formula, format: totalFormat(current, formula, format) }
+			? {
+					input: formula,
+					format: totalFormat(
+						current,
+						formula,
+						format,
+						state.draft?.workbook?.sheets,
+					),
+				}
 			: typedCell(value, format, state.numberContext);
 		ctx.edit(() => put(row, column, typed.input, typed.format));
 	}

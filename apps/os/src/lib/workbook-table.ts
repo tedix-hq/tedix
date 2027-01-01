@@ -2,6 +2,7 @@ import type {
 	OsWorkbookCellFormat,
 	OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
+import { readDates } from "@tedix/api-contract/utils/workbook-dates";
 import { isErrorValue } from "@tedix/api-contract/utils/workbook-filter";
 import { parseCellLabel } from "./sheet-grid";
 import type { WorkbookRange } from "./workbook-structure";
@@ -137,13 +138,45 @@ export function withoutTotalRow(
 	return range;
 }
 
-/** A total is written like its amounts unless the cell has a format already. */
+/** The cell a formula moves by some days, as in =A2+1 or ='Week 14'!A2+7. */
+function shiftedCell(
+	sheet: OsWorkbookSheet,
+	input: string,
+	sheets: readonly OsWorkbookSheet[],
+) {
+	const match =
+		/^=\s*(?:('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_ ]*)!)?(\$?[A-Z]+\$?\d+)\s*[+-]\s*\d+\s*$/i.exec(
+			input,
+		);
+	if (!match) return undefined;
+	const name = match[1]?.replace(/^'|'$/g, "").replaceAll("''", "'");
+	const source =
+		name === undefined
+			? sheet
+			: sheets.find((item) => item.name.toLowerCase() === name.toLowerCase());
+	const at = parseCellLabel(match[2]!.replaceAll("$", ""));
+	return at ? source?.rows[at.row]?.[at.column] : undefined;
+}
+
+/**
+ * A total is written like its amounts, and a date some days on as a date,
+ * unless the cell has a format already.
+ */
 export function totalFormat(
 	sheet: OsWorkbookSheet,
 	input: string,
 	format: OsWorkbookCellFormat | undefined,
+	sheets: readonly OsWorkbookSheet[] = [],
 ): OsWorkbookCellFormat | undefined {
 	if ((format?.numberFormat ?? "automatic") !== "automatic") return format;
+	const shifted = shiftedCell(sheet, input, sheets);
+	if (
+		shifted &&
+		(shifted.format?.numberFormat === "date" ||
+			(!shifted.input.startsWith("=") &&
+				readDates(shifted.input.trim(), "ymd").length === 1))
+	)
+		return { ...format, numberFormat: "date" };
 	const summed = summedRange(input);
 	const amounts = summed
 		? sheet.rows
@@ -168,6 +201,31 @@ export function totalFormat(
 			decimals: Math.max(...amounts.map((item) => item.decimals ?? 2)),
 		};
 	return format;
+}
+
+/**
+ * The formula for the hours between two times, for a cell that only takes one
+ * time from another: that alone is a part of a day, such as 0.35.
+ */
+export function hoursFormula(
+	sheet: OsWorkbookSheet,
+	input: string | undefined,
+): string | undefined {
+	const match = /^=\s*(\$?[A-Z]+\$?\d+)\s*-\s*(\$?[A-Z]+\$?\d+)\s*$/i.exec(
+		input ?? "",
+	);
+	const isTime = (label: string) => {
+		const at = parseCellLabel(label.replaceAll("$", ""));
+		const cell = at && sheet.rows[at.row]?.[at.column];
+		return (
+			cell?.format?.numberFormat === "time" ||
+			/^\d{1,2}:\d{2}(:\d{2})?$/.test(cell?.input.trim() ?? "")
+		);
+	};
+	// MOD also counts a shift that ends after midnight.
+	return match && isTime(match[1]!) && isTime(match[2]!)
+		? `=MOD(${match[1]}-${match[2]},1)*24`
+		: undefined;
 }
 
 /** Close what a formula leaves open, as in =SUM(B2:B4. */

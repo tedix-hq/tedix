@@ -2,7 +2,8 @@ import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import type { AppRuntimeFormatters } from "../lib/app-runtime-formatting";
 import { rangeLabel, selectionStats, type Bounds } from "../lib/sheet-grid";
-import { errorHelp } from "../lib/workbook-table";
+import { germanCopy } from "@/shared/os-copy-de";
+import { errorHelp, hoursFormula } from "../lib/workbook-table";
 import type { SheetState } from "./sheet-state";
 
 interface SheetChromeContext {
@@ -93,7 +94,8 @@ export function createSheetChrome({
 			const option = document.createElement("option");
 			option.value = item.id;
 			option.textContent = item.name;
-			option.selected = item.id === active;
+			const open = item.id === active;
+			option.selected = open;
 			tabs.append(option);
 			const button = document.createElement("button");
 			button.type = "button";
@@ -101,7 +103,8 @@ export function createSheetChrome({
 			button.title = item.name;
 			button.dataset.sheet = item.id;
 			button.setAttribute("role", "tab");
-			button.setAttribute("aria-selected", String(option.selected));
+			// Not option.selected: a list selects its first option by itself.
+			button.setAttribute("aria-selected", String(open));
 			tabButtons.append(button);
 		}
 		markTabs();
@@ -200,12 +203,17 @@ export function createSheetChrome({
 			if (!state.draft || state.destroyed) return;
 			const b = bounds();
 			const one = b.rowStart === b.rowEnd && b.columnStart === b.columnEnd;
-			const problem = one
-				? errorHelp(sheet().rows[b.rowStart]?.[b.columnStart]?.value)
-				: "";
+			const cell = one ? sheet().rows[b.rowStart]?.[b.columnStart] : undefined;
+			const problem = errorHelp(cell?.value);
 			statsBox.classList.toggle("problem", !!problem);
 			if (one) {
-				statsBox.textContent = problem;
+				const hours = problem ? undefined : hoursFormula(sheet(), cell?.input);
+				statsBox.textContent = hours
+					? germanCopy(
+							`Part of a day. For hours: ${hours}`,
+							`Teil eines Tages. Für Stunden: ${hours}`,
+						)
+					: problem;
 				return;
 			}
 			const stats = selectionStats(sheet(), b),

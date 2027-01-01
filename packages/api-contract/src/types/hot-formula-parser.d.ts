@@ -11,6 +11,12 @@ declare module "hot-formula-parser" {
 	}
 
 	export class Parser {
+		/** The grammar and the hooks it calls while it reads an expression. */
+		parser: {
+			yy: {
+				evaluateByOperator: (operator: string, operands?: unknown[]) => unknown;
+			};
+		};
 		parse(expression: string): FormulaParseResult;
 		setFunction(name: string, fn: (args: unknown[]) => unknown): void;
 		on(

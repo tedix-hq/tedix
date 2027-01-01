@@ -1,12 +1,12 @@
+import {
+	dateSerial,
+	WORKBOOK_CALENDAR_FUNCTIONS,
+} from "./workbook-calendar-functions";
 import { spreadsheetDate, spreadsheetSerial } from "./workbook-number-format";
 
 export function datedif([start, end, rawUnit]: unknown[]): number | Error {
-	const serial = (value: unknown) =>
-		typeof value === "string" && !Number.isFinite(Number(value))
-			? spreadsheetSerial(new Date(value))
-			: Number(value);
-	const startSerial = serial(start),
-		endSerial = serial(end);
+	const startSerial = dateSerial(start),
+		endSerial = dateSerial(end);
 	if (!Number.isFinite(startSerial) || !Number.isFinite(endSerial))
 		return new Error("#VALUE!");
 	if (startSerial > endSerial) return new Error("#NUM!");
@@ -74,11 +74,12 @@ export function unsupportedDateTextFormat(pattern: string): boolean {
 }
 
 export function text([rawValue, rawPattern]: unknown[]): string | Error {
-	const value = Number(rawValue),
-		pattern = String(rawPattern);
+	const pattern = String(rawPattern),
+		fields = dateTextFields(pattern),
+		isDate = /[ymdhs]/i.test(fields),
+		value = isDate ? dateSerial(rawValue) : Number(rawValue);
 	if (!Number.isFinite(value)) return new Error("#VALUE!");
-	const fields = dateTextFields(pattern);
-	if (/[ymdhs]/i.test(fields)) {
+	if (isDate) {
 		if (unsupportedDateTextFormat(pattern)) return new Error("#VALUE!");
 		const date = spreadsheetDate(value);
 		const twelveHour = /am\/pm/i.test(fields);
@@ -158,6 +159,7 @@ export const WORKBOOK_DATE_FUNCTIONS: Record<
 	string,
 	(args: unknown[]) => unknown
 > = {
+	...WORKBOOK_CALENDAR_FUNCTIONS,
 	DATE: ([y, m, d]) => {
 		let year = Number(y);
 		const month = Number(m);
@@ -172,7 +174,7 @@ export const WORKBOOK_DATE_FUNCTIONS: Record<
 		return spreadsheetSerial(new Date(Date.UTC(year, month - 1, day)));
 	},
 	EDATE: ([start, months]) => {
-		const serial = Number(start);
+		const serial = dateSerial(start);
 		const offset = Math.trunc(Number(months));
 		if (!Number.isFinite(serial) || !Number.isFinite(offset))
 			return new Error("#VALUE!");

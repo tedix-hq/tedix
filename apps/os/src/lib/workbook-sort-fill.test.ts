@@ -39,6 +39,32 @@ describe("workbook sort and fill", () => {
 		});
 	});
 
+	it.each([
+		[["2026-03-30"], ["2026-03-31", "2026-04-01"]],
+		[
+			["2026-12-21", "2026-12-28"],
+			["2027-01-04", "2027-01-11"],
+		],
+		[
+			["2026-01-31", "2026-03-31"],
+			["2026-05-31", "2026-07-31"],
+		],
+		[["30.03.2026"], ["31.03.2026", "01.04.2026"]],
+		[["Sat"], ["Sun", "Mon"]],
+		[
+			["Mi", "Do"],
+			["Fr", "Sa"],
+		],
+	])("continues %j in the calendar", (values, next) => {
+		const at = fillSeries(values);
+		expect([at?.(values.length), at?.(values.length + 1)]).toEqual(next);
+	});
+
+	it.each(["4/5/2026", "08:00-16:00", "08:00", "8-16"])(
+		"repeats %s instead of counting its last digits",
+		(value) => expect(fillSeries([value])).toBeUndefined(),
+	);
+
 	it("extends each drag-fill column's series into new rows", () => {
 		const workbook = workbookFromProjection({
 			kind: "sheet",

@@ -4,6 +4,7 @@ import {
 	text,
 	WORKBOOK_DATE_FUNCTIONS,
 } from "./workbook-date-text-functions";
+import { dateOperand } from "./workbook-calendar-functions";
 import { typedAmount } from "./typed-amount";
 import { criteriaMatches, matchIndex } from "./workbook-function-matching";
 
@@ -210,13 +211,46 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 			? n / (String(value).endsWith("%") ? 100 : 1)
 			: error("#VALUE!");
 	},
+	// The library drops the sign: a shift from 22:00 to 06:00 would be 16 hours.
+	MOD: ([rawNumber, rawDivisor]) => {
+		const number = Number(dateOperand(rawNumber ?? 0)),
+			divisor = Number(dateOperand(rawDivisor ?? 0));
+		if (!Number.isFinite(number) || !Number.isFinite(divisor))
+			return error("#VALUE!");
+		if (divisor === 0) return error("#DIV/0!");
+		return number - divisor * Math.floor(number / divisor);
+	},
 	N: ([v]) =>
 		typeof v === "number" ? v : typeof v === "boolean" ? Number(v) : 0,
 	NA: () => error("#N/A"),
 	...WORKBOOK_DATE_FUNCTIONS,
 };
 
+const CALCULATES = new Set(["+", "-", "*", "/", "^"]);
+const COMPARES = new Set(["=", "<>", "<", "<=", ">", ">="]);
+
 export function registerWorkbookFunctions(parser: Parser): void {
+	const { yy } = parser.parser;
+	const operate = yy.evaluateByOperator;
+	yy.evaluateByOperator = (operator, operands = []) => {
+		const calculates = CALCULATES.has(operator);
+		// Two texts compare as texts; a date text beside a number as a date.
+		const dates =
+			calculates ||
+			(COMPARES.has(operator) &&
+				operands.some((value) => typeof value === "number"));
+		const values = operands.map((value) =>
+			// An empty cell counts as 0 and TRUE as 1.
+			calculates && (value === null || typeof value === "boolean")
+				? Number(value)
+				: dates
+					? dateOperand(value)
+					: value,
+		);
+		const failure = values.find((value) => value instanceof Error);
+		if (failure) throw failure;
+		return operate(operator, values);
+	};
 	parser.on("callFunction", (_name, args) => {
 		const failure = flat(args).find((value) => value instanceof Error);
 		if (failure) throw failure;
