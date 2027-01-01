@@ -8,6 +8,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
+import type { AppStarterSummary } from "@tedix/api-contract/schemas/os-blueprint-management";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import {
@@ -51,7 +52,6 @@ import {
 } from "@tedix/api-contract/utils/os-app-starter-columns";
 import {
 	blueprintDetailQueryOptions,
-	blueprintGalleryQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
@@ -63,14 +63,15 @@ import {
 	appStarterFrom,
 	galleryAppStarter,
 	hostAgentStarter,
-	ownTemplateIds,
 	starterDescription,
-	starterOrder,
 	type AppStarter,
 } from "./create-app-starters";
+import {
+	matchAppStarters,
+	useAppStarterCatalog,
+} from "./use-app-starter-catalog";
 
-/** Templates read for their app definition when the dialog opens, per source. */
-const STARTER_SCAN_LIMIT = 25;
+const STARTER_DISPLAY_PAGE_SIZE = 6;
 /** The slot choice that makes a sheet with the app's columns and sample rows. */
 const SAMPLE_SHEET = "sample";
 /** The slot choice for an app that does not say which columns it reads. */
@@ -80,66 +81,49 @@ const SHEET_MATCH_LIMIT = 12;
 
 export function CreateAppDialog({
 	workspaceId,
+	workspaceName,
+	catalogOnly = false,
+	initialStarter,
 	onCreated,
 	onClose,
 }: {
 	workspaceId: string;
+	workspaceName?: string;
+	catalogOnly?: boolean;
+	initialStarter?: AppStarterSummary;
 	onCreated: (gadget: OsGadget) => void;
 	onClose: () => void;
 }) {
 	const client = useQueryClient();
-	const published = useQuery({
-		...osQuery.osWorkspaces.blueprints.list.queryOptions({
-			input: { status: "published", limit: STARTER_SCAN_LIMIT },
-		}),
-		retry: false,
-	});
+	const [selected, setSelected] = useState(initialStarter);
+	const [search, setSearch] = useState("");
+	const [limit, setLimit] = useState(STARTER_DISPLAY_PAGE_SIZE);
+	const catalog = useAppStarterCatalog(!selected);
+	const matches = selected
+		? [selected]
+		: catalog.loading
+			? []
+			: matchAppStarters(catalog.starters, search);
+	const shown = matches.slice(0, limit);
 	const details = useQueries({
-		queries: (published.data?.items ?? [])
-			.filter((blueprint) => blueprint.currentRevisionId)
-			.map((blueprint) => ({
-				...blueprintDetailQueryOptions(blueprint.id),
-				retry: false,
-			})),
+		queries: shown.map(({ id, from }) =>
+			from === "organization"
+				? {
+						...blueprintDetailQueryOptions(id),
+						select: ({ blueprint, currentRevision }) =>
+							blueprint.status === "published"
+								? appStarterFrom(blueprint, currentRevision?.definition)
+								: null,
+					}
+				: {
+						...osQuery.osWorkspaces.blueprints.galleryStarter.queryOptions({
+							input: { blueprintId: id },
+						}),
+						select: ({ starter }) => galleryAppStarter(starter),
+					},
+		),
 	});
-	const gallery = useQuery({
-		...blueprintGalleryQueryOptions(STARTER_SCAN_LIMIT),
-		retry: false,
-	});
-	// Wait for this organization's own templates so a copy never shows twice.
-	// A template with more apps sets up a whole workspace; skip reading it.
-	const ownIds = published.data ? ownTemplateIds(published.data.items) : null;
-	const sharedStarters = useQueries({
-		queries: (ownIds ? (gallery.data?.items ?? []) : [])
-			.filter((item) => item.gadgetCount === 1 && !ownIds?.has(item.id))
-			.map((item) => ({
-				...osQuery.osWorkspaces.blueprints.galleryStarter.queryOptions({
-					input: { blueprintId: item.id },
-				}),
-				retry: false,
-			})),
-	});
-	const detailsPending =
-		details.some((detail) => detail.isPending) ||
-		sharedStarters.some((detail) => detail.isPending);
-	const starters = details
-		.flatMap((detail) =>
-			detail.data
-				? [
-						appStarterFrom(
-							detail.data.blueprint,
-							detail.data.currentRevision?.definition,
-						),
-					]
-				: [],
-		)
-		.filter((starter): starter is AppStarter => starter !== null)
-		.concat(
-			sharedStarters.flatMap((detail) =>
-				detail.data ? [galleryAppStarter(detail.data.starter)] : [],
-			),
-		)
-		.sort(starterOrder);
+	const starters = details.flatMap(({ data }) => (data ? [data] : []));
 	const outputs = useQuery(canvasOutputsQueryOptions(workspaceId));
 	const sheets = (outputs.data?.items ?? []).filter(
 		(output) => output.kind === "sheet" && output.status === "active",
@@ -300,17 +284,15 @@ export function CreateAppDialog({
 		},
 	});
 
-	const loading = published.isPending || gallery.isPending || detailsPending;
-	const loadFailed = published.isError || gallery.isError;
+	const loading =
+		(!selected && catalog.loading) ||
+		details.some((detail) => detail.isPending);
+	const catalogFailed = !selected && catalog.query.isError;
+	const failedDetails = details.filter(
+		(detail) => detail.isError || detail.data === null,
+	);
 	const pending = create.isPending;
 	const [fromOpenApi, setFromOpenApi] = useState(false);
-	const [search, setSearch] = useState("");
-	const query = search.trim().toLocaleLowerCase();
-	const visibleStarters = starters.filter((starter) =>
-		[starter.name, starter.app.name, starterDescription(starter)].some(
-			(value) => value?.toLocaleLowerCase().includes(query),
-		),
-	);
 	return (
 		<Dialog
 			open
@@ -320,60 +302,92 @@ export function CreateAppDialog({
 		>
 			<DialogContent size="xl" showCloseButton={!pending}>
 				<DialogHeader>
-					<DialogTitle>App gallery</DialogTitle>
+					<DialogTitle>Workspace apps</DialogTitle>
 					<DialogDescription>
-						Find an app and add it to this workspace. Some apps ask you to
-						choose a sheet or a linked Work area first.
+						{workspaceName
+							? `Preview and add apps to ${workspaceName}.`
+							: "Preview and add apps to this workspace."}{" "}
+						Some apps ask you to choose a sheet or a linked Work area first.
 					</DialogDescription>
 				</DialogHeader>
-				{starters.length > 0 && (
+				{selected ? (
+					<Button
+						variant="outline"
+						className="w-fit"
+						disabled={pending}
+						onClick={() => setSelected(undefined)}
+					>
+						Browse all workspace apps
+					</Button>
+				) : (
 					<SearchInput
 						aria-label="Search workspace apps"
-						placeholder="Search workspace apps…"
+						placeholder="Search by name or what you want to do"
 						value={search}
-						onChange={(event) => setSearch(event.target.value)}
-					/>
-				)}
-				<Button
-					variant="outline"
-					className="w-fit"
-					onClick={() => setFromOpenApi(!fromOpenApi)}
-				>
-					From OpenAPI
-				</Button>
-				{fromOpenApi && <CreateOpenApiAppView onClose={onClose} />}
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<Text>{hostAgentStarter.description}</Text>
-					<Button
-						disabled={pending}
-						onClick={() => create.mutate(hostAgentStarter)}
-					>
-						Add Host agent
-					</Button>
-				</div>
-				<WorkDefaultsStarter onClose={onClose} />
-				{loadFailed && (
-					<LoadError
-						title="Starter apps could not be loaded"
-						error={published.error ?? gallery.error}
-						onRetry={() => {
-							if (published.isError) void published.refetch();
-							if (gallery.isError) void gallery.refetch();
+						onChange={(event) => {
+							setSearch(event.target.value);
+							setLimit(STARTER_DISPLAY_PAGE_SIZE);
 						}}
-						retrying={published.isFetching || gallery.isFetching}
 					/>
 				)}
-				{loading && !loadFailed && <ListSkeleton rows={3} />}
-				{!loading && !loadFailed && starters.length === 0 && (
-					<Text as="p" role="body" tone="secondary" className="m-0">
-						No starter apps are available yet.{" "}
-						<Link href="/blueprints">Open Templates</Link> to publish one.
-					</Text>
+				{!catalogOnly && !selected && !search.trim() && (
+					<>
+						<Button
+							variant="outline"
+							className="w-fit"
+							onClick={() => setFromOpenApi(!fromOpenApi)}
+						>
+							From OpenAPI
+						</Button>
+						{fromOpenApi && <CreateOpenApiAppView onClose={onClose} />}
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<Text>{hostAgentStarter.description}</Text>
+							<Button
+								disabled={pending}
+								onClick={() => create.mutate(hostAgentStarter)}
+							>
+								Add Host agent
+							</Button>
+						</div>
+						<WorkDefaultsStarter onClose={onClose} />
+					</>
 				)}
+				{catalogFailed && (
+					<LoadError
+						title="Some workspace apps could not be loaded"
+						error={catalog.query.error}
+						onRetry={() =>
+							void (catalog.query.isFetchNextPageError
+								? catalog.query.fetchNextPage()
+								: catalog.query.refetch())
+						}
+						retrying={catalog.query.isFetching}
+					/>
+				)}
+				{failedDetails.length > 0 && (
+					<LoadError
+						title="Some app previews are unavailable"
+						error={failedDetails.find((detail) => detail.error)?.error}
+						onRetry={() =>
+							failedDetails.forEach((detail) => void detail.refetch())
+						}
+						retrying={failedDetails.some((detail) => detail.isFetching)}
+					/>
+				)}
+				{loading && <ListSkeleton rows={3} />}
+				{!selected &&
+					!loading &&
+					!catalogFailed &&
+					catalog.starters.length === 0 && (
+						<Text as="p" role="body" tone="secondary" className="m-0">
+							No starter apps are available yet.{" "}
+							<Link href="/blueprints">Open Templates</Link> to publish one.
+						</Text>
+					)}
 				{!loading &&
-					!loadFailed &&
-					starters.length > 0 &&
-					visibleStarters.length === 0 && (
+					!catalogFailed &&
+					catalog.starters.length > 0 &&
+					matches.length === 0 && (
 						<Text
 							as="p"
 							role="body"
@@ -409,12 +423,12 @@ export function CreateAppDialog({
 						retrying={resources.isFetching}
 					/>
 				)}
-				{visibleStarters.length > 0 && (
+				{starters.length > 0 && (
 					<ul
 						aria-label="Starter apps"
 						className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
 					>
-						{visibleStarters.map((starter) => {
+						{starters.map((starter) => {
 							const project = starter.slots.find(
 								({ resourceType }) => resourceType === "project",
 							);
@@ -573,6 +587,15 @@ export function CreateAppDialog({
 							);
 						})}
 					</ul>
+				)}
+				{matches.length > limit && (
+					<Button
+						variant="outline"
+						className="w-fit"
+						onClick={() => setLimit(limit + STARTER_DISPLAY_PAGE_SIZE)}
+					>
+						Show more workspace apps
+					</Button>
 				)}
 			</DialogContent>
 		</Dialog>

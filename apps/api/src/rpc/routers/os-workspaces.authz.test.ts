@@ -206,6 +206,9 @@ describe("os-workspaces verb matrix", () => {
 		await expect(client.blueprints.gallery({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+		await expect(client.blueprints.appStarters({})).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		await expect(
 			client.blueprints.galleryStarter({ blueprintId: WORKSPACE_ID }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -222,6 +225,7 @@ describe("os-workspaces verb matrix", () => {
 		await reader.workspacePreferences.list({});
 		await reader.blueprints.list({});
 		await reader.blueprints.gallery({});
+		await reader.blueprints.appStarters({});
 		await reader.outputs.list({});
 		// os:read clears the gate; a missing starter then fails on the read.
 		await expect(

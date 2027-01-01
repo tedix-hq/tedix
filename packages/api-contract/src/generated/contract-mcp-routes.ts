@@ -2926,6 +2926,11 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 		scope: "mcp:apps.read",
 	},
+	"osWorkspaces/blueprints/appStarters": {
+		tool: "list_workspace_app_starters",
+		kind: "read",
+		scope: "mcp:apps.read",
+	},
 	"osWorkspaces/blueprints/galleryStarter": {
 		tool: "get_os_gallery_app_starter",
 		kind: "read",

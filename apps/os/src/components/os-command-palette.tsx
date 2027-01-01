@@ -1,8 +1,11 @@
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
+import type { AppStarterSummary } from "@tedix/api-contract/schemas/os-blueprint-management";
+import { AppWindow } from "@phosphor-icons/react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateOutputAppDialog } from "@/components/create-doc-app-dialog";
+import { BrowseWorkspaceApps } from "@/components/browse-workspace-apps";
 import { CommandPalette } from "@/components/kumo/command-palette";
 import { NewTaskDialog } from "@/components/new-task-dialog";
 import { OsCommandPaletteContent } from "@/components/os-command-palette-content";
@@ -60,6 +63,9 @@ export function OsCommandPalette({
 	// A "New …" command hides the search and shows its dialog in the same
 	// place, so the page that opened the palette needs no dialog of its own.
 	const [creating, setCreating] = useState<PaletteCreateKind | null>(null);
+	const [browsingApps, setBrowsingApps] = useState<{
+		starter?: AppStarterSummary;
+	} | null>(null);
 	const [chatShortcutsOpen, setChatShortcutsOpen] = useState(false);
 	const showChatShortcuts = useCallback(() => setChatShortcutsOpen(true), []);
 	const currentPage = matchOsPage(pathname);
@@ -114,6 +120,7 @@ export function OsCommandPalette({
 		commandsOnly,
 		filtering,
 		searchQuery,
+		appStarters,
 		lastOpenedAt,
 		resources,
 		loadingResources,
@@ -155,6 +162,14 @@ export function OsCommandPalette({
 					items: rankCommands(group.items, searchQuery),
 				}));
 		}
+		const browse: PaletteCommand = {
+			id: "browse-workspace-apps",
+			title: "Browse workspace apps",
+			target: "Workspace apps",
+			description: "Preview and add a starter to a workspace",
+			icon: AppWindow,
+			run: () => setBrowsingApps({}),
+		};
 		if (searchWords(searchQuery).length === 0) {
 			// Nothing typed yet: lead with the workspaces opened most recently.
 			const recent = rankCommands(
@@ -168,6 +183,11 @@ export function OsCommandPalette({
 			).slice(0, PALETTE_RECENT_LIMIT);
 			return [
 				{ id: "recent-workspaces", label: "Recent workspaces", items: recent },
+				{
+					id: "app-starters",
+					label: "Workspace app starters",
+					items: [browse],
+				},
 				...groups.map((group) =>
 					group.id === "workspaces"
 						? {
@@ -184,7 +204,12 @@ export function OsCommandPalette({
 		// Searching Brain is the next step when nothing above is right.
 		const items = [
 			...rankCommands(
-				groups.flatMap((group) => (group.id === "brain" ? [] : group.items)),
+				[
+					browse,
+					...groups.flatMap((group) =>
+						group.id === "brain" ? [] : group.items,
+					),
+				],
 				searchQuery,
 				lastOpenedAt,
 			),
@@ -193,10 +218,24 @@ export function OsCommandPalette({
 				.flatMap((group) => group.items),
 		];
 		const nothing = items.every((item) => item.id === "search-brain");
-		return items.length
-			? [{ id: "matches", label: nothing ? "Next step" : "Results", items }]
-			: [];
+		return [
+			{
+				id: "app-starters",
+				label: "Workspace app starters",
+				items: appStarters.map((starter): PaletteCommand => ({
+					id: `preview-workspace-app:${starter.id}`,
+					title: starter.name,
+					target: "Workspace app starter",
+					description: starter.description ?? "Preview and add to a workspace",
+					icon: AppWindow,
+					serverMatch: true,
+					run: () => setBrowsingApps({ starter }),
+				})),
+			},
+			{ id: "matches", label: nothing ? "Next step" : "Results", items },
+		].filter((group) => group.items.length > 0);
 	}, [
+		appStarters,
 		commandsOnly,
 		currentWorkspaceId,
 		filtering,
@@ -215,7 +254,12 @@ export function OsCommandPalette({
 		if (command.disabled) return;
 		setQuery("");
 		clearFilters();
-		if (command.id.startsWith("create-") || command.id === "chat-shortcuts") {
+		if (
+			command.id.startsWith("create-") ||
+			command.id === "chat-shortcuts" ||
+			command.id === "browse-workspace-apps" ||
+			command.id.startsWith("preview-workspace-app:")
+		) {
 			// Stay mounted: the dialog replaces the search until it is done.
 			command.run();
 			return;
@@ -228,6 +272,18 @@ export function OsCommandPalette({
 		setCreating(null);
 		onOpenChange(false);
 	};
+
+	if (browsingApps)
+		return (
+			<BrowseWorkspaceApps
+				currentWorkspaceId={currentWorkspaceId}
+				starter={browsingApps.starter}
+				onClose={() => {
+					setBrowsingApps(null);
+					onOpenChange(false);
+				}}
+			/>
+		);
 
 	if (creating === "workspace")
 		return (

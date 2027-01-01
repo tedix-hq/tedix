@@ -7,7 +7,6 @@ import {
 	RUNNER_SUPERVISOR_ENTRY,
 	RunnerSupervisorConfigSchema,
 } from "@tedix/api-contract/schemas/dispatcher-health";
-import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { OsAppStarterSlot } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	type OsAppStarterApp,
@@ -79,27 +78,6 @@ export function galleryAppStarter(
 	return starterWithSlots(starter, starter.app, starter.resources, "gallery");
 }
 
-/**
- * Gallery templates this organization already has: its own published ones
- * and the ones they were copied from. Those show once, as the local copy.
- */
-export function ownTemplateIds(blueprints: OsBlueprintWithVisibility[]) {
-	const ids = new Set<string>();
-	for (const blueprint of blueprints) {
-		ids.add(blueprint.id);
-		for (const ancestor of blueprint.lineage?.chain ?? [])
-			ids.add(ancestor.blueprintId);
-	}
-	return ids;
-}
-
 export function starterDescription(starter: AppStarter) {
 	return starter.app.manifest.description ?? starter.description;
-}
-
-/** Built-in apps open instantly; runtime apps build their code first. */
-export function starterOrder(left: AppStarter, right: AppStarter) {
-	const rank = (starter: AppStarter) =>
-		starter.app.manifest.entry === CATALOG_SURFACE_ENTRY ? 0 : 1;
-	return rank(left) - rank(right) || left.name.localeCompare(right.name);
 }

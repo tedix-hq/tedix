@@ -38,6 +38,10 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { OS_COPY } from "@/shared/os-copy";
+import {
+	matchAppStarters,
+	useAppStarterCatalog,
+} from "./use-app-starter-catalog";
 
 function useLoadPalettePages(
 	enabled: boolean,
@@ -98,6 +102,8 @@ export function useCommandPaletteSources({
 	const canSearchBrain = canSearchChats;
 	// The skill and app lists take at most 120 characters.
 	const canSearchNames = canSearchTerms && lookupText.length <= 120;
+	const searchingStarters = open && !filtering && Boolean(lookupText);
+	const starterCatalog = useAppStarterCatalog(searchingStarters);
 	const filtersReady =
 		open && filtering && (!lookupText || (lookupReady && canSearchWork));
 	const creationReady = filtersReady && !finishedOnly;
@@ -478,6 +484,9 @@ export function useCommandPaletteSources({
 				{ label: "Skills", query: searchingNames ? foundSkills : skills },
 				{ label: "Recent runs", query: runs },
 				{ label: "Recent chats", query: recentChats },
+				...(searchingStarters
+					? [{ label: "Workspace app starters", query: starterCatalog.query }]
+					: []),
 				...(lookupReady && canSearchChats
 					? [
 							{ label: "Chats", query: chats },
@@ -519,6 +528,7 @@ export function useCommandPaletteSources({
 				workspaces.hasNextPage &&
 				!workspaces.isError) ||
 			resources.some(({ query }) => query.isPending) ||
+			(searchingStarters && starterCatalog.loading) ||
 			(searchingWorkspace &&
 				[workspaceOutputs, workspaceApps].some(
 					(query) => query.hasNextPage && !query.isError,
@@ -563,6 +573,9 @@ export function useCommandPaletteSources({
 						.slice(0, PALETTE_CHAT_LIMIT) ?? [])
 				: [],
 		searchQuery,
+		appStarters: searchingStarters
+			? matchAppStarters(starterCatalog.starters, searchQuery)
+			: [],
 		lookupReady,
 		canSearchWork,
 		canSearchTerms,

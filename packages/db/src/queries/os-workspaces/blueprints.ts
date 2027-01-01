@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getColumns, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getColumns, gt, or, sql } from "drizzle-orm";
 import { jsonRead } from "../../core-store/pg-sql";
 import type { DbQueryClient } from "../../query-client";
 import { organizations } from "../../schema-pg/tables/access";
@@ -123,6 +123,57 @@ export async function listOsBlueprints(
 		.where(and(...conditions))
 		.orderBy(asc(osBlueprints.name))
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500));
+}
+
+/** Only published own or shared revisions can supply workspace app starters. */
+export function listOsBlueprintStarterCandidates(
+	db: DbQueryClient,
+	organizationId: string,
+	limit: number,
+	after?: string,
+) {
+	const definition = sql`${osBlueprintRevisions.definition}::jsonb`;
+	return db
+		.select({
+			id: osBlueprints.id,
+			name: osBlueprints.name,
+			description: osBlueprints.description,
+			own: sql<boolean>`${osBlueprints.organizationId} = ${organizationId}`.as(
+				"is_own_blueprint",
+			),
+			lineage: sql<
+				string | null
+			>`case when ${osBlueprints.organizationId} = ${organizationId}
+				then ${osBlueprints.lineage} else null end`.as("own_blueprint_lineage"),
+			// Eligibility does not depend on runtime source files.
+			definition: sql<string>`(${definition} #- '{gadgets,0,files}')::text`.as(
+				"starter_definition",
+			),
+		})
+		.from(osBlueprints)
+		.innerJoin(
+			osBlueprintRevisions,
+			and(
+				eq(osBlueprintRevisions.id, osBlueprints.currentRevisionId),
+				eq(osBlueprintRevisions.blueprintId, osBlueprints.id),
+				eq(osBlueprintRevisions.organizationId, osBlueprints.organizationId),
+			),
+		)
+		.where(
+			and(
+				eq(osBlueprints.status, "published"),
+				or(
+					eq(osBlueprints.organizationId, organizationId),
+					eq(osBlueprints.visibility, "catalog"),
+				),
+				sql`jsonb_typeof(${definition} -> 'gadgets') = 'array'`,
+				sql`(${definition} -> 'gadgets' -> 0) is not null`,
+				sql`(${definition} -> 'gadgets' -> 1) is null`,
+				after ? gt(osBlueprints.id, after) : undefined,
+			),
+		)
+		.orderBy(asc(osBlueprints.id))
+		.limit(limit);
 }
 
 export async function updateOsBlueprint(

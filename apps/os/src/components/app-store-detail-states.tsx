@@ -19,7 +19,7 @@ export function CatalogDetailFrame(
 		<DetailLayout
 			back={
 				<PageBack render={<KumoLink variant="plain" href="/explore/apps" />}>
-					Browse apps
+					Browse integrations
 				</PageBack>
 			}
 			{...props}
@@ -39,7 +39,8 @@ export function AppStoreDetailNotFound() {
 					<EmptyHeader>
 						<EmptyTitle>App not found</EmptyTitle>
 						<EmptyDescription>
-							It may have been removed. Open Browse apps to choose another app.
+							It may have been removed. Browse integrations to choose another
+							app.
 						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>

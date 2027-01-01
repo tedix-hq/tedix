@@ -172,8 +172,8 @@ export function AppStorePage({
 			above={
 				<PageBack render={<Link variant="plain" href="/apps" />}>Apps</PageBack>
 			}
-			title="Browse apps"
-			description="Find apps to add to your organization."
+			title="Browse integrations"
+			description="Find integrations to add to your organization and connect accounts where needed."
 		>
 			<ListLayout
 				toolbarProps={{

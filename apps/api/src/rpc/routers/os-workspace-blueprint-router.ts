@@ -1,4 +1,5 @@
 import {
+	blueprintsAppStarters,
 	blueprintsGallery,
 	blueprintsGalleryPage,
 	blueprintsGalleryStarter,
@@ -39,6 +40,7 @@ export const blueprintRouter = {
 	setVisibility: blueprintsSetVisibility,
 	gallery: blueprintsGallery,
 	galleryPage: blueprintsGalleryPage,
+	appStarters: blueprintsAppStarters,
 	galleryStarter: blueprintsGalleryStarter,
 	setFeatured: blueprintsSetFeatured,
 	instantiateFromGallery: blueprintsInstantiateFromGallery,

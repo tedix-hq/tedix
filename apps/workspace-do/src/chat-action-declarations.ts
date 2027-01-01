@@ -2,6 +2,8 @@
 
 /** Extra methods of the Apps interface. */
 export const APP_ACTION_DECLARATIONS = `
+  /** Find starters by what the app does: compare the request to name, appName, description and templateDescription. Keep reading with after = next until next is absent, even on an empty page. Prefer the organization copy over gallery entries whose ids it lists in sourceIds. Read-only, in a workspace only the sender can open. */
+  starters(input?: { after?: string }): Promise<{ items: Array<{ id: string; name: string; appName: string; description: string | null; templateDescription: string | null; from: "gallery" | "organization"; sourceIds: string[] }>; next?: string }>;
   /** What a one-app template adds and the slots it needs filled. from defaults to "gallery" (shared templates); "organization" reads one of the organization's own published templates. Read-only. */
   template(input: { blueprintId: string; from?: "gallery" | "organization" }): Promise<{ name: string; description: string | null; organizationName: string | null; app: { name: string; description: string | null }; slots: Array<{ slot: string; label: string; resourceType: "output" | "project" }> }>;
   /**

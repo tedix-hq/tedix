@@ -28,6 +28,7 @@ import {
 	type AppFilter,
 } from "@/components/apps-page-model";
 import { AppsTable } from "@/components/apps-page-table";
+import { BrowseWorkspaceApps } from "@/components/browse-workspace-apps";
 import { useInstalledApps } from "@/hooks/use-installed-apps";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import type { AppsSearch } from "@/lib/apps-search";
@@ -53,6 +54,7 @@ export function AppsPage({
 	const [visibleLimit, setVisibleLimit] = useState(APPS_VISIBLE_PAGE_SIZE);
 	const [filter, setFilter] = useState<AppFilter>("all");
 	const [details, setDetails] = useState<AppDetailsState | null>(null);
+	const [browsingWorkspaceApps, setBrowsingWorkspaceApps] = useState(false);
 
 	const {
 		apps,
@@ -97,14 +99,20 @@ export function AppsPage({
 		<PageShell
 			className="max-sm:gap-5"
 			title="Apps"
-			description="Connect accounts and manage the tools your organization uses."
+			description="Find apps to add to a workspace, or manage apps and account connections for your organization."
 			actions={
-				<Button
-					role="link"
-					render={<KumoLink variant="plain" href="/explore/apps" />}
-				>
-					Browse apps
-				</Button>
+				<div className="flex flex-wrap gap-2">
+					<Button onClick={() => setBrowsingWorkspaceApps(true)}>
+						Browse workspace apps
+					</Button>
+					<Button
+						variant="outline"
+						role="link"
+						render={<KumoLink variant="plain" href="/explore/apps" />}
+					>
+						Browse integrations
+					</Button>
+				</div>
 			}
 		>
 			<div
@@ -300,6 +308,9 @@ export function AppsPage({
 				}}
 				onCheck={(app) => void checkService(app)}
 			/>
+			{browsingWorkspaceApps && (
+				<BrowseWorkspaceApps onClose={() => setBrowsingWorkspaceApps(false)} />
+			)}
 		</PageShell>
 	);
 }

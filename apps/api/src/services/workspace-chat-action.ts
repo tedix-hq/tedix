@@ -58,6 +58,11 @@ const RUN_HISTORY_LIMIT = 20;
 async function appAction(name: WorkspaceChatActionName, request: ActionCall) {
 	const { context, workspaceId, input, run } = request;
 	switch (name) {
+		case "apps.starters": {
+			const { blueprintRouter } =
+				await import("../rpc/routers/os-workspace-blueprint-router");
+			return run(blueprintRouter.appStarters, input);
+		}
 		case "apps.template": {
 			const { describeAppTemplate } = await import("./workspace-app-template");
 			return describeAppTemplate(context, input);

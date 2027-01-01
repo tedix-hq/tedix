@@ -22,6 +22,8 @@ import {
 	exportBlueprintOutput,
 	getBlueprintOutput,
 	importBlueprintInput,
+	listAppStartersInput,
+	listAppStartersOutput,
 	listBlueprintGalleryInput,
 	listBlueprintGalleryOutput,
 	listBlueprintRevisionsOutput,
@@ -351,6 +353,23 @@ export const blueprintsContract = oc.router({
 		})
 		.input(blueprintIdInput)
 		.output(blueprintGalleryPageOutput),
+	appStarters: oc
+		.route({
+			method: "GET",
+			path: "/workspace-app-starters",
+			summary: "List starters that can be added to an existing workspace",
+			description:
+				"Returns searchable names and descriptions from this organization and the published shared gallery, without app source or workspace data. Follow next until it is absent, even when a page has no starters.",
+		})
+		.route({
+			mcp: {
+				tool: "list_workspace_app_starters",
+				kind: "read",
+				scope: "mcp:apps.read",
+			},
+		})
+		.input(listAppStartersInput)
+		.output(listAppStartersOutput),
 	galleryStarter: oc
 		.route({
 			method: "GET",

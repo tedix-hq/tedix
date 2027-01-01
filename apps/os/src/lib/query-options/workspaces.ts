@@ -313,9 +313,17 @@ export const blueprintGalleryQueryOptions = (limit: number) =>
 	osQuery.osWorkspaces.blueprints.gallery.queryOptions({ input: { limit } });
 
 /** Search every workspace page within the canonical workspace domain. */
-export const commandPaletteWorkspacesQueryOptions = (limit: number) =>
+export const commandPaletteWorkspacesQueryOptions = (
+	limit: number,
+	buildOnly?: true,
+) =>
 	osQuery.osWorkspaces.workspaces.list.infiniteOptions({
-		input: (offset: number) => ({ status: "active", limit, offset }),
+		input: (offset: number) => ({
+			status: "active",
+			limit,
+			offset,
+			...(buildOnly ? { buildOnly } : {}),
+		}),
 		initialPageParam: 0,
 		getNextPageParam: (page, _pages, offset) =>
 			page.truncated ? offset + page.items.length : undefined,

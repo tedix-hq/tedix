@@ -7,6 +7,7 @@ import { JsonRecordSchema } from "./work-item-fields";
  * runs it through the same procedure the matching screen calls.
  */
 export const WORKSPACE_CHAT_ACTIONS = [
+	"apps.starters",
 	"apps.template",
 	"apps.addTemplate",
 	"apps.templateUpdate",

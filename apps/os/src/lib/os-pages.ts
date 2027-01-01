@@ -173,7 +173,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "explore-apps",
 		path: "/explore/apps",
-		label: "Browse apps",
+		label: "Browse integrations",
 		palette: true,
 	},
 	{

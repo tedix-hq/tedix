@@ -18,6 +18,7 @@ const CHAT_ACTIONS: Record<
 		privateOnly?: true;
 	}
 > = {
+	"apps.starters": { gate: "read", privateOnly: true },
 	"apps.template": { gate: "read" },
 	"apps.addTemplate": { gate: "change" },
 	"apps.templateUpdate": { gate: "read" },

@@ -193,7 +193,9 @@ export const blueprintHandlers: Record<
 		input: { status?: OsBlueprint["status"] } | undefined,
 	) => ({
 		items: state.blueprints.filter(
-			(row) => input?.status === undefined || row.status === input.status,
+			(row) =>
+				row.organizationId === ORG_ID &&
+				(input?.status === undefined || row.status === input.status),
 		),
 		truncated: false,
 	}),
@@ -226,6 +228,46 @@ export const blueprintHandlers: Record<
 	"osWorkspaces/blueprints/galleryPage": (input: { blueprintId: string }) => ({
 		blueprint: localGalleryPage(input.blueprintId),
 	}),
+	"osWorkspaces/blueprints/appStarters": (input: { after?: string }) => {
+		const page = state.blueprints
+			.filter(
+				(row) =>
+					row.status === "published" &&
+					(row.organizationId === ORG_ID || row.visibility === "catalog") &&
+					(!input.after || row.id > input.after),
+			)
+			.flatMap((row) => {
+				const revision = state.blueprintRevisions.find(
+					({ id }) => id === row.currentRevisionId,
+				);
+				return revision?.definition.gadgets.length === 1
+					? [{ row, revision }]
+					: [];
+			})
+			.sort((a, b) => a.row.id.localeCompare(b.row.id))
+			.slice(0, 51);
+		return {
+			items: page.slice(0, 50).flatMap(({ row, revision }) => {
+				const starter = singleAppStarter(revision.definition);
+				if (!starter) return [];
+				const own = row.organizationId === ORG_ID;
+				return [
+					{
+						id: row.id,
+						name: row.name,
+						appName: starter.app.name,
+						description: starter.app.manifest.description ?? row.description,
+						templateDescription: row.description,
+						from: own ? "organization" : "gallery",
+						sourceIds: own
+							? (row.lineage?.chain.map(({ blueprintId }) => blueprintId) ?? [])
+							: [],
+					},
+				];
+			}),
+			next: page.length > 50 ? page[49]!.row.id : undefined,
+		};
+	},
 	"osWorkspaces/blueprints/galleryStarter": (input: {
 		blueprintId: string;
 	}) => {

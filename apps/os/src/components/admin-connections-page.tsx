@@ -550,13 +550,13 @@ export function AdminConnectionsPage({
 								description={
 									scope === "organization"
 										? local
-											? "When an app on this Mac needs an account, it appears here to connect. Browse apps to add one."
-											: "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
-										: "When an app you use needs your own account, it appears here to connect. Browse apps to add one."
+											? "When an app on this Mac needs an account, it appears here to connect. Browse integrations to add one."
+											: "When an app in this organization needs an account, it appears here to connect. Browse integrations to add one."
+										: "When an app you use needs your own account, it appears here to connect. Browse integrations to add one."
 								}
 								action={
 									<Button render={<OsRouterLink to="/explore/apps" />}>
-										Browse apps to add
+										Browse integrations
 									</Button>
 								}
 							/>

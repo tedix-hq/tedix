@@ -3,7 +3,11 @@ import { createRouterClient } from "@orpc/server";
 import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import { workItemsContractRouter } from "./work-items";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
-import { osGadgetCode } from "@tedix/db/schema-pg/tables/os-apps";
+import {
+	osBlueprintRevisions,
+	osBlueprints,
+	osGadgetCode,
+} from "@tedix/db/schema-pg/tables/os-apps";
 import { projects } from "@tedix/db/schema-pg/tables/work";
 import { skillEntries } from "@tedix/db/schema-pg/tables/skills";
 import {
@@ -940,6 +944,7 @@ describe("blueprint gallery", () => {
 			name: "Dashboard",
 			manifest: {
 				entry: "tedix:runtime/v1",
+				description: "Compare weekly totals",
 				capabilities: [],
 				resourceGrants: [{ slot: "rows", operations: ["outputs.read"] }],
 			},
@@ -974,6 +979,10 @@ describe("blueprint gallery", () => {
 		await expect(
 			c.org1.blueprints.galleryStarter({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect((await c.org1.blueprints.appStarters({})).items).toEqual([]);
+		expect((await c.org2.blueprints.appStarters({})).items).toEqual([
+			expect.objectContaining({ id: blueprint.id, from: "organization" }),
+		]);
 		await c.org2.blueprints.setVisibility({
 			blueprintId: blueprint.id,
 			visibility: "catalog",
@@ -1041,6 +1050,71 @@ describe("blueprint gallery", () => {
 				c.org1.blueprints.galleryStarter({ blueprintId: blueprint.id }),
 			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 		}
+		expect((await c.org1.blueprints.appStarters({})).items).toEqual([
+			{
+				id: blueprint.id,
+				from: "gallery",
+				name: "Sheet Dashboard",
+				appName: "Dashboard",
+				description: "Compare weekly totals",
+				templateDescription: null,
+				sourceIds: [],
+			},
+		]);
+		expect(
+			(await c.org1.blueprints.appStarters({ after: blueprint.id })).items,
+		).toEqual([]);
+	});
+
+	it("continues after an empty starter page to find eligible apps", async () => {
+		const app = {
+			name: "Example app",
+			manifest: { entry: "example", capabilities: [] },
+		};
+		const candidates = Array.from({ length: 51 }, (_, index) => ({
+			id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+			revisionId: crypto.randomUUID(),
+			name: `Template ${index}`,
+		}));
+		const timestamp = new Date().toISOString();
+		const actor = { createdByKind: "user" as const, createdById: "user-1" };
+		await c.env.db.insert(osBlueprints).values(
+			candidates.map(({ id, revisionId, name }) => ({
+				...actor,
+				id,
+				name,
+				organizationId: "org-1",
+				status: "published" as const,
+				currentRevisionId: revisionId,
+				createdAt: timestamp,
+				updatedAt: timestamp,
+			})),
+		);
+		await c.env.db.insert(osBlueprintRevisions).values(
+			candidates.map(({ id, revisionId }, index) => ({
+				...actor,
+				id: revisionId,
+				blueprintId: id,
+				organizationId: "org-1",
+				revision: 1,
+				definition: JSON.stringify({
+					gadgets: [app],
+					...(index < 50
+						? { starterContent: { documents: [], tasks: ["Example task"] } }
+						: {}),
+				}),
+				createdAt: timestamp,
+				publishedAt: timestamp,
+			})),
+		);
+
+		const first = await c.org1.blueprints.appStarters({});
+		expect(first).toEqual({ items: [], next: candidates[49]!.id });
+		const last = await c.org1.blueprints.appStarters({ after: first.next });
+		expect(last.items).toEqual([
+			expect.objectContaining({ id: candidates[50]!.id }),
+		]);
+		expect(last.next).toBeUndefined();
 	});
 
 	it("shares only this workspace's files, apps and folders with a named person from chat", async () => {
@@ -1478,7 +1552,31 @@ describe("blueprint gallery", () => {
 
 		const { workspace: chatWorkspace } = await c.org1.workspaces.create({
 			name: "Chat replies",
+			visibility: "private",
 		});
+		for (const tediId of [undefined, "named-tedi"]) {
+			expect(
+				await withCoreStore(c.env, () =>
+					workspaceChatAction(c.env, {
+						organizationId: "org-1",
+						workspaceId: chatWorkspace.id,
+						turnId: crypto.randomUUID(),
+						userId: "user-1",
+						tediId,
+						phase: "run",
+						action: "apps.starters",
+						input: {},
+					}),
+				),
+			).toMatchObject({
+				status: "ok",
+				value: {
+					items: expect.arrayContaining([
+						expect.objectContaining({ id: blueprintId }),
+					]),
+				},
+			});
+		}
 		const chat = (phase: "describe" | "run") =>
 			withCoreStore(c.env, () =>
 				workspaceChatAction(c.env, {

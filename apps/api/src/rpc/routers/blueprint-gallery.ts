@@ -9,6 +9,7 @@ import {
 	getCatalogOsBlueprint,
 	getOsBlueprintRevision,
 	listCatalogOsBlueprints,
+	listOsBlueprintStarterCandidates,
 	setCatalogOsBlueprintFeatured,
 } from "@tedix/db/queries/os-workspaces/blueprints";
 import type {
@@ -123,6 +124,44 @@ export const blueprintsGalleryStarter =
 			},
 		};
 	});
+
+const APP_STARTER_PAGE_SIZE = 50;
+
+export const blueprintsAppStarters = readOs.blueprints.appStarters.handler(
+	async ({ input, context }) => {
+		const candidates = await listOsBlueprintStarterCandidates(
+			queryDb(context),
+			requireOrgId(context),
+			APP_STARTER_PAGE_SIZE + 1,
+			input.after,
+		);
+		const page = candidates.slice(0, APP_STARTER_PAGE_SIZE);
+		const items = page.flatMap((row) => {
+			const starter = singleAppStarter(
+				parseStoredOsBlueprintDefinition(row.definition),
+			);
+			if (!starter) return [];
+			return [
+				{
+					id: row.id,
+					name: row.name,
+					appName: starter.app.name,
+					description: starter.app.manifest.description ?? row.description,
+					templateDescription: row.description,
+					from: row.own ? ("organization" as const) : ("gallery" as const),
+					sourceIds:
+						parseBlueprintLineage(row.lineage)?.chain.map(
+							(ancestor) => ancestor.blueprintId,
+						) ?? [],
+				},
+			];
+		});
+		return {
+			items,
+			next: candidates.length > page.length ? page.at(-1)?.id : undefined,
+		};
+	},
+);
 
 // Featured is platform curation across every organization's catalog
 // blueprints, so it takes the platform-admin guard rather than an os:* verb.

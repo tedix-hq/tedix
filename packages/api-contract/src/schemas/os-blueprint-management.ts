@@ -46,6 +46,28 @@ export const listBlueprintsOutput = z.object({
 	truncated: z.boolean(),
 });
 
+export const listAppStartersInput = z.strictObject({
+	after: z.uuid().optional(),
+});
+
+export const AppStarterSummarySchema = z.object({
+	id: z.uuid(),
+	name: z.string(),
+	appName: z.string(),
+	description: z.string().nullable(),
+	templateDescription: z.string().nullable(),
+	from: z.enum(["organization", "gallery"]),
+	/** Catalog sources already represented by this organization's copy. */
+	sourceIds: z.array(z.uuid()),
+});
+
+export type AppStarterSummary = z.infer<typeof AppStarterSummarySchema>;
+
+export const listAppStartersOutput = z.object({
+	items: z.array(AppStarterSummarySchema),
+	next: z.uuid().optional(),
+});
+
 export const createBlueprintInput = z.object({
 	name: nameSchema,
 	description: descriptionSchema,

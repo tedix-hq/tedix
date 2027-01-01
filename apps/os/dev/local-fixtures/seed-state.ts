@@ -71,6 +71,7 @@ import {
 	workspaceProjectLink,
 	workspaceRow,
 } from "./core";
+import { starterBlueprints, starterRevisions } from "./starter-apps";
 
 export const seedState = (): LocalState => ({
 	organization: {
@@ -683,6 +684,7 @@ export const seedState = (): LocalState => ({
 		},
 	],
 	blueprints: [
+		...starterBlueprints,
 		{
 			id: BLUEPRINT_PUBLISHED,
 			organizationId: ORG_ID,
@@ -728,6 +730,7 @@ export const seedState = (): LocalState => ({
 	],
 	featuredBlueprintIds: [BLUEPRINT_PUBLISHED],
 	blueprintRevisions: [
+		...starterRevisions,
 		{
 			id: fid("51", 1),
 			organizationId: ORG_ID,
