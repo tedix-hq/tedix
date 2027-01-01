@@ -10,32 +10,90 @@
 			body {
 				margin: 0;
 				color-scheme: light dark;
+				overflow: hidden;
 			}
+			/* The pale blue glass of the composer in mac-assist.html. The native
+			   view is exactly the button's size, so every shadow and ring is
+			   inset: anything outside would be cut off. */
 			button {
-				border: 0;
+				box-sizing: border-box;
 				width: 100%;
 				height: 32px;
 				display: flex;
 				align-items: center;
-				gap: 9px;
-				padding: 0 9px;
-				border-radius: 8px;
-				background: light-dark(#f0edff, #312944);
-				color: light-dark(#30215b, #efeaff);
-				font: 500 13px system-ui;
+				gap: 7px;
+				padding: 0 9px 0 4px;
+				border: 1px solid transparent;
+				border-radius: 16px;
+				background: linear-gradient(
+					165deg,
+					light-dark(#c1e6ff, #354961),
+					light-dark(#e0f3ff, #172437)
+				);
+				box-shadow:
+					inset 0 0 0 1px light-dark(#ffffffbc, #ffffff36),
+					inset 0 -2px 4px light-dark(#10294a1c, #0000004d);
+				color: light-dark(#14263d, #eef6ff);
+				font: 550 13px system-ui;
 				cursor: pointer;
 				white-space: nowrap;
+				user-select: none;
+				-webkit-app-region: no-drag;
 			}
 			button:hover {
-				background: light-dark(#e5dcff, #443564);
+				background: linear-gradient(
+					165deg,
+					light-dark(#d3edff, #40587a),
+					light-dark(#f2faff, #213350)
+				);
+				border-color: light-dark(#086be066, #8fc4ff70);
+			}
+			button:focus-visible {
+				outline: 2px solid light-dark(#086be0, #7db8ff);
+				outline-offset: -2px;
+			}
+			button:active {
+				background: light-dark(#b5dcfb, #152135);
+				box-shadow: inset 0 1px 4px light-dark(#10294a40, #00000080);
+			}
+			/* The composer's inner field, here holding the helmet. */
+			#helmet {
+				flex: none;
+				display: grid;
+				place-items: center;
+				width: 24px;
+				height: 24px;
+				border-radius: 50%;
+				background: light-dark(#ffffff99, #0e1726c9);
 			}
 			img {
-				flex: none;
+				display: block;
+			}
+			#name {
+				overflow: hidden;
+				text-overflow: ellipsis;
 			}
 			small {
 				margin-left: auto;
-				opacity: 0.7;
-				font-size: 12px;
+				color: light-dark(#3d5371, #b4c8e2);
+				font-size: 11px;
+			}
+			@media (prefers-reduced-motion: no-preference) {
+				button {
+					transition:
+						border-color 140ms,
+						box-shadow 140ms,
+						scale 140ms;
+				}
+				img {
+					transition: rotate 180ms ease-out;
+				}
+				button:is(:hover, :focus-visible) img {
+					rotate: -8deg;
+				}
+				button:active {
+					scale: 0.97;
+				}
 			}
 			@media (max-width: 180px) {
 				small {
@@ -43,7 +101,7 @@
 				}
 			}
 			@media (max-width: 138px) {
-				span {
+				#name {
 					display: none;
 				}
 				button {
@@ -51,13 +109,22 @@
 					padding: 0;
 				}
 			}
+			@media (forced-colors: active) {
+				button {
+					border-color: ButtonText;
+				}
+			}
 		</style>
 	</head>
 	<body>
 		<button id="launch" aria-label="Control Mac" title="Control Mac">
-			<img src="assets/control-helmet.svg" width="23" height="23" alt="" /><span
-				>Control Mac</span
-			><small></small>
+			<span id="helmet"
+				><img
+					src="assets/control-helmet.svg"
+					width="22"
+					height="22"
+					alt="" /></span
+			><span id="name">Control Mac</span><small></small>
 		</button>
 	</body>
 </html>
