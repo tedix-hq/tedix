@@ -21,6 +21,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { germanCopy } from "@/shared/os-copy-de";
 
 type Filing = EmailFilingView["filings"][number];
 type Place = {
@@ -55,21 +56,40 @@ export function AttachmentFiling({
 		...osQuery.tediEmail.fileAttachments.mutationOptions(),
 		onSuccess: (next) => queryClient.setQueryData(options.queryKey, next),
 		onError: (error) =>
-			toast.error(errorMessage(error, "Could not file the attachment")),
+			toast.error(
+				errorMessage(
+					error,
+					germanCopy(
+						"Could not file the attachment",
+						"Der Anhang konnte nicht abgelegt werden",
+					),
+				),
+			),
 	});
 	const automatic = useMutation({
 		...osQuery.tediEmail.setFilingAutomatic.mutationOptions(),
 		onSuccess: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tediEmail() }),
 		onError: (error) =>
-			toast.error(errorMessage(error, "Could not change automatic filing")),
+			toast.error(
+				errorMessage(
+					error,
+					germanCopy(
+						"Could not change automatic filing",
+						"Die automatische Ablage konnte nicht geändert werden",
+					),
+				),
+			),
 	});
 
 	if (view.isPending) return <ListSkeleton rows={1} rowClassName="h-20" />;
 	if (view.isError)
 		return (
 			<LoadError
-				title="Could not suggest where the attachments belong"
+				title={germanCopy(
+					"Could not suggest where the attachments belong",
+					"Für die Anhänge konnte kein Ablageort vorgeschlagen werden",
+				)}
 				error={view.error}
 				onRetry={() => void view.refetch()}
 				retrying={view.isFetching}
@@ -85,7 +105,9 @@ export function AttachmentFiling({
 	return (
 		<Surface className="space-y-3 p-3" data-testid="attachment-filing">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<Text role="label">File the attachments</Text>
+				<Text role="label">
+					{germanCopy("File the attachments", "Anhänge ablegen")}
+				</Text>
 				{canFile && open.length > 1 && (
 					<Button
 						size="sm"
@@ -101,11 +123,17 @@ export function AttachmentFiling({
 							)
 						}
 					>
-						Accept all {open.length}
+						{germanCopy(
+							`Accept all ${open.length}`,
+							`Alle ${open.length} annehmen`,
+						)}
 					</Button>
 				)}
 			</div>
-			<ul className="space-y-3" aria-label="Filing suggestions">
+			<ul
+				className="space-y-3"
+				aria-label={germanCopy("Filing suggestions", "Ablagevorschläge")}
+			>
 				{filings.map((filing) => (
 					<FilingRow
 						key={filing.attachmentId}
@@ -128,7 +156,10 @@ export function AttachmentFiling({
 								id={`file-automatically-${item.sender}`}
 								checked={item.automatic}
 								disabled={automatic.isPending}
-								aria-label={`File mail from ${item.sender} without asking`}
+								aria-label={germanCopy(
+									`File mail from ${item.sender} without asking`,
+									`Post von ${item.sender} ohne Nachfrage ablegen`,
+								)}
 								onCheckedChange={(checked) =>
 									automatic.mutate({
 										tediId,
@@ -139,11 +170,16 @@ export function AttachmentFiling({
 							/>
 							<div className="min-w-0 space-y-0.5">
 								<Text role="body" className="break-words">
-									File mail from {item.sender} without asking
+									{germanCopy(
+										`File mail from ${item.sender} without asking`,
+										`Post von ${item.sender} ohne Nachfrage ablegen`,
+									)}
 								</Text>
 								<Text role="caption" tone="secondary">
-									Only mail that proves it came from their domain. Other mail
-									still asks.
+									{germanCopy(
+										"Only mail that proves it came from their domain. Other mail still asks.",
+										"Nur Post, die nachweislich von deren Domain stammt. Bei anderer wird weiter gefragt.",
+									)}
 								</Text>
 							</div>
 						</div>
@@ -176,11 +212,15 @@ function FilingRow({
 				{filing.fileName}
 			</Text>
 			<Text role="body" className="break-words">
-				{filed ? "Filed in " : "Goes to "}
+				{filed
+					? germanCopy("Filed in ", "Abgelegt in ")
+					: germanCopy("Goes to ", "Kommt nach ")}
 				{placeLabel(filing)}
 			</Text>
 			{filing.outputId ? (
-				<Link href={`/outputs/${filing.outputId}`}>Open file</Link>
+				<Link href={`/outputs/${filing.outputId}`}>
+					{germanCopy("Open file", "Datei öffnen")}
+				</Link>
 			) : (
 				<Text role="caption" tone="secondary" className="break-words">
 					{filing.reason}
@@ -192,7 +232,10 @@ function FilingRow({
 						size="sm"
 						variant="secondary"
 						disabled={busy}
-						aria-label={`Accept ${filing.originalName}`}
+						aria-label={germanCopy(
+							`Accept ${filing.originalName}`,
+							`${filing.originalName} annehmen`,
+						)}
 						onClick={() =>
 							onFile({
 								workspaceId: filing.workspaceId,
@@ -201,16 +244,19 @@ function FilingRow({
 							})
 						}
 					>
-						Accept
+						{germanCopy("Accept", "Annehmen")}
 					</Button>
 					<Button
 						size="sm"
 						variant="ghost"
 						disabled={busy}
-						aria-label={`Change ${filing.originalName}`}
+						aria-label={germanCopy(
+							`Change ${filing.originalName}`,
+							`${filing.originalName} ändern`,
+						)}
 						onClick={() => setChanging(true)}
 					>
-						Change
+						{germanCopy("Change", "Ändern")}
 					</Button>
 				</div>
 			)}
@@ -264,7 +310,9 @@ function ChangePlace({
 			}}
 		>
 			<div className="space-y-1">
-				<Label htmlFor={`filing-workspace-${id}`}>Workspace</Label>
+				<Label htmlFor={`filing-workspace-${id}`}>
+					{germanCopy("Workspace", "Arbeitsbereich")}
+				</Label>
 				<Select
 					value={workspaceId}
 					items={Object.fromEntries(
@@ -275,7 +323,7 @@ function ChangePlace({
 					<SelectTrigger
 						id={`filing-workspace-${id}`}
 						className="w-full"
-						aria-label="Workspace"
+						aria-label={germanCopy("Workspace", "Arbeitsbereich")}
 					>
 						<SelectValue />
 					</SelectTrigger>
@@ -289,10 +337,12 @@ function ChangePlace({
 				</Select>
 			</div>
 			<div className="space-y-1">
-				<Label htmlFor={`filing-folder-${id}`}>Folder</Label>
+				<Label htmlFor={`filing-folder-${id}`}>
+					{germanCopy("Folder", "Ordner")}
+				</Label>
 				<Input
 					id={`filing-folder-${id}`}
-					aria-label="Folder"
+					aria-label={germanCopy("Folder", "Ordner")}
 					list={`filing-folders-${id}`}
 					value={folder}
 					onChange={(event) => setFolder(event.target.value)}
@@ -304,10 +354,12 @@ function ChangePlace({
 				</datalist>
 			</div>
 			<div className="space-y-1">
-				<Label htmlFor={`filing-name-${id}`}>File name</Label>
+				<Label htmlFor={`filing-name-${id}`}>
+					{germanCopy("File name", "Dateiname")}
+				</Label>
 				<Input
 					id={`filing-name-${id}`}
-					aria-label="File name"
+					aria-label={germanCopy("File name", "Dateiname")}
 					required
 					value={fileName}
 					onChange={(event) => setFileName(event.target.value)}
@@ -315,10 +367,10 @@ function ChangePlace({
 			</div>
 			<div className="flex flex-wrap gap-2 sm:col-span-3">
 				<Button size="sm" type="submit" disabled={busy || !fileName.trim()}>
-					File here
+					{germanCopy("File here", "Hier ablegen")}
 				</Button>
 				<Button size="sm" variant="ghost" type="button" onClick={onCancel}>
-					Cancel
+					{germanCopy("Cancel", "Abbrechen")}
 				</Button>
 			</div>
 		</form>
