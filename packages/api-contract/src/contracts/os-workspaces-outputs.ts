@@ -292,6 +292,12 @@ export const outputsContract = oc.router({
 					.uuid()
 					.optional()
 					.describe("Required for external coding agents"),
+				agendaFromDocumentId: z
+					.uuid()
+					.optional()
+					.describe(
+						"With kind=document and no content, draft the next meeting agenda from this workspace's previous notes. Link the notes and carry over the current accepted tasks, owners and due dates. Use when the person asks to start the next agenda.",
+					),
 				content: z
 					.union([
 						OsOutputContentInputSchema,

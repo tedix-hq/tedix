@@ -97,13 +97,17 @@ export function openAppLink(
 ): AppRuntimeHostResult {
 	if (!isRecord(args) || typeof args.url !== "string" || args.url.length > 4096)
 		return { ok: false, error: "bad_arguments" };
+	const { location, navigator } = window;
+	// Native record links in saved documents are portable between OS origins.
+	const recordLink = /^\/(?:outputs|work\/items)\/[0-9a-f-]{36}$/i.test(
+		args.url,
+	);
 	let url: URL;
 	try {
-		url = new URL(args.url);
+		url = new URL(args.url, recordLink ? location.origin : undefined);
 	} catch {
 		return { ok: false, error: "bad_arguments" };
 	}
-	const { location, navigator } = window;
 	// A page on the web may not send people to services on their own computer.
 	const http =
 		url.protocol === "http:" &&
@@ -128,7 +132,7 @@ export function openAppLink(
 		mail ||
 		(args.newTab !== true &&
 			url.origin === location.origin &&
-			url.pathname.startsWith("/s/"))
+			(recordLink || url.pathname.startsWith("/s/")))
 	)
 		location.assign(url.href);
 	else window.open(url.href, "_blank", "noopener,noreferrer");

@@ -529,6 +529,22 @@ export async function workspaceFileAction(
 					if (copy.openFields.length) openFields = copy.openFields;
 					break;
 				}
+				case "draftAgenda": {
+					const { outputsCreate } =
+						await import("../rpc/routers/os-output-content-writes");
+					const agenda = await call(
+						outputsCreate,
+						{
+							kind: "document",
+							title: action.title ?? "Next meeting agenda",
+							workspaceId: sourceId,
+							agendaFromDocumentId: id,
+						},
+						rpc,
+					);
+					item = outputState(agenda.output);
+					break;
+				}
 				case "setFolder":
 					item = outputState(
 						singleOutputResult(

@@ -1,16 +1,24 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
 	DialogBody,
 	DialogContent,
 	DialogDescription,
+	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
-import { osQuery } from "@/lib/os-query-options";
+import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { sendKeys } from "@/lib/send-key";
 import { workOwnerName } from "@/lib/work-display";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { OS_COPY } from "@/shared/os-copy";
@@ -20,10 +28,12 @@ import { useWorkPrincipalNames } from "./work-operations-hooks";
 
 export function DocumentSourceTasks({
 	outputId,
+	agendaWorkspaceId,
 	open,
 	onClose,
 }: {
 	outputId: string;
+	agendaWorkspaceId?: string;
 	open: boolean;
 	onClose: () => void;
 }) {
@@ -47,8 +57,76 @@ export function DocumentSourceTasks({
 				<DialogBody>
 					<SourceTaskList outputId={outputId} />
 				</DialogBody>
+				{open && agendaWorkspaceId && (
+					<DraftNextAgenda
+						outputId={outputId}
+						workspaceId={agendaWorkspaceId}
+					/>
+				)}
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+function DraftNextAgenda({
+	outputId,
+	workspaceId,
+}: {
+	outputId: string;
+	workspaceId: string;
+}) {
+	const client = useQueryClient();
+	const navigate = useNavigate();
+	const [sends] = useState(sendKeys);
+	const submitting = useRef(false);
+	const create = useMutation(
+		osQuery.osWorkspaces.outputs.create.mutationOptions(),
+	);
+	const submit = async () => {
+		if (submitting.current) return;
+		submitting.current = true;
+		try {
+			const { output } = await create.mutateAsync(
+				sends.keyed({
+					workspaceId,
+					kind: "document",
+					title: germanCopy(
+						"Next meeting agenda",
+						"Agenda für das nächste Treffen",
+					),
+					agendaFromDocumentId: outputId,
+				}),
+			);
+			void client.invalidateQueries({ queryKey: osQueryKeys.outputs() });
+			await navigate({
+				to: "/outputs/$outputId",
+				params: { outputId: output.id },
+			});
+		} catch {
+			// The mutation supplies the error and the retry reuses the send key.
+		} finally {
+			submitting.current = false;
+		}
+	};
+	return (
+		<DialogFooter>
+			{create.isError && (
+				<Text role="body" tone="error" aria-live="polite">
+					{germanCopy(
+						"Could not draft the agenda. Try again.",
+						"Die Agenda konnte nicht erstellt werden. Versuche es erneut.",
+					)}
+				</Text>
+			)}
+			<Button
+				disabled={create.isPending || create.isSuccess}
+				onClick={() => void submit()}
+			>
+				{create.isPending
+					? germanCopy("Drafting agenda…", "Agenda wird erstellt…")
+					: germanCopy("Draft next agenda", "Nächste Agenda entwerfen")}
+			</Button>
+		</DialogFooter>
 	);
 }
 

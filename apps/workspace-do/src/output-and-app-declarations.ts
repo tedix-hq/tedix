@@ -39,6 +39,8 @@ interface Outputs {
    * savedAs keeps the copy as a template or a look for new documents, when the person asks. In a template, fields are written in the text as {{Name}} or {{Name|date}}.
    */
   duplicate(input: { outputId: string; title?: string; fields?: Record<string, string>; lookOutputId?: string; savedAs?: "look" | "template" }): Promise<WorkspaceFileActionResult>;
+  /** When asked to start the next meeting agenda, use the previous notes' outputId. Creates a Doc linking those notes and their current accepted open tasks, owners and due dates. */
+  draftAgenda(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
   /**
    * Put a file in a folder such as "Reports/2026"; null moves it to the top level. A folder exists only while a file is in it,
    * so this is also how to create one. list() shows each file's folderPath and whether it is pinned.

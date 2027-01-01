@@ -546,8 +546,20 @@ describe("app runtime host", () => {
 		});
 
 		it.each([
+			"/outputs/9d47fb5f-3b46-473f-aee3-f8770b11b314",
+			"/work/items/9d47fb5f-3b46-473f-aee3-f8770b11b314",
+		])("opens the same-origin document record %s", async (url) => {
+			expect(
+				await handleAppRuntimeCall(deps("viewer"), "app.openLink", { url }),
+			).toEqual({ ok: true, value: null });
+			expect(assign).toHaveBeenCalledExactlyOnceWith(location.origin + url);
+			expect(open).not.toHaveBeenCalled();
+		});
+
+		it.each([
 			undefined,
 			"/s/relative",
+			"//other.example.test/outputs/9d47fb5f-3b46-473f-aee3-f8770b11b314",
 			"javascript:void(0)",
 			"http://localhost:3030/s/share",
 			"https://user@os.example.test/s/share",

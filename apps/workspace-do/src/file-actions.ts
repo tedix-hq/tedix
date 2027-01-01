@@ -19,6 +19,7 @@ const fileBindings = {
 			"restore",
 			"move",
 			"duplicate",
+			"draftAgenda",
 			"setFolder",
 			"pin",
 			"delete",

@@ -904,6 +904,7 @@ export function AppRuntimeSandbox({
 				<DocumentSourceTasks
 					key={sourceTasksOutput}
 					outputId={sourceTasksOutput}
+					agendaWorkspaceId={canDraftDocTask ? workspaceId : undefined}
 					open={sourceTasksOutput === sourceTasksOutputId}
 					onClose={() => setSourceTasksOutputId(undefined)}
 				/>

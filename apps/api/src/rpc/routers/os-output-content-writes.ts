@@ -52,7 +52,7 @@ import {
 } from "../../services/os-output-library";
 import { attachOutputEditor } from "../../services/os-output-editor";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ } from "../orpc-authorization";
+import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
@@ -219,9 +219,36 @@ function initialOfficeComments(
 	});
 }
 
-export const outputsCreate = authorOs.outputs.create.handler(
-	({ input, context }) => createWorkspaceOutput(context, input),
-);
+const readAgendaWork = withAuthorization("tedis:read", "mcp:work.read");
+export const outputsCreate = authorOs.outputs.create
+	.use((options, input, done) =>
+		input.agendaFromDocumentId
+			? readAgendaWork(options, input, done)
+			: options.next(),
+	)
+	.handler(async ({ input, context }) => {
+		if (!input.agendaFromDocumentId)
+			return createWorkspaceOutput(context, input);
+		if (
+			input.kind !== "document" ||
+			!input.workspaceId ||
+			input.content !== undefined
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A next agenda needs a document in the same workspace and no supplied content.",
+			);
+		const { draftMeetingAgenda } = await import("./os-meeting-agenda");
+		const draft = await draftMeetingAgenda(context, {
+			workspaceId: input.workspaceId,
+			outputId: input.agendaFromDocumentId,
+		});
+		return createWorkspaceOutput(
+			context,
+			{ ...input, content: draft.content },
+			{ folderPath: draft.folderPath, accessEnvelope: draft.accessEnvelope },
+		);
+	});
 
 type CreateOutputInput = Parameters<
 	Parameters<typeof authorOs.outputs.create.handler>[0]
@@ -231,7 +258,7 @@ export async function createWorkspaceOutput(
 	context: BaseContext,
 	input: CreateOutputInput,
 	source?: {
-		outputId: string;
+		outputId?: string;
 		folderPath: string | null;
 		accessEnvelope: string | null;
 	},

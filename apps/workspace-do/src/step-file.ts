@@ -23,6 +23,7 @@ const FILE_VERBS: Record<string, Record<string, string>> = {
 		restore: "Restoring",
 		move: "Moving",
 		duplicate: "Duplicating",
+		draftAgenda: "Drafting the next agenda from",
 		setFolder: "Filing",
 		pin: "Pinning",
 		delete: "Permanently deleting",

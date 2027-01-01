@@ -380,6 +380,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 		return this.#call("duplicate", args);
 	}
 
+	draftAgenda(...args: unknown[]) {
+		return this.#call("draftAgenda", args);
+	}
+
 	remove(...args: unknown[]) {
 		return this.#call("remove", args);
 	}

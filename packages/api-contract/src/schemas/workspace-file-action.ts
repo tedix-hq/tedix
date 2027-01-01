@@ -81,6 +81,12 @@ export const WorkspaceFileActionSchema = z.union([
 	}),
 	z.object({
 		kind: z.literal("output"),
+		method: z.literal("draftAgenda"),
+		id,
+		title: name.optional(),
+	}),
+	z.object({
+		kind: z.literal("output"),
 		method: z.literal("setFolder"),
 		id,
 		folderPath: OsOutputFolderPathSchema.nullable(),

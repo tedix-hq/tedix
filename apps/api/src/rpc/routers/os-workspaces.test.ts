@@ -15,6 +15,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import { listWorkspaceChatDestinations } from "../../services/workspace-chat-destinations";
+import { workspaceFileAction } from "../../services/workspace-file-action";
 import { workspaceTestRequest } from "../../../test/workspace-test-core";
 import {
 	workspaceClient,
@@ -114,6 +115,105 @@ describe("workspaces", () => {
 		expect(
 			await work.list({ ...filters, excludeDisposition: "cancelled" }),
 		).toMatchObject({ data: [], pagination: { total: 0 } });
+	});
+
+	it("drafts a meeting agenda with each current accepted action once", async () => {
+		const organizationId = crypto.randomUUID();
+		await c.env.engine.query(
+			"INSERT INTO organizations (id, name, slug) VALUES ($1, 'Meeting agendas', 'meeting-agendas')",
+			[organizationId],
+		);
+		await c.env.engine.query(
+			"INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status) VALUES ('meeting-owner', $1, 'user-1', 'owner@example.test', 'Casey Lee', 'owner', 'active')",
+			[organizationId],
+		);
+		const context = userContext({
+			env: c.env,
+			organizationId,
+			userRole: "owner",
+			permissions: ["os:read", "os:author", "tedis:read", "tedis:update"],
+		});
+		const work = createRouterClient(workItemsContractRouter, {
+			context,
+			interceptors: [workspaceTestRequest],
+		});
+		const files = workspaceClient({ context });
+		const { workspace } = await files.workspaces.create({
+			name: "Weekly meeting",
+		});
+		const workspaceId = workspace.id;
+		const { output: notes } = await files.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Last week’s notes",
+		});
+		const task = (title: string, sourceDocumentId = notes.id) =>
+			work.create({
+				workspaceId,
+				sourceDocumentId,
+				title,
+				executorReference: { type: "human", id: "human" },
+			});
+		const open = await task("Review the packing slip");
+		const done = await task("Check the credit note");
+		const cancelled = await task("Replace the printer");
+		await task("Proposed action");
+		for (const item of [open, done])
+			await work.accept({
+				id: item.id,
+				acceptanceContract: {
+					version: 1,
+					doneLooksLike: "The check is recorded",
+				},
+			});
+		await work.complete({ id: done.id });
+		await work.cancel({ id: cancelled.id });
+		await work.updateSpecification({ id: open.id, dueDate: "2031-06-12" });
+
+		const draft = (agendaFromDocumentId: string) =>
+			files.outputs.create({
+				workspaceId,
+				kind: "document",
+				title: "Next meeting agenda",
+				agendaFromDocumentId,
+			});
+		const first = await draft(notes.id);
+		expect(first.revision.content).toMatchObject({
+			blocks: expect.arrayContaining([
+				{
+					type: "paragraph",
+					text: expect.stringContaining("Review the packing slip"),
+				},
+			]),
+		});
+		const firstBody = JSON.stringify(first.revision.content);
+		expect(firstBody).toContain(`/outputs/${notes.id}`);
+		expect(firstBody).toContain("Casey Lee");
+		for (const item of [done, cancelled])
+			expect(firstBody).not.toContain(item.title);
+		expect(firstBody).not.toContain("Proposed action");
+
+		// A later meeting may carry an existing link while also reading its new tasks.
+		await work.updateSpecification({ id: open.id, dueDate: "2031-06-19" });
+		const later = await withCoreStore(c.env, () =>
+			workspaceFileAction(c.env, {
+				organizationId,
+				workspaceId,
+				userId: "user-1",
+				phase: "apply",
+				turnId: "meeting-chat",
+				action: { kind: "output", method: "draftAgenda", id: first.output.id },
+			}),
+		);
+		const laterContent = (await files.outputs.get({ outputId: later.item.id }))
+			.currentRevision.content;
+		expect(laterContent.kind).toBe("document");
+		const laterBody = JSON.stringify(
+			laterContent.kind === "document" && laterContent.richText,
+		);
+		expect(laterBody.split(`/work/items/${open.id}`)).toHaveLength(2);
+		expect(laterBody).toContain("Due 2031-06-19");
+		expect(laterBody).not.toContain("2031-06-12");
 	});
 
 	it("keeps direct workspace tasks scoped while allowing an explicit Inbox link", async () => {

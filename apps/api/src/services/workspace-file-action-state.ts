@@ -61,6 +61,7 @@ export function agrees(
 				(action.kind !== "resource" || current.status === expected.status)
 			);
 		case "duplicate":
+		case "draftAgenda":
 			return (
 				current.revisionId === expected.revisionId &&
 				current.status === expected.status
@@ -119,6 +120,7 @@ export function inverse(
 								workspaceId: before.workspaceId,
 							};
 				case "duplicate":
+				case "draftAgenda":
 					return { kind: "output", method: "archive", id };
 				case "setFolder":
 					return after.folderPath === before.folderPath
