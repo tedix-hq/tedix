@@ -2151,7 +2151,11 @@ async function execute(
 			invalid = 0;
 			result = request.description + (said && "\n" + said);
 			progress.lastDelivery = result;
-			acted = { own: request.own ?? [], before: seen };
+			acted = {
+				own: request.own ?? [],
+				before: seen,
+				opens: delivery?.opens,
+			};
 		}
 		return current()
 			? "Step limit reached. Ask to continue."

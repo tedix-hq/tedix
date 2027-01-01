@@ -1,7 +1,12 @@
 import { changedPoints, type Glance } from "./mac-picture";
 import { without, type Area } from "./mac-show";
 
-export type Reaction = { own: Area[]; before?: Glance };
+export type Reaction = {
+	own: Area[];
+	before?: Glance;
+	/** The step opens an app, a page or a menu, which draws in stages. */
+	opens?: boolean;
+};
 
 export type MacDelivery = {
 	sentAt: number;
@@ -11,6 +16,8 @@ export type MacDelivery = {
 	/** The panel can shrink or move between review and dispatch. */
 	own?: Area[];
 	preparedAt?: number;
+	/** The step opens an app, a page or a menu. */
+	opens?: boolean;
 };
 
 export type MissingEffect =
@@ -24,6 +31,8 @@ export type MissingEffect =
 /** How long a screen that stays quiet is taken as still. */
 const STILL_AFTER_PICTURE_MS = 300;
 const STILL_FIRST_MS = 1000;
+/** After a step changed the picture, this long without another one is still. */
+const STILL_AFTER_CHANGE_MS = 200;
 
 /** Observe the existing stream, without waiting for the picture to settle. */
 export function firstVisibleChange(
@@ -123,6 +132,7 @@ export function screenFrames() {
 				function end(error?: Error, unchanged = false) {
 					clearTimeout(timer);
 					clearTimeout(still);
+					clearTimeout(quiet);
 					notify = cancel = undefined;
 					if (error) reject(error);
 					else resolve(unchanged);
@@ -139,9 +149,13 @@ export function screenFrames() {
 							() => end(),
 							newest > -Infinity ? STILL_AFTER_PICTURE_MS : STILL_FIRST_MS,
 						);
+				// A still screen sends no pictures, so after the step's change
+				// has shown, a short time without another picture means it is done.
+				let quiet: ReturnType<typeof setTimeout> | undefined;
 				notify = (picture, at) => {
 					if (at < start) return;
 					if (!action) return end();
+					clearTimeout(quiet);
 					const now = without(picture, action.own);
 					if (!last || changedPoints(last, now) >= 2) calmSince = at;
 					last = now;
@@ -149,6 +163,8 @@ export function screenFrames() {
 					// Keep the full grace period for slow apps and tiny changes.
 					const difference = before && changedPoints(before, now);
 					if (at - start < 750) {
+						if ((difference ?? 0) >= 2 && !action.opens)
+							quiet = setTimeout(() => end(), STILL_AFTER_CHANGE_MS);
 						if (at - calmSince < 100) return;
 						if ((difference ?? 0) < 2 && at - start < 250) return;
 					}

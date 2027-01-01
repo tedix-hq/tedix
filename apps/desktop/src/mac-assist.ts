@@ -2952,6 +2952,7 @@ export function createMacAssist(
 						sendingMs: 0,
 						preparedAt,
 						own,
+						opens: true,
 						scope: request.destination?.rect.width
 							? inPicture(request.destination.rect)
 							: a.action === "open_page" && current?.rect.width
@@ -3108,6 +3109,7 @@ export function createMacAssist(
 					sendingMs: performance.now() - helperStarted,
 					preparedAt,
 					own,
+					opens: menuBar,
 					// A menu can be drawn outside the window it belongs to.
 					scope:
 						selected || menuBar

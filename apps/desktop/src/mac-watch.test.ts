@@ -335,6 +335,26 @@ test("a still screen is taken as still sooner once the stream has sent a picture
 	expect(performance.now() - start).toBeLessThan(200);
 });
 
+test("goes on soon after a step's change is followed by a still screen, but not after a step that opens something", async () => {
+	const own = [{ x: 0, y: 0, width: 1000, height: 100 }];
+	const frames = screenFrames();
+	const start = performance.now();
+	const response = frames.after(start, { before: blank, own });
+	frames.observe(dialog, start + 20);
+	expect(await response).toBe(false);
+	const took = performance.now() - start;
+	expect(took).toBeGreaterThanOrEqual(150);
+	expect(took).toBeLessThan(600);
+	const opening = screenFrames();
+	const from = performance.now();
+	const wait = opening.after(from, { before: blank, own, opens: true });
+	opening.observe(dialog, from + 20);
+	const pause = new Promise((resolve) => setTimeout(() => resolve("waiting"), 400));
+	expect(await Promise.race([wait, pause])).toBe("waiting");
+	opening.observe(dialog, from + 800);
+	expect(await wait).toBe(false);
+});
+
 test("only decodes the newest queued JPEG and closes late images on stop", async () => {
 	const decoded: number[] = [],
 		shown: number[] = [],
