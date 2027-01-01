@@ -15,6 +15,7 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { workspaceShortcutLabel } from "@/lib/keyboard";
+import { COMMAND_ALIASES } from "@/lib/search-aliases";
 import { findPacingSetting } from "@/components/subscription-pacing-search";
 import type {
 	PaletteCommand,
@@ -152,7 +153,17 @@ export function pageCommands(
 			});
 		}
 	}
-	return commands;
+	return commands.map((command) => {
+		const words = COMMAND_ALIASES[command.id];
+		return words
+			? {
+					...command,
+					searchContext: [command.searchContext, words]
+						.filter(Boolean)
+						.join(" "),
+				}
+			: command;
+	});
 }
 
 /**
@@ -178,7 +189,9 @@ export function createCommands(
 		{
 			id: "create-task",
 			title: "New task",
-			description: "Create · a task in Work",
+			description:
+				"Create · a task in Work; the camera button above starts one from a photo",
+			searchContext: COMMAND_ALIASES["create-task"],
 			icon: Plus,
 			run: () => start("task"),
 		},
@@ -212,17 +225,13 @@ export function createCommands(
 	];
 }
 
-/** The open workspace's tab and layout commands, plus "Open settings". */
+/** The open workspace's tab and layout commands. */
 export function workspaceActionCommands({
 	workspaceActions,
 	commandsOnly,
-	inWorkspace,
-	openSettings,
 }: {
 	workspaceActions?: WorkspacePaletteActions;
 	commandsOnly: boolean;
-	inWorkspace: boolean;
-	openSettings: () => void;
 }): PaletteCommand[] {
 	const commands: PaletteCommand[] = [];
 	const {
@@ -324,15 +333,6 @@ export function workspaceActionCommands({
 			icon: ArrowsOut,
 			shortcut: focused ? "Esc" : undefined,
 			run: toggleFocus,
-		});
-	if (inWorkspace)
-		commands.push({
-			id: "open-settings",
-			title: "Open settings",
-			description: "Open personal settings",
-			target: "Account",
-			icon: GearSix,
-			run: openSettings,
 		});
 	return commands;
 }

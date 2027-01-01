@@ -142,6 +142,15 @@ export function WorkspaceChatHeader({
 							},
 						]
 					: []),
+				...(onShare
+					? [
+							{
+								label: "Share with guest…",
+								icon: <ShareNetwork aria-hidden />,
+								onSelect: onShare,
+							},
+						]
+					: []),
 				...(onSaveAsTask
 					? [
 							{
@@ -149,15 +158,6 @@ export function WorkspaceChatHeader({
 								icon: <Repeat aria-hidden />,
 								disabled: running,
 								onSelect: onSaveAsTask,
-							},
-						]
-					: []),
-				...(onShare
-					? [
-							{
-								label: "Share with guest…",
-								icon: <ShareNetwork aria-hidden />,
-								onSelect: onShare,
 							},
 						]
 					: []),

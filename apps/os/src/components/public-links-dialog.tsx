@@ -112,8 +112,8 @@ function PublicLinks() {
 		return (
 			<Text as="p" tone="secondary" className="m-0">
 				{germanCopy(
-					"You have no public links that are on.",
-					"Du hast keine aktiven öffentlichen Links.",
+					"You have no public links that are on. Make one with Share on a file.",
+					"Du hast keine aktiven öffentlichen Links. Erstelle einen mit „Teilen“ bei einer Datei.",
 				)}
 			</Text>
 		);

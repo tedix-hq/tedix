@@ -3,7 +3,6 @@ import {
 	ArrowBendDownRight,
 	ChatCircle,
 	FolderOpen,
-	GearSix,
 	Keyboard,
 	Lightning,
 	Pulse,
@@ -621,14 +620,6 @@ export function useCommandPaletteGroups({
 		const create = createCommands(startCreating, currentWorkspaceName);
 		const accountCommands: PaletteCommand[] = [
 			{
-				id: "theme",
-				title: "Theme",
-				description: "Appearance · choose light mode, dark mode, or system",
-				target: "Account",
-				icon: GearSix,
-				run: () => void navigate({ to: "/account/settings" }),
-			},
-			{
 				id: "sign-out",
 				title: OS_COPY.navigation.signOut,
 				description: "Sign out of Tedix",
@@ -656,8 +647,6 @@ export function useCommandPaletteGroups({
 		const commands = workspaceActionCommands({
 			workspaceActions,
 			commandsOnly,
-			inWorkspace: !!currentWorkspaceId,
-			openSettings: () => void navigate({ to: "/account/settings" }),
 		});
 		return [
 			{

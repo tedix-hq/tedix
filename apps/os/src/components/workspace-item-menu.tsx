@@ -387,16 +387,16 @@ function ItemMenu({
 						Update from template <Badge variant="info">Update available</Badge>
 					</Item>
 				)}
-				{onSelectMore ? (
-					<Item onClick={onSelectMore}>
-						<CheckSquare size={14} /> Select
-					</Item>
-				) : null}
 				{canRename && (
 					<Item onClick={onRename}>
 						<PencilSimple size={14} /> Rename
 					</Item>
 				)}
+				{onSelectMore ? (
+					<Item onClick={onSelectMore}>
+						<CheckSquare size={14} /> Select
+					</Item>
+				) : null}
 				{item.outputId &&
 					file.entries.map((entry) => (
 						<Item

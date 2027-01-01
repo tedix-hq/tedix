@@ -40,6 +40,7 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import {
 	matchAppStarters,
+	withBuiltinAppStarters,
 	useAppStarterCatalog,
 } from "./use-app-starter-catalog";
 
@@ -574,7 +575,10 @@ export function useCommandPaletteSources({
 				: [],
 		searchQuery,
 		appStarters: searchingStarters
-			? matchAppStarters(starterCatalog.starters, searchQuery)
+			? matchAppStarters(
+					withBuiltinAppStarters(starterCatalog.starters),
+					searchQuery,
+				)
 			: [],
 		lookupReady,
 		canSearchWork,

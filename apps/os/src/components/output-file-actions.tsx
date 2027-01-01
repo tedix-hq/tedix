@@ -139,50 +139,14 @@ export function useOutputFileActions(
 		? presentationFromDocumentAction(file)
 		: null;
 	return {
+		// Most used first.
 		entries: [
-			...(presentation ? [presentation] : []),
-			...(file.workspaceId && file.outputId
-				? [
-						{
-							key: "news" as const,
-							label: germanCopy("File updates…", "Dateiaktualisierungen …"),
-							icon: <Bell size={14} />,
-							onSelect: () => setOpen("news"),
-						},
-					]
-				: []),
 			{
 				key: "history",
 				label: germanCopy("Version history", "Versionsverlauf"),
 				icon: <ClockCounterClockwise size={14} />,
 				onSelect: () => setOpen("history"),
 			},
-			...(file.kind === "document"
-				? [
-						{
-							key: "compare" as const,
-							label: germanCopy("Compare documents", "Dokumente vergleichen"),
-							icon: <GitDiff size={14} />,
-							onSelect: () => setOpen("compare"),
-						},
-					]
-				: []),
-			...(file.canUploadVersion && file.workspaceId
-				? [
-						{
-							key: "upload-version" as const,
-							label: uploadVersion.isPending
-								? germanCopy(
-										"Uploading new version…",
-										"Neue Version wird hochgeladen …",
-									)
-								: germanCopy("Upload new version", "Neue Version hochladen"),
-							icon: <UploadSimple size={14} />,
-							disabled: uploadVersion.isPending,
-							onSelect: () => versionPicker.current?.click(),
-						},
-					]
-				: []),
 			{
 				key: "duplicate",
 				label: germanCopy("Duplicate", "Duplizieren"),
@@ -200,6 +164,43 @@ export function useOutputFileActions(
 				icon: <ArrowsLeftRight size={14} />,
 				onSelect: () => setOpen("move"),
 			},
+			...(file.canUploadVersion && file.workspaceId
+				? [
+						{
+							key: "upload-version" as const,
+							label: uploadVersion.isPending
+								? germanCopy(
+										"Uploading new version…",
+										"Neue Version wird hochgeladen …",
+									)
+								: germanCopy("Upload new version", "Neue Version hochladen"),
+							icon: <UploadSimple size={14} />,
+							disabled: uploadVersion.isPending,
+							onSelect: () => versionPicker.current?.click(),
+						},
+					]
+				: []),
+			...(file.kind === "document"
+				? [
+						{
+							key: "compare" as const,
+							label: germanCopy("Compare documents", "Dokumente vergleichen"),
+							icon: <GitDiff size={14} />,
+							onSelect: () => setOpen("compare"),
+						},
+					]
+				: []),
+			...(presentation ? [presentation] : []),
+			...(file.workspaceId && file.outputId
+				? [
+						{
+							key: "news" as const,
+							label: germanCopy("File updates…", "Dateiaktualisierungen …"),
+							icon: <Bell size={14} />,
+							onSelect: () => setOpen("news"),
+						},
+					]
+				: []),
 		],
 		dialogs: (
 			<>

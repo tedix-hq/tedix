@@ -63,6 +63,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { BUILTIN_APP_STARTERS } from "@/lib/builtin-app-starters";
 import { addRequestForm, NEW_REQUEST_SHEET } from "./add-request-form";
 import { suggestedSheets } from "./create-app-slots";
 import {
@@ -106,8 +107,14 @@ export function CreateAppDialog({
 	onClose: () => void;
 }) {
 	const client = useQueryClient();
-	const [selected, setSelected] = useState(initialStarter);
-	const [search, setSearch] = useState("");
+	// A built-in app is a row of this dialog, not a template with a preview.
+	const builtin = BUILTIN_APP_STARTERS.find(
+		({ id }) => id === initialStarter?.id,
+	);
+	const [selected, setSelected] = useState(
+		builtin ? undefined : initialStarter,
+	);
+	const [search, setSearch] = useState(builtin?.name ?? "");
 	const [limit, setLimit] = useState(STARTER_DISPLAY_PAGE_SIZE);
 	const catalog = useAppStarterCatalog(!selected);
 	const matches = selected
@@ -343,6 +350,13 @@ export function CreateAppDialog({
 	);
 	const pending = create.isPending;
 	const [fromOpenApi, setFromOpenApi] = useState(false);
+	const searched = !!search.trim();
+	const found = new Set(
+		matchAppStarters([...BUILTIN_APP_STARTERS], search).map(({ id }) => id),
+	);
+	// Typing narrows the built-in rows too, and brings them into the catalog.
+	const offers = (id: string) =>
+		!selected && (searched ? found.has(id) : !catalogOnly);
 	return (
 		<Dialog
 			open
@@ -380,7 +394,7 @@ export function CreateAppDialog({
 						}}
 					/>
 				)}
-				{!catalogOnly && !selected && !search.trim() && (
+				{!catalogOnly && !selected && !searched && (
 					<>
 						<Button
 							variant="outline"
@@ -390,79 +404,93 @@ export function CreateAppDialog({
 							From OpenAPI
 						</Button>
 						{fromOpenApi && <CreateOpenApiAppView onClose={onClose} />}
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<Text>{hostAgentStarter.description}</Text>
-							<Button
-								disabled={pending}
-								onClick={() => create.mutate(hostAgentStarter)}
-							>
-								Add Host agent
-							</Button>
-						</div>
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<Text>{goalCheckInStarter.description}</Text>
-							<Button
-								disabled={pending}
-								onClick={() => create.mutate(goalCheckInStarter)}
-							>
-								Add weekly goal check-in
-							</Button>
-						</div>
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<Text>{quarterCloseStarter.description}</Text>
-							<Button
-								disabled={pending}
-								onClick={() => create.mutate(quarterCloseStarter)}
-							>
-								Add quarter close
-							</Button>
-						</div>
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<Text>{bookingsStarter.description}</Text>
-							<Button
-								disabled={pending}
-								onClick={() => create.mutate(bookingsStarter)}
-							>
-								Add bookings
-							</Button>
-						</div>
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<Text>{teamVoteStarter.description}</Text>
-							<Button
-								disabled={pending}
-								onClick={() => create.mutate(teamVoteStarter)}
-							>
-								Add team vote
-							</Button>
-						</div>
-						<div className="flex flex-wrap items-end justify-between gap-3">
-							<div className="grid min-w-0 gap-2">
-								<Text>{requestFormStarter.description}</Text>
-								<KumoSelect
-									id="new-app-request-form-sheet"
-									label="Answers go to"
-									value={requestSheet}
-									items={[
-										{ value: NEW_REQUEST_SHEET, label: "A new sheet" },
-										...sheets.map((sheet) => ({
-											value: sheet.id,
-											label: sheet.title,
-										})),
-									]}
-									onValueChange={(value) => {
-										if (value) setRequestSheet(value);
-									}}
-								/>
-							</div>
-							<Button
-								disabled={pending}
-								onClick={() => create.mutate(requestFormStarter)}
-							>
-								Add request form
-							</Button>
-						</div>
-						<WorkDefaultsStarter onClose={onClose} />
 					</>
+				)}
+				{!catalogOnly && !selected && !searched && (
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<Text>{hostAgentStarter.description}</Text>
+						<Button
+							disabled={pending}
+							onClick={() => create.mutate(hostAgentStarter)}
+						>
+							Add Host agent
+						</Button>
+					</div>
+				)}
+				{offers("weekly-goal-check-in") && (
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<Text>{goalCheckInStarter.description}</Text>
+						<Button
+							disabled={pending}
+							onClick={() => create.mutate(goalCheckInStarter)}
+						>
+							Add weekly goal check-in
+						</Button>
+					</div>
+				)}
+				{offers("quarter-close") && (
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<Text>{quarterCloseStarter.description}</Text>
+						<Button
+							disabled={pending}
+							onClick={() => create.mutate(quarterCloseStarter)}
+						>
+							Add quarter close
+						</Button>
+					</div>
+				)}
+				{offers("bookings") && (
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<Text>{bookingsStarter.description}</Text>
+						<Button
+							disabled={pending}
+							onClick={() => create.mutate(bookingsStarter)}
+						>
+							Add bookings
+						</Button>
+					</div>
+				)}
+				{offers("team-vote") && (
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<Text>{teamVoteStarter.description}</Text>
+						<Button
+							disabled={pending}
+							onClick={() => create.mutate(teamVoteStarter)}
+						>
+							Add team vote
+						</Button>
+					</div>
+				)}
+				{offers("request-form") && (
+					<div className="flex flex-wrap items-end justify-between gap-3">
+						<div className="grid min-w-0 gap-2">
+							<Text>{requestFormStarter.description}</Text>
+							<KumoSelect
+								id="new-app-request-form-sheet"
+								label="Answers go to"
+								value={requestSheet}
+								items={[
+									{ value: NEW_REQUEST_SHEET, label: "A new sheet" },
+									...sheets.map((sheet) => ({
+										value: sheet.id,
+										label: sheet.title,
+									})),
+								]}
+								onValueChange={(value) => {
+									if (value) setRequestSheet(value);
+								}}
+							/>
+						</div>
+						<Button
+							disabled={pending}
+							onClick={() => create.mutate(requestFormStarter)}
+						>
+							Add request form
+						</Button>
+					</div>
+				)}
+				{!catalogOnly && !selected && !searched && (
+					<WorkDefaultsStarter onClose={onClose} />
 				)}
 				{catalogFailed && (
 					<LoadError
@@ -499,7 +527,8 @@ export function CreateAppDialog({
 				{!loading &&
 					!catalogFailed &&
 					catalog.starters.length > 0 &&
-					matches.length === 0 && (
+					matches.length === 0 &&
+					!(searched && found.size) && (
 						<Text
 							as="p"
 							role="body"
