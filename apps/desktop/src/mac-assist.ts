@@ -3030,6 +3030,9 @@ export function createMacAssist(
 							" forward. No control clicked. Check the new screen."
 						);
 					}
+					log(
+						`Control Mac window switch not confirmed: ${a.action}${request.destination ? " to a window" : " by opening"}`,
+					);
 					return request.partial
 						? "Action sent. Check whether the requested window opened before repeating it."
 						: "Could not confirm the requested window. Please bring it forward.";
@@ -3171,8 +3174,12 @@ export function createMacAssist(
 				if (String(error).includes("Scheduled action expired"))
 					return "The action’s scheduled time passed.";
 				// The helper refuses another control than the one that was checked.
-				if (String(error).includes("Control changed"))
+				if (String(error).includes("Control changed")) {
+					log(
+						`Control Mac action refused: control changed at dispatch (${a.action}${request.destination ? " to another window" : ""})`,
+					);
 					return "Moved. Check the latest screen.";
+				}
 				if (String(error).includes("Could not verify text"))
 					return "Could not verify the edit. Check the field before trying again.";
 				if (String(error).includes("Exact text is not supported in this field"))
