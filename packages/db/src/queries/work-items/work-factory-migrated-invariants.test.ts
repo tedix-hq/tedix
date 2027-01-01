@@ -1091,13 +1091,17 @@ describe("Work factory queries on migrated Postgres", () => {
 			disposition: "completed",
 			reviewWorkItemId: null,
 		},
-		{
-			title: "We need to revoke the guest’s permissions.",
+		...[
+			"We need to revoke the guest’s permissions.",
+			"I need you to revoke the guest's permissions.",
+			"The guest's permissions need to be revoked.",
+		].map((title) => ({
+			title,
 			doneLooksLike: "The guest no longer has access.",
 			riskLevel: "high",
 			disposition: "accepted",
 			reviewWorkItemId: expect.any(String),
-		},
+		})),
 	])(
 		"routes access Work from acceptance through hand-in: $title",
 		async ({

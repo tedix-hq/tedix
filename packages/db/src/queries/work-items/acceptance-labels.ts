@@ -13,15 +13,30 @@ const financialChanges = [
 	/\b(?:billing|refunds?|payments?|payroll|invoices?|invoicing)\.[\w.-]+\b/i,
 ];
 
+const accessObject =
+	/(?:(?:a|an|the|this|that|our|your|their|existing|new|live|production|organi[sz]ation|workspace|project|user|member|admin|guest|viewer|editor|owner|role|read|write|read-only|single|[\w@.-]+['’]s)\s+){0,5}(?:single[- ]sign[- ]on|sign[- ]?in|log[- ]?in|authentication|authori[sz]ation|permissions?|access|roles?|memberships?|SSO|MFA|passwords?)\b/;
 const accessObjectChanges = [
-	/^(?:add|allow|block|change|configure|create|delete|disable|edit|enable|enforce|fix|grant|implement|modify|remove|replace|require|reset|restore|restrict|revoke|set|turn (?:on|off)|update)\s+(?:(?:a|an|the|this|that|our|their|existing|new|live|production|organi[sz]ation|workspace|project|user|member|admin|guest|viewer|editor|owner|role|read|write|read-only|single|[\w@.-]+['’]s)\s+){0,5}(?:sign[- ]?in|log[- ]?in|authentication|authori[sz]ation|permissions?|access|roles?|memberships?|SSO|MFA|passwords?)\b/i,
+	new RegExp(
+		/^(?:add|allow|block|change|configure|create|delete|disable|edit|enable|enforce|fix|grant|implement|modify|remove|replace|require|reset|restore|restrict|revoke|set|turn (?:on|off)|update)\s+/
+			.source + accessObject.source,
+		"i",
+	),
 	/^(?:assign|give|grant|remove|revoke)\s+(?:[\w@.'’-]+\s+){1,4}(?:access|permissions?|(?:admin|editor|viewer|owner)\s+roles?)\b/i,
 ];
 // In "update the access guide", access describes the object being edited.
 const documentationSuffix =
 	/^[-\s]+(?:(?:controls?|settings?|polic(?:y|ies)|rules?|configuration)[-\s]+)?(?:docs?|documentation|guides?|handbooks?|instructions?|manuals?|runbooks?|tutorials?|articles?)\b/i;
 const requestPrefix =
-	/^(?:(?:[-*]\s+)|(?:please|(?:can|could|would|will) you|(?:we|I) (?:need to|have to|want to|would like to|should|must)|let['’]s)\s+)+/i;
+	/^(?:(?:[-*]\s+)|(?:please|(?:can|could|would|will) you|(?:we|I) (?:(?:need|want|would like)(?: you| us)? to|have to|should|must)|(?:we|I)['’]d like (?:you to|to)|let['’]s)\s+)+/i;
+
+// Require an access subject and a requested change, as in "access must be revoked".
+const passiveAccessChange = new RegExp(
+	"^" +
+		accessObject.source +
+		/(?:[-\s]+(?:controls?|settings?|polic(?:y|ies)|rules?|configuration))?\s+(?:(?:needs?|has|have|ought) to|must|should)\s+be\s+(?:added|allowed|assigned|blocked|changed|configured|created|deleted|disabled|edited|enabled|enforced|fixed|given|granted|implemented|modified|removed|replaced|required|reset|restored|restricted|revoked|set|turned (?:on|off)|updated)\b/
+			.source,
+	"i",
+);
 
 const accessChanges = [
 	/^(?:(?:add|invite|remove)\s+(?:[\w@.'’-]+\s+){1,4}(?:to|from)\s+(?:the\s+)?(?:organi[sz]ation|workspace|project)|(?:sign|log)[- ]in\s+(?:to|as|using|with))\b/i,
@@ -43,6 +58,7 @@ function requestsAccessChange(scope: string) {
 			return clauses.some((clause) => {
 				const action = clause.trim().replace(requestPrefix, "");
 				return (
+					passiveAccessChange.test(action) ||
 					accessChanges.some((signal) => signal.test(action)) ||
 					accessObjectChanges.some((signal) => {
 						const match = signal.exec(action);

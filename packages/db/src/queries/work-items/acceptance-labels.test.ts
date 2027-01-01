@@ -19,6 +19,8 @@ describe("risk at Work acceptance", () => {
 		"Use permissions.list_grants to summarize who has access.",
 		"Could you please update the sign-in settings guide?",
 		"Remove the outdated permissions documentation.",
+		"I need you to summarize why the guest's permissions need to be revoked.",
+		"The guest permissions guide needs to be updated.",
 	])("keeps a text-only or read-only request low risk: %s", (title) => {
 		const item = { ...task, title };
 		const done =
@@ -31,6 +33,9 @@ describe("risk at Work acceptance", () => {
 		"Change the sign-in settings to require MFA.",
 		"Please revoke the guest's workspace access.",
 		"Could you please revoke the guest's workspace access?",
+		"I need you to revoke the guest's permissions.",
+		"The guest's permissions need to be revoked.",
+		"Single sign-on settings should be updated.",
 		"Update the access guide and revoke the guest's workspace access.",
 		"Grant Riley editor access to the project.",
 		"Remove Riley from the workspace.",
