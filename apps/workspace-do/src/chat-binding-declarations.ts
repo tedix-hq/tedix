@@ -345,10 +345,10 @@ interface Memory {
  * Where others can open this chat, private workspaces and favorites are left out. list returns up to 50; pass nextOffset
  * as offset for more. Find the exact workspace with list before changing it, and say which one you changed.
  * create makes a private workspace. Pass visibility "org" only when the person wants every member to open it.
- * Archiving, removing a project link and creating one for everyone ask the person in every approval mode.
+ * Archiving, deleting, removing a project link and creating one for everyone ask the person in every approval mode.
  * Changing project links needs a role that can change Work. "Approval required" means nothing changed yet.
  * A person does these in Tedix OS, so name the control instead: share a whole workspace or change who has access to it (Share in
- * the workspace; one file, app or folder goes through env.sharing), what the agent may do (Edit workspace), and delete for good (Workspaces, Archived, Delete permanently).
+ * the workspace; one file, app or folder goes through env.sharing), and what the agent may do (Edit workspace).
  * Example:
  *   const { workspaces } = await env.workspaces.list({ search: "Launch" });
  *   if (workspaces.length === 1) return env.workspaces.update({ workspaceId: workspaces[0].id, name: "Spring launch" });
@@ -365,6 +365,8 @@ interface Workspaces {
   setFavorite(input: { workspaceId: string; favorite: boolean }): Promise<{ workspaceId: string; favorite: boolean }>;
   archive(input: { workspaceId: string }): Promise<{ workspace: ManagedWorkspace }>;
   restore(input: { workspaceId: string }): Promise<{ workspace: ManagedWorkspace }>;
+  /** Deletes an archived workspace for good, and only when asked to. A member may delete their own private ones; shared ones need an owner or admin. If refused as still in use, tell the person what uses it before sending acknowledgeDependents. */
+  delete(input: { workspaceId: string; acknowledgeDependents?: string[] }): Promise<{ workspaceId: string; name: string; deleted: true }>;
   /** Work projects shown in a workspace. Find project ids with env.work.listProjects(). */
   listProjects(input: { workspaceId: string }): Promise<{ workspaceId: string; projects: Array<{ id: string; name: string }> }>;
   linkProject(input: { workspaceId: string; projectId: string }): Promise<{ workspaceId: string; projectId: string; linked: boolean }>;

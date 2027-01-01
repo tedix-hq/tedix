@@ -32,6 +32,11 @@ export const WORKSPACE_TOOLS = [
 		kind: "write",
 	},
 	{
+		toolId: "delete_os_workspace",
+		endpoint: "osWorkspaces/workspaces/delete",
+		kind: "destructive",
+	},
+	{
 		toolId: "rehearse_workspace_storage_recovery",
 		endpoint: "osWorkspaces/workspaces/rehearseStorageRecovery",
 		kind: "write",

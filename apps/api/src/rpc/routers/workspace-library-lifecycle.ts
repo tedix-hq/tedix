@@ -5,9 +5,12 @@ import { listOsCollaborationProposals } from "@tedix/db/queries/os-workspaces/co
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
 import { hasProviderInstallationForWorkspace } from "@tedix/db/queries/provider-installations";
 import { updateOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
-import { createError, ErrorCodes } from "../orpc";
+import { userHoldsPermission } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { mapWorkspace } from "./workspace-mappers";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
 import {
@@ -73,11 +76,36 @@ export const restore = authorOs.workspaces.restore.handler(
 const WORKSPACE_REVIEW_HISTORY_MESSAGE =
 	"Agents suggested changes to documents or apps in this workspace. Tedix keeps those suggestions as a record of who changed what, so this workspace can't be deleted. Keep it archived: it stays hidden from Workspaces.";
 
-export const deleteWorkspace = adminOs.workspaces.delete.handler(
+/**
+ * A signed-in member without os:admin may delete only a private workspace they
+ * own. Agents and service calls reach private workspaces only through their
+ * owner, which `requireWorkspace` already enforces.
+ */
+async function requireDeleteAccess(
+	context: BaseContext,
+	workspace: OsWorkspaceRow,
+) {
+	if (context.authType !== "user") return;
+	if (userHoldsPermission(context, "os:admin")) return;
+	const { userIds } = await resolveOsWorkspaceViewer(context);
+	if (
+		workspace.visibility === "private" &&
+		workspace.ownerUserId &&
+		userIds.includes(workspace.ownerUserId)
+	)
+		return;
+	throw createError(
+		ErrorCodes.FORBIDDEN,
+		"You can permanently delete only your own private workspaces. Ask an owner or admin to delete this one.",
+	);
+}
+
+export const deleteWorkspace = authorOs.workspaces.delete.handler(
 	async ({ input, context }) => {
 		const workspace = await requireWorkspace(context, input.workspaceId, {
 			ownerOnly: true,
 		});
+		await requireDeleteAccess(context, workspace);
 		if (workspace.status !== "archived") {
 			throw createError(
 				ErrorCodes.CONFLICT,

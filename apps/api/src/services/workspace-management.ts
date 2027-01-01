@@ -20,7 +20,7 @@ import { workspaceSenderContext } from "./workspace-sender";
 const LIST_LIMIT = 50;
 
 /**
- * Create, rename, mark, archive and link the sender's workspaces through the
+ * Create, rename, mark, archive, delete and link the sender's workspaces through the
  * procedures behind the same controls in Tedix OS, so their current access,
  * name rules and audit events apply. Called only by the dedicated
  * WorkerEntrypoint; the store asserts who sent the turn.
@@ -159,6 +159,13 @@ async function run(
 		case "restore": {
 			const { workspace } = await os.workspaces.restore({ workspaceId });
 			return { workspace: managed(workspace) };
+		}
+		case "delete": {
+			await os.workspaces.delete({
+				workspaceId,
+				acknowledgeDependents: action.acknowledgeDependents,
+			});
+			return { workspaceId, name: target.name, deleted: true };
 		}
 		case "listProjects": {
 			// The procedure checks Work access; its rows can lag a fresh link.

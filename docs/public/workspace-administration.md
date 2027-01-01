@@ -105,8 +105,14 @@ A restored workspace returns with its documents, apps and resources as they
 were. Archiving stopped its share and invite links, so check whether they
 still work after you restore it, and create new ones if needed.
 
-Permanent deletion is available only from the **Archived** view. Use it only
-for a test workspace. Deletion removes its member list, invite links, and its
+In Tedix OS, permanent deletion is in the **Archived** view. Owners and admins
+can delete a shared workspace or their own private one. Other members can delete
+only their own private workspaces. You can also ask the workspace agent in a
+chat, or your own tedi that can build in that workspace and has permission to
+delete, to do it. The deletion waits for approval first. A chat others can open
+cannot delete a private workspace.
+
+Use deletion only for a test workspace. Deletion removes its member list, invite links, and its
 apps with their saved versions. Its documents and files, chats, skills,
 schedules, projects and run records are kept. The delete is refused while a share link is still active, so revoke
 those links first.

@@ -2230,8 +2230,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:apps.write",
 	},
 	"osWorkspaces/workspaces/delete": {
-		hidden: true,
-		retired: true,
 		tool: "delete_os_workspace",
 		kind: "destructive",
 		scope: "mcp:apps.admin",

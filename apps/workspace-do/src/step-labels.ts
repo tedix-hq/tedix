@@ -359,6 +359,7 @@ export function stepLabel(
 			setFavorite: "Changing a workspace favorite",
 			archive: "Archiving a workspace",
 			restore: "Restoring a workspace",
+			delete: "Deleting a workspace permanently",
 			listProjects: "Checking a workspace's linked projects",
 			linkProject: "Linking a project to a workspace",
 			unlinkProject: "Removing a project from a workspace",

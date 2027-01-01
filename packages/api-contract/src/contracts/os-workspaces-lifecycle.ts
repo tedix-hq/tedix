@@ -54,12 +54,10 @@ export const workspaceLifecycleContract = oc.router({
 			path: "/workspaces/{workspaceId}",
 			summary: "Permanently delete an archived Tedix OS workspace",
 			description:
-				"Requires os:admin, an already-archived workspace, no retained collaboration proposals, and no unrevoked share links. Cascades its apps; outputs and immutable execution/audit evidence deliberately survive by stable id.",
+				"Requires os:admin, or being the owner of a private workspace. Also requires an already-archived workspace, no partner app installation, no retained collaboration proposals, and no unrevoked share links. Cascades its apps; outputs and immutable execution/audit evidence deliberately survive by stable id.",
 		})
 		.route({
 			mcp: {
-				hidden: true,
-				retired: true,
 				tool: "delete_os_workspace",
 				kind: "destructive",
 				scope: "mcp:apps.admin",

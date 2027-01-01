@@ -326,7 +326,7 @@ describe("WorkspaceLibraryPage", () => {
 			(item) => item.textContent?.trim() === label,
 		);
 
-	it("lets a member with build access archive and restore, and reserves deletion for admins", async () => {
+	it("lets a member with build access archive and restore, and reserves shared deletion for admins", async () => {
 		getContext.mockResolvedValue({
 			authority: { role: "member", permissions: ["os:read", "os:author"] },
 		});
@@ -379,6 +379,29 @@ describe("WorkspaceLibraryPage", () => {
 		};
 		return { ...rendered, dialog, action };
 	}
+
+	it.each([
+		["private", true],
+		["org", false],
+	] as const)(
+		"offers a member permanent deletion of an archived %s workspace: %s",
+		async (visibility, offered) => {
+			getContext.mockResolvedValue({
+				authority: { role: "member", permissions: ["os:read", "os:author"] },
+			});
+			const { root } = await openArchivedMenu(
+				workspace({
+					id: SECOND_WORKSPACE_ID,
+					name: "Work",
+					status: "archived",
+					visibility,
+				}),
+			);
+			expect(menuAction("Restore")).toBeTruthy();
+			expect(Boolean(menuAction("Delete permanently"))).toBe(offered);
+			act(() => root.unmount());
+		},
+	);
 
 	it("deletes an archived workspace after its name is typed, turning links off first", async () => {
 		const archivedWorkspace = workspace({

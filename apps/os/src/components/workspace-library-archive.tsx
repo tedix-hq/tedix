@@ -92,7 +92,10 @@ export function ArchivedWorkspaces({
 			</div>
 		);
 
-	// The workspace list already excludes other people's private workspaces.
+	// The workspace list already excludes other people's private workspaces, so
+	// a private one listed here is the viewer's own.
+	const canDelete = (workspace: OsWorkspace) =>
+		canAdminister || (canBuild && workspace.visibility === "private");
 	const archiveActions = (workspace: OsWorkspace) =>
 		canBuild || canAdminister ? (
 			<>
@@ -113,7 +116,7 @@ export function ArchivedWorkspaces({
 							: "Restore"}
 					</DropdownMenuItem>
 				) : null}
-				{canAdminister ? (
+				{canDelete(workspace) ? (
 					<DropdownMenuItem
 						variant="danger"
 						disabled={
@@ -242,7 +245,7 @@ export function ArchivedWorkspaces({
 					}}
 				/>
 			) : null}
-			{deleting && canAdminister ? (
+			{deleting && canDelete(deleting) ? (
 				<WorkspaceDeleteDialog
 					key={deleting.id}
 					workspace={deleting}

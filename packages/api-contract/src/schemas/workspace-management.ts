@@ -1,11 +1,12 @@
 import * as z from "zod";
+import { AcknowledgeDependentsSchema } from "./common";
 import { nameSchema } from "./os-workspace-procedure-schemas";
 import { OsWorkspaceVisibilitySchema } from "./os-workspaces";
 
 /**
  * What the agent answering a chat may do with the sender's workspaces.
- * Sharing, ownership, agent access, memory rules and permanent deletion are
- * left out on purpose: a person decides those in Tedix OS.
+ * Sharing, ownership, agent access and memory rules are left out on purpose: a
+ * person decides those in Tedix OS. Permanent deletion always asks first.
  */
 const workspaceId = z.uuid();
 const projectId = z.uuid();
@@ -45,6 +46,11 @@ export const WorkspaceManagementActionSchema = z.discriminatedUnion("method", [
 	z.strictObject({
 		method: z.enum(["archive", "restore", "listProjects"]),
 		workspaceId,
+	}),
+	z.strictObject({
+		method: z.literal("delete"),
+		workspaceId,
+		acknowledgeDependents: AcknowledgeDependentsSchema,
 	}),
 	z.strictObject({
 		method: z.enum(["linkProject", "unlinkProject"]),
@@ -89,6 +95,7 @@ export type WorkspaceManagementValue =
 			nextOffset: number | null;
 	  }
 	| { workspaceId: string; favorite: boolean }
+	| { workspaceId: string; name: string; deleted: true }
 	| { workspaceId: string; projects: Array<{ id: string; name: string }> }
 	| { workspaceId: string; projectId: string; linked: boolean };
 

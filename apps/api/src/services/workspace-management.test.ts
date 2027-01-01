@@ -41,6 +41,10 @@ async function fixture() {
 		API_URL: "https://api.tedix.test",
 		CORE_STORE: "postgres",
 		CORE_DATABASE_URL: url,
+		// Deleting a workspace empties its stored files.
+		SKILL_ARTIFACTS: {
+			list: async () => ({ objects: [], truncated: false }),
+		} as unknown as R2Bucket,
 	} as CloudflareEnv;
 	const manage = (
 		action: WorkspaceManagementRequest["action"],
@@ -101,6 +105,34 @@ it("creates, renames, marks, archives and restores as the sender", async () => {
 	expect(await manage({ method: "restore", workspaceId })).toMatchObject({
 		value: { workspace: { status: "active" } },
 	});
+});
+
+it("lets a member delete only their own private workspace", async () => {
+	const { manage } = await fixture();
+	// Others send from a chat that stays active while TEAM is archived.
+	const ada = { userId: "ada", workspaceId: KAIS };
+	const kai = { userId: "kai", workspaceId: KAIS };
+	for (const workspaceId of [PLAN, TEAM])
+		await manage({ method: "archive", workspaceId });
+
+	// Robin created the shared workspace, which does not make it theirs.
+	expect(await manage({ method: "delete", workspaceId: TEAM })).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("your own private workspaces"),
+	});
+	for (const other of [kai, ada])
+		expect(
+			await manage({ method: "delete", workspaceId: PLAN }, other),
+		).toMatchObject({ status: "refused" });
+	expect(await manage({ method: "delete", workspaceId: PLAN })).toMatchObject({
+		value: { name: "Plan", deleted: true },
+	});
+	expect(await manage({ method: "get", workspaceId: PLAN })).toMatchObject({
+		status: "refused",
+	});
+	expect(
+		await manage({ method: "delete", workspaceId: TEAM }, ada),
+	).toMatchObject({ value: { deleted: true } });
 });
 
 it("links and unlinks a project only for a role that can change Work", async () => {

@@ -49,6 +49,11 @@ function fenced(value: WorkspaceManagementValue) {
 	if ("workspaces" in value)
 		return { ...value, workspaces: value.workspaces.map(workspace) };
 	if ("workspace" in value) return { workspace: workspace(value.workspace) };
+	if ("deleted" in value)
+		return {
+			...value,
+			name: wrapUntrustedInput(value.name, "workspace_name"),
+		};
 	if ("projects" in value)
 		return {
 			...value,
@@ -91,6 +96,7 @@ export function buildWorkspaceManagementBinding(
 			setFavorite: run("setFavorite"),
 			archive: run("archive"),
 			restore: run("restore"),
+			delete: run("delete"),
 			listProjects: run("listProjects"),
 			linkProject: run("linkProject"),
 			unlinkProject: run("unlinkProject"),
@@ -106,6 +112,7 @@ export function buildWorkspaceManagementBinding(
 				setFavorite: change,
 				archive: confirmed,
 				restore: change,
+				delete: confirmed,
 				listProjects: read,
 				linkProject: change,
 				unlinkProject: confirmed,
