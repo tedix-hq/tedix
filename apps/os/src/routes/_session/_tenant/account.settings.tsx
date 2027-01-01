@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { SettingsPage } from "@/components/settings-page";
+import { SettingsPreferencesPage } from "@/components/settings-preferences-page";
 import {
 	userPreferencesQueryOptions,
 	operationalContextQueryOptions,
@@ -10,5 +10,5 @@ export const Route = createFileRoute("/_session/_tenant/account/settings")({
 		void context.queryClient.prefetchQuery(userPreferencesQueryOptions());
 		void context.queryClient.prefetchQuery(operationalContextQueryOptions());
 	},
-	component: SettingsPage,
+	component: SettingsPreferencesPage,
 });

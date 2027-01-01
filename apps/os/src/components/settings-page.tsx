@@ -11,9 +11,7 @@ import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
 import { WebPushSettings } from "@/components/web-push-settings";
 import { SETTINGS_PAGES, type SettingsPageId } from "@/lib/os-settings-pages";
-import { resolveOsTenant } from "@/shared/os-tenant";
 import type { ComponentType } from "react";
-import { useEffect } from "react";
 import { CodeInline } from "@/components/kumo/code";
 import { LoadError } from "@/components/kumo/alert";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
@@ -28,37 +26,19 @@ import {
 import { PersonalAgentEnrollments } from "@/components/personal-agent-enrollments";
 import { PersonalAgentValue } from "@/components/personal-agent-value";
 import { PersonalMemory } from "@/components/personal-memory";
-import { PersonalPreferences } from "@/components/personal-preferences";
-import { SavedSignInsSection } from "@/components/saved-sign-ins-section";
-import { desktopShell } from "@/lib/desktop-shell";
-import { useOsFormattingPreferences } from "@/lib/format";
+import { useSettingsPreferences } from "@/components/settings-preferences-page";
 import { localAiMode } from "@/lib/local-inference";
-import {
-	useOsOperationalContext,
-	useOsPreferences,
-} from "@/lib/use-os-preferences";
-
-declare const __LOCAL_DEMO_ENABLED__: boolean;
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 export function SettingsPage({
-	section = "preferences",
+	section,
 	MembersLinkComponent,
 }: {
-	section?: SettingsPageId;
+	section: Exclude<SettingsPageId, "preferences">;
 	MembersLinkComponent?: ComponentType<TeamMembersLinkProps>;
-} = {}) {
-	useOsFormattingPreferences();
+}) {
+	const { localEvaluation } = useSettingsPreferences();
 	const operationalContext = useOsOperationalContext();
-	const preferences = useOsPreferences();
-	const desktop = desktopShell();
-	const savedTheme = preferences.query.data?.preferences.theme;
-	useEffect(() => {
-		if (desktop && savedTheme)
-			void desktop.appearance(savedTheme).catch(() => {});
-	}, [desktop, savedTheme]);
-	const localEvaluation =
-		__LOCAL_DEMO_ENABLED__ &&
-		resolveOsTenant(window.location.hostname).kind === "local";
 	const page = SETTINGS_PAGES[section];
 	const organization = operationalContext.data;
 	const operationalContextError = (
@@ -86,16 +66,6 @@ export function SettingsPage({
 			description={page.description}
 			announceDescription
 		>
-			{section === "preferences" && (
-				<>
-					<PersonalPreferences
-						key={JSON.stringify(preferences.query.data?.scope)}
-						localEvaluation={localEvaluation}
-						preferences={preferences}
-					/>
-					{localEvaluation ? null : <SavedSignInsSection />}
-				</>
-			)}
 			{section === "memory" &&
 				(localEvaluation ? (
 					<Text tone="secondary">

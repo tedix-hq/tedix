@@ -16,6 +16,10 @@ const PAGES: [address: string, modules: string[]][] = [
 		[SHELL, "routes/_session/_tenant/chat.tsx?tsr-split=component"],
 	],
 	[
+		"^/work/?(\\?|$)",
+		[SHELL, "routes/_session/_tenant/work.index.tsx?tsr-split=component"],
+	],
+	[
 		"^/work/items/",
 		[
 			SHELL,

@@ -61,6 +61,7 @@ vi.mock("@/lib/use-os-identity", () => ({
 }));
 
 import { SettingsPage } from "./settings-page";
+import { SettingsPreferencesPage } from "./settings-preferences-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -97,7 +98,11 @@ async function render(
 	act(() => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<SettingsPage section={section} />
+				{section ? (
+					<SettingsPage section={section} />
+				) : (
+					<SettingsPreferencesPage />
+				)}
 			</QueryClientProvider>,
 		);
 	});
