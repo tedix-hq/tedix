@@ -1066,7 +1066,10 @@ export function createMacAssist(
  canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){ctx.lineTo(e.clientX,e.clientY);ctx.stroke()}};
  </script>`),
 				)
-				.catch(clearInk);
+				.catch(() => {
+					// A replaced layer's load also rejects; leave the newer one.
+					if (ink === layer) clearInk();
+				});
 		});
 		let compacted = false;
 		// As tall as what it shows. The rest would be invisible and take clicks.
