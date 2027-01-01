@@ -30,6 +30,7 @@ import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsShareGuestRefusalSchema } from "@tedix/api-contract/schemas/os-share-open";
 import {
+	OsClientShareResponseSchema,
 	OsReviewBatchSchema,
 	OsReviewCardSchema,
 	OsReviewFeedbackSchema,
@@ -378,7 +379,7 @@ export const osSharesContract = oc
 						method: "GET",
 						path: "/client",
 						summary:
-							"List files available for a client share and existing client shares",
+							"List files available for a client share, existing client shares and what each client commented or approved",
 						mcp: { tool: "list_os_client_shares", scope: "mcp:apps.read" },
 					})
 					.input(z.strictObject({ workspaceId: z.uuid() }))
@@ -389,6 +390,8 @@ export const osSharesContract = oc
 								z.object({
 									share: OsShareLinkSchema,
 									plan: OsClientSharePlanSchema,
+									/** What the client wrote or approved, each for one file version. */
+									responses: z.array(OsClientShareResponseSchema),
 								}),
 							),
 						}),

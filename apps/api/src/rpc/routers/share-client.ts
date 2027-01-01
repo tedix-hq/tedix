@@ -5,6 +5,7 @@ import {
 	getScopedOsShareLink,
 	listOsShareLinks,
 } from "@tedix/db/queries/os-shares";
+import { listOsClientShareResponses } from "@tedix/db/queries/os-client-share-responses";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
 	deriveHkdfHmacKey,
@@ -95,13 +96,21 @@ export const clientShareList = readOs.shares.client.list.handler(
 			}),
 			shareUrlFor(context),
 		]);
+		const shared = links.filter((link) => !link.revokedAt);
+		const responses = await listOsClientShareResponses(db, {
+			organizationId: scope.organizationId,
+			shareLinkIds: shared.map(({ id }) => id),
+		});
 		return {
 			files,
-			shares: links.flatMap((link) => {
+			shares: shared.flatMap((link) => {
 				const plan = clientSharePlan(link);
-				return plan && !link.revokedAt
+				return plan
 					? [
 							{
+								responses: responses.flatMap(({ shareLinkId, ...response }) =>
+									shareLinkId === link.id ? [response] : [],
+								),
 								share: mapShareLink(
 									link,
 									urlFor,

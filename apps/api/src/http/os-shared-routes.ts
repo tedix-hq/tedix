@@ -206,6 +206,36 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		);
 	});
 
+	// authz: public — a client share's verified session reads only that
+	// client's own answers, and comments on or approves the shared version.
+	app.post("/os-shared/client/responses", async (c) => {
+		const [{ handleClientShareResponses }, { coreQueryDb }, body] =
+			await Promise.all([
+				import("../lib/os-client-share-review"),
+				import("@tedix/db/core-store/scope"),
+				readShareBody(c.req),
+			]);
+		return handleClientShareResponses(
+			coreQueryDb(c.env),
+			c.req.header("X-Tedix-Tenant-Id") ?? null,
+			body,
+		);
+	});
+	// authz: public — the same session; the link, the invitation and the session are fenced in the write.
+	app.post("/os-shared/client/respond", async (c) => {
+		const [{ handleClientShareRespond }, { coreQueryDb }, body] =
+			await Promise.all([
+				import("../lib/os-client-share-review"),
+				import("@tedix/db/core-store/scope"),
+				readShareBody(c.req),
+			]);
+		return handleClientShareRespond(
+			coreQueryDb(c.env),
+			c.req.header("X-Tedix-Tenant-Id") ?? null,
+			body,
+		);
+	});
+
 	// One document, sheet or slide deck a workspace link lists, read through the
 	// link's session; it rechecks the link and the file on every read.
 	// authz: public — the share session token is the credential; only files without connected data, same 404 for every refusal.

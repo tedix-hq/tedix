@@ -1,6 +1,8 @@
 import { useShareCopy } from "@/components/guest-app-copy";
 import type { Translate } from "@tedix/widget-i18n";
 import { sharedOutputContent } from "@/components/share-payload-checks";
+import { ClientDraftReview } from "@/components/client-draft-review";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	AppWindow,
 	ArrowLeft,
@@ -43,7 +45,13 @@ const KIND: Record<SharedWorkspaceFile["kind"], typeof FileText> = {
 
 type OpenedFile =
 	| { status: "loading"; file: SharedWorkspaceFile }
-	| { status: "ready"; file: SharedWorkspaceFile; content: OsOutputContent }
+	| {
+			status: "ready";
+			file: SharedWorkspaceFile;
+			content: OsOutputContent;
+			/** The exact version on screen, when the link names one. */
+			revisionId?: string;
+	  }
 	| { status: "unavailable"; file: SharedWorkspaceFile };
 
 /** What a workspace link leaves out, in plain words, or null when nothing is. */
@@ -74,6 +82,8 @@ export function SharedWorkspaceContents(props: {
 	hiddenFileCount: number;
 	noun?: "workspace" | "folder";
 	sessionToken?: string;
+	/** A client share: the named client may comment on and approve each file. */
+	clientReview?: boolean;
 	loadPreview?: (outputId: string) => Promise<OsOutputContent>;
 	onOpenApp?: (appId: string) => void;
 	appView?: ReactNode;
@@ -98,7 +108,7 @@ export function SharedWorkspaceContents(props: {
 		if (!opened || opened.status !== "loading") return;
 		let alive = true;
 		const load = props.loadPreview
-			? props.loadPreview(opened.file.id)
+			? props.loadPreview(opened.file.id).then((content) => ({ content }))
 			: fetch("/api/os-shared/output", {
 					method: "POST",
 					credentials: "include",
@@ -109,16 +119,22 @@ export function SharedWorkspaceContents(props: {
 					}),
 				}).then((response) =>
 					response.ok
-						? response.json().then(sharedOutputContent)
+						? response.json().then((answer: unknown) => {
+								const id = asRecord(asRecord(answer)?.revision)?.id;
+								return {
+									content: sharedOutputContent(answer),
+									revisionId: typeof id === "string" ? id : undefined,
+								};
+							})
 						: Promise.reject(new Error("unavailable")),
 				);
 		load.then(
-			(content) => {
+			(loaded) => {
 				if (alive)
 					setOpened({
 						status: "ready",
 						file: opened.file,
-						content,
+						...loaded,
 					});
 			},
 			() => {
@@ -290,22 +306,32 @@ export function SharedWorkspaceContents(props: {
 								<AlertDescription>{t("share_file_gone_hint")}</AlertDescription>
 							</Alert>
 						) : (
-							<div className="shared-reader-output" data-shared-output>
-								<OutputContentView
-									content={opened.content}
-									hideSpeakerNotes
-									renderFile={
-										sessionToken
-											? () => (
-													<SharedFileView
-														sessionToken={sessionToken}
-														outputId={opened.file.id}
-													/>
-												)
-											: undefined
-									}
-								/>
-							</div>
+							<>
+								{props.clientReview && sessionToken && opened.revisionId ? (
+									<ClientDraftReview
+										key={`${opened.file.id}:${opened.revisionId}`}
+										sessionToken={sessionToken}
+										outputId={opened.file.id}
+										revisionId={opened.revisionId}
+									/>
+								) : null}
+								<div className="shared-reader-output" data-shared-output>
+									<OutputContentView
+										content={opened.content}
+										hideSpeakerNotes
+										renderFile={
+											sessionToken
+												? () => (
+														<SharedFileView
+															sessionToken={sessionToken}
+															outputId={opened.file.id}
+														/>
+													)
+												: undefined
+										}
+									/>
+								</div>
+							</>
 						)}
 					</>
 				) : props.appView ? (

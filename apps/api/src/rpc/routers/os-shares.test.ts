@@ -1781,6 +1781,151 @@ describe("shares.invitees", () => {
 		);
 	});
 
+	it("lets the named client comment on and approve only the shared version, until access is revoked", async () => {
+		const h = await harness();
+		const { resourceId: outputId } = await seedOutput(h, "Willow proposal");
+		const { output } = await h.outputs.outputs.get({ outputId });
+		const workspaceId = output.workspaceId!;
+		await h.outputs.outputs.revise({
+			outputId,
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Launch in March." }],
+			},
+		});
+		await h.outputs.outputs.addComment({
+			outputId,
+			passage: "Launch",
+			body: "Internal negotiation floor",
+		});
+		const { client } = h.org1.shares;
+		const draft = {
+			workspaceId,
+			title: "Willow proposal",
+			recipientEmail: "client@willow.example",
+			outputIds: [outputId],
+		};
+		const grant = async () => {
+			const review = await client.preview(draft);
+			const { share } = await client.create({ workspaceId, review });
+			const opened = (await (
+				await handleOsShareOpen(
+					h.db,
+					share.publicId,
+					"tenant-1",
+					allow,
+					async () => ({
+						userId: draft.recipientEmail,
+						email: draft.recipientEmail,
+					}),
+				)
+			).json()) as { sessionToken: string };
+			return {
+				share,
+				sessionToken: opened.sessionToken,
+				revisionId: review.plan.files[0]!.revisionId,
+			};
+		};
+		const { share, sessionToken, revisionId } = await grant();
+		const { handleClientShareRespond, handleClientShareResponses } =
+			await import("../../lib/os-client-share-review");
+		const respond = (patch: Record<string, unknown> = {}, host = "tenant-1") =>
+			handleClientShareRespond(h.db, host, {
+				sessionToken,
+				outputId,
+				revisionId,
+				expectedRevision: 0,
+				approved: false,
+				comment: "Please move the launch to April.",
+				...patch,
+			});
+		expect((await respond({}, "tenant-2")).status).toBe(404);
+		expect((await respond({ outputId: crypto.randomUUID() })).status).toBe(404);
+		expect((await respond({ revisionId: crypto.randomUUID() })).status).toBe(
+			409,
+		);
+		expect((await respond({ comment: "" })).status).toBe(400);
+		expect((await respond()).status).toBe(200);
+		// A stale answer cannot overwrite the saved one.
+		expect((await respond({ approved: true })).status).toBe(409);
+		expect(
+			await (await respond({ approved: true, expectedRevision: 1 })).json(),
+		).toMatchObject({ response: { approved: true, revisionId, revision: 2 } });
+
+		const own = await handleClientShareResponses(h.db, "tenant-1", {
+			sessionToken,
+		});
+		const ownText = JSON.stringify(await own.json());
+		expect(ownText).toContain("Please move the launch to April.");
+		expect(ownText).not.toContain("Internal negotiation floor");
+
+		const listed = async () =>
+			(await client.list({ workspaceId })).shares.find(
+				(row) => row.share.id === share.id,
+			);
+		expect((await listed())?.responses).toMatchObject([
+			{
+				outputId,
+				revisionId,
+				email: draft.recipientEmail,
+				approved: true,
+				comment: "Please move the launch to April.",
+			},
+		]);
+
+		// A later edit is a new version: it cannot be approved through this share,
+		// and the approval on record still names the version it was given for.
+		const { revision: edited } = await h.outputs.outputs.revise({
+			outputId,
+			content: {
+				kind: "document",
+				blocks: [{ type: "paragraph", text: "Launch in May." }],
+			},
+		});
+		expect(
+			(await respond({ approved: true, expectedRevision: 2 })).status,
+		).toBe(404);
+		const afterEdit = await client.list({ workspaceId });
+		expect(afterEdit.files.find(({ id }) => id === outputId)?.revisionId).toBe(
+			edited.id,
+		);
+		expect((await listed())?.responses[0]?.revisionId).toBe(revisionId);
+
+		const second = await grant();
+		await h.org1.shares.revoke({ shareId: second.share.id });
+		expect(
+			(
+				await handleClientShareRespond(h.db, "tenant-1", {
+					sessionToken: second.sessionToken,
+					outputId,
+					revisionId: second.revisionId,
+					expectedRevision: 0,
+					approved: true,
+					comment: "",
+				})
+			).status,
+		).toBe(404);
+		const { saveOsClientShareResponse } =
+			await import("@tedix/db/queries/os-client-share-responses");
+		// The write itself refuses once the share is revoked.
+		expect(
+			await saveOsClientShareResponse(h.db, {
+				organizationId: "org-1",
+				shareLinkId: second.share.id,
+				outputId,
+				revisionId: second.revisionId,
+				title: "Willow proposal",
+				createdById: "user-1",
+				email: draft.recipientEmail,
+				sessionHash: await hashOsShareToken(second.sessionToken),
+				expectedRevision: 0,
+				approved: true,
+				comment: "",
+				now: new Date().toISOString(),
+			}),
+		).toBeUndefined();
+	});
+
 	it("shows a named person what is shared with them only while it opens", async () => {
 		const h = await harness();
 		const input = await seedOutput(h);

@@ -81,3 +81,32 @@ export type OsGuestReviewBatch = z.infer<typeof OsGuestReviewBatchSchema>;
 export type OsReviewCard = z.infer<typeof OsReviewCardSchema>;
 export type OsReviewBatch = z.infer<typeof OsReviewBatchSchema>;
 export type OsReviewFeedback = z.infer<typeof OsReviewFeedbackSchema>;
+
+/**
+ * A named client's answer to one file of a client share. It belongs to the
+ * exact version the share shows, so a later edit is never covered by it.
+ */
+export const OsClientShareResponseSchema = z.object({
+	outputId: z.string().uuid(),
+	revisionId: z.string().uuid(),
+	email: z.string(),
+	approved: z.boolean(),
+	comment: z.string().max(4000),
+	/** Counts the client's saves; send it back to change the answer. */
+	revision: z.number().int().positive(),
+	updatedAt: z.string(),
+});
+export const OsClientShareResponsesSchema = z.object({
+	responses: z.array(OsClientShareResponseSchema),
+	preview: z.boolean(),
+});
+export const OsClientShareRespondSchema = OsGuestReviewSessionSchema.extend({
+	outputId: z.string().uuid(),
+	revisionId: z.string().uuid(),
+	expectedRevision: z.number().int().nonnegative(),
+	approved: z.boolean(),
+	comment: z.string().trim().max(4000),
+})
+	.strict()
+	.refine((value) => value.approved || value.comment.length > 0);
+export type OsClientShareResponse = z.infer<typeof OsClientShareResponseSchema>;

@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/kumo/checkbox";
 import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { absoluteTime } from "@/lib/time";
 import { osQuery } from "@/lib/os-query-options";
 import { PermanentUrl } from "./share-link-form";
 import { sharedOutputContent } from "./share-payload-checks";
@@ -77,8 +78,9 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 			<SectionHeading>Client shares</SectionHeading>
 			<Text role="body" tone="secondary" className="m-0">
 				Share selected Tedix documents, sheets and slides with one client. They
-				get read-only access to the versions you preview. New or changed files
-				stay out, and internal comments aren’t shared.
+				can read the versions you preview, send feedback and approve each one,
+				but not edit. New or changed files stay out, and internal comments
+				aren’t shared.
 			</Text>
 			<div>
 				<Button
@@ -95,7 +97,7 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 					{shares.isPending ? (
 						<Text role="body">Loading client shares…</Text>
 					) : null}
-					{shares.data?.shares.map(({ share, plan: saved }) => (
+					{shares.data?.shares.map(({ share, plan: saved, responses }) => (
 						<div
 							key={share.id}
 							className="grid min-w-0 gap-1 rounded-lg border border-kumo-line p-2"
@@ -109,6 +111,43 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 									email to open it.
 								</Text>
 							) : null}
+							<ul
+								className="m-0 grid list-none gap-1 p-0"
+								aria-label={`Client answers for ${saved.title}`}
+							>
+								{saved.files.map((file) => {
+									const answer = responses.findLast(
+										(row) =>
+											row.outputId === file.id &&
+											row.revisionId === file.revisionId,
+									);
+									const current = shares.data.files.find(
+										({ id }) => id === file.id,
+									);
+									return (
+										<li key={file.id} className="grid min-w-0">
+											<Text role="body" className="wrap-anywhere">
+												{file.title}:{" "}
+												{answer
+													? `${answer.approved ? "Approved" : "Feedback, not approved"} by ${answer.email} on ${absoluteTime(answer.updatedAt)}`
+													: "No answer yet"}
+												{current?.revisionId === file.revisionId
+													? ""
+													: ". The file changed since it was shared, so the current version is not approved. Share it again to ask for approval."}
+											</Text>
+											{answer?.comment ? (
+												<Text
+													role="body"
+													tone="secondary"
+													className="whitespace-pre-wrap wrap-anywhere"
+												>
+													{answer.comment}
+												</Text>
+											) : null}
+										</li>
+									);
+								})}
+							</ul>
 							<PermanentUrl
 								url={share.url}
 								off={Boolean(

@@ -556,6 +556,7 @@ function StandardSharedResourceView({
 								: "folder"
 						}
 						sessionToken={sessionToken}
+						clientReview={payload.share.resourceType === "selection"}
 						onOpenApp={onOpenApp}
 						appView={appView}
 					/>
