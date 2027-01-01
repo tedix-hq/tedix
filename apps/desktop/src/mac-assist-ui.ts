@@ -382,8 +382,9 @@ function capsuleWidth() {
 	const measure = document.getElementById("measure")!;
 	measure.textContent =
 		prompt.value.split("\n").sort((a, b) => b.length - a.length)[0] ?? "";
-	// The button, the padding around the text and the window's margins.
-	return Math.min(450, Math.max(260, (measure.offsetWidth || 0) + 96));
+	// The one button, the padding around the text and the window's margins,
+	// with room for the caret. The widest capsule is 430 points.
+	return Math.min(450, Math.max(260, (measure.offsetWidth || 0) + 84));
 }
 const sizes = new ResizeObserver(fit);
 for (const part of [document.body, ...setup.children]) sizes.observe(part);

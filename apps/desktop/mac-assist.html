@@ -873,15 +873,18 @@
 						background: var(--surface);
 						border-radius: 19px;
 						box-shadow:
-							inset 0 0 0 1px light-dark(#ffffffbc, #ffffff2b),
+							inset 0 0 0 1px light-dark(#4a9cf0, #3689fa99),
 							0 2px 8px #10294a40;
+						outline-width: 1px;
 					}
 					& #prompt {
 						flex: auto;
 						min-height: 32px;
 						margin: 0;
 						padding: 6px 10px;
+						font-size: 13px;
 						line-height: 20px;
+						color: light-dark(#000, #f8f8fa);
 					}
 					& #start,
 					& #run {
@@ -893,12 +896,26 @@
 					& #run:disabled {
 						display: none;
 					}
+					/* One button at the right: the mic, or send once there is text. */
+					& #composer:has(#run:enabled:not([hidden])) #start {
+						display: none;
+					}
+					& #start::before {
+						/* The black icon in dark blue. */
+						filter: invert(17%) sepia(67%) saturate(1900%) hue-rotate(199deg);
+						@media (prefers-color-scheme: dark) {
+							filter: invert(75%) sepia(40%) saturate(900%) hue-rotate(176deg);
+						}
+					}
+					& #home {
+						position: relative;
+					}
 					& #chip:not([hidden]) {
 						display: flex;
 						align-self: center;
 						align-items: center;
 						max-width: 100%;
-						margin-top: 5px;
+						margin-top: 3px;
 						padding: 1px 3px 1px 9px;
 						gap: 2px;
 						background: var(--surface);
@@ -922,6 +939,26 @@
 					& #chip #chip-settings {
 						flex: none;
 						font-size: 13px;
+					}
+					/* Over the capsule's top left corner, while it is pointed at. */
+					& #chip #chip-close {
+						position: absolute;
+						top: -3px;
+						left: -4px;
+						width: 17px;
+						height: 17px;
+						padding: 0;
+						border-radius: 50%;
+						line-height: 15px;
+						background: light-dark(#fff, #2a3448);
+						box-shadow:
+							0 0 0 1px var(--line),
+							0 1px 3px #10294a40;
+						opacity: 0;
+					}
+					& #home:hover #chip-close,
+					& #chip #chip-close:focus-visible {
+						opacity: 1;
 					}
 					/* Opened details read downwards from the chip. */
 					& #info,
@@ -968,7 +1005,7 @@
 				left: 0;
 				visibility: hidden;
 				white-space: pre;
-				font: 14px system-ui;
+				font: 13px system-ui;
 			}
 			body[data-state] header {
 				background: light-dark(#cbeafff5, #1a2b42fa);

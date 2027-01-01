@@ -61,9 +61,10 @@ instead of the main display, choose it in **Settings** before starting.
 Use **Teach me** to get pointers without allowing clicks.
 
 The shortcut opens a small field under the menu bar with the keyboard in it, so
-you can type at once and press Return. The line under it says what is shared and
-whether Tedix asks first; open it for the full text and History. Escape closes
-it.
+you can type at once and press Return. The button in the field starts voice, and
+sends your text once you typed some. The line under it says what is shared and
+whether Tedix asks first; open it for the full text and History. Escape, or the
+× you see when you point at the field, closes it.
 
 When you sign in to Tedix Cloud, Control Mac uses your account. It sends
 your request and screenshots to Cloud. Voice also sends recorded speech.

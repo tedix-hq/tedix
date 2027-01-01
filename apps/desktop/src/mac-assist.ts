@@ -402,13 +402,22 @@ export function createMacAssist(
 			screen.off("display-metrics-changed", changed);
 			screen.off("display-removed", changed);
 		};
+		/** The middle that widths are centred on, and what was last set from it. */
+		let centred: { middle: number; x: number; width: number } | undefined;
 		const resize = (height: number, width = 400) => {
 			const bounds = window.getBounds();
+			// Rounding each new width from the last one would let the window creep
+			// sideways. The middle is read again only after something else moved it.
+			const middle =
+				centred?.x === bounds.x && centred.width === bounds.width
+					? centred.middle
+					: bounds.x + bounds.width / 2;
+			const x = Math.round(middle - width / 2);
+			centred = { middle, x, width };
 			// Control Mac can be on another display than the shared window.
 			const room = screen.getDisplayMatching(bounds).workArea;
 			window.setBounds({
-				// The middle stays where it is when the width changes.
-				x: bounds.x + Math.round((bounds.width - width) / 2),
+				x,
 				y: Math.max(room.y, Math.min(bounds.y, room.y + room.height - height)),
 				width,
 				height,

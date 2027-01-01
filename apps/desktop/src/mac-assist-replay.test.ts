@@ -1521,11 +1521,26 @@ async function replay(
 				prompt.dispatchEvent(new browser.Event("input"));
 			};
 			type(typedTask);
-			expect(panel.getBounds().width).toBe(416);
+			expect(panel.getBounds().width).toBe(404);
 			textWidth = 900;
 			type(`${typedTask} `.repeat(8));
 			expect(panel.getBounds().width).toBe(450);
 			expect(panel.getBounds().x).toBe(bounds.width / 2 - 225);
+			// Editing again and again does not move the middle, whatever the widths.
+			for (let edit = 0; edit < 40; edit++) {
+				textWidth = 320 + (edit % 7) - (edit % 3) * 2;
+				type(typedTask);
+				const bar = panel.getBounds();
+				expect(Math.abs(bar.x + bar.width / 2 - bounds.width / 2)).toBeLessThan(
+					1,
+				);
+			}
+			// A panel the person dragged is centred where they put it.
+			panel.setBounds({ ...panel.getBounds(), x: 100 });
+			const dragged = 100 + panel.getBounds().width / 2;
+			textWidth = 900;
+			type(`${typedTask} `.repeat(8));
+			expect(panel.getBounds().x).toBe(Math.round(dragged - 225));
 			element("details").click();
 			expect(element("details").getAttribute("aria-expanded")).toBe("true");
 			type(typedTask);
