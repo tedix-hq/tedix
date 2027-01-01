@@ -59,6 +59,9 @@ async function fixture() {
 		["os-output-revisions/v1/purge-org/one", "private"],
 		["os-output-revisions/v1/purge-org/two", "private"],
 		["os-output-revisions/v1/other-org/one", "keep"],
+		["workspace-files/purge-org/task/file", "private"],
+		["workspace-files/purge-org/task/file.json", "private"],
+		["workspace-files/other-org/task/file", "keep"],
 		[
 			"pg-archive/v1/audit_events/purge-org/2026-06/source-one.parquet",
 			"private",
@@ -99,6 +102,7 @@ async function fixture() {
 			DELETION_LOGS_DB_2: createD1Facade(otherLogs),
 			R2_BUCKET: bucket,
 			TEDI_R2_BUCKET: bucket,
+			SKILL_ARTIFACTS: bucket,
 			IDENTITY_ROUTING_KV: kv,
 		},
 	} as unknown as BaseContext;
@@ -166,6 +170,7 @@ it("keeps receipts across cleanup failures, fences both stores and preserves ano
 	);
 	expect([...f.objects.keys()]).toEqual([
 		"os-output-revisions/v1/other-org/one",
+		"workspace-files/other-org/task/file",
 		"pg-archive/v1/audit_events/other-org/2026-06/source-one.parquet",
 	]);
 	expect(

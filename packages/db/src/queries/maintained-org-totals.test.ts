@@ -2,9 +2,7 @@ import { createMigratedPostgres } from "../test/test-postgres";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-lists";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../client";
 import { tenantStoreMigrations } from "../tenant-store/migrations";
-import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { getMigratedSqliteTemplate } from "../test/migrated-sqlite-template";
 import { getGraphProjectionCanonicalManagedCounts } from "./graph-projection-health";
@@ -41,18 +39,6 @@ const d1Migrations = {
 
 // Build the historical migration fixture before the timed assertions.
 getMigratedSqliteTemplate(d1Migrations);
-
-function d1Fixture() {
-	const sqlite = createMigratedSqlite(d1Migrations);
-	onTestFinished(() => sqlite.close());
-	const statements: string[] = [];
-	const db = createDbClient(
-		createD1Facade(sqlite, {
-			onPrepare: (query) => void statements.push(query),
-		}),
-	);
-	return { sqlite, db, statements };
-}
 
 async function fixture() {
 	const statements: Array<{ sql: string; params: unknown[] }> = [];
@@ -91,15 +77,9 @@ const stored = (sqlite: DatabaseSync, table: string, column: string) =>
 			.map(({ org, total }) => [String(org), Number(total)]),
 	);
 
-const explain = (sqlite: DatabaseSync, query: string) =>
-	sqlite
-		.prepare(`EXPLAIN QUERY PLAN ${query}`)
-		.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-		.map((row) => String(row.detail));
-
 describe("historical D1 totals", () => {
 	it("backfills existing work, facts and edges", () => {
-		const { sqlite } = d1Fixture();
+		using sqlite = createMigratedSqlite(d1Migrations);
 		expect(stored(sqlite, "work_item_org_counts", "org_id")).toEqual({
 			"org-a": 3,
 			"org-b": 1,
@@ -111,17 +91,20 @@ describe("historical D1 totals", () => {
 			{ "org-a": 1, "org-b": 2 },
 		);
 	});
-	it("returns the page and its exact total in one D1 statement", async () => {
-		const { sqlite, db, statements } = d1Fixture();
+});
+
+describe("maintained Work Item totals", () => {
+	it("returns the page and its exact total in one Postgres statement", async () => {
+		const { engine, db, statements, explain } = await fixture();
+		await engine.exec("SET enable_seqscan = off");
 		const options = { orgId: "org-a", limit: 1 };
-		expect((await listWorkItemsPage(db, options)).total).toBe(3);
+		const page = await listWorkItemsPage(db, options);
+		expect(page.data).toHaveLength(1);
+		expect(page.total).toBe(3);
 		expect(statements).toHaveLength(1);
-		expect(explain(sqlite, statements[0]!)).toEqual(
-			expect.arrayContaining([
-				expect.stringMatching(
-					/^SEARCH work_item_org_counts USING (?:COVERING )?INDEX .* \(org_id=\?\)$/,
-				),
-			]),
+		const plan = (await explain(statements[0]!)).join("\n");
+		expect(plan).toMatch(
+			/Index (?:Only )?Scan using work_item_org_counts_pkey[^\n]*\n\s+Index Cond: \(org_id = /,
 		);
 
 		const filtered = { ...options, excludeDisposition: "completed" } as const;
@@ -134,9 +117,6 @@ describe("historical D1 totals", () => {
 			total: 2,
 		});
 	});
-});
-
-describe("maintained Work Item totals", () => {
 	it("tracks inserts, moves and deletes", async () => {
 		const { engine, db, storedTotals } = await fixture();
 		const total = async (orgId: string) =>

@@ -10,6 +10,9 @@ vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: vi.fn() }));
 vi.mock("../rpc/routers/os-workspace-files", () => ({ getFile: vi.fn() }));
+vi.mock("../rpc/routers/work-items/task-files", () => ({
+	getTaskFileProcedure: vi.fn(),
+}));
 
 const params = {
 	organizationId: "fictional-upload-org",
