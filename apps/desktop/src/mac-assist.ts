@@ -1157,6 +1157,7 @@ export function createMacAssist(
 			return { pixels: image.toBitmap(), ...image.getSize() };
 		};
 		let actionController = new AbortController();
+		let settling: { taskId: unknown; left: number } | undefined;
 		let startWindow: Front | undefined;
 		let stepWindow: Front | undefined;
 		let pausedTarget: typeof pending;
@@ -2732,6 +2733,14 @@ export function createMacAssist(
 			acting = true;
 			reviewing = request;
 			const operation = actionController.signal;
+			// Without cards, a step that was held back while the task's own app
+			// settles is planned again, twice at most before the task ends.
+			const resettle = (own: boolean) => {
+				if (!acts || !own || operation.aborted) return false;
+				if (settling?.taskId !== request.taskId)
+					settling = { taskId: request.taskId, left: 2 };
+				return settling.left-- > 0;
+			};
 			const reviewed = {
 				pid: request.pid,
 				window: request.frontWindow,
@@ -2760,7 +2769,11 @@ export function createMacAssist(
 				);
 			if (operation.aborted || !sameMacWindow(reviewed, current)) {
 				log("Control Mac action refused: foreground changed");
-				return "Target changed. Check the window and ask again.";
+				// Another window of the task's own app, as while an app that the
+				// task just opened settles: nothing was sent, plan from a new picture.
+				return resettle(current?.pid === reviewed.pid)
+					? "Moved. Check the latest screen."
+					: "Target changed. Check the window and ask again.";
 			}
 			const targetChecked = performance.now();
 			if (manual) log(`Control Mac approved: ${decision}`);
@@ -2769,7 +2782,7 @@ export function createMacAssist(
 				: request.action;
 			if (!a) return "Moved. Check the latest screen.";
 			if (!background && usesKeys(a)) {
-				const keyboard = await returnKeyboard(reviewed, process.pid, {
+				const keys = () => returnKeyboard(reviewed, process.pid, {
 					observed: current,
 					front: () => input.snapshot(operation, 0, false),
 					keyboard: () => input.keyboard(operation),
@@ -2786,12 +2799,38 @@ export function createMacAssist(
 					focusInside: () =>
 						input.keyboardInside(request.frontWindow, operation),
 				});
+				let keyboard = await keys();
+				// The task's window is in front but the keys still go elsewhere, as
+				// right after the task brought its app forward: hand them over once.
+				const inFront = async () =>
+					sameMacWindow(
+						reviewed,
+						await input.snapshot(operation, 0, false).catch(() => undefined),
+					);
+				if (
+					keyboard === "changed" &&
+					acts &&
+					!operation.aborted &&
+					(await inFront())
+				) {
+					log("Control Mac keyboard handed to the task window");
+					await input
+						.activate(request.frontWindow, operation)
+						.catch(() => undefined);
+					await new Promise((resolve) => setTimeout(resolve, 150));
+					current = await input
+						.snapshot(operation, 0, false)
+						.catch(() => undefined);
+					keyboard = await keys();
+				}
 				if (keyboard !== "ready" && !operation.aborted)
 					log(`Control Mac action refused: keyboard ${keyboard}`);
 				if (keyboard === "unconfirmed")
 					return "Could not confirm that the reviewed window has the keyboard. Click into it and ask again.";
 				if (keyboard !== "ready")
-					return "Target changed. Check the window and ask again.";
+					return resettle(!operation.aborted && (await inFront()))
+						? "Moved. Check the latest screen."
+						: "Target changed. Check the window and ask again.";
 			}
 			if (operation.aborted) return "Cancelled. Ask again.";
 			if (request.expires < Date.now()) return approvalExpired;
@@ -2799,8 +2838,10 @@ export function createMacAssist(
 			try {
 				let timing: { expiryUptimeMs: number; bounds: string } | undefined;
 				if (request.delivery) {
-					if (place || !request.bounds)
+					if (place || !request.bounds) {
+						log("Control Mac action refused: timed step moved");
 						return "Target changed. Check the window and ask again.";
+					}
 					waitingToDeliver = true;
 					const ready = await waitForDelivery(request.delivery, operation);
 					if (correctionFocus) await correctionFocus.promise;
@@ -3019,6 +3060,7 @@ export function createMacAssist(
 					return result;
 				}
 				last = { taskId: request.taskId, action: a };
+				settling = undefined;
 				// The approval lasts while the task keeps going in its window.
 				if (grant?.taskId === request.taskId)
 					grant.expires = Date.now() + 120000;
@@ -3081,8 +3123,12 @@ export function createMacAssist(
 						? "Moved. Check the latest screen."
 						: "Target changed. Check the window and ask again.";
 				}
-				if (String(error).includes("Focus changed"))
-					return "Target changed. Check the window and ask again.";
+				if (String(error).includes("Focus changed")) {
+					log("Control Mac action refused: focus changed at dispatch");
+					return resettle(true)
+						? "Moved. Check the latest screen."
+						: "Target changed. Check the window and ask again.";
+				}
 				if (!systemPreferences.isTrustedAccessibilityClient(false))
 					return "Allow Tedix to control your Mac in Privacy & Security, then run the task again.";
 				// A timeout may have happened after input was sent. Check what
