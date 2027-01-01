@@ -7,16 +7,14 @@ import {
 	editChoiceLists,
 	SheetChoiceInputError,
 } from "@tedix/api-contract/utils/sheet-choice-lists";
-import { dateFormulaFormat } from "@tedix/api-contract/utils/workbook-date-formulas";
 
 type Cell = SheetContent["rows"][number][number];
 
 /**
  * Write a rectangle of cells into a sheet body at (startRow, startColumn),
  * growing rows as needed. The active workbook sheet, when there is one, gets
- * the same cells and keeps each cell's format; a date formula in a cell without
- * a number format gets a date format. Callers check the rectangle
- * fits the sheet's columns and row cap first; validate the result with
+ * the same cells and keeps each cell's format. Callers check that the rectangle
+ * fits the sheet's columns and row cap, then validate the result with
  * `OsOutputContentSchema`.
  */
 export function applySheetRange(
@@ -77,17 +75,11 @@ export function applySheetRange(
 					)
 						? input
 						: cell;
-					const numberFormat = previous?.format?.numberFormat
-						? undefined
-						: dateFormulaFormat(input);
-					const format = numberFormat
-						? { ...previous?.format, numberFormat }
-						: previous?.format;
 					rows[startRow + rowOffset]![index] = value;
 					target[index] = {
 						input,
 						value,
-						...(format ? { format } : {}),
+						...(previous?.format ? { format: previous.format } : {}),
 						...(input && previous?.source ? { source: previous.source } : {}),
 					};
 				}

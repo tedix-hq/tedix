@@ -21,7 +21,6 @@ import {
 import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { refuseDisagreeingSheet } from "./call-failure";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import { withDateFormulaFormats } from "@tedix/api-contract/utils/workbook-date-formulas";
 import { suggestedBy, withOwnSuggestions } from "./document-suggestions";
 import type {
 	OutputDetail,
@@ -188,11 +187,10 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 				throw new Error(
 					`revision_conflict: ${row ? "with your staged changes " : ""}the file is at revision ${current.revision}; read it again and edit that revision. Nothing was staged.`,
 				);
-			const canonical = canonicalizeOutputContent(
+			const content = canonicalizeOutputContent(
 				OsOutputContentInputSchema.parse(input.content),
 			);
-			refuseDisagreeingSheet(canonical);
-			const content = withDateFormulaFormats(canonical, current.content);
+			refuseDisagreeingSheet(content);
 			const output: OutputDetail = {
 				...current,
 				content,
@@ -217,11 +215,10 @@ export function stagedDataPort<P extends WorkspaceDataPort & WorkspaceRunPort>(
 		},
 		createOutput: async (input) => {
 			if (!capture) return port.createOutput(input);
-			const canonical = canonicalizeOutputContent(
+			const content = canonicalizeOutputContent(
 				OsOutputContentInputSchema.parse(input.content),
 			);
-			refuseDisagreeingSheet(canonical);
-			const content = withDateFormulaFormats(canonical);
+			refuseDisagreeingSheet(content);
 			const output: OutputDetail = {
 				id: `${STAGED_OUTPUT_PREFIX}${crypto.randomUUID()}`,
 				kind: input.content.kind as OutputDetail["kind"],

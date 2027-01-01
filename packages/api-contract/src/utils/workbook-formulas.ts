@@ -9,8 +9,10 @@ import type {
 import { Parser, type FormulaCoordinate } from "hot-formula-parser";
 
 import {
+	dateFunctionFormat,
+	FormattedFormulaNumber,
+	formulaOperand,
 	type FormulaValueFormat,
-	hasConditionalDateFormat,
 } from "./workbook-date-formulas";
 import {
 	spreadsheetSerial,
@@ -18,10 +20,7 @@ import {
 	workbookDurationInputSerial,
 } from "./workbook-number-format";
 import { refreshOsWorkbookPivots } from "./os-workbook-pivot";
-import {
-	registerWorkbookFunctions,
-	workbookSumNumber,
-} from "./workbook-custom-functions";
+import { registerWorkbookFunctions } from "./workbook-custom-functions";
 import { isWorkbookLinkFormula, validWorkbookLink } from "./workbook-links";
 import { TEXT_FORMULA } from "./workbook-date-text-functions";
 import { parseWorkbookExpression } from "./workbook-expression";
@@ -33,7 +32,35 @@ import {
 	literalCellValue,
 } from "@tedix/api-contract/utils/workbook-literals";
 
-type FormulaValue = OsSheetCell | Error;
+type FormulaValue = OsSheetCell | Error | FormattedFormulaNumber;
+
+function withCellNumberFormat(
+	value: FormulaValue,
+	format: OsWorkbookCell["format"],
+): FormulaValue {
+	const kind = format?.numberFormat;
+	if (!kind || kind === "automatic") return value;
+	const number = value instanceof FormattedFormulaNumber ? value.value : value;
+	return typeof number === "number" &&
+		(kind === "date" || kind === "datetime" || kind === "duration")
+		? new FormattedFormulaNumber(number, kind)
+		: number;
+}
+
+function computedFormat(
+	cell: OsWorkbookCell,
+	value: FormulaValue,
+): FormulaValueFormat | undefined {
+	if (
+		!(value instanceof FormattedFormulaNumber) ||
+		!isFormulaCell(cell) ||
+		(cell.format?.numberFormat ?? "automatic") !== "automatic"
+	)
+		return undefined;
+	return value.format === "date" && !Number.isInteger(value.value)
+		? "datetime"
+		: value.format;
+}
 
 function formulaLiteralValue(input: string): OsSheetCell {
 	const trimmed = input.trim();
@@ -52,6 +79,7 @@ function formulaLiteralValue(input: string): OsSheetCell {
 }
 
 function scalarResult(value: unknown): OsSheetCell {
+	if (value instanceof FormattedFormulaNumber) return value.value;
 	if (value === null || value === undefined) return null;
 	if (typeof value === "string" || typeof value === "boolean") return value;
 	if (typeof value === "number")
@@ -171,7 +199,6 @@ function evaluateWorkbookPass(
 ): OsWorkbook {
 	const memo = new Map<string, FormulaValue>();
 	const destinations = new Map<string, string>();
-	const inferredFormats = new Map<string, FormulaValueFormat>();
 	const evaluating = new Set<string>();
 	const filters = new Map<string, (row: number) => boolean>();
 	const manualRows = new Map(
@@ -179,21 +206,6 @@ function evaluateWorkbookPass(
 	);
 	// The parser knows no circular error and turns it into a general one.
 	let circular = 0;
-
-	const formatAt = (
-		sheet: OsWorkbookSheet,
-		rowIndex: number,
-		columnIndex_: number,
-	): FormulaValueFormat | undefined => {
-		const format =
-			cellAt(sheet, rowIndex, columnIndex_)?.format?.numberFormat ??
-			"automatic";
-		if (format === "automatic")
-			return inferredFormats.get(`${sheet.id}:${rowIndex}:${columnIndex_}`);
-		return format === "date" || format === "datetime" || format === "duration"
-			? format
-			: undefined;
-	};
 
 	const displayedValue = (
 		sheet: OsWorkbookSheet,
@@ -206,18 +218,6 @@ function evaluateWorkbookPass(
 			: choicesAt(sheet, row, column)?.includes(cell.input)
 				? cell.input
 				: literalCellValue(cell);
-	const computedFormat = (
-		sheet: OsWorkbookSheet,
-		cell: OsWorkbookCell,
-		row: number,
-		column: number,
-		value: FormulaValue,
-	) =>
-		typeof value === "number" &&
-		isFormulaCell(cell) &&
-		(cell.format?.numberFormat ?? "automatic") === "automatic"
-			? formatAt(sheet, row, column)
-			: undefined;
 
 	const isFiltered = (sheet: OsWorkbookSheet, row: number): boolean => {
 		let filter = filters.get(sheet.id);
@@ -230,7 +230,7 @@ function evaluateWorkbookPass(
 				return {
 					...cell,
 					value: scalarResult(value),
-					valueFormat: computedFormat(sheet, cell, r, c, value),
+					valueFormat: computedFormat(cell, value),
 				};
 			});
 			filter = (index) => {
@@ -270,12 +270,15 @@ function evaluateWorkbookPass(
 			const duration = isText
 				? undefined
 				: workbookDurationInputSerial(input, cell?.format);
-			if (duration !== undefined) inferredFormats.set(key, "duration");
-			const value = isText
-				? input
-				: (duration ??
-					workbookDateInputSerial(input, cell?.format) ??
-					formulaLiteralValue(input));
+			const value = withCellNumberFormat(
+				isText
+					? input
+					: duration !== undefined
+						? new FormattedFormulaNumber(duration, "duration")
+						: (workbookDateInputSerial(input, cell?.format) ??
+							formulaLiteralValue(input)),
+				cell?.format,
+			);
 			memo.set(key, value);
 			evaluating.delete(key);
 			return value;
@@ -358,52 +361,10 @@ function evaluateWorkbookPass(
 					return variable;
 				},
 			);
-		const reference = (name: string) =>
-			references.get(name) ?? { sheet, range: formulaRange(name) };
 		const before = circular;
-		const { value: result, valueFormat } = parseWorkbookExpression(
+		const result = parseWorkbookExpression(
 			parser,
 			expression,
-			(name) => {
-				const source = reference(name);
-				if (source.sheet && source.range)
-					return formatAt(
-						source.sheet,
-						source.range.rowStart,
-						source.range.columnStart,
-					);
-			},
-			(args, branchFormats) => {
-				let hasDuration = false;
-				for (const arg of args) {
-					const name = arg.trim().toUpperCase();
-					if (branchFormats.get(name) === "duration") {
-						hasDuration = true;
-						continue;
-					}
-					const source = reference(name);
-					// Other expressions may produce a plain number. Keep their sum numeric.
-					if (!source.sheet || !source.range) return false;
-					const { sheet: target, range } = source;
-					for (
-						let row = range.rowStart;
-						row <= range.rowEnd && row < target.rows.length;
-						row++
-					) {
-						for (
-							let column = range.columnStart;
-							column <= range.columnEnd && column < target.columns.length;
-							column++
-						) {
-							const value = memo.get(`${target.id}:${row}:${column}`);
-							if (workbookSumNumber(value) === undefined) continue;
-							if (formatAt(target, row, column) !== "duration") return false;
-							hasDuration = true;
-						}
-					}
-				}
-				return hasDuration;
-			},
 			(args, ignoreManual) => {
 				if (!args.length) return new Error("#VALUE!");
 				let sum = 0;
@@ -441,7 +402,9 @@ function evaluateWorkbookPass(
 							)
 								return new Error("#CYCLE!");
 							if (hasSubtotal(source)) continue;
-							const value = displayedValue(target, source, row, column);
+							const value = formulaOperand(
+								displayedValue(target, source, row, column),
+							);
 							if (value instanceof Error) return value;
 							if (typeof value === "number") sum += value;
 						}
@@ -456,17 +419,12 @@ function evaluateWorkbookPass(
 			circular > before
 				? new Error("#CYCLE!")
 				: result;
-		const value = parsed instanceof Error ? parsed : scalarResult(parsed);
-		// A part of a day added to a date gives it a time.
-		if (valueFormat)
-			inferredFormats.set(
-				key,
-				valueFormat === "date" &&
-					typeof value === "number" &&
-					!Number.isInteger(value)
-					? "datetime"
-					: valueFormat,
-			);
+		const value = withCellNumberFormat(
+			parsed instanceof Error || parsed instanceof FormattedFormulaNumber
+				? parsed
+				: scalarResult(formulaOperand(parsed)),
+			cell?.format,
+		);
 		memo.set(key, value);
 		evaluating.delete(key);
 		return value;
@@ -483,6 +441,25 @@ function evaluateWorkbookPass(
 						workbookDurationInputSerial(cell.input, cell.format) !==
 							undefined &&
 						!choicesAt(sheet, rowIndex, columnIndex_)?.includes(cell.input),
+				),
+			),
+		);
+
+	// A date can reach a formula through references as well as functions.
+	// Skip this pass on workbooks with no date source or cached date result.
+	const hasDateSource =
+		refreshSavedCaches &&
+		workbook.sheets.some((sheet) =>
+			sheet.rows.some((row) =>
+				row.some(
+					(cell) =>
+						cell &&
+						(cell.format?.numberFormat === "date" ||
+							cell.format?.numberFormat === "datetime" ||
+							cell.valueFormat === "date" ||
+							cell.valueFormat === "datetime" ||
+							(isFormulaCell(cell) &&
+								calledFunctions(cell.input).some(dateFunctionFormat))),
 				),
 			),
 		);
@@ -506,13 +483,7 @@ function evaluateWorkbookPass(
 							linkFormula && !(value instanceof Error)
 								? destinations.get(`${sheet.id}:${rowIndex}:${columnIndex_}`)
 								: undefined;
-						const valueFormat = computedFormat(
-							sheet,
-							cell,
-							rowIndex,
-							columnIndex_,
-							value,
-						);
+						const valueFormat = computedFormat(cell, value);
 						return {
 							...cell,
 							value: scalarResult(value),
@@ -534,21 +505,25 @@ function evaluateWorkbookPass(
 							)
 								return withValue(duration);
 						}
-						if (
-							current.format?.numberFormat === "text" ||
-							!current.input.startsWith("=") ||
-							!(
-								linkFormula ||
-								hasStaleDuration ||
-								TEXT_FORMULA.test(current.input.slice(1)) ||
-								hasConditionalDateFormat(current.input)
-							)
-						)
-							return current;
+						if (!isFormulaCell(current)) return current;
+						const refresh =
+							linkFormula ||
+							hasStaleDuration ||
+							TEXT_FORMULA.test(current.input.slice(1));
+						if (!refresh && !hasDateSource) return current;
 						const result = evaluateCell(sheet, rowIndex, columnIndex_);
-						return result instanceof Error && !linkFormula
-							? current
-							: withValue(result);
+						if (result instanceof Error && !linkFormula) return current;
+						// Preserve unrelated imported formula caches, including formulas
+						// the local parser can evaluate differently from Excel.
+						if (
+							refresh ||
+							computedFormat(current, result) ||
+							current.valueFormat ||
+							current.value === current.input ||
+							current.value === null
+						)
+							return withValue(result);
+						return current;
 					}
 					const value = displayedValue(sheet, current, rowIndex, columnIndex_);
 					return withValue(value);

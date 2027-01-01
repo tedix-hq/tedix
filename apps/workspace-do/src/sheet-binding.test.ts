@@ -10,7 +10,10 @@ import type {
 import { buildSheetBinding } from "./sheet-binding";
 import { type StagedCapture, stagedDataPort } from "./staged-changes";
 import type { StagedChanges } from "./staged-change-store";
-import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
+import {
+	evaluateWorkbook,
+	refreshWorkbookDisplayCaches,
+} from "@tedix/api-contract/utils/workbook-formulas";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { sheetDiff, stagedTitle } from "./staged-change-review";
@@ -272,6 +275,7 @@ describe("Sheet binding", () => {
 				],
 				was: [{ kind: "values", column: "Status", values: ["Unpaid"] }],
 				keepsRows: true,
+				range: [1, 7],
 			},
 		]);
 		expect([...filteredRows(paid.content.workbook.sheets[0]!)]).toEqual([
@@ -348,28 +352,40 @@ describe("Sheet binding", () => {
 			["=TODAY()-DATE(2026,1,1)", "=SUM(1,2)"],
 		];
 		const input = { outputId: "sheet", expectedRevision: 1 };
-		const formats = (output: OutputDetail) => {
+		const checkDisplay = (output: OutputDetail) => {
 			if (output.content?.kind !== "sheet") throw new Error("Expected sheet");
-			return output.content.workbook.sheets[0]!.rows.map((row) =>
-				row.map((cell) => cell?.format?.numberFormat),
-			);
+			const { workbook } = output.content;
+			expect(
+				workbook.sheets[0]!.rows[0]![0]?.format?.numberFormat,
+			).toBeUndefined();
+			for (const calculated of [
+				evaluateWorkbook(workbook),
+				refreshWorkbookDisplayCaches(workbook),
+			]) {
+				const rows = calculated.sheets[0]!.rows;
+				expect(
+					rows[0]!.map((cell) =>
+						formatWorkbookNumber(cell, { locale: "en-US" }),
+					),
+				).toEqual(["11/15/2026", "12/15/2026"]);
+				expect(rows[1]!.map((cell) => cell?.valueFormat)).toEqual([
+					undefined,
+					undefined,
+				]);
+			}
 		};
-		const expected = [
-			["date", "date"],
-			[undefined, undefined],
-		];
 		const edited = await fixture().binding.edit({
 			...input,
 			startRow: 0,
 			startColumn: 0,
 			cells: formulas,
 		});
-		expect(formats(edited)).toEqual(expected);
+		checkDisplay(edited);
 		const replaced = await fixture(false, { writes: [] }).binding.replace({
 			...input,
 			content: { kind: "sheet", columns: ["A", "B"], rows: formulas },
 		});
-		expect(formats(replaced)).toEqual(expected);
+		checkDisplay(replaced);
 	});
 	test("a formula shows a date or a number by the branch it takes and the cells it adds", async () => {
 		const { binding } = fixture();
@@ -422,6 +438,58 @@ describe("Sheet binding", () => {
 			["11/15/2026", "11/15/2026"],
 			["11/15/2026", "2"],
 		]);
+	});
+	test("a Date-formatted reference needs a numeric date value to pass its format on", async () => {
+		const { binding } = fixture();
+		const outputId = "sheet";
+		const { content } = await binding.read({ outputId });
+		content.rows = [
+			[null, null],
+			[null, null],
+		];
+		content.workbook.sheets[0]!.rows = [
+			[{ input: "", value: null, format: { numberFormat: "date" } }, null],
+			[
+				{
+					input: "=IF(FALSE,DATE(2026,11,15),FALSE)",
+					value: false,
+					format: { numberFormat: "date" },
+				},
+				null,
+			],
+		];
+
+		const seeded = await binding.replace({
+			outputId,
+			expectedRevision: 1,
+			content,
+		});
+		const edited = await binding.edit({
+			outputId,
+			expectedRevision: seeded.revision,
+			startRow: 0,
+			startColumn: 1,
+			cells: [["=A1+1"], ["=A2+1"]],
+		});
+		const readResults = (output: OutputDetail) => {
+			if (output.content?.kind !== "sheet") throw new Error("Expected sheet");
+			return evaluateWorkbook(output.content.workbook).sheets[0]!.rows.map(
+				(row) => formatWorkbookNumber(row[1] ?? null, { locale: "en-US" }),
+			);
+		};
+		expect(readResults(edited)).toEqual(["1", "1"]);
+
+		const fill = (expectedRevision: number, input: string | null) =>
+			binding.edit({
+				outputId,
+				expectedRevision,
+				startRow: 0,
+				startColumn: 0,
+				cells: [[input]],
+			});
+		const dated = await fill(edited.revision, "2026-11-15");
+		expect(readResults(dated)).toEqual(["11/16/2026", "1"]);
+		expect(readResults(await fill(dated.revision, null))).toEqual(["1", "1"]);
 	});
 	test("counts all seven value edits and both formatting edits when the card shows only six", async () => {
 		const { binding } = fixture();

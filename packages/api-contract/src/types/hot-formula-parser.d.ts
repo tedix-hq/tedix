@@ -14,6 +14,9 @@ declare module "hot-formula-parser" {
 		/** The grammar and the hooks it calls while it reads an expression. */
 		parser: {
 			yy: {
+				callFunction: (name: string, operands?: unknown[]) => unknown;
+				invertNumber: (value: unknown) => unknown;
+				toNumber: (value: unknown) => unknown;
 				evaluateByOperator: (operator: string, operands?: unknown[]) => unknown;
 			};
 		};

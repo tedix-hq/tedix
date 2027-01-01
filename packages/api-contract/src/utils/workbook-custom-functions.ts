@@ -4,6 +4,12 @@ import {
 	text,
 	WORKBOOK_DATE_FUNCTIONS,
 } from "./workbook-date-text-functions";
+import {
+	dateFunctionFormat,
+	FormattedFormulaNumber,
+	formattedFormulaNumber,
+	formulaOperand,
+} from "./workbook-date-formulas";
 import { dateOperand } from "./workbook-calendar-functions";
 import { typedAmount } from "./typed-amount";
 import { criteriaMatches, matchIndex } from "./workbook-function-matching";
@@ -239,13 +245,14 @@ export function registerWorkbookFunctions(parser: Parser): void {
 	const { yy } = parser.parser;
 	const operate = yy.evaluateByOperator;
 	yy.evaluateByOperator = (operator, operands = []) => {
+		const plain = operands.map(formulaOperand);
 		const calculates = CALCULATES.has(operator);
 		// Two texts compare as texts; a date text beside a number as a date.
 		const dates =
 			calculates ||
 			(COMPARES.has(operator) &&
-				operands.some((value) => typeof value === "number"));
-		const values = operands.map((value) =>
+				plain.some((value) => typeof value === "number"));
+		const values = plain.map((value) =>
 			// An empty cell counts as 0 and TRUE as 1.
 			calculates && (value === null || typeof value === "boolean")
 				? Number(value)
@@ -255,7 +262,52 @@ export function registerWorkbookFunctions(parser: Parser): void {
 		);
 		const failure = values.find((value) => value instanceof Error);
 		if (failure) throw failure;
-		return operate(operator, values);
+		const result = operate(operator, values);
+		if (operator !== "+" && operator !== "-") return result;
+		const [left, right] = operands.map((operand) =>
+			operand instanceof FormattedFormulaNumber && operand.format !== "duration"
+				? operand.format
+				: undefined,
+		);
+		// Adding a day offset to a date (or subtracting it) yields a date.
+		// Subtracting two dates yields a plain count of days.
+		const format =
+			operator === "+" && (!left || !right)
+				? (left ?? right)
+				: operator === "-" && !right
+					? left
+					: undefined;
+		return formattedFormulaNumber(result, format);
+	};
+
+	const toNumber = yy.toNumber;
+	yy.toNumber = (value) =>
+		value instanceof FormattedFormulaNumber ? value : toNumber(value);
+
+	const invertNumber = yy.invertNumber;
+	yy.invertNumber = (value) => invertNumber(formulaOperand(value));
+
+	const call = yy.callFunction;
+	yy.callFunction = (name, args = []) => {
+		const result = call(name, args.map(formulaOperand));
+		const upper = name.toUpperCase();
+		const dateFormat = dateFunctionFormat(upper);
+		if (dateFormat) return formattedFormulaNumber(result, dateFormat);
+		if (upper === "SUM") {
+			const summands = flat(args).filter(
+				(value) => workbookSumNumber(formulaOperand(value)) !== undefined,
+			);
+			if (
+				summands.length &&
+				summands.every(
+					(value) =>
+						value instanceof FormattedFormulaNumber &&
+						value.format === "duration",
+				)
+			)
+				return formattedFormulaNumber(result, "duration");
+		}
+		return result;
 	};
 	parser.on("callFunction", (_name, args) => {
 		const failure = flat(args).find((value) => value instanceof Error);

@@ -1,8 +1,5 @@
 import type { Parser } from "hot-formula-parser";
-import {
-	type FormulaValueFormat,
-	resolvedFormulaFormat,
-} from "./workbook-date-formulas";
+import { formulaOperand } from "./workbook-date-formulas";
 import { same } from "./workbook-function-matching";
 
 // The underlying grammar eagerly throws on errors. Resolve only these calls
@@ -28,23 +25,12 @@ const errorNames = [
 	"#N/A",
 	"#CYCLE!",
 ];
-/**
- * The value of an expression, and the format of the branch it came from.
- */
 export function parseWorkbookExpression(
 	parser: Parser,
 	expression: string,
-	referenceFormat: (name: string) => FormulaValueFormat | undefined,
-	isDurationSum: (
-		args: string[],
-		branchFormats: ReadonlyMap<string, FormulaValueFormat | undefined>,
-	) => boolean,
 	sumVisible: (references: string[], ignoreManual: boolean) => unknown,
-): { value: unknown; valueFormat: FormulaValueFormat | undefined } {
+): unknown {
 	let variable = 0;
-	// The format of the expression evaluated last.
-	let valueFormat: FormulaValueFormat | undefined;
-	const branchFormats = new Map<string, FormulaValueFormat | undefined>();
 	const evaluate = (source: string): unknown => {
 		let rewritten = "";
 		for (let i = 0; i < source.length;) {
@@ -117,7 +103,7 @@ export function parseWorkbookExpression(
 			if (name === "SUBTOTAL") {
 				if (first instanceof Error) value = first;
 				else {
-					const code = Number(first);
+					const code = Number(formulaOperand(first));
 					if (code === 9 || code === 109)
 						value = sumVisible(args.slice(1), code === 109);
 					else {
@@ -148,7 +134,8 @@ export function parseWorkbookExpression(
 						? errorNames.indexOf(first.message) + 1
 						: new Error("#N/A");
 			else if (name === "IF")
-				value = first instanceof Error ? first : arg(first ? 1 : 2);
+				value =
+					first instanceof Error ? first : arg(formulaOperand(first) ? 1 : 2);
 			else if (name === "IFS") {
 				value = new Error("#N/A");
 				for (let j = 0; j < args.length; j += 2) {
@@ -157,7 +144,7 @@ export function parseWorkbookExpression(
 						value = condition;
 						break;
 					}
-					if (condition) {
+					if (formulaOperand(condition)) {
 						value = arg(j + 1);
 						break;
 					}
@@ -175,7 +162,7 @@ export function parseWorkbookExpression(
 							value = candidate;
 							break;
 						}
-						if (same(first, candidate)) {
+						if (same(formulaOperand(first), formulaOperand(candidate))) {
 							value = arg(j + 1);
 							break;
 						}
@@ -183,27 +170,11 @@ export function parseWorkbookExpression(
 			}
 			const key = `TEDIX_LAZY_${variable++}`;
 			parser.setVariable(key, value);
-			// A call that returns one of its arguments evaluates that one last.
-			branchFormats.set(
-				key,
-				name === "ERRORTYPE" || name.startsWith("IS") || name === "SUBTOTAL"
-					? undefined
-					: valueFormat,
-			);
 			rewritten += key;
 			i = end;
 		}
 		const result = parser.parse(rewritten);
-		valueFormat = resolvedFormulaFormat(
-			rewritten,
-			(name) =>
-				branchFormats.has(name)
-					? branchFormats.get(name)
-					: referenceFormat(name),
-			(args) => isDurationSum(args, branchFormats),
-		);
 		return result.error ? new Error(result.error) : result.result;
 	};
-	const value = evaluate(expression);
-	return { value, valueFormat };
+	return evaluate(expression);
 }
