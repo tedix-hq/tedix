@@ -297,6 +297,8 @@ type TwoWindows = {
 	switches: ("ok" | "late" | "refused")[];
 	/** Saving opens a sheet that asks where to. */
 	sheet?: boolean;
+	/** A step changes what the window shows, as opening an item does. */
+	navigates?: boolean;
 };
 let two: TwoWindows | undefined;
 /** The page scripts are loaded anew for each run. */
@@ -770,7 +772,7 @@ async function replay(
 				},
 				getImageData: () => {
 					const data =
-						noteCase === "unverified"
+						noteCase === "unverified" || two?.navigates
 							? pixels(this.width, this.height).fill(shade)
 							: screenPixels(this.width, this.height);
 					// Upright stripes: outlines the planned picture didn't have.
@@ -964,6 +966,12 @@ async function replay(
 			wordVisible = true;
 			presentFrame();
 			return "Text inserted.";
+		};
+	if (two?.navigates)
+		noteInput = () => {
+			shade -= 60;
+			presentFrame();
+			return "";
 		};
 	if (mode === "note")
 		noteInput = (action, text) => {
@@ -2712,3 +2720,42 @@ test("two windows: text is noted before a click covers the window that shows it"
 
 test("a control replaced late on a still screen is not clicked", () =>
 	replay("panel", { step: "click", change: "lateContent" }, "runs"));
+
+test("two windows: a target found by its place next to another is still known once that item is out of view", async () => {
+	const seen: string[] = [];
+	// Only the first picture shows both items. Afterwards the planner has
+	// nothing but its own record to tell what it opened.
+	cloudPlan = async ({ timeline }) => {
+		const context = (timeline?.entries ?? [])
+			.map((entry) => entry.text ?? "")
+			.join("\n");
+		seen.push(context);
+		// Named in the plan and followed by the record of that step being sent.
+		const opened = context.includes("double_click: Orchid\ndouble click at ");
+		return {
+			step: {
+				action: opened ? "done" : "double_click",
+				text: opened ? "Orchid is open." : "Orchid",
+				x: opened ? 0 : 51,
+				y: opened ? 0 : 24,
+				x2: 0,
+				y2: 0,
+				routineEdit: true,
+			},
+			then: Promise.resolve([] as unknown[]),
+		};
+	};
+	try {
+		const run = await twoWindows({
+			task: "Open the folder immediately to the right of Marble.",
+			plan: [],
+			switches: [],
+			navigates: true,
+		});
+		expect(run.sent).toEqual(["Orchid"]);
+		expect(seen[0]).not.toContain("Orchid");
+		expect(run.status).toContain("Orchid is open.");
+	} finally {
+		cloudPlan = undefined;
+	}
+});
