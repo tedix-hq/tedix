@@ -3445,8 +3445,7 @@ describe("WorkspaceChat", () => {
 						?.textContent,
 				).toContain(reply);
 			} else {
-				expect(disclosure?.getAttribute("aria-expanded")).toBe("false");
-				act(() => disclosure?.click());
+				expect(disclosure?.getAttribute("aria-expanded")).toBe("true");
 				expect(prose?.textContent).toContain(reply);
 			}
 		},

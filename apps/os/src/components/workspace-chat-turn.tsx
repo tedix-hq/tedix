@@ -500,7 +500,9 @@ export function TurnView({
 							<p key={id}>{text}</p>
 						))}
 						{turn.reply && !replyAfterReview ? (
-							<Collapsible>
+							// Written before the decision, and often the only place the
+							// agent's reasons and caveats are: it stays open to read.
+							<Collapsible defaultOpen>
 								<CollapsibleDefaultTrigger>
 									Reply before review
 								</CollapsibleDefaultTrigger>

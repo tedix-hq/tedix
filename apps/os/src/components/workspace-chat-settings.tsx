@@ -88,7 +88,7 @@ export function WorkspaceChatSettings({
 	const [raisingMode, setRaisingMode] = useState(false);
 	const conversationId = state.conversationId;
 	const approval = state.approvalMode;
-	const draft = conversationId === null && isLocalSession();
+	const draft = conversationId === null;
 	const changeApprovalMode = (mode: ApprovalMode) => {
 		if (draft) onDraftMode(mode);
 		else if (conversationId) client?.setApprovalMode(conversationId, mode);

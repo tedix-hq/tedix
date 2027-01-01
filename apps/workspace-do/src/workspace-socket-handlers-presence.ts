@@ -9,7 +9,7 @@ import {
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { CommandRules } from "./command-rules";
 import { sumUsageTotals } from "./event-ledger";
-import { isLocalWorkspaceHost, type WorkspaceScope } from "./env";
+import type { WorkspaceScope } from "./env";
 import {
 	type WorkspaceAccess,
 	type WorkspaceSession,
@@ -250,8 +250,8 @@ export function createPresenceHandlers(
 		if (replayMore) return;
 		const [approvalDefaults, localModels] = await Promise.all([
 			viewerId &&
-			(conversationId ||
-				(session.scopes === null && isLocalWorkspaceHost(host.env)))
+			// A signed-in person sees the mode a new chat would start in.
+			(conversationId || session.scopes === null)
 				? host
 						.approvalDefaults(scope, viewerId, conversationId)
 						.catch(() => null)

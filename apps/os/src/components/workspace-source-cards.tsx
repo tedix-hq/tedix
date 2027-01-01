@@ -12,6 +12,8 @@ import { osApi } from "@/lib/api";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import {
+	sourceHealth,
+	sourceHost,
 	sourceLabel,
 	sourceOrigin,
 	sourceTarget,
@@ -108,6 +110,11 @@ export function WorkspaceSourceCards({
 							? TEDIX_LOGO
 							: usableLogoUrl(provider?.logoUrl ?? null);
 					const target = sourceTarget(source);
+					const health = sourceHealth(source);
+					const outsideHost =
+						target?.kind === "link" && target.external
+							? sourceHost(target.href)
+							: null;
 					return (
 						<li key={source.id} className="min-w-0">
 							<Surface
@@ -155,6 +162,18 @@ export function WorkspaceSourceCards({
 										>
 											{sourceOrigin(source, providerName)}
 										</Text>
+										{health ? (
+											<Text
+												as="p"
+												role="label"
+												tone={health.tone}
+												className="m-0 line-clamp-3"
+												title={health.text}
+												data-workspace-source-health={health.tone}
+											>
+												{health.text}
+											</Text>
+										) : null}
 									</div>
 								</div>
 								<div className="mt-auto flex min-w-0 items-center justify-between gap-2">
@@ -184,7 +203,16 @@ export function WorkspaceSourceCards({
 										<Button
 											size="sm"
 											variant="ghost"
-											aria-label={`Open ${source.name}`}
+											aria-label={
+												outsideHost
+													? `Open ${source.name} on ${outsideHost}`
+													: `Open ${source.name}`
+											}
+											title={
+												outsideHost
+													? `Opens ${outsideHost} in a new tab`
+													: "Opens this app's connection in Tedix"
+											}
 											render={
 												target.external ? (
 													<a

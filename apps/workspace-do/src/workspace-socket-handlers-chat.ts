@@ -12,7 +12,7 @@ import {
 import { SearchCreationSchema } from "@tedix/api-contract/schemas/search-creation";
 import type { WireEvent } from "./wire-events";
 import { CommandRules } from "./command-rules";
-import { isLocalWorkspaceHost, type WorkspaceScope } from "./env";
+import type { WorkspaceScope } from "./env";
 import { ApprovalModeSchema } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { ModelReasoningEffortSchema } from "@tedix/api-contract/schemas/model-catalog";
 import {
@@ -419,7 +419,6 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		const initialApprovalMode =
 			attachment.actorKind === "user" &&
 			attachment.scopes === null &&
-			isLocalWorkspaceHost(host.env) &&
 			!frame.conversationId &&
 			!frame.fromAppId &&
 			!resumeWork

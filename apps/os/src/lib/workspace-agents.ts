@@ -218,8 +218,17 @@ export function deriveWorkspaceAgents(input: {
 				avatar: null,
 				profileHref: null,
 				skills: [],
-				name: "Connected agent",
-				detail: "An agent that reaches this workspace through a connected app",
+				// Tedix itself starts the chats a schedule asks for.
+				...(starter.id === "workspace_object"
+					? {
+							name: "Scheduled chats",
+							detail: "Chats a schedule in this workspace started",
+						}
+					: {
+							name: "Connected agent",
+							detail:
+								"An agent that reaches this workspace through a connected app",
+						}),
 			},
 			conversations.map((conversation) => ({
 				key: conversation.id,
@@ -248,6 +257,26 @@ export function deriveWorkspaceAgents(input: {
 			agent.working += conversationAgent.working;
 			agent.needsYou += conversationAgent.needsYou;
 		} else agents.push(conversationAgent);
+	}
+	// A chat a person started and a linked tedi answers is that tedi's work
+	// here too, so its row says when it last answered instead of "not run".
+	for (const conversation of ownConversations(input.conversations)) {
+		const id = conversation.tediId;
+		if (!id || conversation.archivedAt || !input.tedis.has(id)) continue;
+		const agent = tediAgent(id);
+		agent.runs.push({
+			key: conversation.id,
+			title: conversation.title ?? "Untitled chat",
+			state: conversation.pendingApprovals
+				? "needs_you"
+				: conversation.running
+					? "working"
+					: "done",
+			at: conversation.lastTurnAt ?? conversation.updatedAt,
+			open: { type: "conversation", conversationId: conversation.id },
+		});
+		if (conversation.running) agent.working += 1;
+		if ((conversation.pendingApprovals ?? 0) > 0) agent.needsYou += 1;
 	}
 	for (let at = 0; at < agents.length; at++) {
 		const agent = agents[at]!;

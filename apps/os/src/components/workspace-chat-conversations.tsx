@@ -383,6 +383,16 @@ export function ConversationList({
 					Archived ({archivedCount})
 				</Button>
 			) : null}
+			{agentRuns.length > 0 && onOpenAgents ? (
+				<Button
+					onClick={onOpenAgents}
+					size="sm"
+					variant="ghost"
+					title="Chats that agents or schedules started are listed under Agents"
+				>
+					{agentRuns.length} started by agents
+				</Button>
+			) : null}
 		</div>
 	) : null;
 	return (

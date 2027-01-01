@@ -9,6 +9,7 @@ export type WorkspaceSource = Pick<
 	| "resourceType"
 	| "providerResourceId"
 	| "connectionScope"
+	| "availability"
 	| "metadata"
 	| "updatedAt"
 >;
@@ -45,6 +46,47 @@ export function sourceOrigin(
 	return source.connectionScope === "user"
 		? `${providerName} · your own account`
 		: `${providerName} · shared organization account`;
+}
+
+/**
+ * The line under a source that says whether agents can use it: the reason
+ * when they cannot, and who can when the account is one person's own.
+ */
+export function sourceHealth(
+	source: Pick<
+		WorkspaceSource,
+		"providerId" | "connectionScope" | "availability"
+	>,
+): { tone: "error" | "secondary"; text: string } | null {
+	const availability = source.availability;
+	if (availability && availability.status !== "available") {
+		return {
+			tone: "error",
+			text:
+				availability.reason ??
+				(availability.status === "expired_connection"
+					? "The app needs reconnecting before agents can use this."
+					: availability.status === "missing_connection"
+						? "The app is not connected, so agents cannot use this."
+						: "Agents cannot use this right now."),
+		};
+	}
+	if (source.providerId !== "tedix" && source.connectionScope === "user") {
+		return {
+			tone: "secondary",
+			text: "Works when you ask the workspace agent. Named tedis cannot use it.",
+		};
+	}
+	return null;
+}
+
+/** "sevdesk.de" for an outside address, so Open can say where it leads. */
+export function sourceHost(href: string) {
+	try {
+		return new URL(href).hostname.replace(/^(www|my|app)\./, "");
+	} catch {
+		return null;
+	}
 }
 
 function httpUrl(value: unknown): string | null {

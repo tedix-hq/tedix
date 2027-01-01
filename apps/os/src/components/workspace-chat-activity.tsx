@@ -258,13 +258,23 @@ export function Activity({
 				{steps.some((step) => step.status === "unknown") ? (
 					<Badge variant="warning">Result unknown</Badge>
 				) : failed ? (
-					<Badge variant="secondary">Failed</Badge>
+					<Badge
+						variant="secondary"
+						title="The last step did not work. Open this line to see which one and why."
+					>
+						Last step failed
+					</Badge>
 				) : approval && (approval.decision || approval.execution) ? (
 					<Badge variant={approvalBadge(approval)}>
 						{approvalStatus(approval)}
 					</Badge>
 				) : retried > 0 ? (
-					<Badge variant="secondary">{retried} retried</Badge>
+					<Badge
+						variant="secondary"
+						title="These steps went wrong and the agent went on another way. Open this line to see them."
+					>
+						{retried === 1 ? "1 step retried" : `${retried} steps retried`}
+					</Badge>
 				) : null}
 			</CollapsibleTrigger>
 			<CollapsibleContent>

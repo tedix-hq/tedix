@@ -6,9 +6,11 @@ import {
 	tediDetailQueryOptions,
 	tediRosterQueryOptions,
 } from "@/lib/query-options/tedis";
+import { WORKSPACE_TEDI_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import {
 	workspaceDetailQueryOptions,
 	workspacePresenceQueryOptions,
+	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { mentionedPeople } from "@/lib/workspace-chat-notify";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
@@ -70,9 +72,28 @@ export function useComposerRecipients({
 			roster.some((tedi) => tedi.scope === "personal"),
 	});
 	const ownerId = presence.data?.userId;
+	// The tedis this workspace links come first: they are the ones set up for
+	// its work, and the rest of the organization's tedis follow by name.
+	const resources = useQuery({
+		...workspaceResourcesQueryOptions(workspaceId),
+		enabled: canPick,
+		staleTime: 60_000,
+	});
+	const linkedTediIds = new Set(
+		(resources.data?.items ?? [])
+			.filter(
+				(row) =>
+					row.providerId === WORKSPACE_TEDI_RESOURCE.providerId &&
+					row.resourceType === WORKSPACE_TEDI_RESOURCE.resourceType,
+			)
+			.map((row) => row.providerResourceId),
+	);
+	const rank = (id: string) =>
+		id === defaultTediId ? 0 : linkedTediIds.has(id) ? 1 : 2;
 	const recipients = roster
 		.filter((tedi) => mayPickWorkspaceTedi(tedi, ownerId))
-		.map((tedi) => ({ id: tedi.id, name: tedi.displayName ?? tedi.name }));
+		.map((tedi) => ({ id: tedi.id, name: tedi.displayName ?? tedi.name }))
+		.sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
 	// Answers when nobody is picked; offered only when this person may pick it.
 	const defaultTedi = recipients.find((tedi) => tedi.id === defaultTediId);
 	const savedRecipient = state.conversations.find(
@@ -85,7 +106,9 @@ export function useComposerRecipients({
 	const tediLabel = (tedi: { id: string; name: string }) =>
 		tedi.id === defaultTedi?.id
 			? `${tedi.name} (workspace default)`
-			: tedi.name;
+			: linkedTediIds.has(tedi.id)
+				? `${tedi.name} (in this workspace)`
+				: tedi.name;
 	const loading = [tedis, workspaceDetail, defaultTediRead, presence].some(
 		isLoading,
 	);
