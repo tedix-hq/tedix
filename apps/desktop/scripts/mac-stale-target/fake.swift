@@ -34,3 +34,14 @@ func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ key: CFString,
     }
     return result.pointee == nil ? .noValue : .success
 }
+func AXUIElementCopyMultipleAttributeValues(_ element: AXUIElement, _ keys: CFArray, _ options: AXCopyMultipleAttributeOptions,
+                                            _ values: UnsafeMutablePointer<CFArray?>) -> AXError {
+    values.pointee = (keys as! [String]).map { key -> AnyObject in
+        var value: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(element, key as CFString, &value)
+        if let value { return value }
+        var missing = AXError.noValue
+        return AXValueCreate(.axError, &missing)!
+    } as CFArray
+    return .success
+}

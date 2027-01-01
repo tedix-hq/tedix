@@ -8,6 +8,8 @@ export function macTakeover(
 	let manual = false;
 	let still = false;
 	let generation = 0;
+	/** Stop and every other clear. A check that started before one is stale. */
+	let epoch = 0;
 	/** Clicks, keys and scrolling only. Moving the pointer does not count. */
 	let pressed = 0;
 	function clear() {
@@ -35,7 +37,10 @@ export function macTakeover(
 			}, 650);
 	}
 	return {
-		clear,
+		clear() {
+			epoch++;
+			clear();
+		},
 		input,
 		active: () => !!expiry,
 		async resume(explicit: boolean, check: () => Promise<boolean>) {
@@ -43,12 +48,16 @@ export function macTakeover(
 			// The pointer is on its way from Continue back to the work, so
 			// only a click, key or scroll cancels a Continue the person pressed.
 			const at = explicit ? pressed : generation;
+			const started = epoch;
 			const safe = await check();
-			if ((explicit ? pressed : generation) !== at) return false;
+			if (epoch !== started || (explicit ? pressed : generation) !== at)
+				return false;
 			if (!safe) {
 				input(false);
 				return false;
 			}
+			// Also ends a second Continue that is still checking.
+			epoch++;
 			clear();
 			return true;
 		},

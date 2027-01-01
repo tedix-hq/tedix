@@ -20,7 +20,14 @@ import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { installedMacApps } from "./mac-installed-apps";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OsStreamTimeout, type OsStreamPhase } from "./os-call";
@@ -1761,3 +1768,36 @@ test("each refusal of screen analysis has German for the API's own words", () =>
 			runtimeInferenceDenialReason(code as RuntimeEntitlementDenialCode),
 		);
 });
+
+test.skipIf(process.platform === "win32")(
+	"a stopped controller starts no helper and hears nothing more from its watch",
+	async () => {
+		const root = mkdtempSync(join(tmpdir(), "mac-late-"));
+		try {
+			const dir = join(root, "out", "mac-control");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(
+				join(dir, process.arch),
+				'#!/bin/sh\ncase "$1" in monitor) printf "ready\\ninput\\nmove\\n"; exec sleep 5;; esac\ntouch "$0.ran"\n',
+				{ mode: 0o755 },
+			);
+			const input = macInput(root);
+			const watch = new AbortController();
+			const heard: string[] = [];
+			await new Promise<void>((resolve) =>
+				input.watch(watch.signal, (event) => {
+					heard.push(event);
+					// Stop arrives while more lines are already read.
+					watch.abort();
+					setTimeout(resolve, 50);
+				}),
+			);
+			expect(heard).toEqual(["ready"]);
+			await expect(input.keyboard(watch.signal)).rejects.toThrow();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			expect(existsSync(join(dir, process.arch + ".ran"))).toBe(false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	},
+);

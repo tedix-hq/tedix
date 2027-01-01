@@ -26,9 +26,11 @@ for (const [from, to] of [
 		"guard r.pid > 0 else",
 	],
 	[
-		"if let error = QuartzActionExecutor().perform(action, text: r.text, bounds: CGDisplayBounds(r.display), pid: r.pid) {\n    fail(error)\n}",
+		"if let error = executor.perform(action, text: r.text, bounds: displayBounds, pid: r.pid, timed: r.timing != nil) {\n        fail(error)\n    }",
 		'print("DELIVERED")',
 	],
+	// No listening to this Mac's mouse and keyboard.
+	["{ watchPhysicalInput() }", "{}"],
 ]) {
 	if (source.split(from!).length !== 2)
 		throw Error("Stand-in no longer matches: " + from);
@@ -37,7 +39,10 @@ for (const [from, to] of [
 const helper = join(out, "helper"),
 	screen = join(out, "screen.json");
 await Bun.write(join(out, "main.swift"), source);
-await $`swiftc ${join(out, "main.swift")} ${join(import.meta.dir, "fake.swift")} -o ${helper}`.quiet();
+const rest = ["input", "target", "insertion"].map((name) =>
+	join(import.meta.dir, `../../native/mac-control/${name}.swift`),
+);
+await $`swiftc ${join(out, "main.swift")} ${rest} ${join(import.meta.dir, "fake.swift")} -o ${helper}`.quiet();
 
 // Two rows that look alike but for their names, each with a Delete button.
 // 1 app, 2 and 3 windows, 4 table, 10/20 rows, 11/21 names, 12/22 buttons.

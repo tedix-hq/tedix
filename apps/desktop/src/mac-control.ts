@@ -631,6 +631,8 @@ export function macInput(root: string) {
 		timeout = 4000,
 	) {
 		return new Promise<string>((resolve, reject) => {
+			// execFile would still start the program, then kill it.
+			signal.throwIfAborted();
 			const child = execFile(
 				file,
 				args,
@@ -656,7 +658,10 @@ export function macInput(root: string) {
 			signal,
 		});
 		const lines = createInterface({ input: child.stdout });
-		lines.on("line", receive);
+		// Lines already read when the watch ends must not reach the next one.
+		lines.on("line", (line) => {
+			if (!signal.aborted) receive(line);
+		});
 		child.on("error", () => {});
 		child.once("close", () => {
 			if (!signal.aborted) receive("unavailable");
