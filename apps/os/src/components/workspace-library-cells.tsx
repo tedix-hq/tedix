@@ -11,8 +11,14 @@ import { EntityAvatar } from "@/shared/entity-avatar";
 export function WorkspaceAccess({
 	workspace,
 }: {
-	workspace: Pick<OsWorkspace, "visibility">;
+	workspace: Pick<OsWorkspace, "visibility" | "sharedWithOthers">;
 }) {
+	if (workspace.sharedWithOthers)
+		return (
+			<Text as="span" role="label" tone="secondary">
+				{germanCopy("Shared", "Geteilt")}
+			</Text>
+		);
 	return workspace.visibility === "private" ? (
 		<PrivateWorkspaceBadge />
 	) : (
@@ -45,7 +51,10 @@ export function WorkspaceIdentity({
 	meta,
 	pinned = false,
 }: {
-	workspace: Pick<OsWorkspace, "id" | "name" | "visibility" | "iconUrl">;
+	workspace: Pick<
+		OsWorkspace,
+		"id" | "name" | "visibility" | "iconUrl" | "sharedWithOthers"
+	>;
 	description?: string | null;
 	href?: string;
 	pinned?: boolean;

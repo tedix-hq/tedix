@@ -114,6 +114,33 @@ describe("Workspace skill links", () => {
 		});
 	});
 
+	it("stays private with the owner's personal tedi, and unlinking takes back added access", async () => {
+		const { client, engine, workspaceId } = await seed();
+		const input = { workspaceId, skillId: RESEARCH };
+		const listed = async () => (await client.workspaces.list({})).items[0];
+		const added = async () =>
+			(
+				await engine.query(
+					"SELECT target_user_id FROM os_workspace_access_edges WHERE workspace_id = $1",
+					[workspaceId],
+				)
+			).rows.length;
+
+		// An organization tedi can be reached by others, so the label says so.
+		await client.schedules.link(input);
+		expect(await listed()).toMatchObject({ sharedWithOthers: true });
+		await client.schedules.unlink(input);
+		expect(await added()).toBe(0);
+		expect((await listed())?.sharedWithOthers).toBeUndefined();
+
+		await engine.exec(
+			`UPDATE tedis SET scope = 'personal', owner_user_id = 'member-robin' WHERE id = '${TEDI}'`,
+		);
+		await client.schedules.link(input);
+		expect(await added()).toBe(1);
+		expect((await listed())?.sharedWithOthers).toBeUndefined();
+	});
+
 	it("lists a linked skill that sorts after 200 other resource names", async () => {
 		const { client, db, workspaceId } = await seed();
 		await client.schedules.link({ workspaceId, skillId: RESEARCH });

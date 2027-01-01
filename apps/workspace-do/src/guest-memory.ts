@@ -11,7 +11,10 @@ import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborat
 export function guestMayUseMemory(input: {
 	tedi: { id: string; scope: string | null; ownerUserId: string | null };
 	workspace: { visibility: string; ownerUserId: string | null };
-	edges: ReadonlyArray<{ targetUserId: string }>;
+	edges: ReadonlyArray<{
+		targetUserId: string;
+		personalTediOwnerUserId?: string | null;
+	}>;
 	links: ReadonlyArray<{ revokedAt: string | null }>;
 }): boolean {
 	const { tedi } = input;

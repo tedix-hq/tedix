@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	osWorkspaceAccessEdges,
@@ -6,6 +6,8 @@ import {
 	osWorkspaceShareLinks,
 	osWorkspaces,
 } from "../../schema-pg/tables/workspaces";
+import { tedis } from "../../schema-pg/tables/tedis";
+import { anyIds } from "../../core-store/pg-sql";
 import type {
 	OsWorkspaceAccessEdgeRow,
 	OsWorkspaceCollaboratorRow,
@@ -37,9 +39,14 @@ export async function getOsWorkspaceForCollaboration(
 	return row;
 }
 
+export type OsWorkspacePermissionEdgeRow = OsWorkspaceAccessEdgeRow & {
+	/** Set when the target is a personal tedi: the person it belongs to. */
+	personalTediOwnerUserId?: string | null;
+};
+
 export interface OsWorkspacePermissionRows {
 	collaborators: OsWorkspaceCollaboratorRow[];
-	edges: OsWorkspaceAccessEdgeRow[];
+	edges: OsWorkspacePermissionEdgeRow[];
 	links: OsWorkspaceShareLinkRow[];
 }
 
@@ -70,13 +77,21 @@ export async function loadOsWorkspacePermissionRows(
 			),
 		)
 		.orderBy(desc(osWorkspaceShareLinks.createdAt));
+	const ownerRows = personalTediOwnerRows(db, params.organizationId, [
+		params.workspaceId,
+	]);
 	if (params.collaborators === false) {
-		const [edges, links] = await db.batch([edgeRows, linkRows]);
-		return { collaborators: [], edges, links };
+		const [edges, links, owners] = await db.batch([
+			edgeRows,
+			linkRows,
+			ownerRows,
+		]);
+		return { collaborators: [], edges: withTediOwners(edges, owners), links };
 	}
-	const [edges, links, collaborators] = await db.batch([
+	const [edges, links, owners, collaborators] = await db.batch([
 		edgeRows,
 		linkRows,
+		ownerRows,
 		db
 			.select()
 			.from(osWorkspaceCollaborators)
@@ -87,5 +102,76 @@ export async function loadOsWorkspacePermissionRows(
 				),
 			),
 	]);
-	return { collaborators, edges, links };
+	return { collaborators, edges: withTediOwners(edges, owners), links };
+}
+
+/** The edges and share links of several workspaces, to say who can open each. */
+export async function loadOsWorkspaceAudienceRows(
+	db: DbQueryClient,
+	params: { organizationId: string; workspaceIds: readonly string[] },
+): Promise<Pick<OsWorkspacePermissionRows, "edges" | "links">> {
+	if (!params.workspaceIds.length) return { edges: [], links: [] };
+	const [edges, links, owners] = await db.batch([
+		db
+			.select()
+			.from(osWorkspaceAccessEdges)
+			.where(
+				and(
+					eq(osWorkspaceAccessEdges.organizationId, params.organizationId),
+					anyIds(osWorkspaceAccessEdges.workspaceId, params.workspaceIds),
+				),
+			),
+		db
+			.select()
+			.from(osWorkspaceShareLinks)
+			.where(
+				and(
+					eq(osWorkspaceShareLinks.organizationId, params.organizationId),
+					anyIds(osWorkspaceShareLinks.workspaceId, params.workspaceIds),
+				),
+			),
+		personalTediOwnerRows(db, params.organizationId, params.workspaceIds),
+	]);
+	return { edges: withTediOwners(edges, owners), links };
+}
+
+/** The owners of the personal tedis added to these workspaces. */
+function personalTediOwnerRows(
+	db: DbQueryClient,
+	organizationId: string,
+	workspaceIds: readonly string[],
+) {
+	return db
+		.select({ id: tedis.id, ownerUserId: tedis.ownerUserId })
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, organizationId),
+				eq(tedis.scope, "personal"),
+				// bound-params: a subquery, not a list of values.
+				inArray(
+					tedis.id,
+					db
+						.select({ id: osWorkspaceAccessEdges.targetUserId })
+						.from(osWorkspaceAccessEdges)
+						.where(
+							and(
+								eq(osWorkspaceAccessEdges.organizationId, organizationId),
+								anyIds(osWorkspaceAccessEdges.workspaceId, workspaceIds),
+							),
+						),
+				),
+			),
+		);
+}
+
+function withTediOwners(
+	edges: OsWorkspaceAccessEdgeRow[],
+	owners: ReadonlyArray<{ id: string; ownerUserId: string | null }>,
+): OsWorkspacePermissionEdgeRow[] {
+	const ownerByTedi = new Map(owners.map((row) => [row.id, row.ownerUserId]));
+	return edges.map((edge) => ({
+		...edge,
+		personalTediOwnerUserId: ownerByTedi.get(edge.targetUserId) ?? null,
+	}));
 }

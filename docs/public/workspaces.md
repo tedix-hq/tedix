@@ -95,6 +95,11 @@ look up members, tedis, skills, app assignments, goals and feedback for you,
 and change them when you ask. For example, "Invite sam@example.com as a
 member" or "Draft a skill from what we just did and give it to Finance".
 
+Your own personal tedi does not count as someone else, so linking one of its
+skills keeps the workspace private. Linking a skill that runs on an organization
+tedi adds that tedi, and the Workspaces list then says **Shared**. Unlinking the
+last of its skills removes it again.
+
 It can also read a tedi's email inbox, past runs and versions of a skill, the
 reasons tedis recorded for their decisions, and suggestions from the feedback
 you gave. For example, "What came into Support's inbox today?" or "Why did last

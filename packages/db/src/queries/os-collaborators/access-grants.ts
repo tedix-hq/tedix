@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, notExists, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
@@ -198,5 +198,46 @@ export async function severOsWorkspaceUserAccess(
 			params.now,
 		),
 	] as Batch);
+	await announceOsWorkspaceChange(db, params.workspaceId, "access");
+}
+
+/**
+ * Undo access the platform added by itself: delete the target's edges carrying
+ * one of `notes`. With no other edge left, the collaborator row goes too, so a
+ * later automatic grant is not mistaken for restoring a person's removal.
+ */
+export async function removeOsWorkspaceAutomaticAccess(
+	db: DbQueryClient,
+	params: OsWorkspaceGraphScopeParams & {
+		targetUserId: string;
+		notes: string[];
+	},
+): Promise<void> {
+	const target = and(
+		eq(osWorkspaceAccessEdges.organizationId, params.organizationId),
+		eq(osWorkspaceAccessEdges.workspaceId, params.workspaceId),
+		eq(osWorkspaceAccessEdges.targetUserId, params.targetUserId),
+	);
+	const removed = await db
+		.delete(osWorkspaceAccessEdges)
+		// bound-params: the caller names a fixed handful of notes.
+		.where(and(target, inArray(osWorkspaceAccessEdges.note, params.notes)))
+		.returning({ edgeKey: osWorkspaceAccessEdges.edgeKey });
+	if (removed.length === 0) return;
+	await db
+		.delete(osWorkspaceCollaborators)
+		.where(
+			and(
+				eq(osWorkspaceCollaborators.organizationId, params.organizationId),
+				eq(osWorkspaceCollaborators.workspaceId, params.workspaceId),
+				eq(osWorkspaceCollaborators.userId, params.targetUserId),
+				notExists(
+					db
+						.select({ edgeKey: osWorkspaceAccessEdges.edgeKey })
+						.from(osWorkspaceAccessEdges)
+						.where(target),
+				),
+			),
+		);
 	await announceOsWorkspaceChange(db, params.workspaceId, "access");
 }

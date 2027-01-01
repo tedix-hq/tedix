@@ -7,6 +7,8 @@ import {
 	updateOsWorkspace,
 } from "@tedix/db/queries/os-workspaces/workspaces";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
+import { loadOsWorkspaceAudienceRows } from "@tedix/db/queries/os-collaborators/permission-graph";
+import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { listBuildableWorkspacesForPrincipal } from "@tedix/db/queries/os-workspace-access/batch-reads";
 import { isWorkspaceGuestTediAllowed } from "@tedix/db/queries/os-workspace-access/tedi";
 import {
@@ -90,10 +92,26 @@ const list = readOs.workspaces.list.handler(async ({ input, context }) => {
 			row,
 		]),
 	);
+	const listed = rows.slice(0, input.limit);
+	const audience = await loadOsWorkspaceAudienceRows(db, {
+		organizationId,
+		workspaceIds: listed
+			.filter((row) => row.visibility === "private")
+			.map((row) => row.id),
+	});
+	const sharedWithOthers = (row: (typeof listed)[number]) =>
+		row.visibility === "private" &&
+		!workspaceOnlyOpenableBy({
+			userId: row.ownerUserId ?? "",
+			workspace: row,
+			edges: audience.edges.filter((edge) => edge.workspaceId === row.id),
+			links: audience.links.filter((link) => link.workspaceId === row.id),
+		});
 	return {
-		items: rows
-			.slice(0, input.limit)
-			.map((row) => mapWorkspace(row, summaries.get(row.id) ?? null)),
+		items: listed.map((row) => ({
+			...mapWorkspace(row, summaries.get(row.id) ?? null),
+			...(sharedWithOthers(row) ? { sharedWithOthers: true } : {}),
+		})),
 		truncated: rows.length > input.limit,
 	};
 });

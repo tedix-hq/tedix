@@ -264,6 +264,12 @@ export const OsWorkspaceSchema = z.object({
 		.string()
 		.nullable()
 		.describe("The member who owns a private workspace; null for org"),
+	sharedWithOthers: z
+		.boolean()
+		.optional()
+		.describe(
+			"Listing only: true when a private workspace can be opened by someone besides its owner and their own tedis",
+		),
 	iconUrl: z
 		.string()
 		.nullable()

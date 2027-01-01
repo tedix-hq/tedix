@@ -1,13 +1,25 @@
+import { WORKSPACE_TEDI_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-lookups";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
-import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
+import {
+	grantOsWorkspaceAccess,
+	removeOsWorkspaceAutomaticAccess,
+} from "@tedix/db/queries/os-collaborators/access-grants";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access/roles";
-import { listOsWorkspaceIdsLinkingSkill } from "@tedix/db/queries/os-workspaces/resources";
+import {
+	listOsWorkspaceIdsLinkingSkill,
+	listOsWorkspaceSkillResources,
+} from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 
 import { resolveOsWorkspacePrincipal } from "./os-workspace-visibility";
+import { queryWorkspaceResource } from "./workspace-resource-storage";
 import type { BaseContext } from "../rpc/orpc";
+
+const LINK_NOTE = "Linked skill executor";
+const TRANSFER_NOTE = "Linked skill ownership transfer";
 
 type ExecutorRoleParams = {
 	organizationId: string;
@@ -25,6 +37,53 @@ export async function ensureWorkspaceTediRole(
 	if (!principal || context.organizationId !== params.organizationId)
 		return false;
 	return grantExecutorRole(context, params, principal);
+}
+
+/**
+ * After a skill is unlinked: take back the access and the tedi link that
+ * linking added, for each tedi no remaining linked skill runs on.
+ */
+export async function releaseWorkspaceSkillTediRoles(
+	context: BaseContext,
+	params: { organizationId: string; workspaceId: string; skillId: string },
+) {
+	const scope = {
+		organizationId: params.organizationId,
+		workspaceId: params.workspaceId,
+	};
+	const db = coreQueryDb(context.env);
+	const [workspace, unlinked, remaining] = await Promise.all([
+		getOsWorkspace(db, scope),
+		getSkillEntry(context.db, params.skillId, params.organizationId),
+		listOsWorkspaceSkillResources(db, scope),
+	]);
+	const tediId = unlinked?.tediId;
+	if (!tediId || workspace?.defaultTediId === tediId) return;
+	for (const resource of remaining) {
+		const skill = await getSkillEntry(
+			context.db,
+			resource.providerResourceId,
+			params.organizationId,
+		);
+		if (skill?.tediId === tediId) return;
+	}
+	await removeOsWorkspaceAutomaticAccess(db, {
+		...scope,
+		targetUserId: tediId,
+		notes: [LINK_NOTE, TRANSFER_NOTE],
+	});
+	const link = await queryWorkspaceResource(db, "find", {
+		...scope,
+		...WORKSPACE_TEDI_RESOURCE,
+		providerResourceId: tediId,
+	});
+	if (link?.status === "active")
+		await queryWorkspaceResource(db, "remove", {
+			...scope,
+			resourceId: link.id,
+			expectedUpdatedAt: link.updatedAt,
+			now: new Date().toISOString(),
+		});
 }
 
 /** Called only after skill-move authorization, before handing its schedule to the new executor. */
@@ -45,7 +104,7 @@ export async function transferWorkspaceSkillTediRoles(
 			organizationId: params.organizationId,
 			workspaceId,
 			tediId: params.toTediId,
-			note: "Linked skill ownership transfer",
+			note: TRANSFER_NOTE,
 		};
 		if (params.fromTediId)
 			await grantExecutorRole(context, input, {

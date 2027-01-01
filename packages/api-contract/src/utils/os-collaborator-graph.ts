@@ -180,13 +180,17 @@ export function planKeptUserEdges(input: {
 
 /**
  * Whether nobody but `userId` can open a workspace: it is private, owned by
- * them, everyone added to it is them (or one of `alsoAllowed`), and no share
- * link is open. Private context of that person may be read only there.
+ * them, everyone added to it is them, their own personal tedi (or one of
+ * `alsoAllowed`), and no share link is open. Private context of that person
+ * may be read only there.
  */
 export function workspaceOnlyOpenableBy(input: {
 	userId: string;
 	workspace: { visibility: string; ownerUserId: string | null };
-	edges: ReadonlyArray<{ targetUserId: string }>;
+	edges: ReadonlyArray<{
+		targetUserId: string;
+		personalTediOwnerUserId?: string | null;
+	}>;
 	links: ReadonlyArray<{ revokedAt: string | null }>;
 	alsoAllowed?: readonly string[];
 }): boolean {
@@ -198,6 +202,7 @@ export function workspaceOnlyOpenableBy(input: {
 		input.edges.every(
 			(edge) =>
 				edge.targetUserId === userId ||
+				edge.personalTediOwnerUserId === userId ||
 				!!input.alsoAllowed?.includes(edge.targetUserId),
 		) &&
 		input.links.every((link) => link.revokedAt !== null)

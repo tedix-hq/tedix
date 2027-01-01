@@ -1,3 +1,5 @@
+import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
+import { releaseWorkspaceSkillTediRoles } from "../../services/os-workspace-tedi-role";
 import {
 	discoverWorkspaceConnections,
 	requireConnectionSender,
@@ -358,6 +360,12 @@ const remove = authorOs.resources.remove.handler(async ({ input, context }) => {
 			"Workspace resource changed; reload before removing",
 		);
 	}
+	if (isWorkspaceSkillResource(row))
+		await releaseWorkspaceSkillTediRoles(context, {
+			organizationId: row.organizationId,
+			workspaceId: row.workspaceId,
+			skillId: row.providerResourceId,
+		});
 	return { resource: await projectWorkspaceResource(context, row) };
 });
 

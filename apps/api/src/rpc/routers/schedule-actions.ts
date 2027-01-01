@@ -1,3 +1,4 @@
+import { releaseWorkspaceSkillTediRoles } from "../../services/os-workspace-tedi-role";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { WORKSPACE_SKILL_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -219,6 +220,11 @@ export const unlink = authorOs.schedules.unlink.handler(
 				ErrorCodes.CONFLICT,
 				"The skill link changed; reload and try again",
 			);
+		await releaseWorkspaceSkillTediRoles(context, {
+			organizationId: workspace.organizationId,
+			workspaceId: workspace.id,
+			skillId: input.skillId,
+		});
 		return { removed: true };
 	},
 );
