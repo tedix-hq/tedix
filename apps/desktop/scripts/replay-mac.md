@@ -90,6 +90,8 @@ memory comparison, pass `festival desk studio courier` to both runs.
 Each game reports plan time per turn, median and worst planning time,
 and total input tokens. Reused actions have no model call. `usage.jsonl`
 records input tokens for each call, including checking and recall.
+A reply that fills with blanks is stopped early. It has the status `stopped`,
+no token count, and counts as a malformed response.
 The replay uses the Cloud stream parser
 and Desktop’s follow-up rules and click target checks. It drops the queue
 if the screenshot is unchanged. Each game has one fixed browser page.
