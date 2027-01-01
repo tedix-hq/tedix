@@ -23,6 +23,7 @@ import {
 } from "@tedix/api-contract/utils/output-patch";
 import { projectPresentationDeck } from "@tedix/api-contract/utils/presentation-patch";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
 import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
@@ -80,6 +81,7 @@ export interface OsOutputPatchSave {
 	canReadRevision: (revision: OsOutputRevisionRow) => Promise<boolean>;
 	baseRevision: number;
 	patch: OsOutputContentPatch;
+	restoreFromRevision?: number;
 	autosave?: boolean;
 	/** The live room state this content is, when it was edited in a room. */
 	liveSeq?: number;
@@ -103,7 +105,7 @@ export async function saveOsOutputPatch(
 	input: OsOutputPatchSave,
 ) {
 	requireSavableText({ patch: input.patch, note: input.note });
-	if (input.patch.kind === "sheet") {
+	if (input.patch.kind === "sheet" && input.restoreFromRevision === undefined) {
 		const saved = await saveSheetCellPatch(db, input);
 		if (saved) return saved;
 	}
@@ -124,6 +126,30 @@ export async function saveOsOutputPatch(
 	for (let attempt = 0; attempt < PATCH_WRITE_ATTEMPTS; attempt++) {
 		const current = await input.currentRevision(output);
 		latest = current.revision;
+		let saveAccess = accessEnvelope;
+		if (input.restoreFromRevision !== undefined) {
+			if (input.baseRevision !== current.revision)
+				throw conflict(current.revision);
+			if (input.restoreFromRevision >= current.revision || input.autosave)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"A targeted restore must name an earlier version and save explicitly.",
+				);
+			const source = await readOutputRevisionRow(db, {
+				organizationId: output.organizationId,
+				outputId: output.id,
+				revision: input.restoreFromRevision,
+			});
+			if (!source || !(await input.canReadRevision(source)))
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"The earlier version is unavailable.",
+				);
+			saveAccess = mergeOsOutputAccessEnvelopes(
+				mergeOsOutputAccessEnvelopes(accessEnvelope, current.accessEnvelope),
+				source.accessEnvelope,
+			);
+		}
 		if (input.baseRevision > current.revision) throw conflict(current.revision);
 		const theirs = editableStoredContent(current);
 		let base = theirs;
@@ -196,7 +222,7 @@ export async function saveOsOutputPatch(
 			createdByKind: creator.kind,
 			createdById: creator.id,
 			...producer,
-			accessEnvelope,
+			accessEnvelope: saveAccess,
 			suggestionsOnly: suggestionsOnly || undefined,
 			expectedRevision: current.revision,
 			liveSeq: input.liveSeq,

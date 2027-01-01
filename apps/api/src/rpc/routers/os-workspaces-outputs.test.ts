@@ -5361,6 +5361,47 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 		expect(await texts(output.id)).toEqual(["three", "B", "late"]);
 	});
 
+	it("refuses targeted restores after a newer save or if the source version is unavailable", async () => {
+		const output = await deck();
+		await c.org1.outputs.patch({
+			outputId: output.id,
+			baseRevision: 1,
+			patch: text("s1", "a", "Deleted"),
+		});
+		const restore = {
+			outputId: output.id,
+			baseRevision: 2,
+			restoreFromRevision: 1,
+			patch: text("s1", "a", "A"),
+		};
+		await c.org1.outputs.patch({
+			outputId: output.id,
+			baseRevision: 2,
+			patch: text("s2", "c", "Newer edit"),
+		});
+		await expect(c.org1.outputs.patch(restore)).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { expectedRevision: 2, currentRevision: 3 },
+		});
+		await c.org1.outputs.patch({ ...restore, baseRevision: 3 });
+		expect(await texts(output.id)).toEqual(["A", "B", "Newer edit"]);
+		await c.outputDb
+			.delete(osOutputRevisions)
+			.where(
+				and(
+					eq(osOutputRevisions.outputId, output.id),
+					eq(osOutputRevisions.revision, 2),
+				),
+			);
+		await expect(
+			c.org1.outputs.patch({
+				...restore,
+				baseRevision: 4,
+				restoreFromRevision: 2,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
 	it("patches sheet cells by coordinates and refuses a cell changed since the base", async () => {
 		const sheet = await c.org1.outputs.create({
 			workspaceId: await homeWorkspaceId(c.env),

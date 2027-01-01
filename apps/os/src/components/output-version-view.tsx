@@ -15,6 +15,7 @@ import { SavedOutputContentView } from "@/components/saved-output-content";
 import { CopyFileVersionLink } from "@/components/sheet-source-file-view";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
+import type { SheetVersionRecovery } from "@/lib/sheet-version-recovery";
 import { absoluteTime } from "@/lib/time";
 import type { DocumentVersionChange } from "@/lib/version-changes";
 
@@ -42,7 +43,7 @@ const ComparisonDecisionNote = lazy(() =>
 export type RestoreRequest = {
 	revision: number;
 	base: { id: string; revision: number };
-	part?: DocumentVersionChange;
+	part?: DocumentVersionChange | SheetVersionRecovery;
 };
 
 /** One earlier version, read-only. */
@@ -81,6 +82,7 @@ export function VersionView({
 		osQuery.osWorkspaces.outputs.get.queryOptions({
 			input: { outputId },
 			enabled: !isCurrent && !!onRestore,
+			refetchOnMount: "always",
 		}),
 	);
 	const content = version.data?.revisions[0]?.content;
@@ -94,6 +96,13 @@ export function VersionView({
 	const before = previous.data?.revisions[0]?.content;
 	const base =
 		!isCurrent && !current.isError ? current.data?.currentRevision : undefined;
+	const following = useQuery(
+		osQuery.osWorkspaces.outputs.history.queryOptions({
+			input: { outputId, revision: newer },
+			enabled:
+				!!onRestore && newer === revision + 1 && content?.kind === "sheet",
+		}),
+	);
 	return (
 		<>
 			<div className="flex flex-wrap items-center gap-2">
@@ -201,7 +210,15 @@ export function VersionView({
 									<VersionChanges
 										current={base.content}
 										earlier={content}
+										following={
+											newer === revision + 1
+												? following.data?.revisions[0]?.content
+												: undefined
+										}
 										onRestorePart={(part) =>
+											onRestore({ revision, base, part })
+										}
+										onRecoverSheet={(part) =>
 											onRestore({ revision, base, part })
 										}
 									/>

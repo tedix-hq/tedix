@@ -804,6 +804,7 @@ export const outputHandlers = {
 			outputId: string;
 			baseRevision: number;
 			patch: OutputPatch;
+			restoreFromRevision?: number;
 			note?: string;
 		},
 		_origin?: string,
@@ -819,6 +820,18 @@ export const outputHandlers = {
 		);
 		if (!current || !started)
 			throw revisionConflict(input.baseRevision, current?.revision ?? null);
+		if (input.restoreFromRevision !== undefined) {
+			if (started !== current)
+				throw revisionConflict(input.baseRevision, current.revision);
+			if (
+				!revisions.some(
+					(row) =>
+						row.revision === input.restoreFromRevision &&
+						row.revision < current.revision,
+				)
+			)
+				throw new RpcError("NOT_FOUND", "The earlier version is unavailable.");
+		}
 		if (input.patch.kind !== output.kind)
 			throw new RpcError(
 				"BAD_REQUEST",

@@ -163,6 +163,7 @@ export function CanvasDocStatusActions({
 							key={file.outputId}
 							outputId={file.outputId}
 							title={file.title}
+							isSheet={file.kind === "sheet"}
 							canCompare={file.kind === "document"}
 							onClose={() => setVersionsOpen(false)}
 						/>

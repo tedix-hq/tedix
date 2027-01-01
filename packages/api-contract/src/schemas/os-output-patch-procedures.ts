@@ -59,11 +59,19 @@ export const patchOutputInput = outputIdInput.extend({
 			"The revision number the patch was made against: the one the caller read and edited",
 		),
 	patch: OsOutputContentPatchSchema,
+	restoreFromRevision: z
+		.number()
+		.int()
+		.positive()
+		.optional()
+		.describe(
+			"For a targeted restore, the earlier revision of this file supplying the restored content. The caller must be able to read it, its source access carries forward, and the patch is refused if baseRevision is no longer current.",
+		),
 	autosave: z
 		.boolean()
 		.optional()
 		.describe(
-			"True when an editor saves by itself shortly after an edit, rather than because someone asked. Such revisions carry a fixed note, are grouped into one activity and audit entry per burst of editing, and are thinned out of history later (one kept per ten minutes after the first hour). Leave it out for a save a person or an agent means as a version.",
+			"True when an editor saves by itself shortly after an edit, rather than because someone asked. Such revisions carry a fixed note, are grouped into one activity and audit entry per burst of editing, and may be thinned after 24 hours (one kept per person per ten minutes). Leave it out for a save a person or an agent means as a version.",
 		),
 	suggesting: z
 		.boolean()

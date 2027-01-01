@@ -136,6 +136,7 @@ export const outputsPatch = authorOs.outputs.patch.handler(
 			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
 			baseRevision: input.baseRevision,
 			patch: input.patch,
+			restoreFromRevision: input.restoreFromRevision,
 			autosave: input.autosave,
 			liveSeq: input.liveSeq,
 			note: input.note,

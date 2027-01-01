@@ -109,7 +109,11 @@ async function restoreVersion(
 			outputId,
 			baseRevision: base.revision,
 			patch: part.patch,
-			note: `Restored part of version ${revision}`,
+			...("label" in part && { restoreFromRevision: revision }),
+			note:
+				"label" in part
+					? `${part.label.replace(/^Restore /, "Restored ")} from version ${revision}`
+					: `Restored part of version ${revision}`,
 		});
 	const earlier = await osApi.osWorkspaces.outputs.history({
 		outputId,
@@ -135,12 +139,14 @@ async function restoreVersion(
 export function OutputVersionHistoryDialog({
 	outputId,
 	title,
+	isSheet = false,
 	canCompare = false,
 	startComparing = false,
 	onClose,
 }: {
 	outputId: string;
 	title: string;
+	isSheet?: boolean;
 	canCompare?: boolean;
 	startComparing?: boolean;
 	onClose: () => void;
@@ -162,6 +168,7 @@ export function OutputVersionHistoryDialog({
 			initialPageParam: undefined,
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
 			staleTime: 0,
+			refetchOnMount: "always",
 		}),
 	);
 	const namedHistory = useInfiniteQuery(
@@ -174,6 +181,7 @@ export function OutputVersionHistoryDialog({
 			initialPageParam: undefined,
 			getNextPageParam: (page) => page.nextBeforeRevision ?? undefined,
 			staleTime: 0,
+			refetchOnMount: "always",
 			enabled: namedOnly,
 		}),
 	);
@@ -256,6 +264,19 @@ export function OutputVersionHistoryDialog({
 						{!comparing && viewed?.versionName && ` · Version ${viewing}`}
 					</DialogDescription>
 				</DialogHeader>
+				{isSheet && viewing === null && (
+					<div className="grid gap-2">
+						<Text as="p" role="body" tone="secondary">
+							To bring back a deleted tab or rows, open the version just before
+							the deletion.
+						</Text>
+						<Text as="p" role="body" tone="secondary">
+							Every autosave is kept for at least 24 hours. After that, history
+							may keep only one autosave per person per 10-minute period. Named
+							versions are kept when autosaves are cleaned up.
+						</Text>
+					</div>
+				)}
 				{!comparing && canCompare && viewing === null && (
 					<Button
 						variant="outline"
@@ -288,7 +309,7 @@ export function OutputVersionHistoryDialog({
 				)}
 				{viewed && canNameVersions && (
 					<OutputVersionName
-						key={viewed.revision}
+						key={`name-${viewed.revision}`}
 						outputId={outputId}
 						revision={viewed.revision}
 						name={viewed.versionName}
@@ -476,15 +497,16 @@ export function OutputVersionHistoryDialog({
 					}}
 					title={
 						asked?.part
-							? `Restore this part from version ${asked.revision}?`
+							? `${"label" in asked.part ? asked.part.label : "Restore this part"} from version ${asked.revision}?`
 							: `Restore version ${asked?.revision}?`
 					}
 					description={
 						<span className="block wrap-anywhere">
-							{asked?.part
-								? `This saves a new version of “${title}” with just the selected change.`
-								: `This replaces all current content in “${title}” with the content from version ${asked?.revision}.`}{" "}
-							Every version stays in the history.
+							{asked?.part && "label" in asked.part
+								? `This brings back the selected tab or rows and saves a new version of “${title}”. Newer edits and sharing stay in place.`
+								: asked?.part
+									? `This saves a new version of “${title}” with just the selected change.`
+									: `This replaces all current content in “${title}” with the content from version ${asked?.revision} and saves a new version.`}
 						</span>
 					}
 					confirmLabel="Restore"

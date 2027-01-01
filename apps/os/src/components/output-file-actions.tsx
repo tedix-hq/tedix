@@ -231,6 +231,7 @@ export function useOutputFileActions(
 					<OutputVersionHistoryDialog
 						outputId={file.outputId}
 						title={file.title}
+						isSheet={file.kind === "sheet"}
 						canCompare={file.kind === "document"}
 						startComparing={open === "compare"}
 						onClose={() => setOpen(null)}

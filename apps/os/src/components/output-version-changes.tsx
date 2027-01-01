@@ -8,6 +8,10 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { SheetChangeList } from "@/components/sheet-change-list";
 import {
+	type SheetVersionRecovery,
+	sheetVersionRecoveries,
+} from "@/lib/sheet-version-recovery";
+import {
 	compareDocuments,
 	describeVersionChanges,
 	type DocumentVersionChange,
@@ -214,17 +218,30 @@ export function SheetVersionEdit({
 export default function VersionChanges({
 	current,
 	earlier,
+	following,
 	onRestorePart,
+	onRecoverSheet,
 	onReview,
 }: {
 	current: Parameters<typeof describeVersionChanges>[0];
 	earlier: Parameters<typeof describeVersionChanges>[1];
+	following?: Parameters<typeof describeVersionChanges>[1];
 	onRestorePart: (part: DocumentVersionChange) => void;
+	onRecoverSheet?: (part: SheetVersionRecovery) => void;
 	onReview?: (parts: DocumentVersionChange[]) => void;
 }) {
 	const changes = useMemo(
 		() => describeVersionChanges(current, earlier),
 		[current, earlier],
+	);
+	const recoveries = useMemo(
+		() =>
+			current.kind === "sheet" &&
+			earlier.kind === "sheet" &&
+			following?.kind === "sheet"
+				? sheetVersionRecoveries(earlier, following, current)
+				: [],
+		[current, earlier, following],
 	);
 	return (
 		<section data-version-changes aria-label="Changes from the current version">
@@ -241,6 +258,21 @@ export default function VersionChanges({
 					changes={changes.changes}
 					className="max-h-60 overflow-auto"
 				/>
+			)}
+			{onRecoverSheet && recoveries.length > 0 && (
+				<div className="mt-2 flex flex-wrap gap-2">
+					{recoveries.map((recovery) => (
+						<Button
+							key={recovery.label}
+							size="sm"
+							variant="outline"
+							className="max-w-full whitespace-normal wrap-anywhere max-sm:min-h-11"
+							onClick={() => onRecoverSheet(recovery)}
+						>
+							{recovery.label}
+						</Button>
+					))}
+				</div>
 			)}
 			{changes.kind === "summary" && (
 				<ul className="list-disc pl-5">
