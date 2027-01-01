@@ -1,0 +1,124 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Collect requests from people without an account. Each answer becomes a row in your sheet, with who sent it and when.",
+	"resourceGrants": [
+		{ "slot": "requests", "operations": ["outputs.read", "outputs.write"] }
+	],
+	"operations": [
+		{
+			"name": "setup",
+			"effect": "read",
+			"description": "Read the form, whether it is open, and the destination sheet's column names. Builders only.",
+			"input": {
+				"type": "object",
+				"properties": {},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "save",
+			"effect": "write",
+			"description": "Save the title, introduction and questions of the form. Builders only.",
+			"input": {
+				"type": "object",
+				"properties": {
+					"title": { "type": "string", "minLength": 1, "maxLength": 100 },
+					"intro": { "type": "string", "maxLength": 500 },
+					"questions": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 10,
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" },
+								"label": { "type": "string", "minLength": 1, "maxLength": 120 },
+								"long": { "type": "boolean" },
+								"required": { "type": "boolean" }
+							},
+							"required": ["id", "label"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["title", "questions"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "setOpen",
+			"effect": "write",
+			"description": "Open or close the form for new requests. Builders only.",
+			"input": {
+				"type": "object",
+				"properties": { "open": { "type": "boolean" } },
+				"required": ["open"],
+				"additionalProperties": false
+			}
+		}
+	],
+	"config": {
+		"version": 1,
+		"recordsGuestInput": true,
+		"privateOutputSlots": ["requests"],
+		"triggers": [
+			{
+				"id": "deliver-requests",
+				"kind": "interaction",
+				"methods": ["submit"],
+				"method": "deliver"
+			}
+		],
+		"settings": {
+			"locale": "en",
+			"requestSlot": "requests",
+			"acceptsShareInput": true,
+			"title": "Send us a request",
+			"intro": "Tell us what you need. We will get back to you.",
+			"questions": [
+				{ "id": "what", "label": "What do you need?", "required": true },
+				{ "id": "details", "label": "Details", "long": true },
+				{ "id": "contact", "label": "How can we reach you?", "required": true }
+			],
+			"columns": {
+				"sentAt": "Sent at",
+				"sentBy": "Sent by",
+				"requestId": "Request ID"
+			},
+			"copy": {
+				"setupTitle": "Request form",
+				"open": "This form is open. People with the link can send requests.",
+				"closed": "This form is closed and isn't taking requests.",
+				"shareHelp": "New forms start closed. To let people without an account use an open form, use Share on this app and choose “Anyone with the link”. Share this app, not the whole workspace.",
+				"openForm": "Open form",
+				"closeForm": "Close form",
+				"formTitle": "Title",
+				"intro": "Introduction",
+				"questions": "Questions",
+				"question": "Question {n}",
+				"long": "Long answer",
+				"required": "Required",
+				"remove": "Remove question {n}",
+				"add": "Add question",
+				"fromSheet": "Ask for a sheet column",
+				"save": "Save form",
+				"saved": "Saved.",
+				"pending": "{n} requests are waiting to reach the sheet.",
+				"retry": "Send them to the sheet",
+				"delivered": "Every request is in the sheet.",
+				"send": "Send request",
+				"sent": "Thanks, your request was sent.",
+				"another": "Send another request",
+				"optional": "(optional)",
+				"errors": {
+					"closed": "This form is closed and isn't taking requests.",
+					"limited": "Too many requests were just sent. Wait a few minutes and try again.",
+					"invalid": "Fill in the required questions and keep each answer under 2,000 characters.",
+					"questions": "Use 1 to 10 questions with different names. “Sent at”, “Sent by” and “Request ID” are taken.",
+					"sheet": "The sheet can't be read. Check that it is still connected to this app.",
+					"failed": "That didn't work. Please try again."
+				}
+			}
+		}
+	}
+}

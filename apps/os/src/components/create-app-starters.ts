@@ -19,6 +19,10 @@ import goalCheckInClient from "@/runtime-apps/goal-check-in/client.js?raw";
 import goalCheckInPace from "@/runtime-apps/goal-check-in/pace.js?raw";
 import goalCheckInServer from "@/runtime-apps/goal-check-in/server.js?raw";
 import goalCheckInReadme from "@/runtime-apps/goal-check-in/README.md?raw";
+import requestFormClient from "@/runtime-apps/request-form/client.js?raw";
+import requestFormManifest from "@/runtime-apps/request-form/manifest.json";
+import requestFormReadme from "@/runtime-apps/request-form/README.md?raw";
+import requestFormServer from "@/runtime-apps/request-form/server.js?raw";
 import quarterCloseClient from "@/runtime-apps/quarter-close/client.js?raw";
 import quarterCloseManifest from "@/runtime-apps/quarter-close/manifest.json";
 import quarterCloseReadme from "@/runtime-apps/quarter-close/README.md?raw";
@@ -78,6 +82,23 @@ export const quarterCloseStarter: AppStarter = {
 			"client.js": quarterCloseClient,
 			"server.js": quarterCloseServer,
 			"README.md": quarterCloseReadme,
+		},
+	},
+	slots: [],
+};
+
+/** Its sheet is chosen when it is added; see `add-request-form.ts`. */
+export const requestFormStarter: AppStarter = {
+	id: "request-form",
+	name: "Request form",
+	description: requestFormManifest.description,
+	app: {
+		name: "Request form",
+		manifest: OsGadgetManifestWriteSchema.parse(requestFormManifest),
+		files: {
+			"client.js": requestFormClient,
+			"server.js": requestFormServer,
+			"README.md": requestFormReadme,
 		},
 	},
 	slots: [],

@@ -7,6 +7,7 @@ summary: "A member’s guide to the app catalog, installed apps, accounts and to
 read_when:
   - Installing an app or connecting a provider account
   - Reviewing an installed app’s tools, changing its settings or removing it
+  - Collecting requests from people who have no Tedix account
 visibility: public
 ---
 
@@ -41,6 +42,39 @@ organization; connecting an account gives it access to a provider such as Notion
    and review the requested permissions before granting access. Return to
    **Installed apps** and open the app by name. **Overview → App lifecycle**
    shows the account status and whether the app’s requirements are met.
+
+## Collect requests with a form
+
+A **Request form** lets customers or colleagues send a request, such as a
+repair or a design job, without a Tedix account. Each request becomes a row in
+a sheet, with who sent it and when.
+
+1. Open a workspace, choose **New → App**, and find **Request form**. Under
+   **Answers go to**, pick **A new sheet** or a sheet you already use as a task
+   list, then choose **Add request form**. A sheet you pick keeps its columns
+   and rows. Tedix adds the columns it needs as requests arrive.
+2. Change the title, introduction and questions (up to 10). **Ask for a sheet
+   column** turns one of the sheet's columns into a question. Choose **Save
+   form**.
+3. Choose **Open form**. A new form is closed until you do this.
+4. Use **Share** on the app and choose **Anyone with the link**. Share the app,
+   not the workspace: a workspace link would also show the sheet.
+
+Senders enter their name, which Tedix records as they typed it without checking
+it. They see only your questions, never the sheet or anyone else's request. A
+request normally reaches the sheet within a few seconds, using the access of
+the person who set up the app. If it can't, open the form's setup screen to see
+how many are waiting and send them again.
+
+Each answer can be up to 2,000 characters. A form takes 3 requests per visit
+and 30 in total in any 10 minutes; senders past that are asked to try later.
+Someone determined can use up the form's total for a while, so close the form
+or turn the link off if that happens. Choose **Close form** at any time to stop
+new requests. The link then says the form is closed.
+
+Requests go to sheets. A form does not create tasks in **Work**. Local Tedix
+(`bun run-local`) has no **Share** button, because only your computer can reach
+it.
 
 ## Review tools and permissions
 

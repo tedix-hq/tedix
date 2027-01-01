@@ -63,6 +63,7 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { addRequestForm, NEW_REQUEST_SHEET } from "./add-request-form";
 import { suggestedSheets } from "./create-app-slots";
 import {
 	appStarterFrom,
@@ -70,6 +71,7 @@ import {
 	goalCheckInStarter,
 	hostAgentStarter,
 	quarterCloseStarter,
+	requestFormStarter,
 	starterDescription,
 	type AppStarter,
 } from "./create-app-starters";
@@ -234,8 +236,21 @@ export function CreateAppDialog({
 		return made;
 	};
 
+	const [requestSheet, setRequestSheet] = useState(NEW_REQUEST_SHEET);
+	const requestForm = useRef<Parameters<typeof addRequestForm>[2]>({});
+
 	const create = useMutation({
 		mutationFn: async (chosen: AppStarter) => {
+			// A workspace can hold several request forms, each under its own name.
+			if (chosen === requestFormStarter)
+				return {
+					gadget: await addRequestForm(
+						workspaceId,
+						sheets.find((sheet) => sheet.id === requestSheet),
+						requestForm.current,
+					),
+					added: true,
+				};
 			// A workspace holds one app of each name: adding it again opens it.
 			const { items } = await osApi.osWorkspaces.gadgets.list({
 				workspaceId,
@@ -398,6 +413,32 @@ export function CreateAppDialog({
 								onClick={() => create.mutate(quarterCloseStarter)}
 							>
 								Add quarter close
+							</Button>
+						</div>
+						<div className="flex flex-wrap items-end justify-between gap-3">
+							<div className="grid min-w-0 gap-2">
+								<Text>{requestFormStarter.description}</Text>
+								<KumoSelect
+									id="new-app-request-form-sheet"
+									label="Answers go to"
+									value={requestSheet}
+									items={[
+										{ value: NEW_REQUEST_SHEET, label: "A new sheet" },
+										...sheets.map((sheet) => ({
+											value: sheet.id,
+											label: sheet.title,
+										})),
+									]}
+									onValueChange={(value) => {
+										if (value) setRequestSheet(value);
+									}}
+								/>
+							</div>
+							<Button
+								disabled={pending}
+								onClick={() => create.mutate(requestFormStarter)}
+							>
+								Add request form
 							</Button>
 						</div>
 						<WorkDefaultsStarter onClose={onClose} />
