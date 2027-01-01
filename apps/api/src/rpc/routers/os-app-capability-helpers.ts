@@ -213,9 +213,12 @@ export async function invokeOutputCapability({
 		.object({
 			content: OsOutputContentInputSchema,
 			expectedRevision: z.number().int().positive(),
+			expectedOutputId: z.uuid().optional(),
 		})
 		.strict()
 		.parse(input.args);
+	if (args.expectedOutputId && args.expectedOutputId !== output.id)
+		throw createError(ErrorCodes.CONFLICT, "Output slot changed");
 	if (args.content.kind !== output.kind)
 		throw createError(ErrorCodes.BAD_REQUEST, "Output kind mismatch");
 	const result = await saveOutputRevision(

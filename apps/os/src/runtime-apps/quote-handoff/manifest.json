@@ -1,0 +1,98 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Save an accepted quote as an order and invoice draft with the same figures.",
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"columns": [
+				"Item",
+				"Currency",
+				"Quantity",
+				"Unit price",
+				"Unit",
+				"Tax rate",
+				"Net",
+				"Tax",
+				"Gross"
+			],
+			"totalLabel": "Total",
+			"copy": {
+				"title": "Quote handoff",
+				"intro": "Review the saved quote before creating the order and invoice draft.",
+				"reviewQuote": "Quote version",
+				"acceptedQuote": "Accepted quote version",
+				"price": "Price sheet version",
+				"order": "Order",
+				"invoice_draft": "Invoice draft",
+				"decision": "Acceptance decision",
+				"decisionInput": "Acceptance decision link (optional)",
+				"deliveryTask": "Delivery task",
+				"deliveryInput": "Delivery Work links (one per line)",
+				"confirm": "The customer accepted this exact quote version.",
+				"accept": "Create order and invoice draft",
+				"finish": "Finish creating the documents",
+				"reload": "Reload",
+				"loading": "Loading quote handoff…",
+				"saving": "Saving documents…",
+				"complete": "Order and invoice draft saved.",
+				"pending": "Acceptance saved. One or both documents still need to be saved.",
+				"draftNotice": "Draft for review.",
+				"record": "Acceptance record",
+				"backlink": "Paste this link into the delivery task descriptions so your teammate can open the saved order.",
+				"failed": "The app could not complete that step. Reload to check what was saved.",
+				"invalidLinks": "Use Tedix Work item links for delivery and a Decisions link for acceptance.",
+				"invalidQuote": "Check the quote Sheet. It needs the configured columns, at least one complete line and a Total row.",
+				"invalidPrice": "Bind a separate price Sheet.",
+				"setup": "Bind the price and quote Sheets and two different blank Docs.",
+				"stale": "A Sheet changed after you reviewed it. Reload and check the saved version before continuing.",
+				"alreadyAccepted": "This quote has already been recorded. Reload to open the saved documents.",
+				"restrictedQuote": "This quote contains figures from a protected source.",
+				"destinationsChanged": "A destination Doc or slot changed. Restore the original binding and check the saved drafts.",
+				"filesUnavailable": "One or more saved files are unavailable to this account.",
+				"notPermitted": "Ask a workspace builder to create the documents."
+			}
+		}
+	},
+	"resourceGrants": [
+		{ "slot": "quote", "operations": ["outputs.read"] },
+		{ "slot": "price", "operations": ["outputs.read"] },
+		{ "slot": "versions", "operations": ["outputs.versions"] },
+		{ "slot": "order", "operations": ["outputs.read", "outputs.write"] },
+		{ "slot": "invoice_draft", "operations": ["outputs.read", "outputs.write"] }
+	],
+	"operations": [
+		{
+			"name": "read",
+			"description": "Read the currently saved quote figures or recover links to the exact accepted version, order, and invoice draft.",
+			"effect": "read",
+			"input": { "type": "object", "additionalProperties": false }
+		},
+		{
+			"name": "accept",
+			"description": "After the person confirms the exact accepted quote and price revisions, freeze the quote and save the two blank bound Docs. Optional decision and delivery Work links use their record IDs.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"quoteRevisionId": { "type": "string", "maxLength": 36 },
+					"priceRevisionId": { "type": "string", "maxLength": 36 },
+					"decisionId": { "type": "string", "maxLength": 36 },
+					"deliveryTaskIds": {
+						"type": "array",
+						"maxItems": 20,
+						"items": { "type": "string", "maxLength": 36 }
+					}
+				},
+				"required": ["quoteRevisionId", "priceRevisionId", "deliveryTaskIds"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "finish",
+			"description": "Resume saving documents from the already frozen accepted quote.",
+			"effect": "write",
+			"input": { "type": "object", "additionalProperties": false }
+		}
+	]
+}

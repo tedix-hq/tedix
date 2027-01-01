@@ -58,14 +58,22 @@ export function RichNode({
 					break;
 				case "link": {
 					const href = mark.attrs?.href;
-					child =
-						typeof href === "string" && /^(https?:\/\/|mailto:)/i.test(href) ? (
-							<a key={key} href={href} target="_blank" rel="noreferrer">
-								{child}
-							</a>
-						) : (
-							child
+					if (typeof href !== "string") break;
+					const record =
+						/^\/(?:outputs\/[0-9a-f-]{36}(?:\?sourceVersion=[1-9]\d*)?|work\/(?:items|interactions)\/[0-9a-f-]{36})$/i.test(
+							href,
 						);
+					child = record ? (
+						<a key={key} href={href}>
+							{child}
+						</a>
+					) : /^(https?:\/\/|mailto:)/i.test(href) ? (
+						<a key={key} href={href} target="_blank" rel="noreferrer">
+							{child}
+						</a>
+					) : (
+						child
+					);
 					break;
 				}
 				case "textStyle":
