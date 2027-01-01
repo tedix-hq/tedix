@@ -39,7 +39,6 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { CreateOpenApiAppView } from "@/components/create-openapi-app-view";
-import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
@@ -64,6 +63,8 @@ import {
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { BUILTIN_APP_STARTERS } from "@/lib/builtin-app-starters";
+import { germanCopy } from "@/shared/os-copy-de";
+import { hasWords } from "@tedix/api-contract/utils/search-words";
 import { addRequestForm, NEW_REQUEST_SHEET } from "./add-request-form";
 import { suggestedSheets } from "./create-app-slots";
 import {
@@ -94,14 +95,12 @@ const SHEET_MATCH_LIMIT = 12;
 export function CreateAppDialog({
 	workspaceId,
 	workspaceName,
-	catalogOnly = false,
 	initialStarter,
 	onCreated,
 	onClose,
 }: {
 	workspaceId: string;
 	workspaceName?: string;
-	catalogOnly?: boolean;
 	initialStarter?: AppStarterSummary;
 	onCreated: (gadget: OsGadget) => void;
 	onClose: () => void;
@@ -354,9 +353,53 @@ export function CreateAppDialog({
 	const found = new Set(
 		matchAppStarters([...BUILTIN_APP_STARTERS], search).map(({ id }) => id),
 	);
-	// Typing narrows the built-in rows too, and brings them into the catalog.
-	const offers = (id: string) =>
-		!selected && (searched ? found.has(id) : !catalogOnly);
+	// The apps that ship with Tedix. A search matches their everyday words and
+	// their English and German descriptions, so either language finds them.
+	const builtIns = selected
+		? []
+		: [
+				[
+					hostAgentStarter,
+					"See when agents start work, which tools they use and how providers are performing.",
+					"Sehen, wann Agenten arbeiten, welche Werkzeuge sie nutzen und wie die Anbieter abschneiden.",
+					"",
+				] as const,
+				[
+					goalCheckInStarter,
+					goalCheckInStarter.description ?? "",
+					"Aktive Ziele gegen ihre Pläne prüfen und datierte Messwerte mit Quelle eintragen.",
+					"weekly-goal-check-in",
+				] as const,
+				[
+					quarterCloseStarter,
+					quarterCloseStarter.description ?? "",
+					"Ein Quartal mit gespeicherter Scorecard abschließen: Zielwerte, Endstände und was weiterläuft.",
+					"quarter-close",
+				] as const,
+				[
+					bookingsStarter,
+					bookingsStarter.description ?? "",
+					"Gemeinsame Räume, Fahrzeuge oder Kameras buchen, nie zweimal zur selben Zeit.",
+					"bookings",
+				] as const,
+				[
+					teamVoteStarter,
+					teamVoteStarter.description ?? "",
+					"Eine Abstimmung mit 2 bis 6 Antworten starten und das Ergebnis als Entscheidung behalten.",
+					"team-vote",
+				] as const,
+				[
+					requestFormStarter,
+					requestFormStarter.description ?? "",
+					"Anfragen von Personen ohne Konto sammeln. Jede Antwort wird eine Zeile in deiner Tabelle.",
+					"request-form",
+				] as const,
+			].filter(
+				([starter, english, german, key]) =>
+					!searched ||
+					found.has(key) ||
+					hasWords(`${starter.name} ${english} ${german}`, search.trim()),
+			);
 	return (
 		<Dialog
 			open
@@ -366,12 +409,19 @@ export function CreateAppDialog({
 		>
 			<DialogContent size="xl" showCloseButton={!pending}>
 				<DialogHeader>
-					<DialogTitle>Workspace apps</DialogTitle>
+					<DialogTitle>
+						{germanCopy("Workspace apps", "Apps im Arbeitsbereich")}
+					</DialogTitle>
 					<DialogDescription>
 						{workspaceName
-							? `Preview and add apps to ${workspaceName}.`
-							: "Preview and add apps to this workspace."}{" "}
-						Some apps ask you to choose a sheet or a linked Work area first.
+							? germanCopy(
+									`Preview and add apps to ${workspaceName}.`,
+									`Apps ansehen und zu ${workspaceName} hinzufügen.`,
+								)
+							: germanCopy(
+									"Preview and add apps to this workspace.",
+									"Apps ansehen und zu diesem Arbeitsbereich hinzufügen.",
+								)}
 					</DialogDescription>
 				</DialogHeader>
 				{selected ? (
@@ -381,12 +431,15 @@ export function CreateAppDialog({
 						disabled={pending}
 						onClick={() => setSelected(undefined)}
 					>
-						Browse all workspace apps
+						{germanCopy("Browse all workspace apps", "Alle Apps ansehen")}
 					</Button>
 				) : (
 					<SearchInput
-						aria-label="Search workspace apps"
-						placeholder="Search by name or what you want to do"
+						aria-label={germanCopy("Search workspace apps", "Apps suchen")}
+						placeholder={germanCopy(
+							"Search by name or what you want to do",
+							"Nach Name oder Vorhaben suchen",
+						)}
 						value={search}
 						onChange={(event) => {
 							setSearch(event.target.value);
@@ -394,103 +447,68 @@ export function CreateAppDialog({
 						}}
 					/>
 				)}
-				{!catalogOnly && !selected && !searched && (
+				{!selected && builtIns.length > 0 && (
+					<ul
+						aria-label={germanCopy("Apps from Tedix", "Apps von Tedix")}
+						className="m-0 grid list-none gap-4 p-0"
+					>
+						{builtIns.map(([starter, english, german]) => (
+							<li
+								key={starter.id}
+								aria-label={starter.name}
+								className="flex flex-wrap items-end justify-between gap-3"
+							>
+								<div className="grid min-w-0 flex-[1_1_16rem] gap-1">
+									<Text weight="semibold">{starter.name}</Text>
+									<Text>{germanCopy(english, german)}</Text>
+									{starter === requestFormStarter && (
+										<KumoSelect
+											id="new-app-request-form-sheet"
+											label={germanCopy("Answers go to", "Antworten gehen in")}
+											value={requestSheet}
+											items={[
+												{
+													value: NEW_REQUEST_SHEET,
+													label: germanCopy("A new sheet", "Eine neue Tabelle"),
+												},
+												...sheets.map((sheet) => ({
+													value: sheet.id,
+													label: sheet.title,
+												})),
+											]}
+											onValueChange={(value) => {
+												if (value) setRequestSheet(value);
+											}}
+										/>
+									)}
+								</div>
+								<Button
+									aria-label={germanCopy(
+										`Add ${starter.name}`,
+										`${starter.name} hinzufügen`,
+									)}
+									loading={pending && create.variables?.id === starter.id}
+									disabled={pending}
+									onClick={() => create.mutate(starter)}
+								>
+									{germanCopy("Add", "Hinzufügen")}
+								</Button>
+							</li>
+						))}
+					</ul>
+				)}
+				{!selected && !search.trim() && (
 					<>
 						<Button
 							variant="outline"
 							className="w-fit"
 							onClick={() => setFromOpenApi(!fromOpenApi)}
 						>
-							From OpenAPI
+							{germanCopy("From OpenAPI", "Aus OpenAPI")}
 						</Button>
 						{fromOpenApi && <CreateOpenApiAppView onClose={onClose} />}
+						<WorkDefaultsStarter onClose={onClose} />
 					</>
-				)}
-				{!catalogOnly && !selected && !searched && (
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<Text>{hostAgentStarter.description}</Text>
-						<Button
-							disabled={pending}
-							onClick={() => create.mutate(hostAgentStarter)}
-						>
-							Add Host agent
-						</Button>
-					</div>
-				)}
-				{offers("weekly-goal-check-in") && (
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<Text>{goalCheckInStarter.description}</Text>
-						<Button
-							disabled={pending}
-							onClick={() => create.mutate(goalCheckInStarter)}
-						>
-							Add weekly goal check-in
-						</Button>
-					</div>
-				)}
-				{offers("quarter-close") && (
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<Text>{quarterCloseStarter.description}</Text>
-						<Button
-							disabled={pending}
-							onClick={() => create.mutate(quarterCloseStarter)}
-						>
-							Add quarter close
-						</Button>
-					</div>
-				)}
-				{offers("bookings") && (
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<Text>{bookingsStarter.description}</Text>
-						<Button
-							disabled={pending}
-							onClick={() => create.mutate(bookingsStarter)}
-						>
-							Add bookings
-						</Button>
-					</div>
-				)}
-				{offers("team-vote") && (
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<Text>{teamVoteStarter.description}</Text>
-						<Button
-							disabled={pending}
-							onClick={() => create.mutate(teamVoteStarter)}
-						>
-							Add team vote
-						</Button>
-					</div>
-				)}
-				{offers("request-form") && (
-					<div className="flex flex-wrap items-end justify-between gap-3">
-						<div className="grid min-w-0 gap-2">
-							<Text>{requestFormStarter.description}</Text>
-							<KumoSelect
-								id="new-app-request-form-sheet"
-								label="Answers go to"
-								value={requestSheet}
-								items={[
-									{ value: NEW_REQUEST_SHEET, label: "A new sheet" },
-									...sheets.map((sheet) => ({
-										value: sheet.id,
-										label: sheet.title,
-									})),
-								]}
-								onValueChange={(value) => {
-									if (value) setRequestSheet(value);
-								}}
-							/>
-						</div>
-						<Button
-							disabled={pending}
-							onClick={() => create.mutate(requestFormStarter)}
-						>
-							Add request form
-						</Button>
-					</div>
-				)}
-				{!catalogOnly && !selected && !searched && (
-					<WorkDefaultsStarter onClose={onClose} />
 				)}
 				{catalogFailed && (
 					<LoadError
@@ -515,20 +533,10 @@ export function CreateAppDialog({
 					/>
 				)}
 				{loading && <ListSkeleton rows={3} />}
-				{!selected &&
-					!loading &&
-					!catalogFailed &&
-					catalog.starters.length === 0 && (
-						<Text as="p" role="body" tone="secondary" className="m-0">
-							No starter apps are available yet.{" "}
-							<Link href="/blueprints">Open Templates</Link> to publish one.
-						</Text>
-					)}
 				{!loading &&
 					!catalogFailed &&
-					catalog.starters.length > 0 &&
-					matches.length === 0 &&
-					!(searched && found.size) && (
+					builtIns.length === 0 &&
+					matches.length === 0 && (
 						<Text
 							as="p"
 							role="body"
@@ -536,13 +544,17 @@ export function CreateAppDialog({
 							className="m-0"
 							aria-live="polite"
 						>
-							No workspace apps match. Try a shorter search or clear it to see
-							all apps.
+							{germanCopy(
+								"No workspace apps match. Try a shorter search or clear it to see all apps.",
+								"Keine passende App. Suche kürzer oder leere die Suche, um alle Apps zu sehen.",
+							)}
 						</Text>
 					)}
 				{create.isError && (
 					<Alert variant="destructive">
-						<AlertTitle>App not added</AlertTitle>
+						<AlertTitle>
+							{germanCopy("App not added", "App nicht hinzugefügt")}
+						</AlertTitle>
 						<AlertDescription>
 							{workspaceCreationError(create.error)}
 						</AlertDescription>
@@ -616,7 +628,10 @@ export function CreateAppDialog({
 													if (privateSlots.includes(slot))
 														return (
 															<Text key={slot} role="label">
-																Creates a new {label.toLowerCase()} sheet.
+																{germanCopy(
+																	`Creates a new ${label.toLowerCase()} sheet.`,
+																	`Legt eine neue Tabelle „${label}“ an.`,
+																)}
 															</Text>
 														);
 													const isArea = resourceType === "project";
@@ -643,14 +658,19 @@ export function CreateAppDialog({
 																				? [
 																						{
 																							value: SAMPLE_SHEET,
-																							label:
+																							label: germanCopy(
 																								"New sheet with sample rows",
+																								"Neue Tabelle mit Beispielzeilen",
+																							),
 																						},
 																					]
 																				: []),
 																			{
 																				value: CONNECT_LATER,
-																				label: "Connect later",
+																				label: germanCopy(
+																					"Connect later",
+																					"Später verbinden",
+																				),
 																			},
 																			...sheets.map((sheet) => ({
 																				value: sheet.id,
@@ -683,7 +703,10 @@ export function CreateAppDialog({
 															tone="secondary"
 															className="m-0"
 														>
-															Link a Work area in Resources to add this app.
+															{germanCopy(
+																"Link a Work area in Resources to add this app.",
+																"Verknüpfe unter Ressourcen einen Aufgabenbereich, um diese App hinzuzufügen.",
+															)}
 														</Text>
 													)}
 												{sheetSlots.length > 0 &&
@@ -699,8 +722,10 @@ export function CreateAppDialog({
 															tone="secondary"
 															className="m-0"
 														>
-															The app opens with made-up rows. Replace them in
-															the sheet and the app follows.
+															{germanCopy(
+																"The app opens with made-up rows. Replace them in the sheet and the app follows.",
+																"Die App startet mit erfundenen Zeilen. Ersetze sie in der Tabelle, die App folgt.",
+															)}
 														</Text>
 													)}
 											</CardContent>
@@ -709,7 +734,10 @@ export function CreateAppDialog({
 											<Button
 												type="button"
 												size="sm"
-												aria-label={`Add ${starter.name}`}
+												aria-label={germanCopy(
+													`Add ${starter.name}`,
+													`${starter.name} hinzufügen`,
+												)}
 												loading={pending && create.variables?.id === starter.id}
 												disabled={
 													pending ||
@@ -722,7 +750,7 @@ export function CreateAppDialog({
 												}
 												onClick={() => create.mutate(starter)}
 											>
-												Add
+												{germanCopy("Add", "Hinzufügen")}
 											</Button>
 										</CardFooter>
 									</Card>

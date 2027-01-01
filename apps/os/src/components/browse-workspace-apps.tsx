@@ -107,7 +107,6 @@ export function BrowseWorkspaceApps({
 			{target && (
 				<Suspense fallback={null}>
 					<CreateAppDialog
-						catalogOnly
 						workspaceId={target.id}
 						workspaceName={target.name}
 						initialStarter={starter}
