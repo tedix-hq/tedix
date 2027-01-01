@@ -16,7 +16,7 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 	contextBridge.exposeInMainWorld("macVoice", {
 		desktopName,
 		keys: controlMacKeys.symbols,
-		/** This copy acts without asking first. */
+		/** This copy acts on the person's own requests without asking first. */
 		acts: controlMacApproval === "log",
 		pcm: (data: Uint8Array | null) =>
 			ipcRenderer.invoke("mac-assist:pcm", data),

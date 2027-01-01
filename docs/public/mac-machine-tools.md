@@ -102,10 +102,16 @@ keeps its own settings. Each has its own shortcut, so both can be open:
 **Option + Shift + Space** in Tedix and **Control + Option + Shift + Space**
 in Tedix Nightly. The Control Mac panel shows the keys of the copy you are in.
 
-**Tedix Nightly and Tedix Local Build act without asking for confirmation.**
-This includes sending messages, saving files and deleting items. Watch the
-screen and use **Stop** to interrupt a task. On the stable release, you can
-review tasks and sensitive steps even with **Auto-approve routine actions** on.
+**Tedix Nightly and Tedix Local Build act on your own requests without asking
+for confirmation.** This includes sending messages, saving files and deleting
+items. Watch the screen and use **Stop** to interrupt a task. On the stable
+release, you can review tasks and sensitive steps even with **Auto-approve
+routine actions** on.
+
+A task that a tedi or another program asked for asks first in every release.
+Choose **Run request** to start it. You then approve the task for its window,
+and again for a step that Tedix marks as sensitive, such as Return where it can
+send or a button that deletes.
 
 Control Mac refuses a typed question about a shared
 window while another window of the same app is in front. If the screen changes

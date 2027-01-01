@@ -87,7 +87,7 @@ declare const macVoice: {
 	desktopName: string;
 	/** This copy's Control Mac modifier keys, as symbols. */
 	keys: string;
-	/** This copy acts without asking first. */
+	/** This copy acts on the person's own requests without asking first. */
 	acts: boolean;
 	pcm: (data: Uint8Array | null) => Promise<SpeechEvent[]>;
 	tour: (task?: string) => Promise<void>;
@@ -609,6 +609,8 @@ const lesson = document.getElementById("lesson")!;
 const draw = document.getElementById("draw")!;
 const handoff = document.querySelector<HTMLTextAreaElement>("#handoff")!;
 let previousApp: string | undefined;
+/** A program's request asks before it acts, also where the person's don't. */
+const acts = () => macVoice.acts && !agent;
 let agent = false,
 	inking = false,
 	goal = "",
@@ -1594,7 +1596,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 	// A new sentence on Stable has no approved task. The main process also
 	// checks its grant before issuing or accepting a partial-speech ticket.
 	text = text.trim();
-	if (!macVoice.acts || !text || text.length > 2000) return;
+	if (!acts() || !text || text.length > 2000) return;
 	const draft = (speechDraft ??= {
 		text: "",
 		tried: "",
@@ -2047,7 +2049,7 @@ async function execute(
 				if (end.type === "focus") {
 					// Without cards the task belongs to its app: look again. The
 					// next plan ends the task if another app is in front.
-					if (!macVoice.acts || staleProposals++ >= 4) {
+					if (!acts() || staleProposals++ >= 4) {
 						traceEvent("screenWaitEnded");
 						return "I stopped waiting because the active window changed.";
 					}
@@ -2245,7 +2247,7 @@ async function execute(
 				// Like a video. The person decides whether the click still fits.
 				if (place === "moving" && request.automatic) {
 					if (
-						macVoice.acts &&
+						acts() &&
 						streams.some((stream) => stream.getAudioTracks().length > 0)
 					) {
 						moving.forget(target);
@@ -3363,7 +3365,7 @@ async function access(request: boolean) {
 							"Review each action. The window can stay behind other apps.",
 							"Bestätige jede Aktion. Das Fenster kann im Hintergrund bleiben.",
 						)
-					: macVoice.acts
+					: acts()
 						? wording(
 								"Acts without asking. Press Stop at any time.",
 								"Handelt ohne Rückfrage. Stopp beendet es jederzeit.",
@@ -3405,7 +3407,7 @@ function showChip(ready: boolean) {
 		? wording("Only shows, never clicks", "Zeigt nur, klickt nie")
 		: background.checked
 			? wording("Review each action", "Jede Aktion bestätigen")
-			: macVoice.acts
+			: acts()
 				? wording("Acts without asking", "Handelt ohne Rückfrage")
 				: routineWindow.checked
 					? wording("Routine actions run unasked", "Routine ohne Rückfrage")
@@ -3496,8 +3498,7 @@ void macVoice.options().then((options) => {
 	resource.value = options.resource;
 	teach.checked = options.teach;
 	document.getElementById("actionSettings")!.hidden = !!options.task;
-	document.getElementById("routineChoice")!.hidden =
-		!!options.task || macVoice.acts;
+	document.getElementById("routineChoice")!.hidden = !!options.task || acts();
 	routineWindow.checked = options.routineWindow;
 	slower.checked = options.slower;
 	for (const name of options.choices.browser)

@@ -9,6 +9,7 @@ import { Window } from "happy-dom";
 import { decode, encode } from "jpeg-js";
 import { connectionLost } from "./mac-assist-result";
 import { controlMacKeys } from "./channel";
+import type { MacJob } from "./mac-agent";
 import type { SpeechEvent } from "./mac-listener";
 import { OsStreamInterrupted } from "./os-call";
 import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
@@ -129,7 +130,9 @@ mock.module("electron", () => ({
 			return shortcutAvailable;
 		},
 	},
-	powerMonitor: powerEvents,
+	powerMonitor: Object.assign(powerEvents, {
+		getSystemIdleState: () => "active",
+	}),
 	ipcMain: Object.assign(mainEvents, {
 		handle: (name: string, fn: (event: object, value: unknown) => unknown) =>
 			handlers.set(name, fn),
@@ -162,7 +165,13 @@ mock.module("electron", () => ({
 		}),
 	},
 }));
-mock.module("./mac-agent", () => ({ listenForMacTasks: noop }));
+/** Sends Desktop a request as a program on this Mac does over its socket. */
+let requestFromAgent: (job: MacJob) => unknown = noop;
+mock.module("./mac-agent", () => ({
+	listenForMacTasks: (run: (job: MacJob) => unknown) => {
+		requestFromAgent = run;
+	},
+}));
 
 let screenAccess = "granted";
 test("a new tour restores the permissions page after System Settings quits the app", async () => {
@@ -208,6 +217,8 @@ test("a new tour restores the permissions page after System Settings quits the a
 	}
 });
 const log = mock((_message: string) => {});
+/** What the program that asked was told. */
+const agentFinished = mock((_message: string) => {});
 mock.module("./log", () => ({ log }));
 mock.module("./mac-installed-apps", () => ({
 	installedMacApps: async () => ({
@@ -672,6 +683,12 @@ async function replay(
 	acts?: "runs" | "refused",
 	noteCase?: "unverified" | "takeover" | "takeoverContinue" | "windowChanged",
 	routineWindow?: "editor" | "terminal",
+	/** A program asked, not the person. How the first card for Return is met. */
+	agent?: {
+		answer: "allow" | "deny" | "expire" | "stop";
+		/** The person ticked "allow this task in the current window". */
+		window?: boolean;
+	},
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -700,6 +717,7 @@ async function replay(
 	heldActivation = undefined;
 	ipc.mockClear();
 	log.mockClear();
+	agentFinished.mockClear();
 	// Nothing but the desktop: the panel is in front and no window is.
 	const empty = mode === "desktop";
 	frontPid = mode === "noTarget" || empty ? process.pid : 42;
@@ -1406,6 +1424,16 @@ async function replay(
 			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
 			expect(panel.showInactive).not.toHaveBeenCalled();
 			browser.happyDOM.setURL(panel.webContents.getURL());
+		} else if (agent) {
+			const previous = panel;
+			activateFixture(42);
+			void requestFromAgent({
+				task: apple,
+				signal: new AbortController().signal,
+				progress: noop,
+				finish: agentFinished,
+			});
+			await until(() => panel !== previous, "agent request panel");
 		} else controller.open();
 		if (mode === "typedCorrection") {
 			// The tray icon is at the far edge. The send and stop buttons must stay on screen.
@@ -1415,6 +1443,7 @@ async function replay(
 		const run =
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
 			(routineWindow ? "-routine-" + routineWindow : "") +
+			(agent ? `-agent-${agent.answer}-${!!agent.window}` : "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two ? `-${++twoRuns}` : "") +
@@ -1422,7 +1451,7 @@ async function replay(
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`);
 		await import(`./mac-assist-preload.ts?${run}`);
-		if (mode === "voiceDraft" || mode === "shortcut")
+		if (mode === "voiceDraft" || mode === "shortcut" || (agent && acts))
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
 		if (mode === "liveVoice") {
@@ -1597,6 +1626,58 @@ async function replay(
 				if (ms === 30_000 && !element("review").hidden) expireReview = callback;
 				return schedule(callback, ms);
 			});
+			if (agent) {
+				// Nightly and Local Build skip cards for the person's own requests.
+				// A program's request gets the ones the panel promises.
+				expect(element("scopeName").textContent).toContain(
+					"Steps that send, delete or replace still ask.",
+				);
+				if (agent.window) element("automatic").click();
+				element("run").click();
+				const cards: string[] = [];
+				const card = () =>
+					until(
+						() => !element("review").hidden || calls("end") > 0,
+						"card or end",
+					);
+				for (await card(); !element("review").hidden; await card()) {
+					const whole = !element("task").hidden;
+					// The click before Return is routine. Return is the sensitive step.
+					const sensitive = !whole && inputs.length === 1;
+					cards.push(whole ? "task" : "once");
+					if (sensitive) {
+						// Waiting for the person: Return has not been sent.
+						expect(inputs.map(({ action }) => action)).toEqual(["click"]);
+						if (agent.answer === "deny") element("deny").click();
+						else if (agent.answer === "expire") expireReview!();
+						else if (agent.answer === "stop") element("stop").click();
+						else element("allow").click();
+					} else element(whole ? "task" : "allow").click();
+					await until(
+						() => element("review").hidden || calls("end") > 0,
+						"card answered",
+					);
+				}
+				const sent = inputs.map(({ action, text }) => text || action);
+				if (agent.answer === "allow") {
+					expect(cards).toEqual(
+						agent.window ? ["once", "once"] : ["task", "once", "once"],
+					);
+					expect(sent).toEqual(["click", "enter", "click"]);
+				} else {
+					expect(cards).toEqual(["task", "once"]);
+					await Bun.sleep(20);
+					expect(sent.length).toBe(1);
+					expect(inputs.map(({ action }) => action)).toEqual(["click"]);
+				}
+				expect(log.mock.calls.flat().join("\n")).not.toContain("would ask");
+				await until(() => calls("end") === 1, "task ended");
+				element("stop").click();
+				await until(() => agentFinished.mock.calls.length > 0, "told");
+				const [told] = agentFinished.mock.calls[0]!;
+				expect(told.startsWith("done:")).toBe(agent.answer === "allow");
+				return;
+			}
 			const prompt = browser.document.querySelector(
 				"textarea#prompt, input#prompt",
 			)!;
@@ -2729,6 +2810,22 @@ test("a 1024×768 click moves the toolbar and keeps its approval card off the ta
 	replay("coveredClick"));
 test("a 1024×768 click moves the toolbar in Nightly without an approval card", () =>
 	replay("coveredClick", undefined, "runs"));
+for (const [build, acts] of [
+	["Stable", undefined],
+	["Nightly and Local Build", "runs"],
+] as const)
+	for (const [name, agent] of [
+		["asks once per task, then before Return", { answer: "allow" }],
+		[
+			"with the window allowed still asks before Return",
+			{ answer: "allow", window: true },
+		],
+		["sends no Return the person refused", { answer: "deny" }],
+		["sends no Return whose card expired", { answer: "expire" }],
+		["sends no Return after Stop", { answer: "stop" }],
+	] as const)
+		test(`a program's request in ${build} ${name}`, () =>
+			replay("keptApproval", undefined, acts, undefined, undefined, agent));
 test("the first typed word counts in a full-display frame presented during dispatch", () =>
 	replay("wordEffect"));
 test("opting in runs the requested edit in the original window without a card", () =>

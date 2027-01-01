@@ -1297,7 +1297,9 @@ export function createMacAssist(
 		// ahead of the first card, and no step leaves that app without a card.
 		// Acting: the request itself starts the task in the window in front, and
 		// only the task's own step can move it to another app.
-		const acts = approval === "log";
+		// A program's request always asks, on every release channel: its panel
+		// promises a card for each risky step.
+		const acts = approval === "log" && !job;
 		// Without cards: the app the running task works in. The task may act in
 		// any window of it, and moves on only through its own open-app step.
 		/** The app a task without cards works in, and those it has worked in. */
