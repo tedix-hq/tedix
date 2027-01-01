@@ -1,0 +1,162 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Register workshop tools, track loans and damaged returns, find upcoming checks and hand off responsibility.",
+	"capabilities": ["workspaceFiles.uploadPhoto"],
+	"resourceGrants": [
+		{ "slot": "workspace_files", "operations": ["outputs.versions"] }
+	],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"settings": {
+			"locale": "en",
+			"roster": [],
+			"copy": {
+				"title": "Workshop tools",
+				"intro": "Track where tools are, who has them and when they need checking.",
+				"tools": "Tool list",
+				"register": "Register a tool",
+				"checks": "Checks due",
+				"lookup": "Find by tool ID",
+				"toolId": "Tool ID",
+				"open": "Open tool",
+				"name": "Tool name",
+				"location": "Location",
+				"owner": "Responsible teammate",
+				"lastCheck": "Last check",
+				"interval": "Check every (days)",
+				"nextCheck": "Next check",
+				"month": "Check month",
+				"saveTool": "Register tool",
+				"saveAction": "Save change",
+				"chooseOwner": "Choose a teammate",
+				"showChecks": "Show checks",
+				"noTools": "No tools registered yet.",
+				"noChecks": "No tool checks due in this month.",
+				"loading": "Loading…",
+				"saving": "Saving…",
+				"saved": "Saved.",
+				"reload": "Reload",
+				"cancel": "Cancel",
+				"borrower": "Borrower",
+				"note": "Damage note",
+				"photo": "Damage photo",
+				"openPhoto": "Open original damage photo",
+				"damageNotice": "This tool is unavailable to lend because it was returned damaged.",
+				"history": "Tool history",
+				"actors": { "external_agent": "Agent", "tedi": "Tedi" },
+				"statuses": {
+					"available": "Available",
+					"lent": "On loan",
+					"damaged": "Damaged"
+				},
+				"actions": {
+					"lend": "Lend tool",
+					"return": "Record return",
+					"damaged": "Return damaged",
+					"handoff": "Hand off responsibility"
+				},
+				"events": {
+					"registered": "Registered",
+					"lend": "Lent out",
+					"return": "Returned",
+					"damaged": "Returned damaged",
+					"handoff": "Responsibility handed off"
+				},
+				"errors": {
+					"denied": "Open the app as a workshop teammate with access.",
+					"invalid": "Check the required fields and try again.",
+					"invalidId": "Enter the full tool ID.",
+					"missing": "No tool has that ID.",
+					"exists": "This tool ID is already registered. Open that tool to check the saved record.",
+					"invalidOwner": "Choose a different teammate.",
+					"unavailable": "This tool is no longer available to lend. Reopen it to see its status.",
+					"notLent": "This tool is not on loan.",
+					"changed": "The tool changed. Reopen it before saving again.",
+					"photo": "Choose an original workspace photo and add a damage note.",
+					"too_large": "Choose a photo up to 20 MiB.",
+					"bad_arguments": "Choose a JPG, PNG, WebP, GIF or AVIF photo.",
+					"failed": "That didn’t work. Try again."
+				}
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "list",
+			"description": "List workshop tools, or checks due in a chosen YYYY-MM month.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": { "month": { "type": "string" } },
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "history",
+			"description": "Open a tool by stable ID and read the chronological actor-attributed history and original damage photo reference.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": { "id": { "type": "string", "format": "uuid" } },
+				"required": ["id"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "register",
+			"description": "Register a tool with a new UUID, location, verified roster owner ID, last check date and interval in days.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": { "type": "string", "format": "uuid" },
+					"name": { "type": "string", "maxLength": 120 },
+					"location": { "type": "string", "maxLength": 120 },
+					"ownerId": { "type": "string" },
+					"lastCheck": { "type": "string", "maxLength": 10 },
+					"interval": { "type": "integer", "minimum": 1, "maximum": 3650 }
+				},
+				"required": [
+					"id",
+					"name",
+					"location",
+					"ownerId",
+					"lastCheck",
+					"interval"
+				],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "update",
+			"description": "Use the current tool version to lend (borrower), return, return damaged (note and original uploaded photo IDs), or hand off (new roster ownerId).",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": { "type": "string", "format": "uuid" },
+					"version": { "type": "integer", "minimum": 1 },
+					"action": {
+						"type": "string",
+						"enum": ["lend", "return", "damaged", "handoff"]
+					},
+					"borrower": { "type": "string", "maxLength": 120 },
+					"ownerId": { "type": "string" },
+					"note": { "type": "string", "maxLength": 500 },
+					"photo": {
+						"type": "object",
+						"properties": {
+							"outputId": { "type": "string", "format": "uuid" },
+							"revisionId": { "type": "string", "format": "uuid" }
+						},
+						"required": ["outputId", "revisionId"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["id", "version", "action"],
+				"additionalProperties": false
+			}
+		}
+	]
+}
