@@ -23,6 +23,10 @@ import type { ApiContract } from "@tedix/api-contract/contracts/api";
 import { applyDemoPack, demoPackIsStale } from "./demo-pack";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
 import {
+	isSampleMemberHost,
+	SAMPLE_MEMBER_IDENTITY,
+} from "../src/shared/sample-member";
+import {
 	API_KEYS,
 	localSuspendedAgentSeats,
 	ORG_MEMBERSHIP,
@@ -400,6 +404,12 @@ export function handleLocalRpc(
 		);
 	}
 	const input = decodeRpcInput(body);
+	const fixturePerson =
+		demoPackBuiltAt !== null && sampleShareToken === undefined
+			? isSampleMemberHost(new URL(origin).hostname)
+				? SAMPLE_MEMBER_IDENTITY.subject
+				: samplePerson
+			: undefined;
 	try {
 		const editor =
 			sampleShareToken !== undefined || key === LOCAL_SHARED_FILE_OPEN
@@ -415,14 +425,7 @@ export function handleLocalRpc(
 		return {
 			status: 200,
 			body: {
-				json: handler(
-					input as never,
-					origin,
-					editor?.userId,
-					demoPackBuiltAt !== null && !sampleShareToken
-						? samplePerson
-						: undefined,
-				),
+				json: handler(input as never, origin, editor?.userId, fixturePerson),
 			},
 		};
 	} catch (error) {

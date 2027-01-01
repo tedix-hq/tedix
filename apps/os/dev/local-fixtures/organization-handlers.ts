@@ -5,10 +5,12 @@
 
 import type { Organization } from "@tedix/api-contract/schemas/organization";
 import type { OsUserPreferences } from "@tedix/api-contract/schemas/user-settings";
+import { ROLE_PERMISSION_GRANTS } from "@tedix/auth/rbac-definitions";
 import {
 	localApiKeys,
 	localSuspendedAgentSeats,
 	ORG_MEMBERSHIP,
+	SAMPLE_MEMBER,
 	TEAM_MEMBERS,
 } from "./apps";
 import {
@@ -241,7 +243,18 @@ function sampleProfile(target: RoutingProfileTarget): RoutingProfileState {
 	};
 }
 
-export const organizationHandlers: Record<string, (input: never) => unknown> = {
+const memberFor = (samplePerson?: string) =>
+	samplePerson === SAMPLE_MEMBER.userId ? SAMPLE_MEMBER : ORG_MEMBERSHIP.member;
+
+export const organizationHandlers: Record<
+	string,
+	(
+		input: never,
+		origin?: string,
+		userId?: string,
+		samplePerson?: string,
+	) => unknown
+> = {
 	"sites/list": () => ({
 		sites: [],
 		cmsCustomDomainsEnabled: false,
@@ -587,7 +600,7 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 			updatedAt: state.userPreferences.updatedAt,
 		};
 	},
-	"userSettings/getContext": () => ({
+	"userSettings/getContext": (_input, _origin, _guest, samplePerson) => ({
 		organization: {
 			id: ORG_ID,
 			name: ORG_MEMBERSHIP.organizationName,
@@ -599,34 +612,8 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 		},
 		authority: {
 			authType: "user" as const,
-			role: ORG_MEMBERSHIP.member.role,
-			// The owner grant from ROLE_PERMISSION_GRANTS, so the local lane shows
-			// the same authority the real projection computes for an owner.
-			permissions: [
-				"apps:read",
-				"tedis:read",
-				"team:read",
-				"analytics:read",
-				"apps:create",
-				"apps:update",
-				"apps:delete",
-				"tedis:create",
-				"tedis:update",
-				"tedis:delete",
-				"secrets:manage",
-				"integrations:manage",
-				"api_keys:manage",
-				"team:manage",
-				"billing:read",
-				"settings:manage",
-				"os:read",
-				"os:author",
-				"os:run",
-				"os:publish",
-				"os:approve",
-				"os:admin",
-				"billing:manage",
-			] as const,
+			role: memberFor(samplePerson).role,
+			permissions: ROLE_PERMISSION_GRANTS[memberFor(samplePerson).role],
 			machineScopes: [],
 			crossTenantOverrideActive: false,
 		},
@@ -688,7 +675,8 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 			})),
 			input,
 		),
-	"organizations/listAllMine": () => paginate([ORG_MEMBERSHIP]),
+	"organizations/listAllMine": (_input, _origin, _guest, samplePerson) =>
+		paginate([{ ...ORG_MEMBERSHIP, member: memberFor(samplePerson) }]),
 	"organizations/listOsMine": () =>
 		paginate([
 			{
@@ -698,9 +686,14 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 				organizationLogoUrl: ORG_MEMBERSHIP.organizationLogoUrl,
 			},
 		]),
-	"organizations/getMyOrganization": () => ({
+	"organizations/getMyOrganization": (
+		_input,
+		_origin,
+		_guest,
+		samplePerson,
+	) => ({
 		organization: state.organization,
-		member: ORG_MEMBERSHIP.member,
+		member: memberFor(samplePerson),
 		created: { organization: false, member: false },
 	}),
 	"organizations/getCustomDomain": () => localCustomDomain,

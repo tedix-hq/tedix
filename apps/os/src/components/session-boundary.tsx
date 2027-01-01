@@ -13,6 +13,10 @@ import { sendWaitingChats } from "@/lib/workspace-chat-waiting";
 import { clearUnownedWorkRunDrafts } from "@/lib/work-run-drafts";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import {
+	isSampleMemberHost,
+	SAMPLE_MEMBER_IDENTITY,
+} from "@/shared/sample-member";
+import {
 	type BrokerPrefix,
 	buildBrokerStartPath,
 	clearSilentOsResumeAttempt,
@@ -23,6 +27,9 @@ import {
 	useOsBrokerSessionStatus,
 } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
+
+declare const __OS_FIXTURE_API__: boolean;
+declare const __SAMPLE_DATA__: boolean;
 
 const LOCAL_IDENTITY = {
 	name: "Local Owner",
@@ -198,11 +205,17 @@ export function SessionBoundary({
 	// for deployed hosts builds on top of this guard; keep it first.)
 	const host = resolveOsTenant(window.location.hostname);
 	if (host.kind === "local") {
-		openChatDrafts("local");
+		const identity =
+			__OS_FIXTURE_API__ &&
+			__SAMPLE_DATA__ &&
+			isSampleMemberHost(window.location.hostname)
+				? SAMPLE_MEMBER_IDENTITY
+				: LOCAL_IDENTITY;
+		openChatDrafts(identity.subject);
 		sendWaitingChats();
 		return (
 			<OsCapabilityLifecycleBoundary>
-				<OsIdentityContext.Provider value={LOCAL_IDENTITY}>
+				<OsIdentityContext.Provider value={identity}>
 					{children}
 				</OsIdentityContext.Provider>
 			</OsCapabilityLifecycleBoundary>

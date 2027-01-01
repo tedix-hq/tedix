@@ -12,7 +12,7 @@ const LOCAL_IDENTITY: OsIdentity = {
 };
 
 function useLocalIdentity(): OsIdentity {
-	return LOCAL_IDENTITY;
+	return useContext(OsIdentityContext) ?? LOCAL_IDENTITY;
 }
 
 function useBrokerIdentity(): OsIdentity {

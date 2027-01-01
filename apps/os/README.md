@@ -108,7 +108,10 @@ bun run --cwd apps/os build
 ```
 
 `bun run --cwd apps/os dev` is the fixture-backed, no-login UI loop. Use
-`tenant.localhost:3010` to exercise tenant host resolution without cloud data.
+`http://member.localhost:3010` to open the sample company as Sam Rivera, an
+ordinary member, and `http://localhost:3010` for the default owner view.
+Both use fictional data. Use `tenant.localhost:3010` to exercise tenant host
+resolution without cloud data.
 
 Fixture mode serves a fictional sample company ("PricePilot") from
 `dev/demo-pack/`: Activity, Decisions with 36 pending cards with decided history, tedis,

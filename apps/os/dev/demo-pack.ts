@@ -21,6 +21,7 @@ import workOutcomesManifest from "../src/runtime-apps/work-outcomes/manifest.jso
 import holidayHandoffManifest from "../src/runtime-apps/holiday-handoff/manifest.json";
 import contractRemindersManifest from "../src/runtime-apps/contract-reminders/manifest.json";
 import { RpcError } from "./local-fixtures/core";
+import { SAMPLE_MEMBER } from "./local-fixtures/apps";
 import { workItem, WORK_ITEMS } from "./local-fixtures/work";
 import cardsData from "./demo-pack/cards.json";
 import chatsData from "./demo-pack/chats.json";
@@ -293,6 +294,7 @@ export function applyDemoPack(
 			name: memberData[1]!.name,
 			email: memberData[1]!.email,
 		},
+		{ ...SAMPLE_MEMBER, lastActiveAt: stamp() },
 	];
 	const departureTasks = [
 		"Review the supplier report",
@@ -1676,16 +1678,20 @@ export function applyDemoPack(
 			message: `Member ${member.email} removed from organization`,
 		};
 	};
-	h["userProfile/getMine"] = (_input, _origin, _guest, samplePerson) => ({
-		welcomeCompleted: true,
-		revision: 1,
-		updatedAt: stamp(),
-		id: viewerId(samplePerson),
-		name: samplePerson ? members[1]!.name : owner.name,
-		displayName: samplePerson ? members[1]!.name : owner.name,
-		email: samplePerson ? members[1]!.email : owner.email,
-		avatarUrl: null,
-	});
+	h["userProfile/getMine"] = (_input, _origin, _guest, samplePerson) => {
+		const id = viewerId(samplePerson);
+		const member = members.find((row) => row.userId === id) ?? owner;
+		return {
+			welcomeCompleted: true,
+			revision: 1,
+			updatedAt: stamp(),
+			id,
+			name: member.name,
+			displayName: member.name,
+			email: member.email,
+			avatarUrl: null,
+		};
+	};
 
 	// Feed and Deck, installed where the Work apps live.
 	const gadgetTemplate = { ...list(state, "gadgets")[0]!, description: null };

@@ -21,6 +21,7 @@ import {
 	TEDI_NOVA,
 } from "./core";
 import { AGENT_AVATAR, NOVA_AVATAR, svgAvatar } from "./tedis";
+import { SAMPLE_MEMBER_IDENTITY } from "../../src/shared/sample-member";
 
 /**
  * One app per logo source: its own logo, one inherited from its base app, and
@@ -583,6 +584,16 @@ export const ORG_MEMBERSHIP = {
 	tediCount: 3,
 	mcpGatewaySlug: "solstice",
 	mcpGatewayUrl: "https://solstice.mcp.tedix.dev/mcp",
+};
+
+export const SAMPLE_MEMBER = {
+	...ORG_MEMBERSHIP.member,
+	id: fid("90", 4),
+	descopeUserId: SAMPLE_MEMBER_IDENTITY.subject,
+	userId: SAMPLE_MEMBER_IDENTITY.subject,
+	name: SAMPLE_MEMBER_IDENTITY.name,
+	email: SAMPLE_MEMBER_IDENTITY.email,
+	role: "member" as const,
 };
 
 /** The members list as the API resolves it: a tedi signs in as its own member. */
