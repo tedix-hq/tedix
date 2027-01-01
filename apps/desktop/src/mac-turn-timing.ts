@@ -92,11 +92,12 @@ export function macTurnTiming(now = () => performance.now()) {
 				return () => sample("discardedPlan", at, planning);
 			};
 		},
+		hasSent() {
+			return firstSentMs !== null;
+		},
 		sent(at: number, sendingMs: number) {
 			sample("sending", at, sendingMs);
-			if (firstSentMs !== null) return false;
-			firstSentMs = elapsed(at);
-			return true;
+			firstSentMs ??= elapsed(at);
 		},
 		effect(at: number) {
 			if (firstSentMs !== null && elapsed(at) >= firstSentMs)

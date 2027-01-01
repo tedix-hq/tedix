@@ -2999,8 +2999,15 @@ export function createMacAssist(
 				log("Control Mac dispatch: " + a.action);
 				const target = current?.rect;
 				const sharedRect = selected ? target : display.bounds;
-				const places = !background && !a.transferFields ? actionPlaces(a) : [];
-				if (sharedRect?.width && sharedRect.height && places.length) {
+				const places =
+					a.action === "move" || a.action === "scroll" ? [a] : actionPlaces(a);
+				if (
+					!background &&
+					!a.transferFields &&
+					sharedRect?.width &&
+					sharedRect.height &&
+					places.length
+				) {
 					const { x, y, width, height } = display.bounds;
 					const cursor = screen.getCursorScreenPoint();
 					for (const place of places)

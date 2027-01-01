@@ -55,17 +55,21 @@ test("a discarded plan and a scoped first effect are timed separately from check
 	const dispatch = turn.stage("dispatch");
 	now = 1190;
 	dispatch();
-	expect(turn.sent(1170, 20)).toBe(true);
+	turn.sent(1170, 20);
 	const picture = (...light: number[]) => ({
-		width: 4,
+		width: light.length,
 		height: 1,
 		light: Uint8Array.from(light),
 	});
 	const check = firstVisibleChange(
 		1170,
-		picture(0, 0, 0, 0),
-		{ x: 250, y: 0, width: 750, height: 1000 },
-		(frame) => without(frame, [{ x: 750, y: 0, width: 250, height: 1000 }]),
+		picture(0, 0, 0, 0, 255),
+		{ x: 200, y: 0, width: 800, height: 1000 },
+		(frame) =>
+			without(frame, [
+				{ x: 600, y: 0, width: 200, height: 1000 }, // Control Mac bar
+				{ x: 800, y: 0, width: 200, height: 1000 }, // Pointer
+			]),
 		turn.effect,
 	);
 	turn.explainMissingEffect(check.missing);
@@ -73,9 +77,11 @@ test("a discarded plan and a scoped first effect are timed separately from check
 		"noFrameAfterSend",
 	);
 	// The earlier change becomes part of the baseline. Then only a
-	// change inside the task window and outside Control Mac counts.
-	expect(check.observe(picture(0, 255, 0, 0), 1169)).toBe(false);
-	expect(check.observe(picture(255, 255, 0, 255), 1175)).toBe(false);
+	// change inside the task window and outside the masks counts.
+	expect(check.observe(picture(0, 255, 0, 0, 255), 1169)).toBe(false);
+	expect(check.observe(picture(0, 255, 0, 255, 255), 1173)).toBe(false);
+	expect(check.observe(picture(0, 255, 0, 0, 0), 1174)).toBe(false);
+	expect(check.observe(picture(255, 255, 0, 255, 0), 1175)).toBe(false);
 	const noChange = turn.report("reportedDone");
 	expect(safeMacTurnTiming(noChange)?.firstEffectMissing).toBe(
 		"noVisibleChange",
@@ -84,7 +90,7 @@ test("a discarded plan and a scoped first effect are timed separately from check
 		safeMacTurnTiming({ ...noChange, firstEffectMissing: "private" })
 			?.firstEffectMissing,
 	).toBe("notRecorded");
-	expect(check.observe(picture(255, 255, 255, 255), 1180)).toBe(true);
+	expect(check.observe(picture(255, 255, 255, 255, 0), 1180)).toBe(true);
 
 	const waiting = turn.stage("frameWait");
 	now = 1200;

@@ -1510,8 +1510,11 @@ const STAYS = 4;
  */
 function motion(frames: ReturnType<typeof screenFrames>) {
 	const small = () => glance(monitor, 0, 480);
-	const pictures: { picture: Glance; at: number; presentedAt: number }[] = [];
+	// A short word can disappear when a whole display is shrunk to 480 points.
+	const detailed = () => glance(monitor, 0, Math.min(monitor.videoWidth, 960));
+	const pictures: { picture: Glance; at: number }[] = [];
 	const followed = new Set<Follow>();
+	let pendingEffect: { picture: Glance; at: number }[] | undefined;
 	let effect: ReturnType<typeof firstVisibleChange> | undefined;
 	let frame = 0;
 	let newest = 0;
@@ -1522,52 +1525,63 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		const at = (newest = meta.captureTime ?? now);
 		// Media capture timestamps can lag delivery to this video. Timing
 		// measures when the picture is visible here, on the renderer's clock.
-		const presentedAt = meta.presentationTime;
-		if (effect?.observe(picture, presentedAt)) effect = undefined;
+		if (pendingEffect || effect) {
+			const detail = detailed();
+			if (detail) {
+				if (pendingEffect) {
+					pendingEffect.push({ picture: detail, at: meta.presentationTime });
+					if (pendingEffect.length > 240) pendingEffect.shift();
+				} else if (effect?.observe(detail, meta.presentationTime)) {
+					effect = undefined;
+				}
+			}
+		}
 		frames.observe(picture, meta.captureTime ?? meta.presentationTime);
-		pictures.push({ picture, at, presentedAt });
+		pictures.push({ picture, at });
 		// Longer than any plan takes on a moving screen.
 		if (pictures.length > 240) pictures.shift();
 		for (const one of followed) one.next(picture, at);
 	};
 	frame = monitor.requestVideoFrameCallback(next);
 	return {
-		watchEffect(
-			delivery: MacDelivery,
-			from: number,
-			reaction: Reaction,
-			timing: ReturnType<typeof macTurnTiming>,
-		) {
-			const oldMask = [...reaction.own, ...(delivery.own ?? [])];
-			const maskReadyAt =
-				(delivery.preparedAt ?? Infinity) - performance.timeOrigin;
-			const check = firstVisibleChange(
-				delivery.sentAt - performance.timeOrigin,
-				reaction.before,
-				delivery.scope,
-				(picture, at) => {
-					const areas = at >= maskReadyAt ? (delivery.own ?? []) : oldMask;
-					return areas.length ? without(picture, areas) : picture;
-				},
-				timing.effect,
-			);
-			timing.explainMissingEffect(check.missing);
-			if (delivery.scope === null) return;
-			for (const { picture, presentedAt } of pictures)
-				if (presentedAt >= from && check.observe(picture, presentedAt)) return;
-			effect = check;
-		},
-		stopEffect() {
+		beforeDispatch(own: Area[], timing: ReturnType<typeof macTurnTiming>) {
 			effect = undefined;
+			if (timing.hasSent()) return;
+			const baseline = detailed();
+			const from = performance.now();
+			// Dispatch reports when it sent the action. Keep the frames already
+			// presented in the meantime so a fast result isn't missed.
+			pendingEffect = [];
+			return (delivery?: MacDelivery) => {
+				const presented = pendingEffect ?? [];
+				pendingEffect = undefined;
+				if (!delivery) return;
+				const newMask = delivery.own ?? [];
+				const oldMask = [...own, ...newMask];
+				const maskReadyAt =
+					(delivery.preparedAt ?? Infinity) - performance.timeOrigin;
+				const check = firstVisibleChange(
+					delivery.sentAt - performance.timeOrigin,
+					baseline,
+					delivery.scope,
+					(picture, at) => {
+						const areas = at >= maskReadyAt ? newMask : oldMask;
+						return areas.length ? without(picture, areas) : picture;
+					},
+					timing.effect,
+				);
+				timing.explainMissingEffect(check.missing);
+				if (delivery.scope === null) return;
+				for (const { picture, at } of presented)
+					if (at >= from && check.observe(picture, at)) return;
+				effect = check;
+			};
 		},
 		/** A plan starts from this picture. */
 		planned() {
 			const picture = small();
 			pictures.length = 0;
-			if (picture) {
-				const at = performance.now();
-				pictures.push({ picture, at, presentedAt: at });
-			}
+			if (picture) pictures.push({ picture, at: performance.now() });
 		},
 		/** Follows what the planned picture shows there, from then until now. */
 		target(place: Place, ours?: Area[]) {
@@ -2088,8 +2102,7 @@ async function execute(
 			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
 			const seen = glance(monitor, 0, 480);
-			const observingFrom = performance.now();
-			moving.stopEffect();
+			const observeDispatch = moving.beforeDispatch(request.own, timing);
 			const unwatch = request.cycleMs
 				? frames.watchCycle(
 						performance.now(),
@@ -2109,16 +2122,12 @@ async function execute(
 					dispatched();
 					unwatch?.();
 				});
-			if (delivery) {
-				const sentAt = delivery.sentAt - performance.timeOrigin;
-				if (timing.sent(sentAt, delivery.sendingMs))
-					moving.watchEffect(
-						delivery,
-						observingFrom,
-						{ before: seen, own: request.own },
-						timing,
-					);
-			}
+			if (delivery)
+				timing.sent(
+					delivery.sentAt - performance.timeOrigin,
+					delivery.sendingMs,
+				);
+			observeDispatch?.(delivery);
 			if (partial && outcome.startsWith("Action sent."))
 				partial.push(request.description + "\n" + outcome);
 			if (progress.sent && (/^Action sent\b/.test(outcome) || delivery))

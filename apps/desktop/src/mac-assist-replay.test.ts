@@ -397,6 +397,7 @@ async function replay(
 		| "coveredClick"
 		| "panel"
 		| "stopActivation"
+		| "wordEffect"
 		| "note",
 	delayed?: {
 		step: "click" | "type" | "press";
@@ -488,6 +489,34 @@ async function replay(
 
 	const pixels = (width: number, height: number) =>
 		new Uint8ClampedArray(width * height * 4).fill(160);
+	const word = [
+		"#.......#.",
+		"#.........",
+		"#.......#.",
+		"####....#.",
+		"#...#...#.",
+		"#...#...#.",
+		"#...#...#.",
+		"#...#...#.",
+	];
+	let wordVisible = false;
+	function screenPixels(width: number, height: number) {
+		const data = pixels(width, height);
+		if (!wordVisible) return data;
+		// Box-average a tiny, low-contrast word in a 1920-pixel-wide picture.
+		const scale = width / 1920;
+		for (const [y, row] of word.entries()) {
+			for (let x = 0; x < row.length; x++) {
+				if (row[x] !== "#") continue;
+				const i =
+					(Math.floor((600 + y) * scale) * width +
+						Math.floor((400 + x) * scale)) *
+					4;
+				data.fill(data[i]! - 32 * scale ** 2, i, i + 3);
+			}
+		}
+		return data;
+	}
 	const jpeg = encode({ width: 64, height: 48, data: pixels(64, 48) });
 	const frame = `data:image/jpeg;base64,${Buffer.from(jpeg.data).toString("base64")}`;
 	class SyntheticCanvas {
@@ -502,7 +531,7 @@ async function replay(
 					data:
 						noteCase === "unverified"
 							? pixels(this.width, this.height).fill(shade)
-							: pixels(this.width, this.height),
+							: screenPixels(this.width, this.height),
 				}),
 			};
 		}
@@ -529,8 +558,8 @@ async function replay(
 			}
 			if (tag === "video")
 				Object.defineProperties(element, {
-					videoWidth: { value: 64 },
-					videoHeight: { value: 48 },
+					videoWidth: { value: mode === "wordEffect" ? 1920 : 64 },
+					videoHeight: { value: mode === "wordEffect" ? 1080 : 48 },
 					play: { value: async () => {} },
 					requestVideoFrameCallback: {
 						value: (fn: VideoFrameRequestCallback) => {
@@ -545,7 +574,7 @@ async function replay(
 			return element;
 		},
 	});
-	const tick = setInterval(() => {
+	const presentFrame = () => {
 		if (freeze) return;
 		const ready = [...callbacks.values()];
 		callbacks.clear();
@@ -555,7 +584,8 @@ async function replay(
 				captureTime: now,
 				presentationTime: now,
 			} as VideoFrameCallbackMetadata);
-	}, 16);
+	};
+	const tick = setInterval(presentFrame, 16);
 	let captureAttempts = 0;
 	const track = Object.assign(new EventTarget(), { stop: mock(noop) });
 	const microphone = Object.assign(new EventTarget(), {
@@ -621,14 +651,22 @@ async function replay(
 		questionAction: "Can you see the apple and select it?",
 	};
 	const typedTask =
-		mode === "note"
-			? "Update the title and body of the current note to Draft and Hello."
-			: mode === "crossAppCopy"
-				? "Copy the Name field value in Safari and append it in the open TextEdit note"
-				: readOnly || mode === "questionAction"
-					? readingTasks[mode]
-					: apple;
+		mode === "wordEffect"
+			? 'Type "hi".'
+			: mode === "note"
+				? "Update the title and body of the current note to Draft and Hello."
+				: mode === "crossAppCopy"
+					? "Copy the Name field value in Safari and append it in the open TextEdit note"
+					: readOnly || mode === "questionAction"
+						? readingTasks[mode]
+						: apple;
 	const noteEdits: string[] = [];
+	if (mode === "wordEffect")
+		noteInput = () => {
+			wordVisible = true;
+			presentFrame();
+			return "Text inserted.";
+		};
 	if (mode === "note")
 		noteInput = (action, text) => {
 			shade -= 30;
@@ -717,6 +755,26 @@ async function replay(
 				],
 			});
 		}
+		if (mode === "wordEffect")
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								action: "type",
+								text: "hi",
+								x: 220,
+								y: 560,
+								x2: 0,
+								y2: 0,
+								routineEdit: true,
+								exactText: true,
+								completes: true,
+							}),
+						},
+					},
+				],
+			});
 		if (mode === "note") {
 			const step = [
 				{
@@ -996,6 +1054,20 @@ async function replay(
 					{ action: "press", text: "cmd+v", window: 32 },
 				]);
 				expect(element("review").hidden).toBe(true);
+				return;
+			}
+			if (mode === "wordEffect") {
+				await until(() => !element("review").hidden, "word ready for review");
+				element("allow").click();
+				await until(() => calls("timing") === 1, "word effect timing");
+				expect(inputs).toMatchObject([{ action: "type", text: "hi" }]);
+				expect(plans).toHaveLength(1);
+				const report = log.mock.calls
+					.flat()
+					.find((line) => line.startsWith("Control Mac turn timing: "))!;
+				expect(report).toContain('"firstEffectMissing":null');
+				expect(report).toMatch(/"firstEffectMs":\d+/);
+				expect(report).not.toContain('"hi"');
 				return;
 			}
 			if (mode === "note") {
@@ -1594,6 +1666,8 @@ test("a 1024×768 click moves the toolbar and keeps its approval card off the ta
 	replay("coveredClick"));
 test("a 1024×768 click moves the toolbar in Nightly without an approval card", () =>
 	replay("coveredClick", undefined, "runs"));
+test("the first typed word counts in a full-display frame presented during dispatch", () =>
+	replay("wordEffect"));
 
 for (const step of ["type", "press", "click"] as const) {
 	for (const change of ["same", "focus", "content"] as const)
