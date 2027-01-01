@@ -54,6 +54,33 @@ model, the packaged app, microphone hardware or an Arena score. Run
 `probe-mac-control.cjs` separately for interruption races and
 `check-control-mac.ts` for pointer and keyboard accuracy.
 
+## Replay two Calculator requests with a real planner
+
+Use the same disposable, logged-in Apple silicon Tart guest, Electron app and
+permissions. In the guest, leave Calculator in Basic mode with its history
+closed, and run Ollama on `127.0.0.1:11434` with a downloaded vision model.
+This case does not need Chrome or an editor. It uses Desktop's local Ollama
+planner and Nightly's mode that logs when a step would ask for approval.
+From `apps/desktop` on the host, after compiling the helpers:
+
+```sh
+bash scripts/replay-mac.sh test-mac /Applications/Electron.app --calculator qwen3-vl:4b-instruct
+```
+
+Replace `qwen3-vl:4b-instruct` with the exact installed vision model tag. The runner
+first seeds and verifies `735` in Calculator. It speaks “Calculate thirty seven
+times nineteen in Calculator” and waits for the display to show `703` and
+Control Mac to return to listening. Then it speaks “Now add twenty one to that
+result in Calculator” and requires `724`. Each turn must have a transcript and
+a real planner response. A review prompt, microphone or session restart, wrong
+display, or a turn timing out after 30 seconds fails the case.
+
+The report and `result/results.jsonl` give each attempted turn's first observed
+match in milliseconds from the end of generated playback (`latency`, or `null`
+if there was no match). This is an upper bound including polling and the
+accessibility read. Compare runs using the same guest and model. These times
+are not directly comparable to the Skydive measurements on a physical Mac.
+
 ## Replay MiniSkydive Arena with the screen planner
 
 Use this optional diagnostic to compare changes to the screen planner. It

@@ -4,7 +4,40 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 const [folder, editor, short] = process.argv.slice(2);
 if (!folder || !editor || !short)
-	throw Error("Expected output folder, editor name and short name");
+	throw Error("Expected output folder and editor names or --calculator MODEL");
+function record(words: string, clip: number, rate?: number) {
+	execFileSync("/usr/bin/say", [
+		"-v",
+		"Samantha",
+		...(rate ? ["-r", String(rate)] : []),
+		"-o",
+		join(folder, clip + ".wav"),
+		"--data-format=LEI16@16000",
+		words,
+	]);
+}
+
+if (editor === "--calculator") {
+	const turns = [
+		{
+			words: "Calculate thirty seven times nineteen in Calculator",
+			expected: "703",
+			clip: 0,
+		},
+		{
+			words: "Now add twenty one to that result in Calculator",
+			expected: "724",
+			clip: 1,
+		},
+	];
+	for (const { words, clip } of turns) record(words, clip, 158);
+	await Bun.write(
+		join(folder, "calculator.json"),
+		JSON.stringify({ model: `Ollama · ${short}`, start: "735", turns }),
+	);
+	process.exit(0);
+}
+
 const chrome = "Google Chrome",
 	calculator = "Calculator";
 const cases: {
@@ -15,14 +48,7 @@ const cases: {
 }[] = [];
 function add(words: string, target: string, newTab = false) {
 	const clip = cases.length;
-	execFileSync("/usr/bin/say", [
-		"-v",
-		"Samantha",
-		"-o",
-		join(folder, clip + ".wav"),
-		"--data-format=LEI16@16000",
-		words,
-	]);
+	record(words, clip);
 	cases.push({ words, target, newTab, clip });
 }
 for (const [prefix, suffix] of [

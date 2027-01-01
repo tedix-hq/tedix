@@ -19,8 +19,34 @@ for (const path of reports) {
 			attempted: trials.length,
 			passed: passed.length,
 			prompts: trials.reduce((sum, row) => sum + row.prompts, 0),
-			plannerRequests: rows.filter((row) => row.unexpected === "/api/chat")
-				.length,
+			plannerRequests:
+				summary.scenario === "calculator"
+					? trials.reduce((sum, row) => sum + row.plans, 0)
+					: rows.filter((row) => row.unexpected === "/api/chat").length,
+			turns:
+				summary.scenario === "calculator"
+					? trials.map(
+							({
+								turn,
+								before,
+								expected,
+								after,
+								latency,
+								elapsedMs,
+								sameSession,
+								pass,
+							}) => ({
+								turn,
+								before,
+								expected,
+								after,
+								latency,
+								elapsedMs,
+								sameSession,
+								pass,
+							}),
+						)
+					: undefined,
 			p50ms: percentile(0.5),
 			p95ms: percentile(0.95),
 			error: summary.error,

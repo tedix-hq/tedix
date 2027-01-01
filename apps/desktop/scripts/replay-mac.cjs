@@ -1,31 +1,34 @@
 // Run only in a disposable macOS VM. See scripts/replay-mac.md.
+const { execFile, execFileSync } = require("node:child_process");
+if (
+	!process.argv.includes("--test-desktop") ||
+	execFileSync("/usr/sbin/sysctl", ["-n", "kern.hv_vmm_present"], {
+		encoding: "utf8",
+	}).trim() !== "1"
+)
+	throw Error("Requires a test VM");
+
 const {
 	app,
 	BrowserWindow,
 	systemPreferences,
 	desktopCapturer,
 } = require("electron");
-const { execFileSync } = require("node:child_process");
 const {
 	mkdtempSync,
 	writeFileSync,
 	readFileSync,
 	rmSync,
 	appendFileSync,
+	existsSync,
 } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { createServer } = require("node:http");
 const { setTimeout: wait } = require("node:timers/promises");
+const { promisify } = require("node:util");
 const { createMacAssist } = require("./out/controller.cjs");
 const { macInput } = require("./out/input.cjs");
-if (
-	execFileSync("/usr/sbin/sysctl", ["-n", "kern.hv_vmm_present"], {
-		encoding: "utf8",
-	}).trim() !== "1" ||
-	!process.argv.includes("--test-desktop")
-)
-	throw Error("Requires a test VM");
 const profile = mkdtempSync(join(tmpdir(), "voice-"));
 app.setPath("userData", profile);
 app.on("quit", () => rmSync(profile, { recursive: true, force: true }));
@@ -34,6 +37,8 @@ const report = join(__dirname, "results.jsonl");
 writeFileSync(report, "");
 const log = (row) => appendFileSync(report, JSON.stringify(row) + "\n");
 const input = macInput(__dirname);
+const suite = join(__dirname, "suite");
+const calculatorCase = join(suite, "calculator.json");
 const front = async () =>
 	(await input.snapshot(AbortSignal.timeout(2000))).name;
 async function tabs() {
@@ -52,13 +57,7 @@ async function until(test, ms = 12000) {
 	}
 	return false;
 }
-async function run() {
-	if (
-		!systemPreferences.isTrustedAccessibilityClient(false) ||
-		systemPreferences.getMediaAccessStatus("screen") !== "granted"
-	)
-		throw Error("Check test VM permissions");
-	let plans = 0;
+async function stubPlanner(unexpected) {
 	const server = createServer((req, res) => {
 		req.resume();
 		res.setHeader("Content-Type", "application/json");
@@ -69,7 +68,7 @@ async function run() {
 			"/api/show": { capabilities: ["completion", "vision"] },
 		};
 		if (!routes[req.url]) {
-			plans++;
+			unexpected();
 			log({ unexpected: req.url });
 			res.writeHead(400);
 		}
@@ -78,6 +77,108 @@ async function run() {
 	await new Promise((ok, fail) =>
 		server.once("error", fail).listen(11434, "127.0.0.1", ok),
 	);
+}
+async function runCalculator(scenario, js, play, audit) {
+	const { pid } = await input.snapshot(AbortSignal.timeout(2000));
+	const helper = join(__dirname, "out", "replay-calculator");
+	const exec = promisify(execFile);
+	const read = async () => {
+		const { stdout } = await exec(helper, [String(pid)], {
+			timeout: 2000,
+		});
+		return stdout.trim() || null;
+	};
+	execFileSync(helper, ["seed"], { timeout: 2000 });
+	if (!(await until(async () => (await read()) === scenario.start, 5000)))
+		throw Error(
+			`Could not verify seeded Calculator AX display ${scenario.start}`,
+		);
+	log({ calculatorStart: scenario.start, model: scenario.model });
+
+	const voice = () =>
+		js(`({
+			reviews: Math.max(window.reviews, Number(!review.hidden)),
+			sameTrack: window.microphones === 1 && testTrack.readyState === "live" && testTrack.enabled,
+			listening: !mute.hidden && document.body.dataset.state === "listening"
+		})`);
+	const uninterrupted = ({ sameTrack, reviews }) =>
+		sameTrack && !reviews && audit().connections === 1;
+	let wantedBefore = scenario.start;
+	for (const [i, { words, expected, clip }] of scenario.turns.entries()) {
+		const before = await read();
+		const prior = audit();
+		const ready = await voice();
+		if (before !== wantedBefore || !ready.listening || !uninterrupted(ready))
+			throw Error(
+				`Calculator turn ${i + 1} cannot start in the original session (display: ${before})`,
+			);
+		const end = await play(clip);
+		let latency = null;
+		let after = before;
+		const finished = await until(async () => {
+			after = await read();
+			if (after === expected && latency === null) latency = Date.now() - end;
+			const current = await voice();
+			const now = audit();
+			return (
+				!uninterrupted(current) ||
+				(after === expected &&
+					current.listening &&
+					now.transcripts > prior.transcripts &&
+					now.plans > prior.plans)
+			);
+		}, 30_000);
+		const current = await voice();
+		const now = audit();
+		const plans = now.plans - prior.plans;
+		const pass =
+			finished &&
+			after === expected &&
+			current.listening &&
+			uninterrupted(current) &&
+			now.transcripts > prior.transcripts &&
+			plans > 0;
+		log({
+			turn: i + 1,
+			words,
+			before,
+			expected,
+			after,
+			latency,
+			elapsedMs: Date.now() - end,
+			prompts: current.reviews,
+			sameSession: current.sameTrack && now.connections === 1,
+			plans,
+			pass,
+		});
+		if (!pass) return 1;
+		wantedBefore = expected;
+	}
+	return 0;
+}
+async function run() {
+	if (
+		!systemPreferences.isTrustedAccessibilityClient(false) ||
+		systemPreferences.getMediaAccessStatus("screen") !== "granted"
+	)
+		throw Error("Check test VM permissions");
+	const calculator = existsSync(calculatorCase)
+		? JSON.parse(readFileSync(calculatorCase, "utf8"))
+		: undefined;
+	let plans = 0;
+	let transcripts = 0;
+	let connections = 0;
+	if (calculator) {
+		// Observe the real planner's requests without changing its transport.
+		const fetchModel = globalThis.fetch;
+		globalThis.fetch = async (url, options) => {
+			const response = await fetchModel(url, options);
+			if (url === "http://127.0.0.1:11434/api/chat" && response.ok) plans++;
+			return response;
+		};
+	} else {
+		await stubPlanner(() => plans++);
+	}
 	writeFileSync(
 		join(profile, "mac-assist.json"),
 		JSON.stringify({
@@ -85,17 +186,22 @@ async function run() {
 			acrossApps: true,
 			speak: false,
 			display: "main",
+			model: calculator?.model,
 		}),
 	);
 	const { ipcMain } = require("electron");
 	const handle = ipcMain.handle.bind(ipcMain);
 	ipcMain.handle = (name, fn) =>
 		handle(name, async (...args) => {
+			if (name.endsWith(":connect")) connections++;
 			const response = await fn(...args);
 			if (name.endsWith(":prepareStep")) log({ partial: args[1].task });
 			if (name.endsWith(":pcm"))
 				for (const event of response)
-					if (event.type === "final") log({ transcript: event.text });
+					if (event.type === "final") {
+						transcripts++;
+						log({ transcript: event.text });
+					}
 			if (/:(listen|planStep|approve)$/.test(name)) {
 				const decision = response?.request ?? response?.outcome ?? response;
 				log({
@@ -114,11 +220,19 @@ async function run() {
 	const panel = BrowserWindow.getAllWindows()[0];
 	const js = (code) => panel.webContents.executeJavaScript(code, true);
 	const state = () => js("document.body.innerText.slice(0,350)");
+	const play = (clip) => {
+		const audio = readFileSync(join(suite, clip + ".wav")).toString("base64");
+		return js("window.sayClip(" + JSON.stringify(audio) + ")");
+	};
 	await new Promise((ok) => panel.webContents.once("did-finish-load", ok));
 	if (!(await until(() => js("!start.disabled && !start.hidden"))))
 		throw Error(await state());
+	if (calculator && (await js("model.value")) !== calculator.model)
+		throw Error(`Guest Ollama vision model not available: ${calculator.model}`);
 	log({ startup: await state() });
-	await js(`navigator.mediaDevices.getUserMedia=async()=>{
+	await js(`window.microphones=0;
+navigator.mediaDevices.getUserMedia=async()=>{
+ window.microphones++;
 const context=new AudioContext(),dest=context.createMediaStreamDestination();
 await context.resume();
 window.sayClip=async data=>{
@@ -139,9 +253,17 @@ start.click()`);
 	if (!(await until(async () => (await front()) === "Calculator")))
 		throw Error("Setup could not focus Calculator");
 	await wait(500);
-	const scenarios = JSON.parse(
-		readFileSync(join(__dirname, "suite", "cases.json"), "utf8"),
-	);
+	if (calculator) {
+		const failures = await runCalculator(calculator, js, play, () => ({
+			connections,
+			plans,
+			transcripts,
+		}));
+		await js("document.getElementById('stop').click()");
+		log({ scenario: "calculator", failures, total: calculator.turns.length });
+		return failures;
+	}
+	const scenarios = JSON.parse(readFileSync(join(suite, "cases.json"), "utf8"));
 	let failures = 0;
 	let attempted = 0;
 	for (const [i, { words, target, newTab, clip }] of scenarios.entries()) {
@@ -163,10 +285,7 @@ start.click()`);
 			count = await tabs(),
 			prior = plans,
 			reviews = await js("window.reviews");
-		const audio = readFileSync(
-			join(__dirname, "suite", clip + ".wav"),
-		).toString("base64");
-		const end = await js("window.sayClip(" + JSON.stringify(audio) + ")");
+		const end = await play(clip);
 		const changed = await until(
 			async () =>
 				(await front()) === target && (!newTab || (await tabs()) === count + 1),
