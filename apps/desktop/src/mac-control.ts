@@ -3,6 +3,7 @@ import { localPlanFailure } from "./mac-assist-result";
 import {
 	actions,
 	followUpActions,
+	noteText,
 	recallAction,
 	stepSchema,
 	screenEvidence,
@@ -1031,6 +1032,7 @@ export function screenPlanner(
 			if (!local && Number.isFinite(capturedAt)) context.timedSteps = true;
 		}
 		if (verifiedCompletion && !show && !look) context.verifiedCompletion = true;
+		if (memory && !local && !show && !look) context.notes = true;
 		const acting = local && !show && !look;
 		// Make loops apparent without filling the prompt with copies of an action.
 		const steps: { step: string; count: number }[] = [];
@@ -1286,6 +1288,7 @@ export function screenPlanner(
 		let checkUsed = false;
 		let reply: Awaited<ReturnType<typeof requestStep>>;
 		let recallUsed = false;
+		let noted = false;
 		try {
 			const planning = infer(context);
 			const check =
@@ -1303,6 +1306,7 @@ export function screenPlanner(
 							delete asked.steps;
 							delete asked.timedSteps;
 							delete asked.verifiedCompletion;
+							delete asked.notes;
 							return requestStep(
 								asked,
 								AbortSignal.any([signal, checkAbort.signal]),
@@ -1339,6 +1343,29 @@ export function screenPlanner(
 					reply = await infer(context);
 					continue;
 				}
+				// A note sends nothing to the Mac. Plan again on the same picture
+				// with the note in the context. Its text stays out of the log.
+				if (
+					context.notes &&
+					proposed.action === "wait" &&
+					/^note:/.test(String(proposed.text)) &&
+					!proposed.y &&
+					!proposed.y2
+				) {
+					const note = noteText(proposed);
+					if (noted || !note || !memory.note(note))
+						return {
+							message:
+								"invalid: no note taken. Continue with what is visible, or use select, cmd+c and cmd+v.",
+						};
+					noted = true;
+					context.timeline = {
+						...context.timeline,
+						entries: memory.snapshot(frame).entries,
+					};
+					reply = await infer(context);
+					continue;
+				}
 				if (
 					!context.timeline.checking &&
 					proposed.action === "done" &&
@@ -1354,6 +1381,7 @@ export function screenPlanner(
 					delete context.steps;
 					delete context.timedSteps;
 					delete context.verifiedCompletion;
+					delete context.notes;
 					context.timeline = {
 						...snapshot,
 						checking: true,

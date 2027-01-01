@@ -1117,6 +1117,60 @@ test("a completion proposal cannot finish a note with a missing body", async () 
 	).toEqual({ message: "blocked: The note body is still empty." });
 });
 
+test("a note of text read on screen reaches later plans and no Mac input", async () => {
+	const memory = macTaskContext();
+	const frame = "data:image/jpeg;base64,/9j/Aw==";
+	const seen: string[][] = [];
+	const answers = [
+		{
+			action: "wait",
+			text: "note: Drew Bell; Paris",
+			x: 0,
+			y: 0,
+			x2: 0,
+			y2: 0,
+		},
+		{ action: "open_app", text: "TextEdit", x: 0, y: 0, x2: 0, y2: 0 },
+		// A second note in one turn, and one that is too long, are refused.
+		{
+			action: "wait",
+			text: "note: " + "a".repeat(201),
+			x: 0,
+			y: 0,
+			x2: 0,
+			y2: 0,
+		},
+	];
+	const plan = screenPlanner({
+		cloud: async (input) => {
+			expect(input.notes).toBe(true);
+			seen.push(input.timeline!.entries.map((entry) => entry.text ?? ""));
+			return { step: answers.shift(), then: Promise.resolve([]) };
+		},
+	});
+	const ask = () =>
+		plan(
+			{ task: "Copy the name and city", width: 240, height: 160, frame },
+			new AbortController().signal,
+			false,
+			false,
+			memory,
+		);
+	expect(await ask()).toMatchObject({ action: { action: "open_app" } });
+	expect(seen[0]).toEqual([]);
+	expect(seen[1]!.at(-1)).toMatch(/Noted from the screen.*Drew Bell; Paris$/);
+	expect(await ask()).toMatchObject({
+		message: expect.stringMatching(/^invalid: no note taken/),
+	});
+	// The note outlives the steps around it and ends with the task.
+	for (let step = 0; step < 30; step++) memory.record("result", "step " + step);
+	const later = memory.snapshot(frame).entries;
+	expect(later).toHaveLength(18);
+	expect(later.at(-1)!.text).toContain("Drew Bell; Paris");
+	memory.clear();
+	expect(memory.snapshot(frame).entries).toEqual([]);
+});
+
 test("after a step the Mac confirmed, the completion check runs beside the plan", async () => {
 	const task = 'Make a note titled "Inventory" with the body "Three apples".';
 	const frame = "data:image/jpeg;base64,/9j/Aw==";

@@ -47,6 +47,18 @@ export function recallAction<T>(step: T, offered: boolean): T {
 		? { ...step, action: "recall" }
 		: step;
 }
+/** A note is one short line read from the picture. Longer text is copied. */
+export const NOTE_LENGTH = 200;
+/**
+ * The text of a note, asked for as a wait named note so that the reply format
+ * stays the same, as with recall. Empty when the step is not a valid note.
+ */
+export function noteText(step: unknown) {
+	const { action, text, y, y2 } = (step ?? {}) as Record<string, unknown>;
+	if (action !== "wait" || typeof text !== "string" || y || y2) return "";
+	const note = /^note:(.*)$/s.exec(text)?.[1]?.trim() ?? "";
+	return note.length <= NOTE_LENGTH && !/[\r\n]/.test(note) ? note : "";
+}
 /** What may follow an action without another look at the screen. */
 export const followUpActions = ["click", "type", "press", "drag"] as const;
 /** At most this many follow-ups count. The Mac drops the rest. */
@@ -165,6 +177,8 @@ export interface ScreenContext {
 	timedSteps?: boolean;
 	/** This client can finish after verifying a final text insertion. */
 	verifiedCompletion?: boolean;
+	/** This client keeps short notes of text read on screen for the task. */
+	notes?: boolean;
 	/** Older Desktop clients still send previousSteps and recent images. */
 	history?: string[];
 	timeline?: {
@@ -203,6 +217,7 @@ export function screenInstructions(
 		timedSteps,
 		timeline,
 		verifiedCompletion,
+		notes,
 		history,
 		recent,
 	}: ScreenContext,
@@ -261,6 +276,9 @@ export function screenInstructions(
 			: " In keyboard-driven apps, use type for a whole literal input instead of clicking individual keys. Use press for a separate final key only when requested or needed to perform the operation. For a continuation use the displayed value. Check the final visible result, not just the entered digits or expression. Never mark a partial input done.") +
 		(verifiedCompletion && !teach
 			? " Set completes to true only on the last type action if inserting that text into the current field fully satisfies the user's request, with no saving, submission, visible verification or other step left. When saving is the only step left, set it on the cmd+s follow-up right after that type instead. Otherwise set completes to false."
+			: "") +
+		(notes && !teach
+			? ` When a later step in another window or app needs a short text that is readable in this picture and will not be visible there, return wait with text "note: " followed by that exact text, all numbers zero and then empty. Several values fit in one note, separated by semicolons, at most ${NOTE_LENGTH} characters on one line. This sends no Mac input. The note comes back in the running context as "Noted from the screen"; type it where it is needed instead of switching back. Take a note once, before you leave the window. Never note passwords, codes, payment or other private data, or text you cannot read exactly. For long or formatted text use select, cmd+c and cmd+v instead.`
 			: "") +
 		(steps && !teach
 			? (framed

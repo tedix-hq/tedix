@@ -3078,7 +3078,7 @@ export function createMacAssist(
 							" forward. No control clicked. Nothing selected or copied. Check the new screen." +
 							// What was read in the other window is gone with its picture.
 							(acts && twice.failed(request.taskId)
-								? " You switched windows twice without doing anything. Act in this window now. A value you need in the other window is not kept when you switch: select it here and press cmd+c first, then paste it there."
+								? " You switched windows twice without doing anything. Act in this window now. A value you need in the other window is not kept when you switch: take a note of it here if notes are offered, or select it and press cmd+c, before you switch."
 								: "")
 						);
 					}

@@ -61,6 +61,7 @@ export const ScreenContextSchema = z.strictObject({
 	steps: z.boolean().optional(),
 	timedSteps: z.boolean().optional(),
 	verifiedCompletion: z.boolean().optional(),
+	notes: z.boolean().optional(),
 });
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),
