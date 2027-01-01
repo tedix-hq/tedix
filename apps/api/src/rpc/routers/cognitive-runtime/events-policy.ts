@@ -35,7 +35,11 @@ import {
 } from "../../../kernel/runtime-submission-bridge";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { findRuntimeEventRow } from "./event-reads";
-import { normalizeRuntimeEvent } from "./runtime-event-normalize";
+import { completionTextProjection } from "../kernel/child-run-event-result";
+import {
+	normalizeRuntimeEvent,
+	projectCompletionPayload,
+} from "./runtime-event-normalize";
 
 export const PLATFORM_OPERATOR_MCP_APP_SLUG = "tedix-unified";
 
@@ -200,6 +204,16 @@ export async function insertRuntimeEvent(
 		if (timings) timings.idempotencyReadMs += Date.now() - lookupStartedAt;
 		if (existing) return normalizeRuntimeEvent(existing);
 	}
+	const project =
+		input.kind === "message.completed" &&
+		input.runId &&
+		(input.payload?.role === "assistant" || input.payload?.role === undefined)
+			? await completionTextProjection(context, {
+					...input,
+					runId: input.runId,
+					createdAt,
+				})
+			: undefined;
 	const event = buildTediRuntimeEvent({
 		id: input.id,
 		tediId: input.tediId,
@@ -211,8 +225,10 @@ export async function insertRuntimeEvent(
 		approvalRequestId: input.approvalRequestId,
 		artifactId: input.artifactId,
 		sequence: input.sequence,
-		delta: input.delta,
-		payload: input.payload,
+		delta: project && input.delta ? project(input.delta) : input.delta,
+		payload: project
+			? projectCompletionPayload(input.payload, project)
+			: input.payload,
 		runtimeBackend,
 		runtimeExternalId: input.runtimeExternalId,
 		runtimeExternalUrl: input.runtimeExternalUrl,

@@ -93,13 +93,14 @@ export function withoutReadsIn(
 	value: JsonValue,
 	clean: (text: string) => string,
 	holds: (text: string) => boolean,
+	keep?: (key: string, value: JsonValue) => boolean,
 ): JsonValue {
 	if (typeof value === "string") {
 		if (!holds(value)) return value;
 		if (/^\s*[[{]/.test(value))
 			try {
 				const parsed = JSON.parse(value) as JsonValue;
-				const next = withoutReadsIn(parsed, clean, holds);
+				const next = withoutReadsIn(parsed, clean, holds, keep);
 				return next === parsed ? value : JSON.stringify(next);
 			} catch {
 				// Not JSON after all: treat it as text.
@@ -110,7 +111,7 @@ export function withoutReadsIn(
 		const next = value.map((item) => {
 			// A table row, whose first cell may name the read.
 			if (!Array.isArray(item) || !quotesRead(lineOf(item) ?? ""))
-				return withoutReadsIn(item, clean, holds);
+				return withoutReadsIn(item, clean, holds, keep);
 			return item.map((cell) =>
 				BILLING_FIGURE.test(JSON.stringify(cell)) ? WITHHELD_QUOTE : cell,
 			);
@@ -126,7 +127,11 @@ export function withoutReadsIn(
 		)
 			return { ...value, content: [{ type: "text", text: WITHHELD_QUOTE }] };
 		const entries = Object.entries(value).map(
-			([key, item]) => [key, withoutReadsIn(item, clean, holds)] as const,
+			([key, item]) =>
+				[
+					key,
+					keep?.(key, item) ? item : withoutReadsIn(item, clean, holds, keep),
+				] as const,
 		);
 		return entries.some(([key, item]) => item !== value[key])
 			? Object.fromEntries(entries)

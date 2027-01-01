@@ -11,8 +11,7 @@ it("takes billing figures out of what a step saved and keeps the rest", () => {
 		workItemId: "work_a",
 		attempts: [
 			{
-				summary:
-					"Wallet topped up to EUR 77.31. Proof: run settled charge USD 0.4177 provider cost (4,177 credits).\nAll 12 tests pass.",
+				summary: "Billing read: [see /usage].\nAll 12 tests pass.",
 				costUsd: 0.4177,
 			},
 		],
@@ -45,7 +44,7 @@ it("keeps chat text and approval receipts in a live run stream", () => {
 	const event = (kind: string) => ({
 		kind,
 		createdAt: "2026-11-08T10:00:00.000Z",
-		payload: { result: "The run cost $41.77.", usage: { costUsd: 41.77 } },
+		payload: { result: "Plan usage: 41.77%.", usage: { costUsd: 41.77 } },
 	});
 	const events = [
 		event("message.completed"),

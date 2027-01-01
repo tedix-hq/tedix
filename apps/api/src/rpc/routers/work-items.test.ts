@@ -3657,38 +3657,29 @@ describe("epic owner controls", () => {
 	});
 });
 
-it("shows task amounts and withholds provider cost in the attempt page used by Overview and Runs", async () => {
+it("shows the stored result in the attempt page used by Overview and Runs", async () => {
 	await seed({ id: ITEM, disposition: "completed" });
 	await allowDirectAttemptSeeds();
 	const attempts = [
-		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**",
-		"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.",
 		"I used Tedix to add up the picnic receipts: total spent EUR 85, with EUR 35 left.",
-		"The party costs 85 euros and 35 euros remain.",
+		"get_org_usage returned — [see /usage]; [see /usage]; derived total EUR 61. Picnic EUR 85, with EUR 35 left.",
 	];
 	for (const [index, summary] of attempts.entries()) {
 		await sql(
 			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES (gen_random_uuid()::text,$1,$2,'tedi','tedi-nova','finished','succeeded',$3,$4,$4,$4,$5,'{"showsAnswer":true}')`,
-			[
-				ITEM,
-				ORG_ID,
-				index + 1,
-				inDays(-index),
-				`${summary}\nget_org_usage returned $98765 and 23 euros.\nProvider cost: $91.`,
-			],
+			[ITEM, ORG_ID, index + 1, inDays(-index), summary],
 		);
 	}
+	const project = await client("api").listAttemptProjection({
+		workItemId: ITEM,
+	});
+	expect(project.data.map((row) => row.attempt.summary)).toEqual(attempts);
 	for (const kind of ["owner", "api"] as const) {
 		const { data } = await client(kind).listAttempts({
 			id: ITEM,
 			limit: attempts.length,
 		});
-		expect(data.map((row) => row.summary)).toEqual(
-			attempts.map(
-				(summary) =>
-					`${summary}\nget_org_usage returned [see /usage] and [see /usage].\nProvider cost: [see /usage].`,
-			),
-		);
+		expect(data.map((row) => row.summary)).toEqual(attempts);
 	}
 });
 
@@ -3702,13 +3693,13 @@ it("withholds figures quoted in Work notes from everyone and leaves the stored r
 		runnerMetrics: { modelId: "example", estimatedCostUsd: 98765 },
 		routing: { executor: "codex", clef: { reason: note } },
 		nested: [
-			{ note: "The runner has $98765 left" },
+			{ note: "The runner has 98765 credits left" },
 			{ label: "Plan usage", value: "98765%" },
 		],
 	});
 	await sql("UPDATE work_items SET metadata=$1 WHERE id=$2", [metadata, ITEM]);
 	await sql(
-		`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES ('99999999-9999-4999-8999-999999999999',$1,$2,'tedi','tedi-nova','finished','succeeded',1,$3,$3,$3,E'Done. This run cost $98765.\\n\\nPlan usage\\n98765%',$4)`,
+		`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,summary,metadata) VALUES ('99999999-9999-4999-8999-999999999999',$1,$2,'tedi','tedi-nova','finished','succeeded',1,$3,$3,$3,'Done. Plan usage: [see /usage].',$4)`,
 		[ITEM, ORG_ID, AT, metadata],
 	);
 	await sql(
@@ -3717,7 +3708,7 @@ it("withholds figures quoted in Work notes from everyone and leaves the stored r
 	);
 	await sql(
 		`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,payload,occurred_at) VALUES (gen_random_uuid()::text,$1,$2,'comment','user','owner-1',$3,$4)`,
-		[ORG_ID, ITEM, JSON.stringify({ summary: note, costMicros: 98765 }), AT],
+		[ORG_ID, ITEM, JSON.stringify({ note, costMicros: 98765 }), AT],
 	);
 
 	for (const kind of ["owner", "api"] as const) {

@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import { recordOwnKeyFallback } from "../../../services/own-key-fallback-event";
 import type { BaseContext } from "../../orpc";
+import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
 import { childRunFinalAssistantResultFromEvents } from "./child-run-assistant-result";
 import { buildHomeChildRunTree } from "./child-run-tree";
 import { delegatedWidgetProjectionFromEvents } from "./child-run-widget-projection";
@@ -989,23 +990,30 @@ describe("delegated child ledger reads", () => {
 	});
 
 	it("captures the customer answer and withholds billing tool evidence by source", async () => {
-		const text =
-			"The total was EUR 923 and 77 euros. The picnic cost 77 euros.";
-		const answer =
-			"The total was [see /usage] and [see /usage]. The picnic cost 77 euros.";
+		const picnic =
+			"I used Tedix to add up the picnic receipts: total spent EUR 85, with EUR 35 left.";
+		const text = `${picnic} get_org_usage returned — Total EUR 61. EUR 21,(after the discount) 40 euros.`;
+		const answer = `${picnic} get_org_usage returned — Total EUR 61. [see /usage],(after the discount) [see /usage].`;
 		const events = [
 			finalAnswer(text, 30),
 			ledgerEvent("tool.completed", 20, {
 				payload: {
 					name: "billing__get_org_usage",
-					result: { values: [77, 923] },
+					result: { values: ["EUR 21.00", 40] },
 				},
 			}),
 			ledgerEvent("tool.completed", 10, {
-				payload: { name: "receipts__add_up", result: { values: [45, 40, 85] } },
+				payload: { name: "receipts__add_up", result: { values: [45, 35, 85] } },
 			}),
 		];
-		const { context } = await ledger(events);
+		const { context } = await ledger(events.slice(1));
+		const saved = await insertRuntimeEvent(context, {
+			...ref,
+			kind: "message.completed",
+			payload: { role: "assistant", content: text },
+			createdAt: events[0]!.createdAt,
+		});
+		expect(saved.payload?.content).toBe(answer);
 		const result = await readChildRunResultAndLiveness(context, ref);
 		expect(result.answer).toBe(answer);
 		expect(await readChildRunFinalAssistantResult(context, ref)).toMatchObject({
@@ -1016,8 +1024,27 @@ describe("delegated child ledger reads", () => {
 		expect(result.transcript).toContain(
 			"[tool:billing__get_org_usage]\n[see /usage]",
 		);
-		expect(result.transcript).toContain('{"values":[45,40,85]}');
-		expect(result.transcript).not.toContain("923");
+		expect(result.transcript).toContain('{"values":[45,35,85]}');
+		expect(result.transcript).not.toContain("EUR 21,");
+	});
+
+	it("keeps all amounts when the run has no completed billing read", async () => {
+		const content =
+			"I used Tedix to add up the picnic receipts: total spent EUR 85, with EUR 35 left.";
+		const events = [
+			finalAnswer(content, 30),
+			ledgerEvent("tool.failed", 20, {
+				payload: { name: "billing__get_org_usage", result: [85, 35] },
+			}),
+			ledgerEvent("tool.completed", 10, {
+				payload: { name: "receipts__add_up", result: [85, 35] },
+			}),
+		];
+		const { context } = await ledger(events);
+		expect((await readChildRunFinalAssistantResult(context, ref)).content).toBe(
+			content,
+		);
+		expect(summarizeChildRuntimeEvents(events)?.childRunPreview).toBe(content);
 	});
 
 	it("keeps an early move to Tedix credits with the answer of a long run", async () => {

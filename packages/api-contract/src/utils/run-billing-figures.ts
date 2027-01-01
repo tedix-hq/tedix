@@ -144,6 +144,13 @@ export function runReadWithoutFigures(value: unknown, live: boolean): unknown {
 		/^(?:message\.|approval\.resolved$)/.test(String(value.kind))
 	)
 		return value;
+	// Assistant text was projected with the billing results before completion was saved.
+	if (
+		value.kind === "message.completed" &&
+		isPlainRecord(value.payload) &&
+		value.payload.billingFiguresProjected === true
+	)
+		return withoutHomeRunCosts(value);
 	const record = isEvent ? withoutHomeRunCosts(value) : value;
 	const next = Object.fromEntries(
 		Object.entries(record).map(([key, item]) => {

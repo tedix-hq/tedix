@@ -9,6 +9,7 @@ import {
 	withoutQuotedBillingText,
 } from "./billing-result-text";
 import { withoutReadsIn } from "./withheld-billing";
+import { isStoredWorkResultText } from "./work-billing-notes";
 
 const GOALS = new Set([
 	"acceptanceContract",
@@ -43,7 +44,12 @@ export const withoutQuotedAnswers = <T extends JsonValue>(
 	if (!goal && value && typeof value === "object" && !Array.isArray(value)) {
 		const entries = Object.entries(value).map(
 			([key, item]) =>
-				[key, withoutQuotedAnswers(item as JsonValue, GOALS.has(key))] as const,
+				[
+					key,
+					isStoredWorkResultText(key, item)
+						? item
+						: withoutQuotedAnswers(item as JsonValue, GOALS.has(key)),
+				] as const,
 		);
 		const record: JsonValue = entries.some(
 			([key, item]) => item !== (value as Record<string, JsonValue>)[key],
@@ -51,11 +57,17 @@ export const withoutQuotedAnswers = <T extends JsonValue>(
 			? Object.fromEntries(entries)
 			: value;
 		// Rich text splits one sentence over several nodes.
-		return withoutReadsIn(record, (text) => text, namesBillingRead) as T;
+		return withoutReadsIn(
+			record,
+			(text) => text,
+			namesBillingRead,
+			isStoredWorkResultText,
+		) as T;
 	}
 	return withoutReadsIn(
 		value,
 		(text) => withoutQuotedBillingText(text, goal),
 		namesBillingRead,
+		isStoredWorkResultText,
 	) as T;
 };

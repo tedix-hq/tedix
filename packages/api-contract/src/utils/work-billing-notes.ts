@@ -1,19 +1,10 @@
 import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
-import {
-	MONEY,
-	NUMBER,
-	READ_FIGURE,
-	comparableFigure,
-	mapBillingAmountClauses,
-	unassignedAmount,
-	withoutQuotedBillingText,
-} from "./billing-result-text";
+import { MONEY, NUMBER, withoutQuotedBillingText } from "./billing-result-text";
 import type { JsonValue } from "../schemas/common";
 import {
 	type FigureContext,
 	billingEvidence,
 	hasOwnSubject,
-	isAgentCharge,
 	isBillingShare,
 	isCustomers,
 	isOwnedLabel,
@@ -51,8 +42,6 @@ const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
 	/\b(allowance|credits?|balance|headroom|quota)(\s*(?:is|was|of|at|left|remaining|used|now|about)?\s*[:=~]?\s*)\d[\d.,]*(?<![.,])(?![\w-]|[.,]\d|\s?(?:%|percent|(?:percentage )?points|usd\b|eur\b|dollars?\b|euros?\b))/gi;
-const LABELLED_COST =
-	/\b(costs?|spend|spent)(\s*(?:is|was|of|about)?\s*[:=~]?\s*)\d[\d.,]*(?=\s*(?:[;)\]}"']|$))/gi;
 /** What a route's forecast counts without a unit: "forecast 9.4 today". */
 const ROUTING_COUNT = new RegExp(
 	String.raw`(\b(?:forecast|floor in|left, about)\s)${NUMBER}|${NUMBER}(?=\s(?:per run|days short)\b)`,
@@ -154,34 +143,6 @@ function isLabelledNumber(said: string, labels: readonly string[]): boolean {
 const blank = (text: string) =>
 	text.replaceAll(WITHHELD, "~".repeat(WITHHELD.length));
 
-function withoutMoneyFigures(
-	text: string,
-	labels: readonly string[],
-	before: string,
-	behind: string,
-): string {
-	if (text.search(MONEY) < 0 && text.search(LABELLED_COST) < 0) return text;
-	const labelledCharge = labels.some(isAgentCharge);
-	return mapBillingAmountClauses(
-		text,
-		(clause, start, end) => {
-			const subject =
-				(start === 0 ? before : "") +
-				clause +
-				(end === text.length ? behind : "");
-			return (
-				isAgentCharge(subject) || (labelledCharge && unassignedAmount(subject))
-			);
-		},
-		(clause, billed) =>
-			billed
-				? clause
-						.replace(LABELLED_COST, `$1$2${WITHHELD}`)
-						.replace(MONEY, WITHHELD)
-				: clause,
-	);
-}
-
 /** One sentence without billing figures, read with the labels it belongs to. */
 function withoutFigures(sentence: string, context: FigureContext = {}): string {
 	// A note that was already projected must read the same again.
@@ -210,7 +171,6 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 			isFigureKey(key) || isUseKey(key) ? `"${key}":"${WITHHELD}"` : match,
 		)
 		.replace(UNITS, WITHHELD);
-	text = withoutMoneyFigures(text, labels, before, behind);
 	text = text.replace(
 		LABELLED,
 		(match, label: string, middle: string, at: number) =>
@@ -325,53 +285,6 @@ export function publicWorkText(text: string): string {
 	return result === text ? text : withinLimit(result, text.length);
 }
 
-/** Project a captured answer alongside the results of its actual billing reads.
- * An unlabelled repetition can be identified even when it omits the tool name.
- */
-export function publicCapturedWorkResult(
-	text: string,
-	billingReadResults: readonly unknown[],
-): string {
-	if (!billingReadResults.length) return publicWorkText(text);
-	const figures = new Set<string>();
-	const collect = (value: unknown) => {
-		if (value && typeof value === "object") {
-			Object.values(value).forEach(collect);
-			return;
-		}
-		if (
-			typeof value === "number" ||
-			(typeof value === "string" && /^\s*-?[\d,.]+\s*$/.test(value))
-		) {
-			const figure = comparableFigure(String(value));
-			if (figure !== undefined) figures.add(figure);
-		} else if (typeof value === "string") {
-			for (const match of value.matchAll(READ_FIGURE)) {
-				const figure = comparableFigure(match[0]);
-				if (figure !== undefined) figures.add(figure);
-			}
-		}
-	};
-	billingReadResults.forEach(collect);
-	return publicWorkText(
-		text
-			.split("\n")
-			.map((line) =>
-				mapBillingAmountClauses(
-					line,
-					() => false,
-					(clause, _billed, unassigned) =>
-						unassigned
-							? clause.replace(READ_FIGURE, (match) =>
-									figures.has(comparableFigure(match) ?? "") ? WITHHELD : match,
-								)
-							: clause,
-				),
-			)
-			.join("\n"),
-	);
-}
-
 /**
  * Response fields have a maximum length, a multiple of 100, and a link can be
  * longer than its figure. The last links shrink to "…" until the note fits, so
@@ -402,6 +315,12 @@ const REQUEST_KEYS = [
 	"url",
 ];
 const METADATA_REQUEST_KEYS = new Set(REQUEST_KEYS);
+const RESULT_TEXT_KEYS = new Set(["summary", "attemptSummary", "feedSentence"]);
+
+/** Result text is filtered with the tool results at capture. */
+export const isStoredWorkResultText = (key: string, value: unknown): boolean =>
+	RESULT_TEXT_KEYS.has(key) && typeof value === "string";
+
 const RESPONSE_REQUEST_KEYS = new Set([
 	...REQUEST_KEYS,
 	"title",
@@ -446,7 +365,8 @@ export function publicWorkMetadata(
 ): Record<string, unknown> {
 	return Object.fromEntries(
 		Object.entries(input).flatMap(([key, value]) => {
-			if (METADATA_REQUEST_KEYS.has(key)) return [[key, value]];
+			if (METADATA_REQUEST_KEYS.has(key) || isStoredWorkResultText(key, value))
+				return [[key, value]];
 			if (DECISION_KEYS.has(key)) return [];
 			// A yes or no, such as usageReported, is not a figure.
 			if (isFigureKey(key) && typeof value !== "boolean") return [];
@@ -472,7 +392,8 @@ export function publicWorkResponse(value: unknown): unknown {
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
 		Object.entries(value).flatMap(([key, entry]) => {
-			if (RESPONSE_REQUEST_KEYS.has(key)) return [[key, entry]];
+			if (RESPONSE_REQUEST_KEYS.has(key) || isStoredWorkResultText(key, entry))
+				return [[key, entry]];
 			if (OPEN_JSON_KEYS.has(key) && isPlainRecord(entry))
 				return [[key, publicWorkMetadata(entry)]];
 			const kept = withoutFigure(key, entry, () =>
@@ -498,6 +419,7 @@ export function workResponseWithFigures(value: unknown): unknown {
 		Object.entries(value).map(([key, entry]) => [
 			key,
 			RESPONSE_REQUEST_KEYS.has(key) ||
+			isStoredWorkResultText(key, entry) ||
 			DECISION_KEYS.has(key) ||
 			isFigureKey(key)
 				? entry
@@ -527,7 +449,7 @@ function savedReceipt(line: string): string {
 		return figures ? `${RECEIPT}${WITHHELD}` : line;
 	}
 	const kept = withoutWorkFigures(receipt);
-	return kept === receipt ? line : RECEIPT + JSON.stringify(kept);
+	return kept === receipt ? line : RECEIPT + (publicReceipt(json) ?? WITHHELD);
 }
 
 /**
@@ -632,6 +554,7 @@ export function withoutWorkFigures(value: unknown): unknown {
 	for (const [key, entry] of Object.entries(value)) {
 		const request =
 			METADATA_REQUEST_KEYS.has(key) ||
+			isStoredWorkResultText(key, entry) ||
 			key === "title" ||
 			key === "workItemTitle" ||
 			LIMIT_KEY.test(key);

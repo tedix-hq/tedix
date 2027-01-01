@@ -47,8 +47,6 @@ describe("billing figures in Work notes", () => {
 	});
 
 	it.each([
-		"The runner has $43.21 left.",
-		"This attempt cost 43.21 USD",
 		"balance: 98765",
 		"Codex: 61% remaining",
 		"It used 61 % of the weekly allowance; retrying.",
@@ -100,48 +98,6 @@ describe("billing figures in Work notes", () => {
 		},
 	);
 
-	it.each([
-		[
-			"The Tedix plan will cost EUR 77 per month, but the picnic cost EUR 85, with EUR 35 left.",
-			"The Tedix plan will cost [see /usage] per month, but the picnic cost EUR 85, with EUR 35 left.",
-		],
-		[
-			"The picnic cost €85 and OpenAI billed this run €77 for output tokens.",
-			"The picnic cost €85 and OpenAI billed this run [see /usage] for output tokens.",
-		],
-		[
-			"OpenAI billed this run 77 euros for output tokens and the picnic cost 77 euros.",
-			"OpenAI billed this run [see /usage] for output tokens and the picnic cost 77 euros.",
-		],
-		[
-			"get_org_usage returned EUR 77 but the picnic cost EUR 85, with EUR 35 left.",
-			"get_org_usage returned [see /usage] but the picnic cost EUR 85, with EUR 35 left.",
-		],
-		[
-			"get_org_usage returned EUR 77, €23 and 9 euros, and the picnic cost 9 euros, with €35 left.",
-			"get_org_usage returned [see /usage], [see /usage] and [see /usage], and the picnic cost 9 euros, with €35 left.",
-		],
-		[
-			"Tedix used the receipt figures: spent €85, with 35 euros left, and OpenAI billed the run EUR 77.",
-			"Tedix used the receipt figures: spent €85, with 35 euros left, and OpenAI billed the run [see /usage].",
-		],
-		[
-			"OpenAI billed this run EUR 77 and 23 euros in fees; the picnic cost €85.",
-			"OpenAI billed this run [see /usage] and [see /usage] in fees; the picnic cost €85.",
-		],
-		[
-			"get_org_usage returned:\n- Fees: EUR 77\n- Invoice: 23 euros\n- Picnic cost: €85\n- Remaining: €35",
-			"get_org_usage returned:\n- Fees: [see /usage]\n- Invoice: [see /usage]\n- Picnic cost: €85\n- Remaining: €35",
-		],
-	])(
-		"withholds just the billing clause in a mixed result: %s",
-		(summary, expected) => {
-			expect(publicWorkResponse({ summary })).toEqual({ summary: expected });
-			expect(withoutWorkFigures({ summary })).toEqual({ summary: expected });
-			expect(publicWorkText(expected)).toBe(expected);
-		},
-	);
-
 	it.each(["€12.34", "EUR 12.34", "12.34 euros"])(
 		"withholds the same currency formats when quoting a billing read: %s",
 		(amount) => {
@@ -151,39 +107,6 @@ describe("billing figures in Work notes", () => {
 				const expected = `${prefix} [see /usage].`;
 				expect(publicWorkText(summary)).toBe(expected);
 				expect(withoutWorkFigures(summary)).toBe(expected);
-			}
-		},
-	);
-
-	// None of these names the read, so only who charged or for what can tell.
-	it.each([
-		"The Tedix plan will cost EUR 98765 per month",
-		"## Tedix plan\n\nEUR 98765 per month",
-		"The bill from Tedix is 98765 euros.",
-		"The invoice from Tedix is EUR 98765.",
-		"Your organization has $98765 left on its Tedix plan.",
-		"The workspace plan renews at EUR 98765.",
-		"OpenAI billed this run EUR 98765 for output tokens.",
-		"EUR 98765 was billed by OpenAI.",
-		"We paid Anthropic 98765 dollars for the tokens.",
-		"This run was billed EUR 98765.",
-		"The cost of running the agent was $98765.",
-		"Model calls cost $98765.",
-		"Output tokens: €98765",
-	])(
-		"withholds a paraphrased billing amount beside a result: %s",
-		(billing) => {
-			const answer = "Total spent: EUR 85.\nMoney left: EUR 35.";
-			const summary = `${answer}\n\n${billing}`;
-			for (const shown of [
-				publicWorkText(summary),
-				workResponseWithFigures({ summary }).summary,
-				withoutWorkFigures(summary),
-				JSON.parse(withoutWorkFigures(JSON.stringify({ summary }))).summary,
-			]) {
-				expect(shown).toContain(answer);
-				expect(shown).toContain("[see /usage]");
-				expect(shown).not.toMatch(FIGURE);
 			}
 		},
 	);
@@ -314,8 +237,6 @@ describe("billing figures in Work notes", () => {
 		"I checked the weekly plan. 61%.",
 		"Credits left\n98765",
 		"Plan usage\nCodex: 61",
-		"Costs of this attempt:\n$43.21",
-		"## Run costs\n\n- Codex: $43.21",
 		"| Tool | Plan used |\n| --- | --- |\n| Codex | 61 |",
 		"| Reading | Now |\n| --- | --- |\n| Plan usage | 61% |",
 	];

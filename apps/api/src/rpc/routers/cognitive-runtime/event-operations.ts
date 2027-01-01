@@ -10,6 +10,12 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { sleep } from "@tedix/worker-kit/sleep";
 import { artifactContributionCustody } from "./artifact-contribution-custody";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { callerReceivesBillingFigures } from "../../orpc-authorization";
+import {
+	childBillingReads,
+	structuredResultValue,
+} from "../kernel/child-run-event-result";
+import { publicCapturedWorkResult } from "@tedix/api-contract/utils/billing-result-text";
 import {
 	decodeRuntimeEventCursor,
 	type ListRuntimeEventsInput,
@@ -150,10 +156,23 @@ export async function listRuntimeEvents({
 		order: "desc",
 		limit,
 	});
+	const receivesBilling = callerReceivesBillingFigures(context);
 	const events = await withoutClosedChatText(
 		context,
 		tedi,
-		rows.map(normalizeRuntimeEvent),
+		rows.map((row) => {
+			const event = normalizeRuntimeEvent(row);
+			if (receivesBilling || !event.payload) return event;
+			const results = childBillingReads(row).map(
+				({ result }) => structuredResultValue(result) ?? result,
+			);
+			const payload = results.length
+				? JSON.parse(
+						publicCapturedWorkResult(JSON.stringify(event.payload), results),
+					)
+				: event.payload;
+			return { ...event, payload };
+		}),
 	);
 	return {
 		// Summary mode: same schema, heavy fields shed. `payload` and long

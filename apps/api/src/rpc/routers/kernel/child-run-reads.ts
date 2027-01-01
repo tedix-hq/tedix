@@ -200,8 +200,10 @@ export async function readChildRunResultAndLiveness(
 				const name = typeof payload?.name === "string" ? payload.name : "tool";
 				const data = payload?.data ?? payload?.result;
 				if (data !== undefined && data !== null) {
-					const dataStr =
-						typeof data === "string" ? data : JSON.stringify(data);
+					const dataStr = project(
+						row,
+						typeof data === "string" ? data : JSON.stringify(data),
+					);
 					if (dataStr && !isToolErrorString(dataStr)) {
 						const bounded =
 							dataStr.length > 4_096

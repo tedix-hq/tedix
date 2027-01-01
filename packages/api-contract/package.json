@@ -928,6 +928,7 @@
 		"./utils/billing-read-counts": "./src/utils/billing-read-counts.ts",
 		"./utils/quoted-billing-answers": "./src/utils/quoted-billing-answers.ts",
 		"./utils/billing-figure-tools": "./src/utils/billing-figure-tools.ts",
+		"./utils/billing-result-text": "./src/utils/billing-result-text.ts",
 		"./utils/billing-evidence": "./src/utils/billing-evidence.ts",
 		"./utils/work-billing-notes": "./src/utils/work-billing-notes.ts",
 		"./utils/withheld-billing": "./src/utils/withheld-billing.ts",

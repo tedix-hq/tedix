@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import { publicCapturedWorkResult } from "@tedix/api-contract/utils/billing-result-text";
 import {
 	conversationWorkReport,
 	visibleWorkReport,
@@ -46,27 +47,13 @@ it.each([
 	},
 );
 
-it("keeps the actual answer in a report with a charge in the same sentence", () => {
+it("relays the stored result with only the returned figures withheld", () => {
 	const result =
-		"get_org_usage returned EUR 77 and €23, and Tedix used the receipts to find total spent 85 euros, with EUR 35 left.";
-	const expected =
-		"get_org_usage returned [see /usage] and [see /usage], and Tedix used the receipts to find total spent 85 euros, with EUR 35 left.";
-	const queued = report(result);
-	expect(JSON.parse(queued.split("\n").at(-2)!).attemptSummary).toBe(expected);
-	expect(visibleWorkReport(queued.replace(expected, result))).toBe(queued);
-});
-
-it.each([
-	["Provider costs:\n$77", "$77"],
-	["get_org_usage returned EUR 77.", "EUR 77"],
-	["OpenAI plan usage: 27%", "27%"],
-	["Tedix balance: 77 credits", "77 credits"],
-	["The Tedix plan will cost EUR 77 per month", "EUR 77"],
-	["OpenAI billed this run EUR 77 for output tokens.", "EUR 77"],
-])("withholds the billing quote in a task result: %s", (summary, amount) => {
-	const shown = visibleWorkReport(report(`${picnic}\n\n${summary}`));
-	expect(JSON.parse(shown.split("\n").at(-2)!).attemptSummary).toContain(
-		picnic,
+		"get_org_usage returned — EUR 21,(after a discount) €40. Picnic: EUR 85, with EUR 35 left.";
+	const summary = publicCapturedWorkResult(result, [{ values: [21, 40] }]);
+	const queued = report(summary);
+	const message = visibleWorkReport(queued);
+	expect(JSON.parse(message.split("\n").at(-2)!).attemptSummary).toBe(
+		"get_org_usage returned — [see /usage],(after a discount) [see /usage]. Picnic: EUR 85, with EUR 35 left.",
 	);
-	expect(shown).not.toContain(amount);
 });

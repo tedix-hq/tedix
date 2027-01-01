@@ -31,44 +31,100 @@ const AMOUNT_QUALIFIERS =
 	/\b(?:fees?|charges?|invoices?|payments?|net|gross|due|too (?:many|much)|input|output|tokens?|tax(?:es)?|up ?front|annual(?:ly)?|yearly)\b/gi;
 
 /** A fragment without a subject can continue a list of readings. */
-export function unassignedAmount(text: string): boolean {
+function unassignedAmount(text: string): boolean {
 	return namesNothingElse(
 		text.replace(FIGURE_OR_WITHHELD, " ").replace(AMOUNT_QUALIFIERS, " "),
 	);
 }
 
 /** Visit each part with its own billing source, or the source of its list. */
-export function mapBillingAmountClauses(
+function mapBillingAmountClauses(
 	text: string,
-	namesSource: (clause: string, start: number, end: number) => boolean,
+	namesSource: (clause: string) => boolean,
 	map: (clause: string, billed: boolean, unassigned: boolean) => string,
 ): string {
-	let start = 0;
 	let billed = false;
 	return text
 		.split(AMOUNT_BOUNDARY)
 		.map((part, index, parts) => {
-			const end = start + part.length;
 			let kept = part;
 			if (index % 2 === 0) {
 				const unassigned = unassignedAmount(part);
 				billed =
-					namesSource(part, start, end) ||
+					namesSource(part) ||
 					(billed && LIST_JOIN.test(parts[index - 1]!.trim()) && unassigned);
 				kept = map(part, billed, unassigned);
 			}
-			start = end;
 			return kept;
 		})
 		.join("");
 }
 
-const FIGURE_NUMBER = new RegExp(NUMBER, "i");
-export const comparableFigure = (text: string) =>
-	FIGURE_NUMBER.exec(text)?.[0]
-		.replace(/\s/g, "")
-		.replaceAll(",", "")
+const AMOUNT = String.raw`-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[ \t]?[kmb]\b)?`;
+const FIGURE_NUMBER = new RegExp(AMOUNT, "i");
+const comparableFigure = (text: string) => {
+	const value = FIGURE_NUMBER.exec(text)?.[0]
+		.replace(/[ ,\t]/g, "")
 		.toLowerCase();
+	return value?.replace(/\.0+(?=[kmb]?$)|(?<=\.\d*)0+(?=[kmb]?$)/g, "");
+};
+
+const FIGURE = new RegExp(
+	String.raw`(?<!\w)(?:[$€£]|(?:USD|EUR)\b)[ \t]*${AMOUNT}(?!\w)|(?<![\w.])${AMOUNT}(?![\w]|\.\d)(?:[ \t]*(?:%|(?:USD|EUR|dollars?|euros?|percent|credits?|tokens?)\b))?`,
+	"gi",
+);
+
+/** Withhold only values found in the completed billing reads of this run. */
+export function publicCapturedWorkResult(
+	text: string,
+	billingReadResults: readonly unknown[],
+): string {
+	const figures = new Set<string>();
+	const collect = (value: unknown) => {
+		if (value && typeof value === "object") {
+			Object.values(value).forEach(collect);
+		} else if (typeof value === "number" || typeof value === "string") {
+			for (const match of String(value).matchAll(FIGURE)) {
+				const figure = comparableFigure(match[0]);
+				if (figure !== undefined) figures.add(figure);
+			}
+		}
+	};
+	billingReadResults.forEach(collect);
+	const redact = (value: string) =>
+		value.replace(FIGURE, (match) =>
+			figures.has(comparableFigure(match) ?? "") ? WITHHELD : match,
+		);
+	if (!figures.size) return text;
+	// Keep JSON results parseable, including numeric leaves.
+	const json =
+		/^([ \t]*(?:```json[ \t]*\n)?)([\[{][\s\S]*[\]}])(\s*(?:```)?\s*)$/i.exec(
+			text,
+		);
+	if (json) {
+		try {
+			const parsed: unknown = JSON.parse(json[2]!);
+			const visit = (value: unknown): unknown => {
+				if (typeof value === "string") return redact(value);
+				if (typeof value === "number")
+					return figures.has(comparableFigure(String(value)) ?? "")
+						? WITHHELD
+						: value;
+				if (Array.isArray(value)) return value.map(visit);
+				if (value && typeof value === "object")
+					return Object.fromEntries(
+						Object.entries(value).map(([key, item]) => [key, visit(item)]),
+					);
+				return value;
+			};
+			const kept = JSON.stringify(visit(parsed));
+			return kept === JSON.stringify(parsed) ? text : json[1] + kept + json[3];
+		} catch {
+			// An incomplete result is still readable as text.
+		}
+	}
+	return redact(text);
+}
 
 /** What else a read counts: "812 calls", "31 of 40", "31/40". */
 const COUNT = String.raw`${NUMBER}\s?(?:of|/)\s?${NUMBER}|${NUMBER}\s?(?:(?:unpriced|failed|settled|expired|paid|open)\s)?(?:calls?|runs?|invoices?|attempts?|input|output)\b`;

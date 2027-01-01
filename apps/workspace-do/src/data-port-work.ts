@@ -581,10 +581,7 @@ export async function getWork(
 						!!run.expiresAt &&
 						Date.parse(run.expiresAt) > Date.now(),
 					report: run.summary
-						? wrapUntrustedInput(
-								publicWorkText(run.summary).slice(0, 4000),
-								"attempt_report",
-							)
+						? wrapUntrustedInput(run.summary.slice(0, 4000), "attempt_report")
 						: null,
 				}
 			: null,

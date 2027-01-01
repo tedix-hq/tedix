@@ -1,10 +1,14 @@
-import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
+import {
+	listTediRuntimeEvents,
+	type TediRuntimeEventRow,
+} from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
+import type { BaseContext } from "../../orpc";
 import { readCreditStop } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	BILLING_FIGURES_PATH,
 	toolReturnsBillingFigures,
 } from "@tedix/api-contract/utils/billing-figure-tools";
-import { publicCapturedWorkResult } from "@tedix/api-contract/utils/work-billing-notes";
+import { publicCapturedWorkResult } from "@tedix/api-contract/utils/billing-result-text";
 import { nonNullRecord } from "./runtime-shared";
 import { optionalString } from "@tedix/worker-kit/text";
 
@@ -18,7 +22,18 @@ function billingRead(call: Record<string, unknown> | undefined): BillingRead[] {
 				? `${call.connector}.${call.method}`
 				: "";
 	return toolReturnsBillingFigures(name)
-		? [{ name, result: call?.data ?? call?.result ?? call?.resultProjection }]
+		? [
+				{
+					name,
+					result:
+						call?.ok === false
+							? undefined
+							: (call?.data ??
+								call?.result ??
+								call?.resultProjection ??
+								call?.resultPreview),
+				},
+			]
 		: [];
 }
 
@@ -37,7 +52,7 @@ export function childBillingReads(row: TediRuntimeEventRow): BillingRead[] {
 }
 
 export type ProjectAssistantText = (
-	row: TediRuntimeEventRow,
+	row: Pick<TediRuntimeEventRow, "runId" | "createdAt"> & { payload?: unknown },
 	content: string,
 ) => string;
 
@@ -58,15 +73,37 @@ export function childAssistantTextProjection(
 		),
 	);
 	return (row, content) =>
-		publicCapturedWorkResult(
-			content,
-			sources
-				.filter(
-					(source) =>
-						source.runId === row.runId && source.createdAt <= row.createdAt,
-				)
-				.map((source) => source.value),
-		);
+		nonNullRecord(row.payload)?.billingFiguresProjected === true
+			? content
+			: publicCapturedWorkResult(
+					content,
+					sources
+						.filter(
+							(source) =>
+								source.runId === row.runId && source.createdAt <= row.createdAt,
+						)
+						.map((source) => source.value),
+				);
+}
+
+/** Read the run's tool results independently of the bounded activity page. */
+export async function completionTextProjection(
+	context: BaseContext,
+	input: {
+		organizationId: string;
+		tediId: string;
+		runId: string;
+		createdAt: string;
+	},
+): Promise<(text: string) => string> {
+	const reads = await listTediRuntimeEvents(context.db, {
+		organizationId: input.organizationId,
+		tediId: input.tediId,
+		runId: input.runId,
+		kinds: ["tool.completed"],
+	});
+	const project = childAssistantTextProjection(reads);
+	return (text) => project(input, text);
 }
 
 /**
@@ -254,11 +291,12 @@ export function childRunPreviewFromEvents(
 	rawPreview: string | null,
 	previewEvent?: TediRuntimeEventRow,
 ): string | null {
+	const project = childAssistantTextProjection(rows);
 	const prosePreview =
 		rawPreview !== null && rawPreview.trim().length > 0 ? rawPreview : null;
 	if (prosePreview !== null) {
 		const preview = previewEvent
-			? childAssistantTextProjection(rows)(previewEvent, prosePreview)
+			? project(previewEvent, prosePreview)
 			: prosePreview;
 		return rawResultEnvelope(preview) ?? preview;
 	}
@@ -274,11 +312,15 @@ export function childRunPreviewFromEvents(
 		const candidate = payload?.data ?? payload?.result;
 		if (isToolErrorString(candidate)) {
 			if (firstToolError === null && typeof candidate === "string") {
-				firstToolError = candidate;
+				firstToolError = project(row, candidate);
 			}
 			continue;
 		}
-		const envelope = rawResultEnvelope(candidate);
+		const structured = structuredResultValue(candidate);
+		const envelope =
+			structured === null
+				? null
+				: rawResultEnvelope(project(row, JSON.stringify(structured)));
 		if (envelope) return envelope;
 	}
 	if (hadBillingRead) return `[see ${BILLING_FIGURES_PATH}]`;

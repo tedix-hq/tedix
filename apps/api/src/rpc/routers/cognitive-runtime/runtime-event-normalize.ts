@@ -323,3 +323,36 @@ export function approvalAuditActor(input: BaseContext): {
 					: "service",
 	};
 }
+
+/** A completion can carry the same text in several provider payload shapes. */
+export function projectCompletionPayload(
+	payload: Record<string, unknown> | undefined,
+	project: (text: string) => string,
+): Record<string, unknown> {
+	const walk = (value: unknown): unknown => {
+		if (typeof value === "string") return project(value);
+		if (typeof value === "number") {
+			const text = String(value);
+			const kept = project(text);
+			return kept === text ? value : kept;
+		}
+		if (Array.isArray(value)) return value.map(walk);
+		const record = nonNullRecord(value);
+		return record
+			? Object.fromEntries(
+					Object.entries(record).map(([key, item]) => [key, walk(item)]),
+				)
+			: value;
+	};
+	return {
+		...Object.fromEntries(
+			Object.entries(payload ?? {}).map(([key, value]) => [
+				key,
+				["content", "text", "message", "data"].includes(key)
+					? walk(value)
+					: value,
+			]),
+		),
+		billingFiguresProjected: true,
+	};
+}

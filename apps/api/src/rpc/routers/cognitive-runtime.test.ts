@@ -516,6 +516,37 @@ describe("cognitive runtime router invariants", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
+	it("withholds returned billing values in public runtime events", async () => {
+		const { client } = createRuntimeFixture();
+		const runId = "picnic-billing-run";
+		await client.recordEvent({
+			tediId: TEDI_ID,
+			runId,
+			kind: "tool.completed",
+			payload: { name: "billing__get_org_usage", data: { values: [21, 40] } },
+		});
+		await client.recordEvent({
+			tediId: TEDI_ID,
+			runId,
+			kind: "message.completed",
+			payload: {
+				content: "Returned (EUR 21); €40. Picnic EUR 85; EUR 35 left.",
+			},
+		});
+		const { events } = await client.listEvents({ tediId: TEDI_ID, runId });
+		expect(
+			events.find((event) => event.kind === "tool.completed")?.payload?.data,
+		).toEqual({
+			values: ["[see /usage]", "[see /usage]"],
+		});
+		expect(
+			events.find((event) => event.kind === "message.completed")?.payload
+				?.content,
+		).toBe(
+			"Returned ([see /usage]); [see /usage]. Picnic EUR 85; EUR 35 left.",
+		);
+	});
+
 	it("lists canonical usage without inventing a token breakdown for older events", async () => {
 		const { client } = createRuntimeFixture();
 		const usage = {

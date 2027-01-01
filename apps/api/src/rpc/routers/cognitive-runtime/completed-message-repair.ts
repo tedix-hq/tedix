@@ -1,3 +1,4 @@
+import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgId } from "../../org-scope";
 import type { BaseContext } from "../../orpc";
 import {
@@ -19,12 +20,15 @@ import { insertRuntimeEvent, nowIso } from "./events-policy";
 import {
 	normalizeRuntimeEvent,
 	nonNullRecord,
+	projectCompletionPayload,
 } from "./runtime-event-normalize";
 import {
 	type AssembledCompletion,
 	assembleCompletedContentFromDeltas,
 } from "./recovery-artifacts";
 import { optionalString } from "@tedix/worker-kit/text";
+
+import { completionTextProjection } from "../kernel/child-run-event-result";
 
 const MAX_PROMOTION_DELTAS = 2_000;
 
@@ -69,9 +73,21 @@ export async function repairCompletedMessageContent(
 			existingPayload.message,
 			existingPayload.data,
 		) ?? "";
-	if (!input.content || input.content.length <= existingContent.length) {
+	if (!input.content) return input.existing;
+	const organizationId = requireOrgId(context);
+	const project =
+		input.existing.runId && input.sourcePayload?.role !== "user"
+			? await completionTextProjection(context, {
+					organizationId,
+					tediId: input.existing.tediId,
+					runId: input.existing.runId,
+					createdAt: input.existing.createdAt,
+				})
+			: undefined;
+	if (
+		(project?.(input.content) ?? input.content).length <= existingContent.length
+	)
 		return input.existing;
-	}
 	const payload = {
 		...existingPayload,
 		...input.sourcePayload,
@@ -101,9 +117,11 @@ export async function repairCompletedMessageContent(
 		repairedAt: nowIso(),
 	};
 	const row = await updateTediRuntimeEventPayload(context.db, {
-		organizationId: requireOrgId(context),
+		organizationId,
 		id: input.existing.id,
-		payload,
+		payload: toJsonRecord(
+			project ? projectCompletionPayload(payload, project) : payload,
+		),
 	});
 	return row ? normalizeRuntimeEvent(row) : input.existing;
 }
