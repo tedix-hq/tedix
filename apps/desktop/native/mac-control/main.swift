@@ -1022,6 +1022,10 @@ if let field = pointedField(r),
    !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
 if r.action == "type", r.exactText != true, noteEditor == nil, let field = typingTarget {
     r.text = typedText(r.text, into: field)
+    if r.text.isEmpty {
+        print("Not typed: there is already a space before the cursor.")
+        exit(0)
+    }
     action = .typeText(r.text)
 }
 guard cancelled == 0 else { fail("Interrupted") }

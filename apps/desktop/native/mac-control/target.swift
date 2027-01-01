@@ -148,9 +148,26 @@ func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
 }
 /// A model that spells out a full name may carry the space between the words
 /// into the next field. An empty one-line field has no use for it.
+///
+/// A picture does not show whether the text before the cursor ends in a
+/// space, so a space typed as a separator is dropped when one is there
+/// already. Looks at that one character only.
 func typedText(_ text: String, into field: AXUIElement) -> String {
     let role = Reads(field, [kAXRoleAttribute]).text(kAXRoleAttribute)
     var value: CFTypeRef?
+    if text.first == " ", role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole {
+        var selected: CFTypeRef?
+        var range = CFRange()
+        if AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selected) == .success,
+           let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
+           AXValueGetValue(selected as! AXValue, .cfRange, &range), range.length == 0, range.location > 0,
+           AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
+           let whole = value as? NSString, range.location <= whole.length,
+           let before = Unicode.Scalar(whole.character(at: range.location - 1)),
+           CharacterSet.whitespacesAndNewlines.contains(before) {
+            return String(text.drop(while: { $0 == " " }))
+        }
+    }
     guard role == kAXTextFieldRole || role == kAXComboBoxRole,
           AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
           value as? String == "" else { return text }
