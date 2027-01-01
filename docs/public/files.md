@@ -550,6 +550,41 @@ Under **More options** you can also choose:
 - A **note** that everyone who opens the link sees, and an optional
   **expiry date**.
 
+### End date and password for a public link
+
+When you choose **Anyone with the link** for a file, the end date and password
+are shown before you create the link. The end date starts at 30 days. Clear it
+to keep the link on until you turn it off. After that date the link stops
+opening.
+
+A password is optional and at least 6 characters long. Send it separately from
+the link. Tedix does not keep the password itself, so nobody can read it back:
+you can replace or remove it, but not look it up. A visitor gets 10 tries that fail
+in 15 minutes, and all visitors of one link get 100 together; after that the
+page asks them to wait.
+
+Before the password is entered, after a wrong one and after the end date, the
+page does not name the file. The address of a link with an end date or a
+password leaves the file name out too, and link previews in chat apps show a
+general card.
+
+To change the end date or password later, open **Link options** and choose
+**Edit settings**. Changing settings of a live link is for organization admins
+and whoever runs the private workspace. Setting a new password closes pages
+that already have the file open. An agent never takes a password: type it in
+this window.
+
+Links made before keep working as they were.
+
+### See and end your public links
+
+In **Files**, select **Public links**. The list shows every file link you made
+that anyone with the address can still open, with its end date, whether it has
+a password and when it was last opened. Select one or more and choose **End
+links**. Those links are turned off; you can turn one back on from the file's
+Share window. An agent connected to Tedix with read access to files can list
+your public links too.
+
 To stop a link, open **Link options** (the … button next to the address) and
 choose **Turn off link**. Pages that show the file or app close within a few
 seconds, and the link's visitors read that it no longer opens. You can turn the

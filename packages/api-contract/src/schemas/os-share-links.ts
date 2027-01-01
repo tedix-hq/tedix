@@ -111,6 +111,9 @@ export const OsShareAccessSchema = z.enum([
  */
 export const OS_SHARE_PUBLIC_ID_PATTERN = /^[A-Za-z0-9]{22}$/;
 
+/** The password of a public file link. Only its salted hash is kept. */
+export const OsSharePasswordSchema = z.string().min(6).max(128);
+
 /** One share link, backed by `os_share_links`. Never carries token material. */
 export const OsShareLinkSchema = z.object({
 	id: z.string().uuid(),
@@ -181,6 +184,10 @@ export const OsShareLinkSchema = z.object({
 		.describe(
 			"Set while the link is turned off: it stops redeeming but keeps its address, and turning it back on clears this and revives the same address",
 		),
+	hasPassword: z
+		.boolean()
+		.optional()
+		.describe("True when a public link asks for a password before it opens"),
 	stoppedByPrivateWorkspace: z
 		.boolean()
 		.optional()

@@ -85,6 +85,29 @@ export const OS_SHARES_AUDIT: OsAuditRegistry = {
 			expiresAt: fields(output.share).expiresAt ?? null,
 		}),
 	},
+	// The password is never in metadata.
+	"shares.createProtected": {
+		action: "os.share_link.created",
+		resourceType: "os_share_link",
+		resourceId: ({ output }) => nestedId(output, "share"),
+		metadata: ({ output }) => ({
+			sharedResourceType: fields(output.share).resourceType,
+			sharedResourceId: fields(output.share).resourceId,
+			expiresAt: fields(output.share).expiresAt ?? null,
+			hasPassword: true,
+		}),
+	},
+	"shares.setPassword": {
+		action: "os.share_link.updated",
+		resourceType: "os_share_link",
+		resourceId: ({ output }) => nestedId(output, "share"),
+		metadata: ({ input, output }) => ({
+			sharedResourceType: fields(output.share).resourceType,
+			sharedResourceId: fields(output.share).resourceId,
+			passwordRemoved: input.password === null,
+			revokedSessionCount: output.revokedSessionCount ?? null,
+		}),
+	},
 	"shares.client.create": {
 		action: "os.share_link.created",
 		resourceType: "os_share_link",

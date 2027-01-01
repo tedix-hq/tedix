@@ -1,0 +1,225 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "0a23471e-3259-47df-8936-afa382b20233",
+	"prevIds": ["3e73334d-9e4d-4e93-95d4-4427a95e8d64"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "os_share_password_attempts"],
+			"writes": [
+				"s|tbl|public.os_share_password_attempts",
+				"n|tbl|public.os_share_password_attempts",
+				"e|tbl|public.os_share_password_attempts",
+				"n|rel|public.os_share_password_attempts",
+				"n|type|public.os_share_password_attempts",
+				"n|rel|public.os_share_password_attempts_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_share_links",
+				"password_hash"
+			],
+			"writes": [
+				"s|col|public.os_share_links.password_hash",
+				"n|col|public.os_share_links.password_hash",
+				"e|col|public.os_share_links.password_hash"
+			],
+			"reads": ["n|tbl|public.os_share_links", "n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"os_share_password_attempts",
+				"os_share_password_attempts_link_created_idx"
+			],
+			"writes": [
+				"s|idx|public.os_share_password_attempts_link_created_idx",
+				"n|idx|public.os_share_password_attempts_link_created_idx",
+				"e|idx|public.os_share_password_attempts_link_created_idx",
+				"n|rel|public.os_share_password_attempts_link_created_idx"
+			],
+			"reads": [
+				"n|tbl|public.os_share_password_attempts",
+				"n|sch|public",
+				"n|col|public.os_share_password_attempts.share_link_id",
+				"n|col|public.os_share_password_attempts.created_at"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "os_share_password_attempts"],
+			"writes": [
+				"s|fk|public.os_share_password_attempts.os_share_password_attempts_share_link_id_os_share_links_id_fk",
+				"n|fk|public.os_share_password_attempts.os_share_password_attempts_share_link_id_os_share_links_id_fk",
+				"e|fk|public.os_share_password_attempts.os_share_password_attempts_share_link_id_os_share_links_id_fk",
+				"n|con|public.os_share_password_attempts.os_share_password_attempts_share_link_id_os_share_links_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.os_share_password_attempts",
+				"n|sch|public",
+				"n|tbl|public.os_share_links",
+				"n|sch|public",
+				"n|col|public.os_share_password_attempts.share_link_id",
+				"n|col|public.os_share_links.id",
+				"e|uniqueness|public.os_share_links.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "os_share_password_attempts",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_links",
+				"name": "password_hash",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "share_link_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "ip_hash",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "created_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "os_share_password_attempts_link_created_idx",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "share_link_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "created_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "os_share_password_attempts_share_link_id_os_share_links_id_fk",
+				"nameExplicit": true,
+				"columns": ["share_link_id"],
+				"schemaTo": "public",
+				"tableTo": "os_share_links",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_share_password_attempts",
+				"name": "os_share_password_attempts_pkey",
+				"columns": ["id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

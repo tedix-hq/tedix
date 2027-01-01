@@ -1,4 +1,14 @@
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	getColumns,
+	gt,
+	inArray,
+	isNull,
+	or,
+	sql,
+} from "drizzle-orm";
 import { anyIds } from "../core-store/pg-sql";
 import { batchNonEmpty } from "../utils/batch";
 import { activeHumanMembership, memberWithSubject } from "./member-subject";
@@ -253,6 +263,46 @@ export async function listOsShareLinks(
 		.orderBy(desc(osShareLinks.createdAt), desc(osShareLinks.id));
 }
 
+/**
+ * One person's file links that anyone with the address can still open,
+ * newest first, with when each was last opened. Previews are not opens.
+ */
+export async function listOsPublicFileShareLinks(
+	db: DbQueryClient,
+	params: {
+		organizationId: string;
+		createdByKind: OsShareLinkRow["createdByKind"];
+		createdById: string;
+		now: string;
+		limit: number;
+	},
+): Promise<{ link: OsShareLinkRow; lastOpenedAt: string | null }[]> {
+	return db
+		.select({
+			link: getColumns(osShareLinks),
+			lastOpenedAt: sql<string | null>`(
+				select max(${osShareSessions.createdAt}) from ${osShareSessions}
+				where ${osShareSessions.shareLinkId} = ${osShareLinks.id}
+					and ${osShareSessions.preview} = false
+			)`.as("last_opened_at"),
+		})
+		.from(osShareLinks)
+		.where(
+			and(
+				eq(osShareLinks.organizationId, params.organizationId),
+				eq(osShareLinks.resourceType, "output"),
+				eq(osShareLinks.access, "anyone_with_link"),
+				eq(osShareLinks.createdByKind, params.createdByKind),
+				eq(osShareLinks.createdById, params.createdById),
+				isNull(osShareLinks.revokedAt),
+				isNull(osShareLinks.disabledAt),
+				sql`(${osShareLinks.expiresAt} is null or ${osShareLinks.expiresAt} > ${params.now})`,
+			),
+		)
+		.orderBy(desc(osShareLinks.createdAt), desc(osShareLinks.id))
+		.limit(params.limit);
+}
+
 /** Folder links of the workspace for `from` and the folders inside it. */
 function folderLinks(
 	scope: { organizationId: string; workspaceId: string },
@@ -479,7 +529,13 @@ export async function updateOsShareLinkSettings(
 		set: Partial<
 			Pick<
 				OsShareLinkRow,
-				"role" | "access" | "note" | "expiresAt" | "disabledAt" | "standalone"
+				| "role"
+				| "access"
+				| "note"
+				| "expiresAt"
+				| "disabledAt"
+				| "standalone"
+				| "passwordHash"
 			>
 		>;
 		endSessions: boolean;

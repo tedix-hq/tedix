@@ -53,6 +53,11 @@ import {
 	readSharedOutputContent,
 	shareEnvelope,
 } from "./os-share-resource-read";
+import {
+	checkOsSharePassword,
+	requiresSharePassword,
+	type SharePasswordAttempt,
+} from "./os-share-password";
 
 /** Mint a 256-bit base64url secret. The plaintext is never persisted. */
 export function generateOsShareToken(): string {
@@ -321,7 +326,12 @@ async function sessionResponse(
 				link.access === "anyone_with_link"
 					? await publicShareSenderName(db, link)
 					: await getOsShareCreatorName(db, link),
-			slug: osShareTitleSlug(resourceTitle(resource)),
+			// An address that may stop working, or that a password guards,
+			// never carries the shared title.
+			slug:
+				link.expiresAt || requiresSharePassword(link)
+					? ""
+					: osShareTitleSlug(resourceTitle(resource)),
 		},
 		canManage: mayManage ? await mayManage(link) : false,
 		...(isOwnFile ? { ownFile: "active" } : {}),
@@ -389,6 +399,8 @@ export async function openOsShareSession(
 	if (!session) return notFound();
 	const currentLink = await getOsShareLinkById(db, session.shareLinkId);
 	if (!currentLink || !isActive(currentLink, now)) return notFound();
+	// A password added while this session was being made still applies.
+	if (currentLink.passwordHash !== link.passwordHash) return notFound();
 	if (
 		!(await recipientMayOpen(
 			db,
@@ -433,6 +445,8 @@ export async function handleOsShareRedemption(
 		await hashOsShareToken(token),
 	);
 	if (!link || !isActive(link, now)) return notFound();
+	// A password is asked for at `/s/<id>` only; the link secret does not skip it.
+	if (requiresSharePassword(link)) return notFound();
 	if (
 		!(await recipientMayOpen(db, link, authorizeRecipient, identifyRecipient))
 	)
@@ -467,6 +481,7 @@ export async function handleOsShareOpen(
 	mayManage?: ManageOsShareCheck,
 	readFileAccess?: ReadOsShareFileAccess,
 	preview?: boolean,
+	passwordAttempt?: SharePasswordAttempt,
 ): Promise<Response> {
 	if (!hostTenantId || !OS_SHARE_PUBLIC_ID_PATTERN.test(publicId))
 		return notFound();
@@ -515,6 +530,26 @@ export async function handleOsShareOpen(
 		))
 	)
 		return notFound();
+	if (requiresSharePassword(link)) {
+		const checked = passwordAttempt?.password
+			? await checkOsSharePassword(db, link, passwordAttempt)
+			: "missing";
+		if (checked === "limited")
+			return new Response("Too many tries", {
+				status: 429,
+				headers: { "Cache-Control": "private, no-store" },
+			});
+		if (checked !== "ok") {
+			const body: OsShareOpenResult = {
+				needsSignIn: false,
+				needsPassword: true,
+				...(checked === "wrong" ? { wrongPassword: true } : {}),
+				access: link.access,
+				organization: await guestOrganization(db, link.organizationId),
+			};
+			return noStoreJson(body);
+		}
+	}
 	return openOsShareSession(
 		db,
 		link,
@@ -551,6 +586,7 @@ export async function handleOsSharePreview(
 	if (
 		!link ||
 		link.access !== "anyone_with_link" ||
+		requiresSharePassword(link) ||
 		!isActive(link, new Date().toISOString())
 	)
 		return noStoreJson(GENERIC_PREVIEW);

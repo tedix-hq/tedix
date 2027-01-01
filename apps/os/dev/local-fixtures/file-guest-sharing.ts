@@ -13,6 +13,8 @@ import {
 	localShareInvitees,
 	localShareKey,
 	localShareLinks,
+	localShareOpenedAt,
+	localSharePasswords,
 } from "./sharing";
 import { state } from "./state";
 
@@ -170,7 +172,10 @@ function fileSharePayload(link: OsShareLink, invitee?: OsShareInvitee) {
 			note: link.note,
 			expiresAt: link.expiresAt,
 			createdAt: link.createdAt,
-			slug: osShareTitleSlug(output.title),
+			slug:
+				link.expiresAt || link.hasPassword
+					? ""
+					: osShareTitleSlug(output.title),
 			policyReason: link.policyReason,
 		},
 		resource: {
@@ -196,6 +201,7 @@ function openFile(
 	const payload = fileSharePayload(link, invitee);
 	if (!payload) return refused;
 	const sessionToken = localShareKey();
+	if (!preview) localShareOpenedAt.set(link.id, new Date().toISOString());
 	sessions.set(sessionToken, {
 		publicId: link.publicId,
 		access: link.access,
@@ -274,7 +280,16 @@ export function handleLocalFileGuestShare(path: string, body: unknown) {
 	switch (path) {
 		case "/api/os-shared/open": {
 			if (link.access === "organization") return ok({ needsSignIn: true });
-			if (link.access === "anyone_with_link") return openFile(link, preview);
+			if (link.access === "anyone_with_link") {
+				const password = localSharePasswords.get(link.id);
+				if (password !== undefined && input?.password !== password)
+					return ok({
+						needsPassword: true,
+						wrongPassword: input?.password !== undefined,
+						organization,
+					});
+				return openFile(link, preview);
+			}
 			return ok({ needsEmailCode: true, organization, sampleEmail: true });
 		}
 		case "/api/os-shared/session": {

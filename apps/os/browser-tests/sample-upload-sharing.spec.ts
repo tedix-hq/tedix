@@ -12,10 +12,8 @@ async function createPublicLink(owner: Page, filename: string, pinned = false) {
 	await owner.getByRole("menuitem", { name: "Share…" }).click();
 	const share = owner.getByRole("dialog", { name: "Share this file" });
 	await share.getByRole("radio", { name: "Anyone with the link" }).click();
-	if (pinned) {
-		await share.getByRole("button", { name: "More options" }).click();
-		await share.getByText("This version", { exact: true }).click();
-	}
+	// A public file link shows its settings before it is made.
+	if (pinned) await share.getByText("This version", { exact: true }).click();
 	const [created] = await Promise.all([
 		owner.waitForResponse(
 			(response) =>

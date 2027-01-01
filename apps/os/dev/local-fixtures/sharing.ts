@@ -73,6 +73,10 @@ export function localShareTitle(input: {
 	);
 }
 
+/** Sample link passwords and last opens, in memory only. */
+export const localSharePasswords = new Map<string, string>();
+export const localShareOpenedAt = new Map<string, string>();
+
 /** Who each `invited` link admits, by share id. */
 export const localShareInvitees = new Map<string, OsShareInvitee[]>();
 

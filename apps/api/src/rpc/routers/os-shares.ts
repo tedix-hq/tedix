@@ -13,15 +13,18 @@ import {
 	sharesList,
 	sharesPreviewChange,
 	sharesPreviewRevoke,
+	sharesPublicLinks,
 	sharesReceived,
 } from "./share-link-reads";
 import { osSharesOs } from "./share-link-shared";
 import {
 	sharesCreate,
+	sharesCreateProtected,
 	sharesDelete,
 	sharesRestrict,
 	sharesRevoke,
 	sharesSetDisabled,
+	sharesSetPassword,
 	sharesUpdate,
 } from "./share-link-writes";
 
@@ -41,6 +44,9 @@ export const osSharesContractRouter = osSharesOs.router({
 			decide: chatsDecide,
 		},
 		create: sharesCreate,
+		createProtected: sharesCreateProtected,
+		setPassword: sharesSetPassword,
+		publicLinks: sharesPublicLinks,
 		openFile: sharedFileOpen,
 		received: sharesReceived,
 		list: sharesList,

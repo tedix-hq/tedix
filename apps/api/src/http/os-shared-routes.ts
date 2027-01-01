@@ -101,6 +101,11 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 				recipient.mayManage,
 				asRecord(body)?.preview === true ? undefined : recipient.fileAccess,
 				asRecord(body)?.preview === true,
+				{
+					password: bodyString(body, "password"),
+					ip: c.req.header("CF-Connecting-IP") ?? "unknown",
+					secretKey: c.env.SECRETS_MASTER_KEY,
+				},
 			),
 		);
 	});

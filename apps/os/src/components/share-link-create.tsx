@@ -3,7 +3,11 @@ import {
 	guestRefusalText,
 	workspaceGuestLimitsText,
 } from "./share-link-labels";
-import { LinkForm, type LinkSettings } from "./share-link-form";
+import {
+	LinkForm,
+	type LinkSettings,
+	thirtyDaysAhead,
+} from "./share-link-form";
 import { Button } from "@/components/kumo/button";
 import { Radio } from "@/components/kumo/radio";
 import { Surface } from "@/components/kumo/surface";
@@ -113,7 +117,7 @@ export function useCreateShareLink({
 				settings.revisionMode === "pinned" && resourceType !== "workspace"
 					? currentRevisionId
 					: null;
-			return osApi.osShares.shares.create({
+			const input = {
 				resourceType,
 				resourceId,
 				folderPath,
@@ -125,7 +129,13 @@ export function useCreateShareLink({
 				...(settings.expiresAt
 					? { expiresAt: settings.expiresAt.toISOString() }
 					: {}),
-			});
+			};
+			return settings.password
+				? osApi.osShares.shares.createProtected({
+						...input,
+						password: settings.password,
+					})
+				: osApi.osShares.shares.create(input);
 		},
 		onSuccess: onCreated,
 		onSettled: () => void invalidate(),
@@ -262,6 +272,7 @@ export function ShareLinkOptionsForm({
 	editing,
 	pending,
 	defaultRole,
+	publicFile,
 	onSubmit,
 	onCancel,
 }: {
@@ -271,14 +282,16 @@ export function ShareLinkOptionsForm({
 	editing: OsShareLink | null;
 	pending: boolean;
 	defaultRole: OsShareRole;
+	publicFile: boolean;
 	onSubmit: (settings: LinkSettings) => void;
-	onCancel: () => void;
+	onCancel?: () => void;
 }) {
 	return (
 		<LinkForm
 			resourceType={resourceType}
 			noun={noun}
 			cannotPinRevision={cannotPinRevision}
+			publicFile={publicFile}
 			editing={editing}
 			pending={pending}
 			initial={
@@ -293,7 +306,7 @@ export function ShareLinkOptionsForm({
 							role: defaultRole,
 							revisionMode: "living",
 							note: "",
-							expiresAt: null,
+							expiresAt: publicFile ? thirtyDaysAhead() : null,
 						}
 			}
 			onSubmit={onSubmit}

@@ -256,6 +256,29 @@ export const osShareEmailCodes = pgTable(
 			.onUpdate("no action"),
 	],
 );
+/** Password tries on a public link that have not succeeded, for the limit. */
+export const osSharePasswordAttempts = pgTable(
+	"os_share_password_attempts",
+	{
+		id: text("id").primaryKey(),
+		shareLinkId: text("share_link_id").notNull(),
+		ipHash: text("ip_hash").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		index("os_share_password_attempts_link_created_idx").on(
+			t.shareLinkId,
+			t.createdAt,
+		),
+		foreignKey({
+			name: "os_share_password_attempts_share_link_id_os_share_links_id_fk",
+			columns: [t.shareLinkId],
+			foreignColumns: [osShareLinks.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const osShareLinkInvitees = pgTable(
 	"os_share_link_invitees",
 	{
@@ -363,6 +386,8 @@ export const osShareLinks = pgTable(
 		revokedAt: text("revoked_at"),
 		disabledAt: text("disabled_at"),
 		standalone: boolean("standalone"),
+		/** Salted password hash of a public file link; never the password. */
+		passwordHash: text("password_hash"),
 	},
 	(t) => [
 		index("os_share_links_org_resource_idx").on(t.organizationId, t.resourceId),

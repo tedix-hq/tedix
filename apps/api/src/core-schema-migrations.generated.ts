@@ -270,4 +270,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20270101143929_skill-schedule-cover",
 	"20270101151002_member-away-cover",
 	"20270101151005_cover-may-answer",
+	"20270101154315_os_share_link_password",
 ];

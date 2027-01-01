@@ -14,9 +14,10 @@ import {
 	generateOsShareToken,
 	hashOsShareToken,
 } from "../../lib/os-share-redemption";
+import { hashOsSharePassword } from "../../lib/os-share-password";
 import { workspaceSkillCollaboration } from "../../services/workspace-skill-collaboration";
 import { requireOrgId } from "../org-scope";
-import { createError, ErrorCodes } from "../orpc";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./workspace-request-context";
 import {
 	pinnedCatalogSheetSnapshot,
@@ -42,75 +43,136 @@ import {
 	validateShareLinkRole,
 } from "./share-link-write-helpers";
 
-export const sharesCreate = authorOs.shares.create.handler(
-	async ({ input, context }) => {
-		const { resource, title, isPrivate } = await requireResource(
-			context,
-			input.resourceType,
-			input.resourceId,
-			input.folderPath,
+/** A password guards one file link that anyone with the address can open. */
+function requirePasswordFits(resourceType: string, access: string) {
+	if (resourceType !== "output" || access !== "anyone_with_link")
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Only a public file link can have a password",
 		);
-		if (input.folderPath)
-			await requireFolder(context, resource.id, input.folderPath);
-		if (input.expiresAt !== undefined) validateShareLinkExpiry(input.expiresAt);
-		const creator = resolveCreator(context);
-		const pinnedRevisionId =
-			input.revisionMode === "pinned"
-				? await requirePinnedRevision(
+}
+
+async function createShare(
+	context: BaseContext,
+	input: Parameters<
+		Parameters<typeof authorOs.shares.create.handler>[0]
+	>[0]["input"],
+	password?: string,
+) {
+	if (password !== undefined)
+		requirePasswordFits(input.resourceType, input.access);
+	const { resource, title, isPrivate } = await requireResource(
+		context,
+		input.resourceType,
+		input.resourceId,
+		input.folderPath,
+	);
+	if (input.folderPath)
+		await requireFolder(context, resource.id, input.folderPath);
+	if (input.expiresAt !== undefined) validateShareLinkExpiry(input.expiresAt);
+	const creator = resolveCreator(context);
+	const pinnedRevisionId =
+		input.revisionMode === "pinned"
+			? await requirePinnedRevision(
+					context,
+					input.resourceType,
+					input.resourceId,
+					input.pinnedRevisionId,
+				)
+			: null;
+	const pinnedSnapshot =
+		input.revisionMode === "pinned" && input.resourceType === "workspace"
+			? await pinnedWorkspaceSnapshot(context, input.resourceId)
+			: pinnedRevisionId &&
+				  input.resourceType === "gadget" &&
+				  "workspaceId" in resource &&
+				  resource.workspaceId
+				? await pinnedCatalogSheetSnapshot(
 						context,
-						input.resourceType,
-						input.resourceId,
-						input.pinnedRevisionId,
+						{ id: resource.id, workspaceId: resource.workspaceId },
+						pinnedRevisionId,
 					)
 				: null;
-		const pinnedSnapshot =
-			input.revisionMode === "pinned" && input.resourceType === "workspace"
-				? await pinnedWorkspaceSnapshot(context, input.resourceId)
-				: pinnedRevisionId &&
-					  input.resourceType === "gadget" &&
-					  "workspaceId" in resource &&
-					  resource.workspaceId
-					? await pinnedCatalogSheetSnapshot(
-							context,
-							{ id: resource.id, workspaceId: resource.workspaceId },
-							pinnedRevisionId,
-						)
-					: null;
-		if (input.resourceType === "output") {
-			await requireShareableOutputRevision(
-				context,
-				input.resourceId,
-				pinnedRevisionId,
-			);
-		}
-		const token = generateOsShareToken();
-		const urlFor = await shareUrlFor(context);
-		const row = await createOsShareLink(queryDb(context), {
-			id: crypto.randomUUID(),
-			publicId: generateOsSharePublicId(),
-			organizationId: resource.organizationId,
-			resourceType: input.resourceType,
-			resourceId: resource.id,
-			folderPath: input.folderPath ?? null,
-			tokenHash: await hashOsShareToken(token),
-			access: input.access,
-			role: input.role,
-			revisionMode: input.revisionMode,
+	if (input.resourceType === "output") {
+		await requireShareableOutputRevision(
+			context,
+			input.resourceId,
 			pinnedRevisionId,
-			pinnedSnapshot,
-			note: input.note ?? null,
-			policyMaxRole: null,
-			policyReason: null,
-			policyRestrictedAt: null,
-			createdByKind: creator.kind,
-			createdById: creator.id,
-			createdAt: new Date().toISOString(),
-			expiresAt: input.expiresAt ?? null,
-			revokedAt: null,
-			standalone: isPrivate ? true : null,
+		);
+	}
+	const token = generateOsShareToken();
+	const urlFor = await shareUrlFor(context);
+	const row = await createOsShareLink(queryDb(context), {
+		id: crypto.randomUUID(),
+		publicId: generateOsSharePublicId(),
+		organizationId: resource.organizationId,
+		resourceType: input.resourceType,
+		resourceId: resource.id,
+		folderPath: input.folderPath ?? null,
+		tokenHash: await hashOsShareToken(token),
+		access: input.access,
+		role: input.role,
+		revisionMode: input.revisionMode,
+		pinnedRevisionId,
+		pinnedSnapshot,
+		note: input.note ?? null,
+		policyMaxRole: null,
+		policyReason: null,
+		policyRestrictedAt: null,
+		createdByKind: creator.kind,
+		createdById: creator.id,
+		createdAt: new Date().toISOString(),
+		expiresAt: input.expiresAt ?? null,
+		revokedAt: null,
+		standalone: isPrivate ? true : null,
+		passwordHash:
+			password === undefined ? null : await hashOsSharePassword(password),
+	});
+	// The plaintext token exists only in this response — never again.
+	return { share: mapShareLink(row, urlFor, title), token };
+}
+
+export const sharesCreate = authorOs.shares.create.handler(
+	({ input, context }) => createShare(context, input),
+);
+
+export const sharesCreateProtected = authorOs.shares.createProtected.handler(
+	({ input: { password, ...input }, context }) =>
+		createShare(context, input, password),
+);
+
+/** Same people as other changes to a live link; setting one ends sessions. */
+export const sharesSetPassword = audienceOs.shares.setPassword.handler(
+	async ({ input, context }) => {
+		const organizationId = requireOrgId(context);
+		const db = queryDb(context);
+		const { link: current } = await requireAudienceLink(context, input.shareId);
+		if (input.password !== null)
+			requirePasswordFits(current.resourceType, current.access);
+		const result = await updateOsShareLinkSettings(db, {
+			organizationId,
+			shareLinkId: current.id,
+			set: {
+				passwordHash:
+					input.password === null
+						? null
+						: await hashOsSharePassword(input.password),
+			},
+			endSessions: input.password !== null,
 		});
-		// The plaintext token exists only in this response — never again.
-		return { share: mapShareLink(row, urlFor, title), token };
+		if (!result)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This link was deleted. Make a new link instead.",
+			);
+		return {
+			share: mapShareLink(
+				result.share,
+				await shareUrlFor(context),
+				await shareLinkTitle(context, result.share),
+			),
+			revokedSessionCount: result.revokedSessionCount,
+		};
 	},
 );
 

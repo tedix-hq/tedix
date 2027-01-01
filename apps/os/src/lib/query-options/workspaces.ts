@@ -280,6 +280,9 @@ export const sharesReceivedQueryOptions = (
 	retry: false,
 });
 
+export const osPublicLinksQueryOptions = () =>
+	osQuery.osShares.shares.publicLinks.queryOptions({ input: {} });
+
 export const osSharesQueryOptions = (
 	input: ClientInput<typeof osApi.osShares.shares.list>,
 ) => osQuery.osShares.shares.list.queryOptions({ input });

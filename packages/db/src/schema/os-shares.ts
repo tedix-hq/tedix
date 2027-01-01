@@ -88,6 +88,8 @@ export const osShareLinks = sqliteTable(
 		 * workspace is private.
 		 */
 		standalone: integer("standalone", { mode: "boolean" }),
+		/** Salted password hash of a public file link; never the password. */
+		passwordHash: text("password_hash"),
 	},
 	(table) => [
 		index("os_share_links_org_resource_idx").on(

@@ -29,7 +29,28 @@ export type EmailGate = {
 	sampleEmail: boolean;
 	organization: GuestShare["organization"];
 };
-export type ShareGate = "sign-in" | "archived" | EmailGate;
+/** A public link with a password: nothing is shown until it is entered. */
+export type PasswordGate = {
+	gate: "password";
+	organization: GuestShare["organization"];
+};
+export type ShareGate = "sign-in" | "archived" | EmailGate | PasswordGate;
+
+function gateOrganization(value: unknown): GuestShare["organization"] {
+	const organization = asRecord(value);
+	return typeof organization?.name === "string"
+		? {
+				name: organization.name,
+				logoUrl:
+					typeof organization.logoUrl === "string"
+						? organization.logoUrl
+						: null,
+				locale:
+					typeof organization.locale === "string" ? organization.locale : null,
+				copy: guestCopyRecord(organization.copy),
+			}
+		: null;
+}
 
 /** Keeps only the organization's text overrides, keyed by locale. */
 function guestCopyRecord(
@@ -147,29 +168,18 @@ async function openShareLink(
 	// A link that needs a person first answers without its content.
 	const gate = asRecord(payload);
 	if (gate?.ownFile === "archived") return "archived";
-	if (gate?.needsEmailCode) {
-		const organization = asRecord(gate.organization);
+	if (gate?.needsPassword)
+		return {
+			gate: "password",
+			organization: gateOrganization(gate.organization),
+		};
+	if (gate?.needsEmailCode)
 		return {
 			gate: "email",
 			mayAsk: gate.mayAskForAccess === true,
 			sampleEmail: gate.sampleEmail === true,
-			organization:
-				typeof organization?.name === "string"
-					? {
-							name: organization.name,
-							logoUrl:
-								typeof organization.logoUrl === "string"
-									? organization.logoUrl
-									: null,
-							locale:
-								typeof organization.locale === "string"
-									? organization.locale
-									: null,
-							copy: guestCopyRecord(organization.copy),
-						}
-					: null,
+			organization: gateOrganization(gate.organization),
 		};
-	}
 	if (gate?.needsSignIn) return "sign-in";
 	if (!isSharePayload(payload) || !payload.sessionToken)
 		throw new Error("Share unavailable");

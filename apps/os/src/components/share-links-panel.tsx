@@ -161,6 +161,12 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		__LOCAL_DEMO_ENABLED__ &&
 		resolveOsTenant(window.location.hostname).kind === "local";
 	const editing = formMode.kind === "settings" ? formMode.share : null;
+	const publicFile =
+		resourceType === "output" &&
+		(editing?.access ?? access) === "anyone_with_link";
+	// A public file link is made with its end date and password in view.
+	const askUpFront =
+		!link && publicFile && shares.isSuccess && formMode.kind === "closed";
 	const error =
 		createLink.error ??
 		changeAccess.error ??
@@ -221,6 +227,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 							<Text as="p" role="caption" tone="secondary" className="m-0">
 								{revisionModeLabel(link.revisionMode)}
 								{link.expiresAt && ` · ${shareExpiryLabel(link)}`}
+								{link.hasPassword && ` · ${germanCopy("Password", "Passwort")}`}
 							</Text>
 						</>
 					)}
@@ -318,7 +325,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					</Text>
 				</div>
 			)}
-			{!link && shares.isSuccess && formMode.kind === "closed" ? (
+			{!link &&
+			!publicFile &&
+			shares.isSuccess &&
+			formMode.kind === "closed" ? (
 				<ShareLinkCreateActions
 					busy={busy}
 					pending={createLink.isPending}
@@ -383,9 +393,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				setDisabled={setDisabled}
 				setConfirmOff={settings.setConfirmOff}
 			/>
-			{formMode.kind === "create" || editing ? (
+			{formMode.kind === "create" || editing || askUpFront ? (
 				<ShareLinkOptionsForm
-					key={editing?.id ?? "create"}
+					key={editing?.id ?? (publicFile ? "public" : "create")}
+					publicFile={publicFile}
 					resourceType={resourceType}
 					noun={noun}
 					cannotPinRevision={cannotPinRevision}
@@ -398,7 +409,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 							? updateSettings.mutate({ share: editing, settings })
 							: createLink.mutate(settings)
 					}
-					onCancel={closeForm}
+					onCancel={askUpFront ? undefined : closeForm}
 				/>
 			) : null}
 			{error ? (

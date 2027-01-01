@@ -263,5 +263,12 @@
 	"share_document_table": "Tabelle im Dokument",
 	"share_table_of_contents": "Inhaltsverzeichnis",
 	"share_page_break": "Seitenumbruch",
-	"share_video_unsupported": "Ihr Browser kann MP4 nicht abspielen."
+	"share_video_unsupported": "Ihr Browser kann MP4 nicht abspielen.",
+	"share_password_title": "Für diesen Link brauchst du ein Passwort",
+	"share_password_hint": "Gib das Passwort ein, das du von der Person bekommen hast, die dir den Link geschickt hat.",
+	"share_password_field": "Passwort",
+	"share_password_open": "Öffnen",
+	"share_password_wrong": "Das Passwort stimmt nicht. Prüfe es und versuche es noch einmal.",
+	"share_password_limited": "Zu viele Versuche. Warte 15 Minuten und versuche es dann noch einmal.",
+	"share_password_failed": "Das Passwort konnte nicht geprüft werden. Versuche es noch einmal."
 }

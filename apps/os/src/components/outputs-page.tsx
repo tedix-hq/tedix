@@ -5,6 +5,7 @@ import {
 	ArchivedFolderPreview,
 } from "@/components/archived-folder-preview";
 import { NewResourceMenu } from "@/components/create-document-dialog";
+import { PublicLinksDialog } from "@/components/public-links-dialog";
 import { FileSelectionBar } from "@/components/file-selection-bar";
 import { FilesUploadDialog } from "@/components/files-upload-dialog";
 import { LoadError } from "@/components/kumo/alert";
@@ -641,36 +642,39 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			description={surface.description}
 			actions={
 				canEdit && (
-					<NewResourceMenu
-						size="default"
-						onUpload={() => uploadInput.current?.click()}
-						onAppCreated={(gadget) =>
-							void navigate({
-								to: "/workspace/$workspaceId",
-								params: { workspaceId: gadget.workspaceId },
-								search: {
-									pane: "workpiece",
-									workpiece: `gadget:${gadget.id}`,
-								},
-							})
-						}
-						onCreated={(output) => {
-							if (output.workspaceId)
+					<div className="flex flex-wrap items-center gap-2">
+						<PublicLinksDialog />
+						<NewResourceMenu
+							size="default"
+							onUpload={() => uploadInput.current?.click()}
+							onAppCreated={(gadget) =>
 								void navigate({
 									to: "/workspace/$workspaceId",
-									params: { workspaceId: output.workspaceId },
+									params: { workspaceId: gadget.workspaceId },
 									search: {
 										pane: "workpiece",
-										workpiece: `output:${output.id}`,
+										workpiece: `gadget:${gadget.id}`,
 									},
-								});
-							else
-								void navigate({
-									to: "/outputs/$outputId",
-									params: { outputId: output.id },
-								});
-						}}
-					/>
+								})
+							}
+							onCreated={(output) => {
+								if (output.workspaceId)
+									void navigate({
+										to: "/workspace/$workspaceId",
+										params: { workspaceId: output.workspaceId },
+										search: {
+											pane: "workpiece",
+											workpiece: `output:${output.id}`,
+										},
+									});
+								else
+									void navigate({
+										to: "/outputs/$outputId",
+										params: { outputId: output.id },
+									});
+							}}
+						/>
+					</div>
 				)
 			}
 		>

@@ -359,13 +359,22 @@ export type LinkSettings = {
 	revisionMode: OsShareRevisionMode;
 	note: string;
 	expiresAt: Date | null;
+	/** Public file links: a new password, null to remove it, absent to keep. */
+	password?: string | null;
 };
+
+/** The end date offered for a new public file link. */
+export function thirtyDaysAhead(): Date {
+	return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+}
 
 export function LinkForm(props: {
 	resourceType: OsShareResourceType;
 	noun: string;
 	initial: LinkSettings;
 	cannotPinRevision: boolean;
+	/** A file anyone with the address can open: offers a password. */
+	publicFile?: boolean;
 	/** The link changed in place: same address, so the version it shows stays. */
 	editing: OsShareLink | null;
 	pending: boolean;
@@ -376,6 +385,10 @@ export function LinkForm(props: {
 	const set = (patch: Partial<LinkSettings>) =>
 		setSettings((current) => ({ ...current, ...patch }));
 	const cannotPin = props.cannotPinRevision;
+	const [password, setPassword] = useState("");
+	const [removePassword, setRemovePassword] = useState(false);
+	const hasPassword = Boolean(props.editing?.hasPassword);
+	const shortPassword = password.length > 0 && password.length < 6;
 	return (
 		<Surface className="grid gap-4 p-3" data-share-form>
 			<Text as="h3" role="label" tone="strong" className="m-0">
@@ -488,7 +501,73 @@ export function LinkForm(props: {
 					min={new Date()}
 					placeholder={germanCopy("Never", "Nie")}
 				/>
+				{props.publicFile ? (
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							type="button"
+							size="sm"
+							variant="secondary"
+							onClick={() => set({ expiresAt: thirtyDaysAhead() })}
+						>
+							{germanCopy("30 days from now", "In 30 Tagen")}
+						</Button>
+						<Text as="span" role="label" tone="secondary" className="m-0">
+							{germanCopy(
+								"Suggested for public links.",
+								"Für öffentliche Links empfohlen.",
+							)}
+						</Text>
+					</div>
+				) : null}
 			</ShareField>
+			{props.publicFile ? (
+				<ShareField
+					label={germanCopy("Password (optional)", "Passwort (optional)")}
+					hint={
+						shortPassword
+							? germanCopy(
+									"Use at least 6 characters.",
+									"Nimm mindestens 6 Zeichen.",
+								)
+							: hasPassword
+								? germanCopy(
+										"This link has a password. Leave empty to keep it.",
+										"Dieser Link hat ein Passwort. Leer lassen, um es zu behalten.",
+									)
+								: germanCopy(
+										"Send it separately from the link. Tedix can't show it again.",
+										"Schick es getrennt vom Link. Tedix kann es nicht erneut anzeigen.",
+									)
+					}
+				>
+					<Input
+						type="password"
+						autoComplete="new-password"
+						aria-label={germanCopy("Link password", "Passwort für den Link")}
+						value={password}
+						maxLength={128}
+						disabled={removePassword}
+						onChange={(event) => setPassword(event.target.value)}
+					/>
+				</ShareField>
+			) : null}
+			{props.publicFile && hasPassword ? (
+				<Button
+					type="button"
+					size="sm"
+					variant="ghost"
+					className="justify-self-start"
+					aria-pressed={removePassword}
+					onClick={() => {
+						setPassword("");
+						setRemovePassword((current) => !current);
+					}}
+				>
+					{removePassword
+						? germanCopy("Keep the password", "Passwort behalten")
+						: germanCopy("Remove the password", "Passwort entfernen")}
+				</Button>
+			) : null}
 			{props.editing ? (
 				<Text role="label" tone="secondary" className="m-0">
 					{germanCopy(
@@ -502,9 +581,20 @@ export function LinkForm(props: {
 					className="flex-1 justify-center"
 					loading={props.pending}
 					disabled={
-						props.pending || (settings.revisionMode === "pinned" && cannotPin)
+						props.pending ||
+						shortPassword ||
+						(settings.revisionMode === "pinned" && cannotPin)
 					}
-					onClick={() => props.onSubmit(settings)}
+					onClick={() =>
+						props.onSubmit({
+							...settings,
+							...(props.publicFile && removePassword
+								? { password: null }
+								: props.publicFile && password
+									? { password }
+									: {}),
+						})
+					}
 				>
 					{props.editing ? (
 						germanCopy("Save", "Speichern")

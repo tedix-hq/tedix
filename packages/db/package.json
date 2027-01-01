@@ -658,6 +658,7 @@
 		"./queries/os-review-batches": "./src/queries/os-review-batches.ts",
 		"./queries/os-share-chats": "./src/queries/os-share-chats.ts",
 		"./queries/os-share-guests": "./src/queries/os-share-guests.ts",
+		"./queries/os-share-password-attempts": "./src/queries/os-share-password-attempts.ts",
 		"./queries/os-shares": "./src/queries/os-shares.ts",
 		"./queries/os-collaborators/permission-graph": "./src/queries/os-collaborators/permission-graph.ts",
 		"./queries/os-collaborators/people": "./src/queries/os-collaborators/people.ts",

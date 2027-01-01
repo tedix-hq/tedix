@@ -9,6 +9,7 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { clientSharePlan } from "../../lib/os-client-share";
+import { requiresSharePassword } from "../../lib/os-share-password";
 import { osShareUrl } from "../../lib/os-share-redemption";
 import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { requireOrgId } from "../org-scope";
@@ -108,7 +109,14 @@ export function mapShareLink(
 	return {
 		id: row.id,
 		publicId,
-		url: urlFor(publicId, osShareTitleSlug(title)),
+		// An address that may stop working, or that a password guards, never
+		// carries the shared title.
+		url: urlFor(
+			publicId,
+			row.expiresAt || requiresSharePassword(row)
+				? undefined
+				: osShareTitleSlug(title),
+		),
 		organizationId: row.organizationId,
 		resourceType: row.resourceType,
 		resourceId: row.resourceId,
@@ -127,6 +135,7 @@ export function mapShareLink(
 		expiresAt: row.expiresAt,
 		revokedAt: row.revokedAt,
 		disabledAt: row.disabledAt,
+		...(requiresSharePassword(row) ? { hasPassword: true } : {}),
 		...(stoppedByPrivacy ? { stoppedByPrivateWorkspace: true } : {}),
 	};
 }

@@ -1953,6 +1953,13 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:apps.write",
 	},
+	"osShares/shares/createProtected": { hidden: true, scope: "mcp:apps.write" },
+	"osShares/shares/setPassword": { hidden: true, scope: "mcp:apps.write" },
+	"osShares/shares/publicLinks": {
+		tool: "list_my_public_file_links",
+		kind: "read",
+		scope: "mcp:apps.read",
+	},
 	"osShares/shares/openFile": { hidden: true, scope: "mcp:apps.read" },
 	"osShares/shares/received": {
 		tool: "list_files_shared_with_me",

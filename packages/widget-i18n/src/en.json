@@ -263,5 +263,12 @@
 	"share_document_table": "Document table",
 	"share_table_of_contents": "Table of contents",
 	"share_page_break": "Page break",
-	"share_video_unsupported": "Your browser does not support MP4 playback."
+	"share_video_unsupported": "Your browser does not support MP4 playback.",
+	"share_password_title": "This link needs a password",
+	"share_password_hint": "Enter the password from the person who sent you the link.",
+	"share_password_field": "Password",
+	"share_password_open": "Open",
+	"share_password_wrong": "That password didn't work. Check it and try again.",
+	"share_password_limited": "Too many tries. Wait 15 minutes, then try again.",
+	"share_password_failed": "Couldn't check the password. Try again."
 }

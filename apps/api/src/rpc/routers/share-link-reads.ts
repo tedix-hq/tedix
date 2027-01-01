@@ -1,8 +1,12 @@
+import { ORPCError } from "@orpc/server";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { outputFolderName } from "@tedix/api-contract/utils/os-output-folder";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
 import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators/people";
-import { listOsShareLinks } from "@tedix/db/queries/os-shares";
+import {
+	listOsPublicFileShareLinks,
+	listOsShareLinks,
+} from "@tedix/db/queries/os-shares";
 import { listSharesReceived } from "@tedix/db/queries/shares-received";
 import {
 	countActiveOsShareSessions,
@@ -24,6 +28,7 @@ import { workspaceShareSummary } from "../../lib/os-share-workspace-summary";
 import { listWorkspaceAccessHolders } from "../../services/workspace-collaborator-access";
 import { requireLink, requireResource } from "./share-link-guards";
 import { shareLinkPath, shareSenderNames } from "../../services/share-senders";
+import { requireOrgId } from "../org-scope";
 import { resolveCreator } from "./workspace-request-context";
 import { reader } from "./workspace-unread-aggregation";
 import {
@@ -87,6 +92,52 @@ export const sharesReceived = readOs.shares.received.handler(
 				}),
 			),
 		};
+	},
+);
+
+/** Most public links one list names. */
+const PUBLIC_LINKS_LIMIT = 200;
+
+export const sharesPublicLinks = readOs.shares.publicLinks.handler(
+	async ({ context }) => {
+		const creator = resolveCreator(context);
+		const rows = await listOsPublicFileShareLinks(queryDb(context), {
+			organizationId: requireOrgId(context),
+			createdByKind: creator.kind,
+			createdById: creator.id,
+			now: new Date().toISOString(),
+			limit: PUBLIC_LINKS_LIMIT,
+		});
+		const urlFor = await shareUrlFor(context);
+		const items = await Promise.all(
+			rows.map(async ({ link, lastOpenedAt }) => {
+				// The same rule as the file's own link list: a file that is gone,
+				// or in a private workspace this person no longer runs, is left out.
+				const found = await requireResource(
+					context,
+					"output",
+					link.resourceId,
+					undefined,
+					"list",
+				).catch((error: unknown) => {
+					if (error instanceof ORPCError && error.code === "NOT_FOUND")
+						return null;
+					throw error;
+				});
+				if (
+					!found ||
+					(found.isPrivate &&
+						stoppedByPrivateWorkspace(link, { visibility: "private" }))
+				)
+					return null;
+				return {
+					share: mapShareLink(link, urlFor, found.title),
+					title: found.title ?? "",
+					lastOpenedAt,
+				};
+			}),
+		);
+		return { items: items.filter((item) => item !== null) };
 	},
 );
 

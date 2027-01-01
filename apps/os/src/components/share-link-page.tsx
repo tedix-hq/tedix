@@ -8,8 +8,10 @@ import {
 } from "@/components/guest-app-state";
 import { LoadingArea } from "@/components/loading-area";
 import { ShareEmailForm } from "@/components/share-email-form";
+import { SharePasswordForm } from "@/components/share-password-form";
 import {
 	type EmailGate,
+	type PasswordGate,
 	keepShownContent,
 	type Opened,
 	type OpenedPage,
@@ -51,6 +53,7 @@ type PageState =
 			sampleEmail: boolean;
 			organization: EmailGate["organization"];
 	  }
+	| { status: "password"; organization: PasswordGate["organization"] }
 	| { status: "not-invited" }
 	| { status: "archived" }
 	| { status: "connection-lost"; organization?: GuestShare["organization"] }
@@ -157,6 +160,12 @@ export function ShareLinkPage({
 		}
 		if (!preview && (backFromSignIn || url.hash))
 			window.history.replaceState(window.history.state, "", url.pathname);
+		// A dead or locked link must not leave the shared title in the address.
+		const forgetTitle = () => {
+			const path = shareLinkPath(id) + window.location.search;
+			if (!preview && window.location.pathname.startsWith(`/s/${id}/`))
+				window.history.replaceState(window.history.state, "", path);
+		};
 		let alive = true;
 		let stopRefreshing: (() => void) | undefined;
 		const showArchived = () => {
@@ -181,6 +190,7 @@ export function ShareLinkPage({
 			known.current = null;
 			if (!preview) storeShareLinkSession(id, null);
 			lastReady.current = null;
+			forgetTitle();
 			setState({ status: "unavailable", signedIn: backFromSignIn });
 		};
 		if (opening.current?.id !== id)
@@ -211,6 +221,14 @@ export function ShareLinkPage({
 				if ("gate" in result) {
 					opening.current = null;
 					known.current = { id, organization: result.organization };
+					if (result.gate === "password") {
+						forgetTitle();
+						setState({
+							status: "password",
+							organization: result.organization,
+						});
+						return;
+					}
 					setState(
 						preview && !result.sampleEmail
 							? { status: "not-invited" }
@@ -299,7 +317,9 @@ export function ShareLinkPage({
 	}, [id, verification, preview]);
 
 	const organization =
-		state.status === "email" || state.status === "connection-lost"
+		state.status === "email" ||
+		state.status === "password" ||
+		state.status === "connection-lost"
 			? state.organization
 			: state.status === "ready" || state.status === "guest"
 				? lastReady.current?.payload.organization
@@ -326,6 +346,20 @@ export function ShareLinkPage({
 				preview={preview}
 				organization={state.organization}
 				onVerified={(token) => {
+					if (preview) previewSession.current = { id, token };
+					else storeShareLinkSession(id, token);
+					openAgain();
+				}}
+			/>
+		);
+
+	if (state.status === "password")
+		return (
+			<SharePasswordForm
+				id={id}
+				preview={preview}
+				organization={state.organization}
+				onOpened={(token) => {
 					if (preview) previewSession.current = { id, token };
 					else storeShareLinkSession(id, token);
 					openAgain();

@@ -263,5 +263,12 @@
 	"share_document_table": "Tabla del documento",
 	"share_table_of_contents": "Índice",
 	"share_page_break": "Salto de página",
-	"share_video_unsupported": "Tu navegador no puede reproducir MP4."
+	"share_video_unsupported": "Tu navegador no puede reproducir MP4.",
+	"share_password_title": "Este enlace necesita una contraseña",
+	"share_password_hint": "Introduce la contraseña que te dio la persona que te envió el enlace.",
+	"share_password_field": "Contraseña",
+	"share_password_open": "Abrir",
+	"share_password_wrong": "La contraseña no es correcta. Revísala e inténtalo de nuevo.",
+	"share_password_limited": "Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.",
+	"share_password_failed": "No se pudo comprobar la contraseña. Inténtalo de nuevo."
 }

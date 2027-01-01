@@ -112,8 +112,17 @@ export function useShareLinkSettings({
 				link.access)
 			: staged) ?? defaultAccess;
 	const updateSettings = useMutation({
-		mutationFn: (input: { share: OsShareLink; settings: LinkSettings }) => {
-			const { role, note, expiresAt } = input.settings;
+		mutationFn: async (input: {
+			share: OsShareLink;
+			settings: LinkSettings;
+		}) => {
+			const { role, note, expiresAt, password } = input.settings;
+			// The password first: if it is refused, nothing else has changed.
+			if (password !== undefined)
+				await osApi.osShares.shares.setPassword({
+					shareId: input.share.id,
+					password,
+				});
 			return osApi.osShares.shares.update({
 				shareId: input.share.id,
 				...(role !== input.share.role ? { role } : {}),

@@ -55,6 +55,7 @@ import {
 	handleOsShareSessionRead,
 	hashOsShareToken,
 } from "./os-share-redemption";
+import { hashOsSharePassword } from "./os-share-password";
 
 async function fixture() {
 	const { db, engine } = await createWorkspaceTestCore();
@@ -679,6 +680,43 @@ describe("handleOsSharePreview", () => {
 		expect(revoked.headers.get("cache-control")).toBe("private, no-store");
 		expect(revoked.headers.get("x-robots-tag")).toBe("noindex");
 		expect(await revoked.json()).toEqual(GENERIC);
+	});
+});
+
+describe("a public link with a password", () => {
+	it("opens with the password only, limits tries, and names nothing before that", async () => {
+		const { db } = await outputShare({
+			passwordHash: await hashOsSharePassword("correct horse"),
+		});
+		const attempt = (password: string, ip = "203.0.113.1") =>
+			handleOsShareOpen(
+				db,
+				PUBLIC_ID,
+				HOST,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				false,
+				{ password, ip, secretKey: "test-secret" },
+			);
+		for (const response of [
+			await attempt(""),
+			await attempt("wrong guess"),
+			await handleOsSharePreview(db, PUBLIC_ID, HOST),
+		])
+			expect(await response.text()).not.toContain("Launch");
+		expect(await (await attempt("wrong guess")).json()).toMatchObject({
+			needsPassword: true,
+			wrongPassword: true,
+		});
+		// A right password gives its try back, so visitors do not use up the limit.
+		const opened = await attempt("correct horse");
+		expect(await opened.json()).toMatchObject({ share: { slug: "" } });
+		// Two wrong tries so far; eight more reach the limit of ten.
+		for (let index = 0; index < 8; index++) await attempt("wrong guess");
+		expect((await attempt("correct horse")).status).toBe(429);
+		expect((await attempt("correct horse", "203.0.113.2")).status).toBe(200);
 	});
 });
 

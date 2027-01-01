@@ -22,6 +22,7 @@ import {
 	OsShareInviteeSchema,
 	OsShareReceivedSchema,
 	OsShareLinkSchema,
+	OsSharePasswordSchema,
 	OsShareResourceTypeSchema,
 	OsShareRevisionModeSchema,
 	OsShareRoleSchema,
@@ -522,6 +523,63 @@ export const osSharesContract = oc
 						share: OsShareLinkSchema,
 						/** The link's plaintext secret, returned only here; never retrievable again. */
 						token: z.string(),
+					}),
+				),
+			createProtected: oc
+				.route({
+					method: "POST",
+					path: "/resources/{resourceType}/{resourceId}/protected-shares",
+					summary: "Create a public file link that asks for a password",
+					description:
+						"For the OS share dialog only. A password is typed by the person and never passes through an agent tool call.",
+					mcp: { hidden: true, scope: "mcp:apps.write" },
+				})
+				.input(createShareInput.safeExtend({ password: OsSharePasswordSchema }))
+				.output(z.object({ share: OsShareLinkSchema, token: z.string() })),
+			setPassword: oc
+				.route({
+					method: "PUT",
+					path: "/shares/{shareId}/password",
+					summary: "Set, change or remove a public file link's password",
+					description:
+						"For the OS share dialog only. Setting a password ends open sessions; null removes it.",
+					mcp: { hidden: true, scope: "mcp:apps.write" },
+				})
+				.input(
+					z.strictObject({
+						shareId: z.string().uuid(),
+						password: OsSharePasswordSchema.nullable(),
+					}),
+				)
+				.output(
+					z.object({
+						share: OsShareLinkSchema,
+						revokedSessionCount: z.number().int().nonnegative(),
+					}),
+				),
+			publicLinks: oc
+				.route({
+					method: "GET",
+					path: "/public-links",
+					summary: "List your active public file links",
+					description:
+						"Every file link you made that anyone with the address can still open, newest first, with its end date, whether it asks for a password and when it was last opened. To set a password, tell the person to open the file, choose Share, then Edit settings on the link.",
+					mcp: {
+						tool: "list_my_public_file_links",
+						kind: "read",
+						scope: "mcp:apps.read",
+					},
+				})
+				.input(z.strictObject({}))
+				.output(
+					z.object({
+						items: z.array(
+							z.object({
+								share: OsShareLinkSchema,
+								title: z.string(),
+								lastOpenedAt: z.string().nullable(),
+							}),
+						),
 					}),
 				),
 			openFile: oc

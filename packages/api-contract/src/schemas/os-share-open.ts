@@ -26,6 +26,9 @@ export type OsShareGuestRefusal = z.infer<typeof OsShareGuestRefusalSchema>;
 
 export const OsShareOpenResultSchema = z.object({
 	needsEmailCode: z.boolean().optional(),
+	/** A public link with a password; send `password` with the next open. */
+	needsPassword: z.boolean().optional(),
+	wrongPassword: z.boolean().optional(),
 	/** Only returned to the signed-in file creator with ordinary file access. */
 	ownFile: OsOutputStatusSchema.optional(),
 	/** The signed-in person is not invited, and someone can invite them. */

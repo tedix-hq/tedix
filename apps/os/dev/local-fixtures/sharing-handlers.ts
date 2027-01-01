@@ -16,6 +16,8 @@ import {
 	localShareInvitees,
 	localShareKey,
 	localShareLinks,
+	localShareOpenedAt,
+	localSharePasswords,
 	localSharePeople,
 	localShareTitle,
 } from "./sharing";
@@ -312,7 +314,9 @@ export const sharingHandlers = {
 		origin: string,
 	) => {
 		const publicId = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
-		const slug = osShareTitleSlug(localShareTitle(input));
+		const slug = input.expiresAt
+			? null
+			: osShareTitleSlug(localShareTitle(input));
 		const share: OsShareLink = {
 			id: crypto.randomUUID(),
 			publicId,
@@ -340,6 +344,51 @@ export const sharingHandlers = {
 		localShareLinks.set(key, [share, ...(localShareLinks.get(key) ?? [])]);
 		return { share, token: localShareKey() };
 	},
+	"osShares/shares/createProtected": (
+		input: {
+			resourceType: OsShareLink["resourceType"];
+			resourceId: string;
+			password: string;
+			expiresAt?: string;
+		},
+		origin: string,
+	): { share: OsShareLink; token: string } => {
+		const { password, ...rest } = input;
+		const created: { share: OsShareLink; token: string } = sharingHandlers[
+			"osShares/shares/create"
+		](rest, origin);
+		sharingHandlers["osShares/shares/setPassword"]({
+			shareId: created.share.id,
+			password,
+		});
+		return created;
+	},
+	"osShares/shares/setPassword": (input: {
+		shareId: string;
+		password: string | null;
+	}) => {
+		const share = findLocalShareLink(input.shareId);
+		if (input.password === null) localSharePasswords.delete(share.id);
+		else localSharePasswords.set(share.id, input.password);
+		share.hasPassword = input.password !== null;
+		share.url = share.url.replace(/(\/s\/[^/]+)\/.*$/, "$1");
+		return { share, revokedSessionCount: 0 };
+	},
+	"osShares/shares/publicLinks": () => ({
+		items: [...localShareLinks.values()]
+			.flat()
+			.filter(
+				(share) =>
+					share.resourceType === "output" &&
+					share.access === "anyone_with_link" &&
+					isLocalShareActive(share),
+			)
+			.map((share) => ({
+				share,
+				title: localShareTitle(share) ?? "",
+				lastOpenedAt: localShareOpenedAt.get(share.id) ?? null,
+			})),
+	}),
 	"osShares/shares/invitees/list": (input: { shareId: string }) => ({
 		items: localShareInvitees.get(input.shareId) ?? [],
 	}),
