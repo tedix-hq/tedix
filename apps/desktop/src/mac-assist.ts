@@ -1262,6 +1262,9 @@ export function createMacAssist(
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
 		const switches = switchAttempts();
+		/** Windows brought forward in a row without anything sent in between. */
+		const hops = switchAttempts(4);
+		const twice = switchAttempts(2);
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
 		let screenWait:
 			| { taskId: string; front: Front; deadline: number }
@@ -3045,6 +3048,14 @@ export function createMacAssist(
 						last = undefined;
 						delivery.scope = inPicture(front.rect);
 						switches.worked();
+						// Back and forth between windows that cover each other: what
+						// the task needs from one is hidden while the other is in front.
+						if (acts && hops.failed(request.taskId)) {
+							log(
+								"Control Mac ended: windows switched four times, nothing sent",
+							);
+							return "I keep switching between two windows that cover each other. Put them side by side and ask again.";
+						}
 						log(
 							`Control Mac window switch confirmed: ${a.action}${request.destination ? " to a window" : " by opening"}`,
 						);
@@ -3060,7 +3071,11 @@ export function createMacAssist(
 						return (
 							"Action sent. Brought " +
 							front.name +
-							" forward. No control clicked. Check the new screen."
+							" forward. No control clicked. Nothing selected or copied. Check the new screen." +
+							// What was read in the other window is gone with its picture.
+							(acts && twice.failed(request.taskId)
+								? " You switched windows twice without doing anything. Act in this window now. A value you need in the other window is not kept when you switch: select it here and press cmd+c first, then paste it there."
+								: "")
 						);
 					}
 					log(
@@ -3071,6 +3086,8 @@ export function createMacAssist(
 						: "Could not confirm the requested window. Please bring it forward.";
 				}
 				delivering = true;
+				hops.worked();
+				twice.worked();
 				log("Control Mac dispatch: " + a.action);
 				const target = current?.rect;
 				const sharedRect = selected ? target : display.bounds;
