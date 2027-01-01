@@ -129,6 +129,63 @@ export function screenStepFormat(context: ScreenContext, timed = false) {
 	};
 }
 
+/**
+ * The fields each first action uses besides routineEdit, action and text. A
+ * short reply leaves the others out, and `fullStep` puts them back.
+ */
+const shortFields = [
+	[["open_app", "press", "done", "blocked"], []],
+	[["type"], ["exactText"]],
+	[
+		["click", "right_click", "double_click", "move"],
+		["x", "y"],
+	],
+	[
+		["drag", "scroll", "hold", "wait"],
+		["x", "y", "x2", "y2"],
+	],
+] as const;
+function shortStep(timed: boolean, verifiedCompletion: boolean) {
+	const all = stepSchema.properties;
+	return {
+		anyOf: shortFields.map(([action, fields]) => {
+			const properties = {
+				routineEdit: all.routineEdit,
+				action: { type: "string", enum: action },
+				...Object.fromEntries(fields.map((key) => [key, all[key]])),
+				text: all.text,
+				...(timed ? { timing: timingSchema } : {}),
+				...(verifiedCompletion && action[0] === "type"
+					? { completes: { type: "boolean" } }
+					: {}),
+			};
+			return {
+				type: "object",
+				properties,
+				required: Object.keys(properties),
+				additionalProperties: false,
+			};
+		}),
+	};
+}
+/**
+ * A short first action with the fields it left out, as every reader of a plan
+ * expects it. Nothing if it has a field its action does not use or lacks one
+ * it does, so a short reply is held to its format as a full one is.
+ */
+export function fullStep(step: unknown): unknown {
+	if (!step || typeof step !== "object" || Array.isArray(step)) return;
+	const given = step as Record<string, unknown>;
+	const fields = shortFields.find(([action]) =>
+		(action as readonly unknown[]).includes(given.action),
+	)?.[1] as readonly string[] | undefined;
+	if (!fields) return;
+	for (const key of ["x", "y", "x2", "y2", "exactText"])
+		if (key in given !== fields.includes(key)) return;
+	if ("completes" in given && given.action !== "type") return;
+	return { x: 0, y: 0, x2: 0, y2: 0, exactText: false, ...given };
+}
+
 /** One action and the few that may follow it. Only asked for with `steps`. */
 export function screenSequenceFormat(context: ScreenContext) {
 	const timed = !!context.timedSteps;
@@ -154,7 +211,12 @@ export function screenSequenceFormat(context: ScreenContext) {
 		// In a streamed reply the first action closes before the follow-ups start.
 		framed: {
 			type: "object",
-			properties: { step, then },
+			properties: {
+				step: context.shortReplies
+					? shortStep(timed, verifiedCompletion)
+					: step,
+				then,
+			},
 			required: ["step", "then"],
 			additionalProperties: false,
 		},
@@ -177,6 +239,11 @@ export interface ScreenContext {
 	timedSteps?: boolean;
 	/** This client can finish after verifying a final text insertion. */
 	verifiedCompletion?: boolean;
+	/**
+	 * This client asks for a streamed first action with only the fields that
+	 * action uses. The API puts the others back before it passes the action on.
+	 */
+	shortReplies?: boolean;
 	/** This client keeps short notes of text read on screen for the task. */
 	notes?: boolean;
 	/** Older Desktop clients still send previousSteps and recent images. */

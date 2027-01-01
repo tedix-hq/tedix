@@ -171,7 +171,12 @@ it("gives out no part of a record that is malformed or not closed, and nothing a
 		JSON.stringify({ step: first, then: later });
 	for (const [text, seen, failed] of [
 		[plan(click), [step], false],
-		[plan(click, key, key, key, key), [step, then, then, then], false],
+		// The Mac takes seven follow-ups at most.
+		[
+			plan(click, ...Array.from({ length: 9 }, () => key)),
+			[step, ...Array.from({ length: 7 }, () => then)],
+			false,
+		],
 		// An action the Mac does not have, and a field too many.
 		[plan({ ...click, action: "run" }), [], true],
 		[plan({ ...click, command: "rm" }), [], true],

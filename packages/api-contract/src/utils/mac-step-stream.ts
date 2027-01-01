@@ -1,5 +1,5 @@
 import { ScreenRecordSchema } from "../schemas/mac-control";
-import { FOLLOW_UPS, recallAction } from "./mac-control";
+import { FOLLOW_UPS, fullStep, recallAction } from "./mac-control";
 import type { z } from "zod";
 
 type ScreenRecord = z.infer<typeof ScreenRecordSchema>;
@@ -91,6 +91,8 @@ export function macStepRecords(
 	trackRead?: (read: Promise<void>) => void,
 	/** The request offered earlier evidence, so the first action may recall it. */
 	recall = false,
+	/** The first action was asked for with only the fields it uses. */
+	short = false,
 ): AsyncGenerator<ScreenRecord, void, void> {
 	const queue: ScreenRecord[] = [];
 	let ended: { error?: unknown } | undefined;
@@ -140,6 +142,7 @@ export function macStepRecords(
 					try {
 						step = JSON.parse(json);
 					} catch {}
+					if (short && type === "step") step = fullStep(step);
 					const checked = ScreenRecordSchema.safeParse({
 						type,
 						step: recallAction(step, recall && type === "step"),
