@@ -2804,7 +2804,7 @@ async function share(task?: string) {
 				if (signal.type === "heard") {
 					// A film that says "open the mail" is not a request.
 					if (mixed && performance.now() - loudAt > SPOKE_MS) return;
-					const heard = session.hear(signal.delta);
+					const heard = session.hear(signal.delta, signal);
 					if (heard === "tooLong")
 						return finish("Please start again with a shorter request.");
 					if (heard === "ignore") return;
@@ -2817,7 +2817,7 @@ async function share(task?: string) {
 					return;
 				}
 				if (signal.type === "said") {
-					const reply = session.say(signal.delta);
+					const reply = session.say(signal.delta, signal);
 					if (!reply) return;
 					pauseDraft();
 					if (speechDraft) speechDraft.text = "";

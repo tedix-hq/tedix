@@ -85,6 +85,38 @@ test("a missing delegation is reported once with its reason", () => {
 	expect(delegated.events).toEqual([]);
 });
 
+test("the rest of an old reply neither captions nor drops the next request", () => {
+	const { session, events } = controller();
+	const at = (start: number) => ({ start, end: start + 200 });
+	session.hear("Open Notes", at(0));
+	session.delegate("1");
+	session.running();
+	session.say("Opening", at(1000));
+	session.newTurn(true);
+	session.interrupt("speech-onset");
+	session.followSpeech();
+	// Before the new words are written down.
+	expect(session.say(" Notes", at(1200))).toBeUndefined();
+	session.hear("Open Mail", at(1300));
+	// Without a pause it is the same reply, even after the words end.
+	expect(session.say(" now.", at(1600))).toBeUndefined();
+	expect(session.delegate("2")).toMatchObject({ words: "Open Mail" });
+	expect(events).toEqual([]);
+
+	// A reply that does answer newer words without a request is still reported.
+	session.running();
+	session.newTurn(true);
+	session.interrupt("speech-onset");
+	session.followSpeech();
+	session.hear("Open Maps", at(5000));
+	expect(session.say("Mm.", at(5000))).toBeUndefined();
+	expect(session.say("Which one?", at(6500))).toEqual({
+		text: "Which one?",
+		missed: true,
+	});
+	expect(events).toMatchObject([{ reason: "replyWithoutDelegation" }]);
+});
+
 test("Stop ends a pause at once and nothing is current again", async () => {
 	const { session } = controller();
 	session.takeover(1, "manual");

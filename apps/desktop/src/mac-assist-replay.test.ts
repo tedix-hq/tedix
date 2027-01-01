@@ -2244,18 +2244,36 @@ async function replay(
 			await Bun.sleep(0);
 			expect(plans[0]?.signal?.aborted).toBe(false);
 
+			const reply = { delta: "Choosing it.", start_ms: 400, end_ms: 600 };
+			deliver("session.output_transcript.delta", reply);
 			audio(0.1);
 			deliver("session.input_transcript.delta", { delta: "..." });
 			await Bun.sleep(0);
 			expect(plans[0]?.signal?.aborted).toBe(false);
-			deliver("session.input_transcript.delta", { delta: apple });
+			deliver("session.input_transcript.delta", {
+				delta: apple,
+				start_ms: 700,
+				end_ms: 1500,
+			});
 			await until(
 				() => plans[0]?.signal?.aborted === true,
 				"new speech interrupts live plan",
 			);
 			expect(element("label").textContent).toContain("I heard more speech");
 			oldPlan.resolve();
-			deliver("session.output_transcript.delta", { delta: "Which apple?" });
+			// The rest of the old reply is not an answer to the new words.
+			deliver("session.output_transcript.delta", {
+				delta: " One moment.",
+				start_ms: 900,
+				end_ms: 1100,
+			});
+			await Bun.sleep(0);
+			expect(element("caption").textContent).not.toContain("One moment");
+			deliver("session.output_transcript.delta", {
+				delta: "Which apple?",
+				start_ms: 2500,
+				end_ms: 2800,
+			});
 			await until(
 				() =>
 					element("caption").textContent ===

@@ -15,27 +15,36 @@ export type MacTaskEvent = {
 	heard: string;
 };
 
+/** Where a transcript fragment falls on the live session's own timeline. */
+export type MacSpokenAt = { start?: number; end?: number };
+
 /** The same events come from Tedix Cloud and from Azure directly. */
 export type MacLiveSignal =
 	| { type: "error" }
-	| { type: "heard"; delta: string }
-	| { type: "said"; delta: string }
+	| ({ type: "heard"; delta: string } & MacSpokenAt)
+	| ({ type: "said"; delta: string } & MacSpokenAt)
 	| { type: "delegation"; id: string };
 
 /** Nothing for events that ask for nothing here, including other targets. */
 export function macLiveSignal(event: unknown): MacLiveSignal | undefined {
 	if (!event || typeof event !== "object") return;
-	const { type, delta, delegation } = event as {
+	const { type, delta, delegation, start_ms, end_ms } = event as {
 		type?: unknown;
 		delta?: unknown;
+		start_ms?: unknown;
+		end_ms?: unknown;
 		delegation?: { id?: unknown; target?: unknown };
 	};
 	if (type === "error") return { type: "error" };
 	if (typeof delta === "string" && delta) {
+		const at: MacSpokenAt = {
+			start: typeof start_ms === "number" ? start_ms : undefined,
+			end: typeof end_ms === "number" ? end_ms : undefined,
+		};
 		if (type === "session.input_transcript.delta")
-			return { type: "heard", delta };
+			return { type: "heard", delta, ...at };
 		if (type === "session.output_transcript.delta")
-			return { type: "said", delta };
+			return { type: "said", delta, ...at };
 	}
 	if (type !== "session.delegation.created") return;
 	const id = delegation?.id;
@@ -56,6 +65,11 @@ export type MacDelegation =
 
 /** How long after the last word a request may still arrive unremarked. */
 export const DELEGATION_WAIT_MS = 5000;
+/**
+ * A reply that resumes within this of where it was when the person spoke is
+ * still the same reply. Fragments name no response, so only time ties them.
+ */
+const SAME_REPLY_MS = 1000;
 /** The longest request a live session may collect. */
 const MAX_WORDS = 2000;
 
@@ -90,6 +104,13 @@ export function macTaskController({
 	let heard = "";
 	let said = "";
 	let missed = false;
+	// On the session timeline: where the words end, where the voice last was and
+	// where the reply that was already going when the person spoke has reached.
+	let heardUntil: number | undefined;
+	let saidUntil: number | undefined;
+	let earlierUntil: number | undefined;
+	/** A new turn whose words have not been written down yet. */
+	let awaitingWords = false;
 	const seen = new Set<string>();
 	let gapTimer: Timer | undefined;
 	let gapReported = false;
@@ -237,6 +258,8 @@ export function macTaskController({
 		newTurn(live: boolean) {
 			if (!live || liveRevision === revision) forgetWords();
 			delegated = false;
+			awaitingWords = live;
+			earlierUntil = saidUntil;
 		},
 		/** Forgets the speech being heard; only a new onset opens a live turn. */
 		resetSpeech() {
@@ -249,6 +272,9 @@ export function macTaskController({
 			forgetWords();
 			delegated = false;
 			liveRevision = undefined;
+			awaitingWords = false;
+			// The next session counts its own time.
+			saidUntil = earlierUntil = undefined;
 		},
 		/** False once the person spoke, stopped or corrected since. */
 		listening() {
@@ -256,7 +282,7 @@ export function macTaskController({
 		},
 
 		/** What the person said, as the live session writes it down. */
-		hear(delta: string) {
+		hear(delta: string, { end }: MacSpokenAt = {}) {
 			if (heard.length + delta.length > MAX_WORDS) return "tooLong" as const;
 			if (!this.confirmOnset(delta) || delegated) return "ignore" as const;
 			const first = !heard;
@@ -264,16 +290,33 @@ export function macTaskController({
 				if (!words(delta)) return "ignore" as const;
 				said = "";
 				missed = false;
+				heardUntil = undefined;
+				awaitingWords = false;
 			}
 			heard += delta;
+			heardUntil = end ?? heardUntil;
 			return first ? ("first" as const) : ("more" as const);
 		},
 		/**
 		 * The live session answers aloud. Answering words it did not delegate
-		 * means nothing ran. Nothing is returned for the answer to a request.
+		 * means nothing ran. Nothing is returned for the answer to a request, or
+		 * for the rest of an earlier reply, which cannot answer newer words.
 		 */
-		say(delta: string) {
-			if (liveRevision === revision) return;
+		say(delta: string, { start, end }: MacSpokenAt = {}) {
+			saidUntil = end ?? saidUntil;
+			if (liveRevision === revision || awaitingWords) return;
+			if (start !== undefined) {
+				if (
+					earlierUntil !== undefined &&
+					start - earlierUntil <= SAME_REPLY_MS
+				) {
+					earlierUntil = end ?? start;
+					return;
+				}
+				earlierUntil = undefined;
+				// Said while the person was still talking.
+				if (heard && heardUntil !== undefined && start < heardUntil) return;
+			}
 			if (heard) {
 				reportGap("replyWithoutDelegation");
 				said = "";
