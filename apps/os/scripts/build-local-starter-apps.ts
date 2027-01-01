@@ -3,6 +3,7 @@ import { buildContractRemindersStarter } from "./build-contract-reminders-starte
 import { buildDesignReviewStarter } from "./build-design-review-starter";
 import { buildReceiptReconciliationStarter } from "./build-receipt-reconciliation-starter";
 import { buildReceiptReviewStarter } from "./build-receipt-review-starter";
+import { buildSignOffStarter } from "./build-sign-off-starter";
 import { buildTeamAbsencesStarter } from "./build-team-absences-starter";
 import { buildWeeklyHoursStarter } from "./build-weekly-hours-starter";
 import { buildWorkshopToolsStarter } from "./build-workshop-tools-starter";
@@ -89,6 +90,20 @@ const starters = await Promise.all([
 		{ designerId: owner.id, people: [owner, teammate] },
 	),
 	sample(buildContractRemindersStarter()),
+	sample(buildSignOffStarter(), {
+		read: {
+			me: owner.id,
+			mayStart: true,
+			people: [owner, teammate],
+			document: {
+				title: "Document to sign off",
+				version: 1,
+				body: { type: "doc", content: [{ type: "paragraph" }] },
+			},
+			signoff: null,
+			earlier: [],
+		},
+	}),
 	sample(buildReceiptReviewStarter(), { list: emptyReceipts }),
 	sample(buildReceiptReconciliationStarter()),
 ]);

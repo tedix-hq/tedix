@@ -444,6 +444,7 @@ export const APP_RUNTIME_OPERATIONS = [
 	"outputs.patch",
 	"outputs.write",
 	"outputs.notice",
+	"outputs.signoff",
 	"connections.call",
 	"skills.read",
 	"skills.run",

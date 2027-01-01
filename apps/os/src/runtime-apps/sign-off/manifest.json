@@ -1,0 +1,77 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Get one version of a document signed off by several people in order.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"privateDocumentSlots": ["signoff_document"],
+		"settings": {
+			"documentSlot": "signoff_document",
+			"copy": {
+				"title": "Sign-off",
+				"documentTitle": "Document to sign off",
+				"open": "Open document",
+				"refresh": "Refresh",
+				"versionShown": "Version {version}",
+				"notStarted": "No sign-off started yet.",
+				"ownerStarts": "The person who made this document, or a workspace administrator, starts the sign-off.",
+				"chooseTitle": "Who signs off version {version}",
+				"chooseHelp": "They are asked one after the other. Only people who can already open this document are listed.",
+				"person": "Person {number}",
+				"choose": "Choose a person",
+				"addPerson": "Add another person",
+				"start": "Start sign-off",
+				"startAgain": "Start again with version {version}",
+				"changePeople": "Start over",
+				"replaceHelp": "The answers so far stay under earlier sign-offs, and the new people answer the current version.",
+				"waiting": "Waiting for {name}",
+				"signed": "Signed off by everyone",
+				"paused": "Paused: the document changed",
+				"stopped": "Stopped: {name} asked for changes",
+				"forVersion": "These answers are for version {version}.",
+				"oldVersion": "The document is now version {current}. The answers below belong to the older version {version}. Start again?",
+				"editedBeforeYes": "The document is now version {current}. Nobody has approved version {version}. Start again?",
+				"approved": "Approved",
+				"askedChanges": "Asked for changes",
+				"next": "Their turn",
+				"later": "Asked later",
+				"notAsked": "Not asked",
+				"yourTurn": "Your turn: read version {version}, then answer.",
+				"approve": "Approve version {version}",
+				"requestChanges": "Ask for changes",
+				"reason": "What needs to change",
+				"reasonRequired": "Say what needs to change.",
+				"history": "Earlier sign-offs",
+				"noticeFailed": "Saved, but Tedix could not send the Inbox notice. Tell {name} it is their turn.",
+				"changed": "This sign-off changed. Check the current state and answer again.",
+				"edited": "The document changed. Check the current state.",
+				"access": "Only signed-in people who can open this document in its workspace can do this.",
+				"unsupported": "This app signs off Tedix documents with text and tables. This one has an uploaded file, pictures, protected sources or other content it cannot show in full.",
+				"people": "Choose two to five different people who can open this document.",
+				"failed": "Could not confirm the action. Refresh and check the state."
+			}
+		}
+	},
+	"resourceGrants": [
+		{
+			"slot": "signoff_document",
+			"operations": ["outputs.read", "outputs.signoff"]
+		}
+	],
+	"operations": [
+		{
+			"name": "signoffGuide",
+			"description": "Prepare a document sign-off: where the owner chooses the people and where each person answers. Choosing people and answering stay with the people themselves.",
+			"effect": "read",
+			"input": { "type": "object", "additionalProperties": false }
+		},
+		{
+			"name": "signoffStatus",
+			"description": "Read whose turn it is, the answers with their reasons, and whether the document changed since.",
+			"effect": "read",
+			"outputSlot": "signoff_document",
+			"input": { "type": "object", "additionalProperties": false }
+		}
+	]
+}

@@ -74,6 +74,7 @@
 		"./queries/os-workspace-inspections": "./src/queries/os-workspace-inspections.ts",
 		"./queries/auth-context-cache": "./src/queries/auth-context-cache.ts",
 		"./queries/os-workspace-access/batch-reads": "./src/queries/os-workspace-access/batch-reads.ts",
+		"./queries/os-workspace-access/graph": "./src/queries/os-workspace-access/graph.ts",
 		"./queries/os-workspace-access/load-access": "./src/queries/os-workspace-access/load-access.ts",
 		"./queries/os-workspace-access/roles": "./src/queries/os-workspace-access/roles.ts",
 		"./queries/os-workspace-access/tedi": "./src/queries/os-workspace-access/tedi.ts",

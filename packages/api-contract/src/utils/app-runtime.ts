@@ -83,6 +83,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 			"outputs.patch",
 			"outputs.write",
 			"outputs.notice",
+			"outputs.signoff",
 			"connections.call",
 			"skills.read",
 			"skills.run",
@@ -97,6 +98,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 			"outputs.patch",
 			"outputs.write",
 			"outputs.notice",
+			"outputs.signoff",
 			"connections.call",
 			"skills.read",
 			"skills.run",
@@ -132,6 +134,7 @@ const GRANT_GATED: ReadonlySet<AppRuntimeOperation> = new Set([
 	"outputs.patch",
 	"outputs.write",
 	"outputs.notice",
+	"outputs.signoff",
 	"connections.call",
 	"skills.read",
 	"skills.run",
@@ -219,6 +222,7 @@ export function appRuntimeGuestRefusal(
 			grant.operations.some(
 				(operation) =>
 					operation === "outputs.notice" ||
+					operation === "outputs.signoff" ||
 					operation === "connections.call" ||
 					operation === "skills.run" ||
 					operation === "skills.read" ||

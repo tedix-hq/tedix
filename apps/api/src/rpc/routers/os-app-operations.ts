@@ -299,6 +299,21 @@ export const capability = internal.capability.handler(
 				await import("../../services/os-programme-notice");
 			return programmeNotice(acting, resource, grants, input.args);
 		}
+		if (input.operation === "outputs.signoff") {
+			if (
+				member?.status !== "active" ||
+				session.principal.kind !== "user" ||
+				!actorUserId ||
+				session.principal.id !== actorUserId
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Sign-off needs a signed-in person",
+				);
+			const { signoffCapability } =
+				await import("../../services/os-app-signoff");
+			return signoffCapability(acting, resource, actorUserId, input.args);
+		}
 		if (input.operation === "skills.read") {
 			const { readWorkspaceAppSkill } =
 				await import("../../services/os-app-skill-read");

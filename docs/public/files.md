@@ -432,6 +432,35 @@ Open suggestions are not part of the text. Read-only links, print, search and
 exports show the document as it is without them. Only a Word export has them, as
 tracked changes.
 
+## Get a document signed off by several people
+
+For a document that needs a yes from two or more people in order, such as a
+contract draft or a price list, use the **Sign-off** app. It is a starter that
+your organization adds to **New → App**. It creates a document: paste your
+draft or price list into it. A builder can instead connect a document the
+workspace already has to the app's `signoff_document` slot. One installation
+covers one document.
+
+1. The person who made the document, or a workspace administrator, opens the
+   app, chooses two to five people in order and selects **Start sign-off**.
+   Only people who can already open the document in that workspace are listed.
+   The app grants nobody any access.
+2. The first person gets a mention on the document in their **Inbox**. They
+   open the app, read the saved version and choose **Approve** or **Ask for
+   changes** with a reason. The next person is asked only after a yes.
+3. A change request stops the order and shows its reason. The owner can start
+   again.
+
+The app shows the version, each answer and whose turn it is beside the
+document, or above it on a phone. If the text changes, nobody can answer the
+older version: the app says that the answers belong to it and asks whether to
+start again. Earlier sign-offs stay in the app.
+
+Agents can read the state but cannot choose people or answer. A sign-off does
+not lock or publish the file, and it is not an electronic signature. The app
+works with Tedix documents made of text and tables; it refuses uploaded files,
+pictures and documents with protected sources.
+
 ## See which source applies
 
 In a workspace's **Files** panel and on saved workspace files attached to

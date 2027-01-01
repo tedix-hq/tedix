@@ -25,6 +25,7 @@ export const CAPABILITY_METHODS = new Set([
 	"outputsPatch",
 	"outputsWrite",
 	"outputsNotice",
+	"outputsSignoff",
 	"skillsRun",
 	"connectionsCall",
 ]);
@@ -116,6 +117,10 @@ export class AppBuildCapability extends AppReadCapability {
 		this.assertActive();
 		return this.#endpoint.outputsNotice(slot, args);
 	}
+	outputsSignoff(slot: string, args: unknown) {
+		this.assertActive();
+		return this.#endpoint.outputsSignoff(slot, args);
+	}
 	skillsRun(slot: string, args: unknown) {
 		this.assertActive();
 		return this.#endpoint.skillsRun(slot, args);
@@ -156,6 +161,9 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 	}
 	async outputsNotice(slot: string, args: unknown) {
 		return this.#invoke("outputs.notice", slot, args);
+	}
+	async outputsSignoff(slot: string, args: unknown) {
+		return this.#invoke("outputs.signoff", slot, args);
 	}
 	async skillsRun(slot: string, args: unknown) {
 		return this.#invoke("skills.run", slot, args);

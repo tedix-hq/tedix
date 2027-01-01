@@ -9,6 +9,7 @@ import holidayHandoff from "./holiday-handoff/manifest.json";
 import monthClose from "./month-close/manifest.json";
 import quarterClose from "./quarter-close/manifest.json";
 import requestForm from "./request-form/manifest.json";
+import signOff from "./sign-off/manifest.json";
 import quoteHandoff from "./quote-handoff/manifest.json";
 import receiptReconciliation from "./receipt-reconciliation/manifest.json";
 import receiptReview from "./receipt-review/manifest.json";
@@ -37,6 +38,7 @@ describe("bundled runtime app manifests", () => {
 		["receipt-reconciliation", receiptReconciliation],
 		["receipt-review", receiptReview],
 		["request-form", requestForm],
+		["sign-off", signOff],
 		["reply-collection", replyCollection],
 		["team-absences", teamAbsences],
 		["translation-review", translationReview],

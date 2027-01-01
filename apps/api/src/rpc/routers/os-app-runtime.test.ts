@@ -58,6 +58,7 @@ import {
 	osWorkspaceResources,
 	osWorkspaces,
 	workspaceOutputIndex,
+	outputCommentNotices,
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
@@ -1264,6 +1265,49 @@ describe("workspace app runtime API under attack", () => {
 		});
 		return { ...f, internal: internalClient(f) };
 	}
+
+	it("offers sign-off only to people who can open the document and notifies the next one", async () => {
+		const f = await outputFixture({
+			resourceGrants: [
+				{ slot: "sheet", operations: ["outputs.read", "outputs.signoff"] },
+			],
+		});
+		await f.db.insert(organizationMembers).values({
+			id: "member-3",
+			organizationId: "org-1",
+			userId: "user-3",
+			email: "user3@example.test",
+			name: "User 3",
+			role: "member",
+			status: "active",
+		});
+		const { session } = await f.client.open(scope);
+		const signoff = (args: Record<string, unknown>) =>
+			f.internal.capability({
+				session,
+				operation: "outputs.signoff",
+				slot: "sheet",
+				args,
+			});
+		expect(await signoff({ action: "people" })).toMatchObject({
+			people: [{ id: "user-1" }, { id: "user-3" }],
+			mayStart: true,
+		});
+		const ask = { action: "ask", appName: "Sign-off" };
+		await expectErrorCode(signoff({ ...ask, userId: "user-2" }), "FORBIDDEN");
+		expect(await signoff({ ...ask, userId: "user-3" })).toEqual({
+			asked: true,
+		});
+		expect(await f.db.select().from(outputCommentNotices)).toMatchObject([
+			{ userId: "user-3", mentioned: true },
+		]);
+		await f.db
+			.update(osWorkspaces)
+			.set({ visibility: "private", ownerUserId: "user-1" });
+		expect(await signoff({ action: "people" })).toMatchObject({
+			people: [{ id: "user-1" }],
+		});
+	});
 
 	it("sends only selected programme contacts for the reviewed public revision", async () => {
 		const f = await outputFixture({
