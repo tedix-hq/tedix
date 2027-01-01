@@ -1,6 +1,21 @@
 import { expect, test } from "vite-plus/test";
 import { compareReportFigures } from "./report-figures";
 
+test("checks every price with a currency prefix, including the order recap", () => {
+	const { checked, differences } = compareReportFigures(
+		[
+			{ position: 0, text: "Unit price: €19.95. Total: €67.31." },
+			{ position: 42, text: "Unit price: € 19.95." },
+		],
+		[
+			["Unit price", "20.95"],
+			["Total", "67.31"],
+		],
+	);
+	expect(checked).toBe(3);
+	expect(differences.map(({ position }) => position)).toEqual([0, 42]);
+});
+
 test("matches the most specific label and skips ambiguous or historical figures", () => {
 	const lines = [
 		"The reported TOTAL was 200.",

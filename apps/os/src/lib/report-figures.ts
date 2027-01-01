@@ -34,7 +34,7 @@ export function compareReportFigures(
 	if (!labels) return { checked, differences };
 
 	const claim = new RegExp(
-		String.raw`(?<![\p{L}\p{N}_])(${labels})(?:\s*[:=]\s*|\s+(?:is|was|ist|war)\s+)(${number})(?=$|[.!?;,](?:\s|$))`,
+		String.raw`(?<![\p{L}\p{N}_])(${labels})(?:\s*[:=]\s*|\s+(?:is|was|ist|war)\s+)(?:[$€£][ \t\u00a0]*)?(${number})(?=$|[.!?;,](?:\s|$))`,
 		"giu",
 	);
 	for (const { text, position } of passages) {
