@@ -6,34 +6,61 @@ export type Reaction = { own: Area[]; before?: Glance };
 export type MacDelivery = {
 	sentAt: number;
 	sendingMs: number;
-	/** Undefined for a shared window; null when its bounds aren't known. */
+	/** Undefined for the whole picture; null if the target bounds are unknown. */
 	scope?: Area | null;
+	/** The panel can shrink or move between review and dispatch. */
+	own?: Area[];
+	preparedAt?: number;
 };
+
+export type MissingEffect =
+	| "noActionSent"
+	| "unknownTargetBounds"
+	| "noFrameBeforeSend"
+	| "noFrameAfterSend"
+	| "frameSizeChanged"
+	| "noVisibleChange";
 
 /** Observe the existing stream, without waiting for the picture to settle. */
 export function firstVisibleChange(
 	sentAt: number,
-	{ before, own }: Reaction,
-	scope: Area | undefined,
+	baseline: Glance | undefined,
+	scope: Area | null | undefined,
+	mask: (picture: Glance, at: number) => Glance,
 	seen: (at: number) => void,
 ) {
-	const mask = (picture: Glance) =>
-		own.length ? without(picture, own) : picture;
-	let baseline = before && mask(before);
-	return (picture: Glance, at: number) => {
-		if (at <= sentAt) {
-			baseline = mask(picture);
-			return false;
-		}
-		if (
-			!baseline ||
-			baseline.width !== picture.width ||
-			baseline.height !== picture.height ||
-			!changedPoints(baseline, mask(picture), scope)
-		)
-			return false;
-		seen(at);
-		return true;
+	let baselineAt = -Infinity;
+	let maskedBaseline: Glance | undefined;
+	let missing: MissingEffect = "noFrameAfterSend";
+	return {
+		observe(picture: Glance, at: number) {
+			if (scope === null) return false;
+			if (at <= sentAt) {
+				baseline = picture;
+				baselineAt = at;
+				maskedBaseline = undefined;
+				return false;
+			}
+			if (!baseline) return false;
+			if (
+				baseline.width !== picture.width ||
+				baseline.height !== picture.height
+			) {
+				if (missing !== "noVisibleChange") missing = "frameSizeChanged";
+				return false;
+			}
+			missing = "noVisibleChange";
+			maskedBaseline ??= mask(baseline, baselineAt);
+			if (!changedPoints(maskedBaseline, mask(picture, baselineAt), scope))
+				return false;
+			seen(at);
+			return true;
+		},
+		missing(): MissingEffect {
+			if (scope === null) return "unknownTargetBounds";
+			if (!baseline) return "noFrameBeforeSend";
+			return missing;
+		},
 	};
 }
 

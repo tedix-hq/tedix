@@ -27,6 +27,7 @@ for (const line of text.split("\n")) {
 		"First plan ms": report.firstPlanMs ?? "—",
 		"First sent ms": report.firstSentMs ?? "—",
 		"First effect ms": report.firstEffectMs ?? "—",
+		"First effect missing": report.firstEffectMissing ?? "—",
 		"Planning ms": report.planningMs,
 		"Freshness ms": report.freshnessMs,
 		"Discarded plans": report.discardedPlans,

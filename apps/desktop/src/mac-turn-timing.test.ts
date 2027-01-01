@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { firstVisibleChange } from "./mac-frames";
+import { without } from "./mac-show";
 import { macTurnTiming, safeMacTurnTiming } from "./mac-turn-timing";
 
 test("an interrupted turn retains relative stage timings without admitting diagnostic payloads", () => {
@@ -17,6 +18,7 @@ test("an interrupted turn retains relative stage timings without admitting diagn
 	expect(safe).toMatchObject({
 		result: "interrupted",
 		totalMs: 205,
+		firstEffectMissing: "noActionSent",
 		samples: [
 			["plan", 0, 170],
 			["review", 170, 35],
@@ -61,18 +63,28 @@ test("a discarded plan and a scoped first effect are timed separately from check
 	});
 	const check = firstVisibleChange(
 		1170,
-		{
-			before: picture(0, 0, 0, 0),
-			own: [{ x: 750, y: 0, width: 250, height: 1000 }],
-		},
+		picture(0, 0, 0, 0),
 		{ x: 250, y: 0, width: 750, height: 1000 },
+		(frame) => without(frame, [{ x: 750, y: 0, width: 250, height: 1000 }]),
 		turn.effect,
+	);
+	turn.explainMissingEffect(check.missing);
+	expect(turn.report("reportedDone").firstEffectMissing).toBe(
+		"noFrameAfterSend",
 	);
 	// The earlier change becomes part of the baseline. Then only a
 	// change inside the task window and outside Control Mac counts.
-	expect(check(picture(0, 255, 0, 0), 1169)).toBe(false);
-	expect(check(picture(255, 255, 0, 255), 1175)).toBe(false);
-	expect(check(picture(255, 255, 255, 255), 1180)).toBe(true);
+	expect(check.observe(picture(0, 255, 0, 0), 1169)).toBe(false);
+	expect(check.observe(picture(255, 255, 0, 255), 1175)).toBe(false);
+	const noChange = turn.report("reportedDone");
+	expect(safeMacTurnTiming(noChange)?.firstEffectMissing).toBe(
+		"noVisibleChange",
+	);
+	expect(
+		safeMacTurnTiming({ ...noChange, firstEffectMissing: "private" })
+			?.firstEffectMissing,
+	).toBe("notRecorded");
+	expect(check.observe(picture(255, 255, 255, 255), 1180)).toBe(true);
 
 	const waiting = turn.stage("frameWait");
 	now = 1200;
@@ -84,6 +96,7 @@ test("a discarded plan and a scoped first effect are timed separately from check
 		firstPlanMs: 90,
 		firstSentMs: 170,
 		firstEffectMs: 180,
+		firstEffectMissing: null,
 		planningMs: 125,
 		freshnessMs: 50,
 		discardedPlanMs: 90,

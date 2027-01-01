@@ -19,6 +19,7 @@ import {
 	asksToBeShown,
 	waitForStep,
 	wantsNextStep,
+	without,
 	type Area,
 } from "./mac-show";
 import {
@@ -1467,7 +1468,7 @@ const STAYS = 4;
  */
 function motion(frames: ReturnType<typeof screenFrames>) {
 	const small = () => glance(monitor, 0, 480);
-	const pictures: { picture: Glance; at: number }[] = [];
+	const pictures: { picture: Glance; at: number; presentedAt: number }[] = [];
 	const followed = new Set<Follow>();
 	let effect: ReturnType<typeof firstVisibleChange> | undefined;
 	let frame = 0;
@@ -1477,9 +1478,12 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		const picture = small();
 		if (!picture) return;
 		const at = (newest = meta.captureTime ?? now);
-		if (effect?.(picture, at)) effect = undefined;
+		// Media capture timestamps can lag delivery to this video. Timing
+		// measures when the picture is visible here, on the renderer's clock.
+		const presentedAt = meta.presentationTime;
+		if (effect?.observe(picture, presentedAt)) effect = undefined;
 		frames.observe(picture, meta.captureTime ?? meta.presentationTime);
-		pictures.push({ picture, at });
+		pictures.push({ picture, at, presentedAt });
 		// Longer than any plan takes on a moving screen.
 		if (pictures.length > 240) pictures.shift();
 		for (const one of followed) one.next(picture, at);
@@ -1487,15 +1491,28 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 	frame = monitor.requestVideoFrameCallback(next);
 	return {
 		watchEffect(
-			sentAt: number,
+			delivery: MacDelivery,
 			from: number,
 			reaction: Reaction,
-			scope: Area | undefined,
-			seen: (at: number) => void,
+			timing: ReturnType<typeof macTurnTiming>,
 		) {
-			const check = firstVisibleChange(sentAt, reaction, scope, seen);
-			for (const { picture, at } of pictures)
-				if (at >= from && check(picture, at)) return;
+			const oldMask = [...reaction.own, ...(delivery.own ?? [])];
+			const maskReadyAt =
+				(delivery.preparedAt ?? Infinity) - performance.timeOrigin;
+			const check = firstVisibleChange(
+				delivery.sentAt - performance.timeOrigin,
+				reaction.before,
+				delivery.scope,
+				(picture, at) => {
+					const areas = at >= maskReadyAt ? (delivery.own ?? []) : oldMask;
+					return areas.length ? without(picture, areas) : picture;
+				},
+				timing.effect,
+			);
+			timing.explainMissingEffect(check.missing);
+			if (delivery.scope === null) return;
+			for (const { picture, presentedAt } of pictures)
+				if (presentedAt >= from && check.observe(picture, presentedAt)) return;
 			effect = check;
 		},
 		stopEffect() {
@@ -1505,7 +1522,10 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		planned() {
 			const picture = small();
 			pictures.length = 0;
-			if (picture) pictures.push({ picture, at: performance.now() });
+			if (picture) {
+				const at = performance.now();
+				pictures.push({ picture, at, presentedAt: at });
+			}
 		},
 		/** Follows what the planned picture shows there, from then until now. */
 		target(place: Place, ours?: Area[]) {
@@ -2034,16 +2054,12 @@ async function execute(
 				});
 			if (delivery) {
 				const sentAt = delivery.sentAt - performance.timeOrigin;
-				if (timing.sent(sentAt, delivery.sendingMs) && delivery.scope !== null)
+				if (timing.sent(sentAt, delivery.sendingMs))
 					moving.watchEffect(
-						sentAt,
+						delivery,
 						observingFrom,
-						{
-							before: seen,
-							own: [...request.own, ...(request.pointers ?? [])],
-						},
-						delivery.scope,
-						timing.effect,
+						{ before: seen, own: request.own },
+						timing,
 					);
 			}
 			if (partial && outcome.startsWith("Action sent."))
@@ -2086,8 +2102,8 @@ async function execute(
 		activeFrames = undefined;
 		stopScreenWait = undefined;
 		pointing?.abort();
-		moving?.stop();
 		await macVoice.done().catch(() => {});
+		moving?.stop();
 	}
 }
 function waitForIce(peer: RTCPeerConnection) {

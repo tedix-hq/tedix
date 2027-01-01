@@ -1,3 +1,5 @@
+import type { MissingEffect } from "./mac-frames";
+
 const stages = [
 	"screenSetup",
 	"transcription",
@@ -36,6 +38,15 @@ const results = [
 ] as const;
 type Result = (typeof results)[number];
 
+const missingEffects: readonly MissingEffect[] = [
+	"noActionSent",
+	"unknownTargetBounds",
+	"noFrameBeforeSend",
+	"noFrameAfterSend",
+	"frameSizeChanged",
+	"noVisibleChange",
+];
+
 const maxSamples = 512;
 const maxMs = 30 * 60_000;
 
@@ -53,6 +64,7 @@ export function macTurnTiming(now = () => performance.now()) {
 	let firstPlanMs: number | null = null;
 	let firstSentMs: number | null = null;
 	let firstEffectMs: number | null = null;
+	let missingEffect: (() => MissingEffect) | undefined;
 	const elapsed = (at: number) => Math.max(0, Math.round(at - start));
 	const sample = (stage: Stage, at: number, ms: number) => {
 		if (samples.length < maxSamples)
@@ -90,6 +102,9 @@ export function macTurnTiming(now = () => performance.now()) {
 			if (firstSentMs !== null && elapsed(at) >= firstSentMs)
 				firstEffectMs ??= elapsed(at);
 		},
+		explainMissingEffect(reason: () => MissingEffect) {
+			missingEffect = reason;
+		},
 		report(result: Result) {
 			return {
 				result,
@@ -97,6 +112,8 @@ export function macTurnTiming(now = () => performance.now()) {
 				firstPlanMs,
 				firstSentMs,
 				firstEffectMs,
+				firstEffectMissing:
+					firstEffectMs === null ? (missingEffect?.() ?? "noActionSent") : null,
 				samples,
 			};
 		},
@@ -112,6 +129,7 @@ export function safeMacTurnTiming(value: unknown) {
 		firstPlanMs = null,
 		firstSentMs = null,
 		firstEffectMs = null,
+		firstEffectMissing,
 		samples,
 	} = value as Record<string, unknown>;
 	const duration = (n: unknown): n is number =>
@@ -130,6 +148,8 @@ export function safeMacTurnTiming(value: unknown) {
 		samples.length > maxSamples
 	)
 		return;
+	// Earlier builds did not include a reason. Never pass arbitrary IPC text through.
+	const reason = missingEffects.find((item) => item === firstEffectMissing);
 	const checked: [Stage, number, number][] = [];
 	const totals = {
 		plan: 0,
@@ -156,6 +176,10 @@ export function safeMacTurnTiming(value: unknown) {
 		firstPlanMs,
 		firstSentMs,
 		firstEffectMs,
+		firstEffectMissing:
+			firstEffectMs === null
+				? (reason ?? (firstSentMs === null ? "noActionSent" : "notRecorded"))
+				: null,
 		planningMs: totals.plan,
 		freshnessMs: totals.freshness,
 		discardedPlanMs: totals.discardedPlan,

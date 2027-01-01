@@ -43,9 +43,9 @@ observed result, including polling. Timed-out trials are failures. Compare
 like-for-like runs on the same VM with `bun scripts/replay-report.ts before.jsonl after.jsonl`.
 For a per-task breakdown, run `bun scripts/mac-timing-report.ts <desktop-log>`
 from `apps/desktop`. The first three milestones are relative to the request.
-A dash means no milestone was observed before the task ended. Discarded
-planning is part of the planning total. First effect uses the first observed
-change in the task window after dispatch, which may precede the helper's reply.
+If no first effect was observed, the table gives the reason. Discarded
+planning is part of the planning total. First effect uses the first presented
+change in the task area after dispatch, which may precede the helper's reply.
 Remove the printed test directories and
 discard the guest test profile when finished.
 

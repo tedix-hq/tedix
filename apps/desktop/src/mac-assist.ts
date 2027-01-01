@@ -2631,6 +2631,7 @@ export function createMacAssist(
 			pending = undefined;
 			clearMarkers();
 			resize(68);
+			const panelCompactedAt = sequenceNow();
 			if (request.expires < Date.now()) {
 				log("Control Mac approval expired");
 				return approvalExpired;
@@ -2741,7 +2742,10 @@ export function createMacAssist(
 						bounds: request.bounds,
 					};
 				}
-				if (makePointerRoom(a) === "blocked") return toolbarBlocked;
+				const room = makePointerRoom(a);
+				if (room === "blocked") return toolbarBlocked;
+				const preparedAt = room === "moved" ? sequenceNow() : panelCompactedAt;
+				const own = selected ? [] : ownAreas().slice(1);
 				if (watching && decision === "task" && request.window)
 					grant = {
 						window: request.window,
@@ -2759,6 +2763,8 @@ export function createMacAssist(
 					const delivery: MacDelivery = {
 						sentAt: sequenceNow(),
 						sendingMs: 0,
+						preparedAt,
+						own,
 						scope: request.destination?.rect.width
 							? inPicture(request.destination.rect)
 							: a.action === "open_page" && current?.rect.width
@@ -2844,6 +2850,30 @@ export function createMacAssist(
 				}
 				delivering = true;
 				log("Control Mac dispatch: " + a.action);
+				const target = current?.rect;
+				const sharedRect = selected ? target : display.bounds;
+				const places = !background && !a.transferFields ? actionPlaces(a) : [];
+				if (sharedRect?.width && sharedRect.height && places.length) {
+					const { x, y, width, height } = display.bounds;
+					const cursor = screen.getCursorScreenPoint();
+					for (const place of places)
+						own.push(
+							pointerArea(
+								{
+									x: x + (place.x * width) / 1000,
+									y: y + (place.y * height) / 1000,
+								},
+								sharedRect,
+							),
+						);
+					own.push(pointerArea(cursor, sharedRect));
+				}
+				const menuBar =
+					!selected &&
+					a.action === "click" &&
+					a.y <
+						((display.workArea.y - display.bounds.y) * 1000) /
+							display.bounds.height;
 				const helperStarted = performance.now();
 				const sentAt = performance.timeOrigin + helperStarted;
 				const said = await input
@@ -2871,13 +2901,17 @@ export function createMacAssist(
 				sent({
 					sentAt,
 					sendingMs: performance.now() - helperStarted,
-					scope: selected
-						? undefined
-						: a.action !== "open_app" &&
-							  current?.rect.width &&
-							  current.rect.height
-							? inPicture(current.rect)
-							: null,
+					preparedAt,
+					own,
+					// A menu can be drawn outside the window it belongs to.
+					scope:
+						selected || menuBar
+							? undefined
+							: a.action !== "open_app" &&
+								  target &&
+								  overlaps(target, display.bounds)
+								? inPicture(target)
+								: null,
 				});
 				if (
 					request.resume &&
