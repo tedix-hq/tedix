@@ -183,7 +183,7 @@ export function EditorFileOverlay({
 			{fileLayout.slots.map((slot) => (
 				<div
 					key={slot.id}
-					className="pointer-events-auto absolute grid content-center overflow-auto rounded-lg bg-kumo-base p-3 [&_img]:max-h-(--embed-media-height) [&_video]:max-h-(--embed-media-height) [&_iframe]:max-h-(--embed-media-height)"
+					className="pointer-events-auto absolute grid content-center-safe overflow-auto rounded-lg bg-kumo-base p-3 max-sm:p-2 max-sm:[&_figure]:gap-2 [&_img]:max-h-(--embed-photo-height) [&_video]:max-h-(--embed-media-height) [&_iframe]:max-h-(--embed-media-height)"
 					style={
 						{
 							left: slot.x,
@@ -191,6 +191,8 @@ export function EditorFileOverlay({
 							width: slot.width,
 							height: slot.height,
 							"--embed-media-height": `${Math.max(64, slot.height - 76)}px`,
+							// Leave room for both the zoom control and the file caption.
+							"--embed-photo-height": `${Math.max(64, slot.height - 116)}px`,
 						} as CSSProperties
 					}
 				>
