@@ -333,7 +333,10 @@ export function useNeedsYouList(
 					: undefined,
 				// The project says what it is about; who asked only when there is none.
 				detail: row.cover?.covering
-					? `Covering for ${row.cover.awayName}`
+					? germanCopy(
+							`Covering for ${row.cover.awayName}`,
+							`Vertretung für ${row.cover.awayName}`,
+						)
 					: (project ?? (row.askedBy ? plainAskerName(row.askedBy) : null)),
 				at: row.request.requestedAt,
 				href: `/work/interactions/${row.request.id}`,

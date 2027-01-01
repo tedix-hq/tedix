@@ -14,6 +14,7 @@ import { coveredForName } from "@/lib/request-cover";
 import { absoluteTime } from "@/lib/time";
 import { resolveWorkActor, workActorReference } from "@/lib/work-actor";
 import { OS_COPY } from "@/shared/os-copy";
+import { germanCopy } from "@/shared/os-copy-de";
 
 export function DecisionCardOutcome({
 	request,
@@ -88,7 +89,10 @@ export function DecisionCardOutcome({
 			</p>
 			<p className="type-tedix-caption text-kumo-subtle">
 				{coveredFor
-					? `${actor.label} answered for ${coveredFor}`
+					? germanCopy(
+							`${actor.label} answered for ${coveredFor}`,
+							`${actor.label} hat für ${coveredFor} geantwortet`,
+						)
 					: copy.answeredBy(actor.label)}{" "}
 				·{" "}
 				<time dateTime={response.respondedAt}>
