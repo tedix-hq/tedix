@@ -182,6 +182,14 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	const listedAbove = Boolean(props.whoHasAccess) && directInvite;
 	return (
 		<div className="grid gap-4" data-share-links>
+			{"outputId" in props && props.outputKind === "sheet" && (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					{germanCopy(
+						"Sharing includes every sheet tab. Keep private information in a separate file with restricted access.",
+						"Die Freigabe umfasst alle Tabellenblätter. Speichere private Informationen in einer separaten Datei mit beschränktem Zugriff.",
+					)}
+				</Text>
+			)}
 			{shares.isSuccess && directInvite && formMode.kind === "closed" && (
 				<FileInviteForm
 					key={resourceId}

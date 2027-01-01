@@ -1090,6 +1090,7 @@ function FilesLibrary({ entryKey }: { entryKey: string | undefined }) {
 			{shareTarget ? (
 				<ShareDialog
 					outputId={shareTarget.item.output.id}
+					outputKind={shareTarget.item.output.kind}
 					currentRevisionId={shareTarget.item.output.currentRevisionId}
 					resourceName={
 						shareTarget.item.workspace

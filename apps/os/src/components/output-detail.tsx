@@ -316,6 +316,7 @@ function OutputDetailActions({
 		<>
 			<ShareControls
 				outputId={output.id}
+				outputKind={output.kind}
 				currentRevisionId={currentRevision.id}
 				resourceName={output.title}
 			/>

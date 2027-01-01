@@ -1,4 +1,5 @@
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import type { OsOutputKind } from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	OsShareAccess,
 	OsShareLink,
@@ -15,7 +16,11 @@ export const RESOURCE_NOUN: Record<OsShareResourceType, string> = {
 };
 
 export type ShareResource =
-	| { outputId: string; currentRevisionId?: string | null }
+	| {
+			outputId: string;
+			outputKind: OsOutputKind;
+			currentRevisionId?: string | null;
+	  }
 	| {
 			resourceType: "gadget" | "workspace";
 			resourceId: string;

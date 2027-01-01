@@ -324,6 +324,7 @@ export function SharedResourceView({
 		resource.type === "output"
 			? {
 					outputId: resource.output.id,
+					outputKind: resource.revision.content.kind,
 					currentRevisionId: resource.revision.id,
 				}
 			: resource.type === "gadget"

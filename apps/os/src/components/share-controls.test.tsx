@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { activeOutputLibraryQueryOptions } from "@/lib/query-options/workspaces";
 import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	afterEach,
@@ -89,13 +89,10 @@ const cleanups: Array<() => void> = [];
 // Renders ShareControls and opens its dialog. The dialog portals to body,
 // so callers query document.body to cover both trigger and panel.
 async function openDialog(
-	props:
-		| { outputId: string }
-		| {
-				resourceType: "gadget";
-				resourceId: string;
-				currentRevisionId?: string;
-		  } = { outputId: OUTPUT_ID },
+	props: ComponentProps<typeof ShareControls> = {
+		outputId: OUTPUT_ID,
+		outputKind: "document",
+	},
 	client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false },
@@ -184,6 +181,18 @@ afterEach(() => {
 });
 
 describe("ShareControls", () => {
+	it.each(["sheet", "document"] as const)(
+		"shows the workbook sharing warning only for sheets (%s)",
+		async (outputKind) => {
+			const container = await openDialog({ outputId: OUTPUT_ID, outputKind });
+			expect(
+				container
+					.querySelector("[data-share-links]")
+					?.textContent?.includes("Sharing includes every sheet tab."),
+			).toBe(outputKind === "sheet");
+		},
+	);
+
 	async function enterRecipient(value: string, client?: QueryClient) {
 		const container = await openDialog(undefined, client);
 		const form = container.querySelector(
