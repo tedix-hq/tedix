@@ -341,7 +341,7 @@ export function BillingCreditUsage({
 					</Text>
 					<Text as="span" tone="secondary">
 						{stopped ??
-							"Used in this order: plan, credit packs, then pay-as-you-go."}
+							`Used in this order: ${trial ? "trial credits" : "plan"}, credit packs, then pay-as-you-go.`}
 					</Text>
 				</div>
 				{onAddCredits && !stopped && !blocked && (

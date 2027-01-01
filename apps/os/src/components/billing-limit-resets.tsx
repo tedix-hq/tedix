@@ -49,7 +49,10 @@ const HISTORY_LABELS: Record<UsageResets["history"][number]["kind"], string> = {
  */
 export function BillingLimitResets({
 	platformAdmin = false,
+	trial = false,
 }: {
+	/** A trial has trial credits, not a month's included credits. */
+	trial?: boolean;
 	platformAdmin?: boolean;
 }) {
 	const resets = useQuery(billingUsageResetsQueryOptions());
@@ -79,10 +82,13 @@ export function BillingLimitResets({
 	const oldest = available[0];
 	const availableHeadingId = useId();
 	const historyHeadingId = useId();
+	const included = trial
+		? "your trial credits"
+		: "this month's included credits";
 	return (
 		<BillingCard
 			title="Limit resets"
-			description="A reset gives your organization this month's included credits again and sets every tedi's and member's usage back to 0. Credit packs already used stay used. Resets are never used automatically."
+			description={`A reset gives your organization ${included} again and sets every tedi's and member's usage back to 0. Credit packs already used stay used. Resets are never used automatically.`}
 			actions={platformAdmin ? <GrantUsageReset /> : undefined}
 		>
 			{resets.isPending ? (
@@ -146,7 +152,7 @@ export function BillingLimitResets({
 							open={confirming}
 							onOpenChange={setConfirming}
 							title="Use a limit reset?"
-							description={`This uses your oldest reset, which expires ${formatResetDate(confirmExpiresAt, true)}. It gives back this month's included credits and sets every tedi's and member's credit usage to 0. The monthly tool-run count and allowance stay the same. Credit packs already used stay used. This cannot be undone.`}
+							description={`This uses your oldest reset, which expires ${formatResetDate(confirmExpiresAt, true)}. It gives back ${included} and sets every tedi's and member's credit usage to 0. The monthly tool-run count and allowance stay the same. Credit packs already used stay used. This cannot be undone.`}
 							confirmLabel="Use reset"
 							pendingLabel="Using reset…"
 							retryLabel="Try again"
@@ -165,7 +171,9 @@ export function BillingLimitResets({
 						)}
 						{use.isSuccess && (
 							<Text tone="success">
-								Reset used. This month's included credits are available again.
+								Reset used.{" "}
+								{trial ? "Your trial credits" : "This month's included credits"}{" "}
+								are available again.
 							</Text>
 						)}
 					</section>

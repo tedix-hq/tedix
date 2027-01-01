@@ -17,18 +17,23 @@ import { formatDateTime } from "@/lib/time";
 
 type Day = DailyUsage[number];
 
-const WINDOWS = [
-	{ value: "month", label: "This month" },
-	{ value: "30d", label: "30 days", ariaLabel: "Last 30 days" },
-	{ value: "7d", label: "7 days", ariaLabel: "Last 7 days" },
-] as const;
+/** A trial is one period that can cross a month end, so it is not "this month". */
+const windows = (trial: boolean) =>
+	[
+		{ value: "month", label: trial ? "This trial" : "This month" },
+		{ value: "30d", label: "30 days", ariaLabel: "Last 30 days" },
+		{ value: "7d", label: "7 days", ariaLabel: "Last 7 days" },
+	] as const;
 
 /** How the chosen range reads in a sentence. */
-const RANGE_NAMES: Record<BillingUsageWindow, string> = {
-	month: "this month",
-	"30d": "the last 30 days",
-	"7d": "the last 7 days",
-};
+const rangeName = (usageWindow: BillingUsageWindow, trial: boolean) =>
+	usageWindow === "month"
+		? trial
+			? "this trial"
+			: "this month"
+		: usageWindow === "30d"
+			? "the last 30 days"
+			: "the last 7 days";
 
 // Kumo categorical slots 0, 5 and 3 (blue, orange, purple): the dataviz
 // validator passes this order in light and dark; slot 1 (yellow) is too light.
@@ -101,7 +106,7 @@ export function BillingDailyUsage({
 					compact
 					value={usageWindow}
 					onValueChange={setUsageWindow}
-					options={WINDOWS}
+					options={windows(trial)}
 				/>
 			}
 		>
@@ -128,7 +133,7 @@ export function BillingDailyUsage({
 					days={usage.data}
 					unit={unit}
 					allowance={allowance}
-					range={RANGE_NAMES[usageWindow]}
+					range={rangeName(usageWindow, trial)}
 				/>
 			)}
 		</BillingCard>

@@ -377,7 +377,10 @@ function AdminBillingBody({
 				</TabsContent>
 				<TabsContent value="limit-resets">
 					<Suspense fallback={<BillingPagePending title="Limit resets" />}>
-						<BillingLimitResets platformAdmin={platformAdmin} />
+						<BillingLimitResets
+							platformAdmin={platformAdmin}
+							trial={overview.data.account.status === "trial"}
+						/>
 					</Suspense>
 				</TabsContent>
 				<TabsContent value="invoices">
