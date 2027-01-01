@@ -1,0 +1,55 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Review a saved handbook version and publish it with a change note and effective date.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"privateDocumentSlots": ["handbook_draft", "handbook_published"],
+		"settings": {
+			"locale": "en",
+			"draftSlot": "handbook_draft",
+			"publishedSlot": "handbook_published",
+			"copy": {
+				"title": "Publish handbook",
+				"draftTitle": "Handbook draft",
+				"publishedTitle": "Published handbook",
+				"intro": "Save your changes in the draft. Review the saved version here before sharing it with readers.",
+				"version": "Review saved version {version}",
+				"readerVersion": "Handbook version {version}",
+				"summary": "What changed",
+				"effectiveDate": "Effective date",
+				"effectiveLine": "Effective from {date}",
+				"review": "Review saved version",
+				"confirm": "Approve and publish",
+				"confirmHelp": "This replaces what readers see on their existing link. Link labels appear as plain text.",
+				"back": "Back to change note",
+				"openDraft": "Open draft",
+				"openPublished": "Open published handbook",
+				"shareHelp": "Share only the published handbook. In Share, add the reader by name or email with view access to the latest version. Keep using that link.",
+				"published": "Published version {version}. Readers can reopen their existing link.",
+				"loading": "Reading the saved version…",
+				"publishing": "Publishing…",
+				"exportRestricted": "This draft uses protected sources, an uploaded file, or content this app cannot publish. Use a handbook document with text and no open suggestions.",
+				"changed": "The draft or published handbook changed. Review the saved version again.",
+				"access": "A signed-in author with build access must review and publish.",
+				"invalid": "Enter a change summary and a valid effective date.",
+				"failed": "Could not confirm the action. Check both documents before trying again."
+			}
+		}
+	},
+	"resourceGrants": [
+		{ "slot": "handbook_draft", "operations": ["outputs.read"] },
+		{
+			"slot": "handbook_published",
+			"operations": ["outputs.read", "outputs.write"]
+		}
+	],
+	"operations": [
+		{
+			"name": "publicationGuide",
+			"description": "Prepare a handbook publication: explain where the author reviews and approves the saved version and which document the reader receives.",
+			"effect": "read",
+			"input": { "type": "object", "additionalProperties": false }
+		}
+	]
+}

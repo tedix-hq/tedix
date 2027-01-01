@@ -4,6 +4,7 @@ import contractReminders from "./contract-reminders/manifest.json";
 import customerUpdates from "./customer-updates/manifest.json";
 import designReview from "./design-review/manifest.json";
 import eventPrep from "./event-prep/manifest.json";
+import handbookPublication from "./handbook-publication/manifest.json";
 import holidayHandoff from "./holiday-handoff/manifest.json";
 import monthClose from "./month-close/manifest.json";
 import quoteHandoff from "./quote-handoff/manifest.json";
@@ -26,6 +27,7 @@ describe("bundled runtime app manifests", () => {
 		["customer-updates", customerUpdates],
 		["design-review", designReview],
 		["event-prep", eventPrep],
+		["handbook-publication", handbookPublication],
 		["holiday-handoff", holidayHandoff],
 		["month-close", monthClose],
 		["quote-handoff", quoteHandoff],
