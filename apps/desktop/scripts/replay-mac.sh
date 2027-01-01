@@ -51,7 +51,10 @@ remote=$(ssh "$guest" 'mktemp -d /tmp/tedix-replay.XXXXXXXX')
 echo "VM test files: $remote"
 scp -qr "$stage" "$guest:$remote/"
 kill -0 "$bridge"
+launch="open -W -n"
+# Capture Calculator as the previous app before the controller opens.
+if [[ "$3" == --calculator ]]; then launch="open -a Calculator && open -g -W -n"; fi
 ssh -o ExitOnForwardFailure=yes -R 127.0.0.1:18082:127.0.0.1:18082 "$guest" \
-  "open -W -n '$2' --args '$remote/stage/replay-mac.cjs' --test-desktop"
+  "$launch '$2' --args '$remote/stage/replay-mac.cjs' --test-desktop"
 scp -qr "$guest:$remote/stage" "$work/result"
 bun scripts/replay-report.ts "$work/result/results.jsonl"

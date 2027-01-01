@@ -1579,6 +1579,17 @@ async function replay(
 					"Live voice didn't send a request to Control Mac. Which apple?",
 				"live voice explains why no action ran",
 			);
+			await until(
+				() =>
+					log.mock.calls
+						.flat()
+						.includes("Control Mac event: live-reply-without-delegation"),
+				"missing delegation logged",
+			);
+			expect(log.mock.calls.flat()).toContain(
+				"Control Mac event: speech-onset",
+			);
+			expect(log.mock.calls.flat().join(" ")).not.toContain("Which apple?");
 			expect(plans).toHaveLength(1);
 			expect(inputs).toHaveLength(0);
 			return;

@@ -18,7 +18,10 @@ if CommandLine.arguments.dropFirst() == ["seed"] {
     for key: CGKeyCode in [53, 53, 26, 20, 23, 36] {
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: down) else { exit(1) }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { exit(1) }
+            event.flags = []
             event.postToPid(pid)
+            usleep(45000)
         }
     }
     exit(0)
@@ -37,7 +40,9 @@ while let element = nodes.popLast() {
     guard visited <= 150 else { exit(0) }
     let role: String? = attribute(element, kAXRoleAttribute)
     if role == kAXStaticTextRole || role == kAXTextFieldRole {
-        let value: String? = attribute(element, kAXValueAttribute)
+        let raw: String? = attribute(element, kAXValueAttribute)
+        // Calculator can wrap a displayed number in direction marks.
+        let value = raw?.trimmingCharacters(in: CharacterSet(charactersIn: "\u{200e}\u{200f}"))
         let description: String? = attribute(element, kAXDescriptionAttribute)
         let title: String? = attribute(element, kAXTitleAttribute)
         if displayLabels.contains(description ?? "") || displayLabels.contains(title ?? "") {

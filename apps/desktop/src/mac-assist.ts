@@ -513,6 +513,24 @@ export function createMacAssist(
 			});
 		}
 		handle("timing", (value) => {
+			// Keep the renderer from putting arbitrary transcript text in the log.
+			if (
+				typeof value === "string" &&
+				[
+					"speech-onset",
+					"typed-correction",
+					"draft-revision",
+					"takeover",
+					"mute",
+					"declined",
+					"repeat-stopped",
+					"live-reply-without-delegation",
+					"live-no-delegation-5s",
+				].includes(value)
+			) {
+				log("Control Mac event: " + value);
+				return;
+			}
 			const timing = safeMacTurnTiming(value);
 			if (timing) log(macTurnTimingPrefix + JSON.stringify(timing));
 		});

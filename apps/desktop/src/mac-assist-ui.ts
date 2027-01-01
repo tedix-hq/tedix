@@ -374,7 +374,7 @@ mute.onclick = () => {
 		resetSpeech?.();
 		clearCaption();
 		document.body.style.setProperty("--level", "0");
-		void interrupt();
+		void interrupt("mute");
 	}
 };
 const run = document.querySelector<HTMLButtonElement>("#run")!;
@@ -826,6 +826,7 @@ macVoice.takeover((v, reason) => {
 		);
 	if (reason === "quiet") return void continuePaused(false);
 	if (v !== tookOver) dismissPause();
+	if (v > revision) traceEvent("takeover");
 	revision = Math.max(v, revision);
 	tookOver = revision;
 	if (reason) pauseWait ??= Promise.withResolvers<boolean>();
@@ -904,6 +905,7 @@ function send(event: object) {
 function finish(message?: string, ready = false) {
 	if (stopped) return;
 	stopped = true;
+	clearDelegationTimer();
 	correction.hidden = true;
 	correction.value = "";
 	correctionEdit?.resolve();
@@ -962,7 +964,40 @@ let tasksRun = 0;
 const speechInterruption =
 	"I heard more speech before the previous request finished.";
 const voiceDidNotDelegate = "Live voice didn't send a request to Control Mac. ";
-function interrupt(bySpeech = false) {
+function traceEvent(source: string) {
+	void macVoice.timing(source).catch(() => {});
+}
+
+// The live peer may hear speech but never send a command. This timer only
+// observes the gap. It never submits audio or changes the running task.
+let delegationTimer: ReturnType<typeof setTimeout> | undefined;
+function clearDelegationTimer() {
+	clearTimeout(delegationTimer);
+	delegationTimer = undefined;
+}
+let gapReported = false;
+function beginSpeech() {
+	clearDelegationTimer();
+	gapReported = false;
+}
+function reportGap(source: string) {
+	clearDelegationTimer();
+	if (!gapReported) traceEvent(source);
+	gapReported = true;
+}
+function speechEnded() {
+	if (stopped || muted || liveDelegated || gapReported) return;
+	clearDelegationTimer();
+	delegationTimer = setTimeout(() => {
+		delegationTimer = undefined;
+		if (!stopped && !muted && !liveDelegated)
+			reportGap("live-no-delegation-5s");
+	}, 5000);
+}
+function interrupt(source: string, bySpeech = false) {
+	if (running || stateIsWorking()) traceEvent(source);
+	if (source === "speech-onset") beginSpeech();
+	else if (source !== "draft-revision") clearDelegationTimer();
 	dismissPause();
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech || stopScreenWait) running = undefined;
@@ -1013,7 +1048,10 @@ async function receive(event: LiveEvent) {
 		const id = event.delegation.id;
 		if (delegations.has(id)) return;
 		const spoken = !liveDelegated && !muted && !!spokenWords(directWords);
-		if (spoken) liveDelegated = true;
+		if (spoken) {
+			liveDelegated = true;
+			clearDelegationTimer();
+		}
 		directWords = "";
 		const draft = spoken ? takeDraft() : undefined;
 		delegations.set(id, {
@@ -1043,6 +1081,7 @@ async function receive(event: LiveEvent) {
 		if (directWords) {
 			directWords = "";
 			takeDraft();
+			reportGap("live-reply-without-delegation");
 			directReply = voiceDidNotDelegate;
 		}
 		if (!liveDelegated) {
@@ -1456,7 +1495,7 @@ let speechDraft: SpeechDraft | undefined;
 function pauseDraft() {
 	if (!speechDraft?.active) return;
 	speechDraft.active = false;
-	void interrupt(true);
+	void interrupt("draft-revision", true);
 	speechRevision = revision;
 }
 function takeDraft() {
@@ -2138,7 +2177,7 @@ async function execute(
 				if (decision === null && current()) return reviewTimedOut;
 				if (current()) {
 					label.textContent = "Cancelled · Screen shared";
-					await interrupt();
+					await interrupt("declined");
 					return approvalDeclined;
 				}
 				break;
@@ -2156,7 +2195,7 @@ async function execute(
 						() => {
 							if (!current()) return;
 							label.textContent = "Stopped repeating keys. No visible change.";
-							void interrupt();
+							void interrupt("repeat-stopped");
 						},
 					)
 				: undefined;
@@ -2575,7 +2614,10 @@ async function share(task?: string) {
 				}
 				if (event.type === "session.output_transcript.delta" && event.delta) {
 					if (liveRevision === revision) return;
-					if (transcript) reply = voiceDidNotDelegate;
+					if (transcript) {
+						reportGap("live-reply-without-delegation");
+						reply = voiceDidNotDelegate;
+					}
 					transcript = "";
 					void pauseDraft();
 					if (speechDraft) speechDraft.text = "";
@@ -2600,6 +2642,7 @@ async function share(task?: string) {
 					return;
 				}
 				liveDelegated = true;
+				clearDelegationTimer();
 				const completed = turn(words);
 				const v = revision;
 				liveRevision = v;
@@ -2641,7 +2684,7 @@ async function share(task?: string) {
 					speechDraft.active = false;
 					speechDraft.text = speechDraft.tried = "";
 				}
-				void interrupt(true);
+				void interrupt("speech-onset", true);
 				speechRevision = revision;
 				clearCaption();
 				state("listening");
@@ -2761,7 +2804,7 @@ async function share(task?: string) {
 				}
 			};
 			const localTurn = async (input: string | Uint8Array) => {
-				if (remote) return;
+				if (remote) return speechEnded();
 				const completed = turn(input);
 				const v = speechRevision;
 				const response = await completed;
@@ -2865,13 +2908,14 @@ async function share(task?: string) {
 		cleanup = await listenLocally(
 			microphone,
 			() => stopped || muted,
-			async () => {},
+			async () => speechEnded(),
 			() => {
+				beginSpeech();
 				directWords = directReply = "";
 				clearCaption();
 				if (running || liveDelegated) {
 					if (stateIsWorking()) label.textContent = speechInterruption;
-					void interrupt(true);
+					void interrupt("speech-onset", true);
 					state("listening");
 				}
 				liveDelegated = false;
@@ -2945,7 +2989,7 @@ correction.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") return;
 	const prior = lastTask;
 	const draft = speechDraft;
-	const cancelled = interrupt();
+	const cancelled = interrupt("typed-correction");
 	const version = (latestCorrection = revision);
 	resetSpeech?.();
 	directWords = "";
