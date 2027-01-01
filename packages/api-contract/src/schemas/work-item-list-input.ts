@@ -16,11 +16,35 @@ import {
 	WorkWaitKindSchema,
 } from "./work-readiness";
 
+const SearchWorkCompletionSchema = z
+	.strictObject({
+		completedFrom: z.iso
+			.datetime()
+			.optional()
+			.describe("Inclusive finish time"),
+		completedBefore: z.iso
+			.datetime()
+			.optional()
+			.describe("Exclusive finish time"),
+	})
+	.refine(
+		({ completedFrom, completedBefore }) =>
+			completedFrom && completedBefore
+				? completedFrom < completedBefore
+				: Boolean(completedFrom || completedBefore),
+		"Provide at least one finish date; the start must precede the end.",
+	);
+
+export type SearchWorkCompletion = z.infer<typeof SearchWorkCompletionSchema>;
+
 export const SearchWorkItemContentInputSchema = z
 	.object({
 		query: z.string().trim().max(200),
 		creation: SearchCreationSchema.optional().describe(
 			"Search tasks by their original creator and creation time. Includes titles and descriptions; omits comments.",
+		),
+		completion: SearchWorkCompletionSchema.optional().describe(
+			"Only completed tasks whose recorded finish time falls in this range, regardless of when they were created. Can be combined with creation filters.",
 		),
 		limit: z
 			.int()

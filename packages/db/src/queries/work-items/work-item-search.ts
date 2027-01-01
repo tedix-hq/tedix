@@ -10,6 +10,7 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
+import type { SearchWorkCompletion } from "@tedix/api-contract/schemas/work-item-list-input";
 import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import { withoutQuotedAnswers } from "@tedix/api-contract/utils/quoted-billing-answers";
 import {
@@ -83,6 +84,7 @@ export async function searchWorkItemContent(
 		orgId,
 		query,
 		creation,
+		completion,
 		limit,
 		excludeProjectId,
 		projectIds,
@@ -92,6 +94,7 @@ export async function searchWorkItemContent(
 		orgId: string;
 		query: string;
 		creation?: SearchCreation;
+		completion?: SearchWorkCompletion;
 		limit: number;
 		excludeProjectId?: string;
 		projectIds?: readonly string[] | null;
@@ -101,7 +104,7 @@ export async function searchWorkItemContent(
 	},
 ) {
 	const words = searchWords(query) ?? [];
-	if (!words.length && (!creation || query)) return [];
+	if (!words.length && (query || (!creation && !completion))) return [];
 	const visible = and(
 		eq(workItems.orgId, orgId),
 		projectIds
@@ -117,6 +120,18 @@ export async function searchWorkItemContent(
 			: undefined,
 		workSearchWorkspaceVisibility(db, orgId, workspaceViewer),
 	);
+	const matchingTask = completion
+		? and(
+				visible,
+				eq(workItems.disposition, "completed"),
+				completion.completedFrom
+					? gte(workItems.completedAt, completion.completedFrom)
+					: undefined,
+				completion.completedBefore
+					? lt(workItems.completedAt, completion.completedBefore)
+					: undefined,
+			)
+		: visible;
 	const phrase = words.join(" <-> ");
 	const matches = (
 		field: typeof workItems.description | typeof workItemComments.body,
@@ -144,8 +159,33 @@ export async function searchWorkItemContent(
 			? sql`coalesce(${field} ~* ${`\\m(?:${recoverySource})\\M`}, false)`
 			: sql`false`;
 	const exactTitle = words.length ? workTextMatch(words, "title") : undefined;
-	if (creation) {
-		const { maker, createdFrom, createdBefore } = creation;
+	const searchComments = () => {
+		const commentMatch = matches(workItemComments.body);
+		return db
+			.select({
+				...item,
+				text: workItemComments.body,
+				commentId: workItemComments.id,
+				at: workItemComments.createdAt,
+			})
+			.from(workItemComments)
+			.innerJoin(workItems, eq(workItems.id, workItemComments.workItemId))
+			.where(
+				and(
+					matchingTask,
+					eq(workItemComments.orgId, orgId),
+					or(commentMatch, recovered(workItemComments.body)),
+				),
+			)
+			.orderBy(
+				sql`case when ${commentMatch} then 0 else 1 end`,
+				desc(workItemComments.createdAt),
+				workItemComments.id,
+			)
+			.limit(limit);
+	};
+	if (creation || completion) {
+		const { maker, createdFrom, createdBefore } = creation ?? {};
 		// The creation receipt records the creator independently of the current
 		// owner. An accepted child may begin with a work.accepted receipt.
 		const creator = db
@@ -169,7 +209,7 @@ export async function searchWorkItemContent(
 			.orderBy(asc(workEvents.sequence))
 			.limit(1);
 		const idPrefix = /^[0-9a-f-]{6,36}$/.test(query) ? query : undefined;
-		const rows = await db
+		const tasks = db
 			.select({
 				...item,
 				text: workItems.description,
@@ -178,7 +218,7 @@ export async function searchWorkItemContent(
 			.from(workItems)
 			.where(
 				and(
-					visible,
+					matchingTask,
 					maker
 						? sql`(${creator}) = jsonb_build_array(${maker.kind}::text, ${maker.id}::text)`
 						: undefined,
@@ -198,10 +238,14 @@ export async function searchWorkItemContent(
 				...(words.length
 					? [sql`case when ${workTextMatch(words, "any")} then 0 else 1 end`]
 					: []),
-				desc(workItems.createdAt),
+				desc(completion ? workItems.completedAt : workItems.createdAt),
 				workItems.id,
 			)
 			.limit(limit);
+		const [rows, comments] =
+			!creation && words.length
+				? await db.batch([tasks, searchComments()])
+				: [await tasks, []];
 		const hits = rows.flatMap(({ text, ...hit }) => {
 			const snippet = workSnippet(text, pattern, recovery)?.snippet;
 			if (
@@ -214,10 +258,13 @@ export async function searchWorkItemContent(
 				return [];
 			return [{ ...hit, commentId: null, snippet: snippet ?? "" }];
 		});
-		return withReplacement(db, orgId, visible, hits);
+		const commentHits = comments.flatMap(({ text, ...hit }) => {
+			const passage = workSnippet(text, pattern, recovery);
+			return passage ? [{ ...hit, snippet: passage.snippet }] : [];
+		});
+		return withReplacement(db, orgId, visible, [...hits, ...commentHits]);
 	}
 	const descriptionMatch = matches(workItems.description);
-	const commentMatch = matches(workItemComments.body);
 	const [descriptions, comments] = await db.batch([
 		db
 			.select({
@@ -243,28 +290,7 @@ export async function searchWorkItemContent(
 				workItems.id,
 			)
 			.limit(limit),
-		db
-			.select({
-				...item,
-				text: workItemComments.body,
-				commentId: workItemComments.id,
-				at: workItemComments.createdAt,
-			})
-			.from(workItemComments)
-			.innerJoin(workItems, eq(workItems.id, workItemComments.workItemId))
-			.where(
-				and(
-					visible,
-					eq(workItemComments.orgId, orgId),
-					or(commentMatch, recovered(workItemComments.body)),
-				),
-			)
-			.orderBy(
-				sql`case when ${commentMatch} then 0 else 1 end`,
-				desc(workItemComments.createdAt),
-				workItemComments.id,
-			)
-			.limit(limit),
+		searchComments(),
 	]);
 	// Apply note visibility to the complete text before matching or cutting it:
 	// the label that withholds a figure may be on a different line.

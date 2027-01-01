@@ -4,7 +4,7 @@
 
 import { localTaskFile, localTaskFileSources } from "./files";
 import * as z from "zod";
-import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
+import type { SearchWorkItemContentInputSchema } from "@tedix/api-contract/schemas/work-item-list-input";
 import {
 	hasWords,
 	searchPhraseMatcher,
@@ -642,14 +642,22 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	}),
 
 	// --- activity ---
-	"workItems/searchContent": (input: {
-		query: string;
-		creation?: SearchCreation;
-		limit?: number;
-	}) => {
-		const { query, creation, limit = 20 } = input;
+	"workItems/searchContent": (
+		input: z.input<typeof SearchWorkItemContentInputSchema>,
+	) => {
+		const { query, creation, completion, limit = 12 } = input;
 		const find = searchPhraseMatcher(query);
-		const items = localSearchWorkItems();
+		const items = localSearchWorkItems().filter(
+			({ disposition, completedAt }) =>
+				!completion ||
+				(disposition === "completed" &&
+					completedAt !== null &&
+					(!completion.completedFrom ||
+						completedAt >= completion.completedFrom) &&
+					(!completion.completedBefore ||
+						completedAt < completion.completedBefore)),
+		);
+		const filtered = creation || completion;
 		const descriptions = items.flatMap((row) => {
 			// The creator is independent of the assigned tedi.
 			const creatorId =
@@ -672,8 +680,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 				(query &&
 					!descriptionMatch &&
 					!find(row.title) &&
-					!(creation && (titleMatch || row.id.startsWith(query)))) ||
-				(!query && !creation)
+					!(filtered && (titleMatch || row.id.startsWith(query)))) ||
+				(!query && !filtered)
 			)
 				return [];
 			return [
@@ -703,7 +711,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 							})),
 					)
 				: [];
-		return [...descriptions, ...comments].slice(0, limit);
+		return [...descriptions.slice(0, limit), ...comments.slice(0, limit)];
 	},
 	"workItems/setCompletedArchive": (payload: unknown) => {
 		const { items, archived } =

@@ -239,6 +239,64 @@ describe("Work Item router canonical specification reads and writes", () => {
 		]);
 	});
 
+	it("filters task titles and comment hits by task completion, independently of creation", async () => {
+		const from = "2027-01-01T00:00:00.000Z";
+		const before = "2028-01-01T00:00:00.000Z";
+		const foreign = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		const cancelled = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+		await seed({ id: ITEM, title: "Checkout total", disposition: "completed" });
+		await seed({
+			id: PARENT,
+			title: "Checkout total",
+			disposition: "completed",
+		});
+		await seed({
+			id: foreign,
+			orgId: OTHER_ORG_ID,
+			title: "Checkout total",
+			disposition: "completed",
+		});
+		await seed({
+			id: cancelled,
+			title: "Checkout total",
+			disposition: "cancelled",
+		});
+		await sql("UPDATE work_items SET completed_at=$1 WHERE id<>$2", [
+			from,
+			PARENT,
+		]);
+		await sql("UPDATE work_items SET completed_at=$1 WHERE id=$2", [
+			before,
+			PARENT,
+		]);
+		await sql(
+			"INSERT INTO work_item_comments (id,org_id,work_item_id,author_type,author_id,body,metadata,created_at) VALUES ('checkout-note',$1,$2,'user','owner-1','Delivery fee included','{}',$3)",
+			[ORG_ID, ITEM, AT],
+		);
+		const owner = client("owner");
+		const completion = { completedFrom: from, completedBefore: before };
+		await expect(
+			owner.searchContent({ query: "checkout total", completion }),
+		).resolves.toEqual([
+			expect.objectContaining({ workItemId: ITEM, at: AT, completedAt: from }),
+		]);
+		await expect(
+			owner.searchContent({ query: "delivery fee", completion }),
+		).resolves.toEqual([
+			expect.objectContaining({ workItemId: ITEM, commentId: "checkout-note" }),
+		]);
+		await expect(
+			owner.searchContent({ query: "", completion }),
+		).resolves.toEqual([expect.objectContaining({ workItemId: ITEM })]);
+		await expect(
+			owner.searchContent({
+				query: "checkout total",
+				completion,
+				creation: { createdFrom: from, createdBefore: before },
+			}),
+		).resolves.toEqual([]);
+	});
+
 	it.each(["resource pool", "budget envelope"])(
 		"maps concurrent %s create and update races to wire conflicts",
 		async (kind) => {

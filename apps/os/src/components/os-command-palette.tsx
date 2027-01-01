@@ -50,10 +50,12 @@ export function OsCommandPalette({
 	const [query, setQuery] = useState("");
 	const [filtersOpen, setFiltersOpen] = useState(false);
 	const [maker, setMaker] = useState<SearchCreation["maker"]>();
-	const [date, setDate] = useState<PaletteDate>();
+	const [created, setCreated] = useState<PaletteDate>();
+	const [finished, setFinished] = useState<PaletteDate>();
 	const clearFilters = () => {
 		setMaker(undefined);
-		setDate(undefined);
+		setCreated(undefined);
+		setFinished(undefined);
 	};
 	// A "New …" command hides the search and shows its dialog in the same
 	// place, so the page that opened the palette needs no dialog of its own.
@@ -96,13 +98,17 @@ export function OsCommandPalette({
 		currentWorkspaceId,
 		organizationId: organization?.id,
 		creation:
-			maker || date
+			maker || created
 				? {
 						maker,
-						createdFrom: date?.createdFrom,
-						createdBefore: date?.createdBefore,
+						createdFrom: created?.from,
+						createdBefore: created?.before,
 					}
 				: undefined,
+		completion: finished && {
+			completedFrom: finished.from,
+			completedBefore: finished.before,
+		},
 	});
 	const {
 		commandsOnly,
@@ -358,9 +364,11 @@ export function OsCommandPalette({
 						<OsCommandPaletteFilters
 							organizationId={organization?.id}
 							maker={maker}
-							date={date}
+							created={created}
+							finished={finished}
 							onMaker={setMaker}
-							onDate={setDate}
+							onCreated={setCreated}
+							onFinished={setFinished}
 							onClear={clearFilters}
 						/>
 					) : null

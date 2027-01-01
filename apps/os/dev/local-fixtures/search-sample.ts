@@ -26,6 +26,9 @@ function buildSample(
 	older.setUTCDate(15);
 	older.setUTCMonth(older.getUTCMonth() - 3);
 	const originalAt = older.toISOString();
+	const year = new Date(builtAt).getUTCFullYear();
+	const taskCreatedAt = new Date(Date.UTC(year - 2, 7, 10, 12)).toISOString();
+	const taskFinishedAt = new Date(Date.UTC(year - 1, 1, 10, 12)).toISOString();
 	const bytes = Buffer.from(
 		"Cypress price audit\nSample checkout total: €49 including delivery.\nDie Lieferkostenabrechnung wurde bereits geprüft.\n",
 	);
@@ -50,11 +53,11 @@ function buildSample(
 			"done",
 			null,
 			"normal",
-			originalAt,
+			taskCreatedAt,
 		),
 		projectId,
-		completedAt: originalAt,
-		landedAt: originalAt,
+		completedAt: taskFinishedAt,
+		landedAt: taskFinishedAt,
 		description:
 			"Compare the sample checkout with the listing before replying.",
 		workspaceId: workspace.id,

@@ -47,7 +47,9 @@ try {
 			await dialog
 				.getByRole("button", { name: "Filters", exact: true })
 				.click();
-			await dialog.getByText(/A task’s finish date is not used/).waitFor();
+			await dialog
+				.getByText(/Created uses the file or task creation date/)
+				.waitFor();
 			const search = dialog.getByRole("combobox", {
 				name: "Search OS pages and resources",
 			});

@@ -93,7 +93,7 @@ export function useCommandPaletteGroups({
 		chats,
 		commandsOnly,
 		filtering,
-		creationReady,
+		searchingFiles: filesSearched,
 		datedHomeHits,
 		decisions,
 		facts,
@@ -200,7 +200,6 @@ export function useCommandPaletteGroups({
 					})
 				: [];
 		// The server also matches the words inside a file.
-		const filesSearched = creationReady || (lookupReady && canSearchWork);
 		const libraryCommands: PaletteCommand[] = (
 			(filtering || currentWorkspaceId) && !filesSearched
 				? []
@@ -689,7 +688,7 @@ export function useCommandPaletteGroups({
 		chats.data,
 		commandsOnly,
 		filtering,
-		creationReady,
+		filesSearched,
 		datedHomeHits,
 		currentWorkspaceId,
 		decisions.data,

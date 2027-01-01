@@ -4,6 +4,7 @@ import {
 	searchWords,
 } from "@tedix/api-contract/utils/search-words";
 import type { SearchCreation } from "@tedix/api-contract/schemas/search-creation";
+import type { SearchWorkCompletion } from "@tedix/api-contract/schemas/work-item-list-input";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -65,16 +66,19 @@ export function useCommandPaletteSources({
 	currentWorkspaceId,
 	organizationId,
 	creation,
+	completion,
 }: {
 	open: boolean;
 	query: string;
 	organizationId: string | undefined;
 	currentWorkspaceId: string | undefined;
 	creation?: SearchCreation;
+	completion?: SearchWorkCompletion;
 }) {
 	const commandsOnly = query.startsWith(">");
 	const searchQuery = commandsOnly ? query.slice(1) : query;
-	const filtering = !commandsOnly && !!creation;
+	const filtering = !commandsOnly && !!(creation || completion);
+	const finishedOnly = filtering && !!completion;
 	const lookupText = commandsOnly ? "" : searchWords(searchQuery).join(" ");
 	const [debouncedLookup, setDebouncedLookup] = useState("");
 	useEffect(() => {
@@ -94,10 +98,12 @@ export function useCommandPaletteSources({
 	const canSearchBrain = canSearchChats;
 	// The skill and app lists take at most 120 characters.
 	const canSearchNames = canSearchTerms && lookupText.length <= 120;
-	const creationReady =
+	const filtersReady =
 		open && filtering && (!lookupText || (lookupReady && canSearchWork));
+	const creationReady = filtersReady && !finishedOnly;
 	const searchDatedHome = creationReady && !creation?.maker;
-	const searchingFiles = creationReady || (lookupReady && canSearchWork);
+	const searchingFiles =
+		!finishedOnly && (creationReady || (lookupReady && canSearchWork));
 	const isWorkId = /^[0-9a-f-]{6,36}$/.test(lookupText);
 	const workspaces = useInfiniteQuery({
 		...commandPaletteWorkspacesQueryOptions(PALETTE_LIST_LIMIT),
@@ -155,10 +161,11 @@ export function useCommandPaletteSources({
 				query: lookupText,
 				limit: PALETTE_LIST_LIMIT,
 				creation: filtering ? creation : undefined,
+				completion: filtering ? completion : undefined,
 			},
 			meta: LIVE_QUERY_META,
 		}),
-		enabled: filtering ? creationReady : lookupReady && canSearchWork,
+		enabled: filtering ? filtersReady : lookupReady && canSearchWork,
 	});
 	const workTitles = useQuery({
 		...workItemListQueryOptions({
@@ -184,7 +191,7 @@ export function useCommandPaletteSources({
 		).map((item) => [item.id, item]),
 	);
 	const taskMatches = (
-		filtering ? creationReady : unfilteredLookupReady && canSearchWork
+		filtering ? filtersReady : unfilteredLookupReady && canSearchWork
 	)
 		? (workContent.data ?? [])
 		: [];
@@ -429,11 +436,11 @@ export function useCommandPaletteSources({
 	const searchingNames = lookupReady && canSearchNames;
 	const resources = filtering
 		? [
-				{ label: "Workspaces", query: workspaces },
+				...(finishedOnly ? [] : [{ label: "Workspaces", query: workspaces }]),
+				...(filtersReady ? [{ label: "Tasks", query: workContent }] : []),
 				...(creationReady
 					? [
 							{ label: "Files", query: outputs },
-							{ label: "Tasks", query: workContent },
 							...(searchDatedHome
 								? [{ label: "Home answers", query: datedHome }]
 								: []),
@@ -507,7 +514,10 @@ export function useCommandPaletteSources({
 		!commandsOnly &&
 		((canSearchWork && !lookupReady) ||
 			(searchDatedHome && datedHome.hasNextPage && !datedHome.isError) ||
-			(canSearchWork && workspaces.hasNextPage && !workspaces.isError) ||
+			(!finishedOnly &&
+				canSearchWork &&
+				workspaces.hasNextPage &&
+				!workspaces.isError) ||
 			resources.some(({ query }) => query.isPending) ||
 			(searchingWorkspace &&
 				[workspaceOutputs, workspaceApps].some(
@@ -545,7 +555,7 @@ export function useCommandPaletteSources({
 		taskWorkspaceLabel,
 		commandsOnly,
 		filtering,
-		creationReady,
+		searchingFiles,
 		datedHomeHits:
 			searchDatedHome && !datedHome.isError
 				? (datedHome.data?.pages

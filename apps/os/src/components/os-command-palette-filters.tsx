@@ -12,8 +12,8 @@ import { formatDateTime } from "@/lib/time";
 export type PaletteDate = {
 	value: string;
 	label: string;
-	createdFrom?: string;
-	createdBefore?: string;
+	from?: string;
+	before?: string;
 };
 
 function dateChoices(now: Date): PaletteDate[] {
@@ -21,6 +21,12 @@ function dateChoices(now: Date): PaletteDate[] {
 	const month = now.getMonth();
 	return [
 		{ value: "any", label: "Any time" },
+		{
+			value: "last-year",
+			label: "Last year",
+			from: new Date(year - 1, 0, 1).toISOString(),
+			before: new Date(year, 0, 1).toISOString(),
+		},
 		...Array.from({ length: 13 }, (_, index) => {
 			const start = new Date(year, month - index, 1);
 			const end = new Date(year, month - index + 1, 1);
@@ -36,16 +42,46 @@ function dateChoices(now: Date): PaletteDate[] {
 						: index === 1
 							? `Last month · ${label}`
 							: label,
-				createdFrom: start.toISOString(),
-				createdBefore: end.toISOString(),
+				from: start.toISOString(),
+				before: end.toISOString(),
 			};
 		}),
 		{
 			value: "older",
 			label: "Earlier",
-			createdBefore: new Date(year, month - 12, 1).toISOString(),
+			before: new Date(year, month - 12, 1).toISOString(),
 		},
 	];
+}
+
+function DateFilter({
+	label,
+	date,
+	dates,
+	onDate,
+}: {
+	label: string;
+	date?: PaletteDate;
+	dates: PaletteDate[];
+	onDate: (date: PaletteDate | undefined) => void;
+}) {
+	return (
+		<div className="grid min-w-0 gap-1">
+			<span className="type-tedix-label text-kumo-subtle">{label}</span>
+			<KumoSelect
+				aria-label={label}
+				value={date?.value ?? "any"}
+				items={dates}
+				onValueChange={(value) =>
+					onDate(
+						value === "any"
+							? undefined
+							: dates.find((item) => item.value === value),
+					)
+				}
+			/>
+		</div>
+	);
 }
 
 const makerKey = (maker: Pick<OsOutputMaker, "kind" | "id">) =>
@@ -54,16 +90,20 @@ const makerKey = (maker: Pick<OsOutputMaker, "kind" | "id">) =>
 export function OsCommandPaletteFilters({
 	organizationId,
 	maker,
-	date,
+	created,
+	finished,
 	onMaker,
-	onDate,
+	onCreated,
+	onFinished,
 	onClear,
 }: {
 	organizationId?: string;
 	maker?: SearchCreation["maker"];
-	date?: PaletteDate;
+	created?: PaletteDate;
+	finished?: PaletteDate;
 	onMaker: (maker: SearchCreation["maker"]) => void;
-	onDate: (date: PaletteDate | undefined) => void;
+	onCreated: (date: PaletteDate | undefined) => void;
+	onFinished: (date: PaletteDate | undefined) => void;
 	onClear: () => void;
 }) {
 	const files = useQuery(
@@ -114,7 +154,7 @@ export function OsCommandPaletteFilters({
 	);
 	const dates = dateChoices(new Date());
 	return (
-		<div className="grid grid-cols-2 items-end gap-2 border-b border-kumo-line px-3 pb-3">
+		<div className="grid grid-cols-2 items-end gap-2 border-b border-kumo-line px-3 pb-3 sm:grid-cols-3">
 			<div className="grid min-w-0 gap-1">
 				<span className="type-tedix-label text-kumo-subtle">Made by</span>
 				<KumoSelect
@@ -139,34 +179,31 @@ export function OsCommandPaletteFilters({
 					}}
 				/>
 			</div>
-			<div className="grid min-w-0 gap-1">
-				<span className="type-tedix-label text-kumo-subtle">Created</span>
-				<KumoSelect
-					aria-label="Created"
-					value={date?.value ?? "any"}
-					items={dates}
-					onValueChange={(value) =>
-						onDate(
-							value === "any"
-								? undefined
-								: dates.find((item) => item.value === value),
-						)
-					}
-				/>
-			</div>
-			<p className="col-span-2 type-tedix-caption text-kumo-subtle">
-				Uses when a file or task was created, or a chat answer was sent. A
-				task’s finish date is not used.
+			<DateFilter
+				label="Created"
+				date={created}
+				dates={dates}
+				onDate={onCreated}
+			/>
+			<DateFilter
+				label="Finished"
+				date={finished}
+				dates={dates}
+				onDate={onFinished}
+			/>
+			<p className="col-span-full type-tedix-caption text-kumo-subtle">
+				Created uses the file or task creation date, or when a chat answer was
+				sent. Finished shows only completed tasks.
 			</p>
 			{(files.isError || members.isError || tedis.isError) && (
 				<p
-					className="col-span-2 type-tedix-caption text-kumo-subtle"
+					className="col-span-full type-tedix-caption text-kumo-subtle"
 					role="status"
 				>
 					Some makers could not be loaded.
 				</p>
 			)}
-			{(maker || date) && (
+			{(maker || created || finished) && (
 				<Button
 					size="sm"
 					variant="ghost"
