@@ -293,6 +293,14 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 							access !== "invited" &&
 							(link?.role ?? defaultRole) !== "viewer" &&
 							" They can use the app, and what they add or change in it is saved."}
+						{resourceType === "output" &&
+							access === "anyone_with_link" &&
+							(link?.revisionMode === "living" ||
+								(!link && formMode.kind === "closed")) &&
+							germanCopy(
+								" This link shows the latest saved version. Send guests a message when they need to know about a change.",
+								" Dieser Link zeigt die zuletzt gespeicherte Version. Schreib deinen Gästen, wenn sie von einer Änderung erfahren sollen.",
+							)}
 						{resourceType !== "folder" &&
 							!link &&
 							" Nothing changes until you create the link."}
