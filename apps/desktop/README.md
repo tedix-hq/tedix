@@ -60,6 +60,11 @@ Tedix Local Build, so that two open copies never share a shortcut). Select
 instead of the main display, choose it in **Settings** before starting.
 Use **Teach me** to get pointers without allowing clicks.
 
+The shortcut opens a small field under the menu bar with the keyboard in it, so
+you can type at once and press Return. The line under it says what is shared and
+whether Tedix asks first; open it for the full text and History. Escape closes
+it.
+
 When you sign in to Tedix Cloud, Control Mac uses your account. It sends
 your request and screenshots to Cloud. Voice also sends recorded speech.
 Replies appear on screen without playing speech. Workspace permissions and credit limits apply.

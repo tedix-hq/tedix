@@ -134,7 +134,7 @@ declare const macVoice: {
 	focusPrompt: () => Promise<void>;
 	focusCorrection: (open: boolean) => Promise<boolean>;
 	revise: (cb: () => void) => void;
-	height: (pixels: number) => void;
+	height: (pixels: number, width?: number) => void;
 	planStep: (
 		input: unknown,
 		revision: number,
@@ -198,7 +198,6 @@ declare const macVoice: {
 	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
 		hasShortcut: boolean;
-		fromShortcut: boolean;
 		hasReviseShortcut: boolean;
 		task?: string;
 		retryText?: string;
@@ -350,15 +349,41 @@ caption.addEventListener("animationend", (event) => {
 /** Tells the window how tall it has to be. Setup scrolls if that is too tall. */
 function fit() {
 	if (correction.hidden && (!review.hidden || !lesson.hidden)) return;
-	macVoice.height(
-		setup.hidden
-			? document.body.offsetHeight + 16
-			: setup.offsetTop +
-					setup.offsetHeight +
-					setup.scrollHeight -
-					setup.clientHeight +
-					8,
-	);
+	const pixels = setup.hidden
+		? document.body.offsetHeight + 16
+		: setup.offsetTop +
+			setup.offsetHeight +
+			setup.scrollHeight -
+			setup.clientHeight +
+			8;
+	const width = capsuleWidth();
+	if (width) macVoice.height(pixels, width);
+	else macVoice.height(pixels);
+}
+/** The window width of the shortcut's idle capsule; undefined for any other view. */
+function capsuleWidth() {
+	const home = document.getElementById("home")!;
+	const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
+	if (
+		!document.body.classList.contains("shortcut") ||
+		document.body.dataset.state ||
+		setup.hidden ||
+		home.hidden ||
+		prompt.hidden ||
+		!home.classList.contains("ready")
+	)
+		return;
+	// A result or the opened details need room to be read.
+	if (
+		document.body.classList.contains("expanded") ||
+		!document.getElementById("last-result")!.hidden
+	)
+		return 450;
+	const measure = document.getElementById("measure")!;
+	measure.textContent =
+		prompt.value.split("\n").sort((a, b) => b.length - a.length)[0] ?? "";
+	// The button, the padding around the text and the window's margins.
+	return Math.min(450, Math.max(260, (measure.offsetWidth || 0) + 96));
 }
 const sizes = new ResizeObserver(fit);
 for (const part of [document.body, ...setup.children]) sizes.observe(part);
@@ -3299,15 +3324,73 @@ async function access(request: boolean) {
 									"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
 								);
 	start.onclick = () => void (allowed ? share() : access(true));
+	if (document.body.classList.contains("shortcut")) {
+		showChip(allowed && !agent);
+		fit();
+	}
+}
+/**
+ * Under the capsule: what is shared and whether Tedix asks first, always in
+ * view. The full text, history and settings open from it.
+ */
+function showChip(ready: boolean) {
+	const chip = document.getElementById("chip")!;
+	const note = document.getElementById("chip-note")!;
+	chip.hidden = !ready;
+	note.textContent = "";
+	if (!ready) return;
+	const shares = cloud
+		? wording(
+				"Shares screen · voice: mic, credits",
+				"Teilt Bildschirm · Sprache: Mikro, Guthaben",
+			)
+		: model.value
+			? wording("Screen → local model", "Bildschirm → lokales Modell")
+			: wording("Shares screen and mic", "Teilt Bildschirm und Mikro");
+	const asks = teach.checked
+		? wording("Only shows, never clicks", "Zeigt nur, klickt nie")
+		: background.checked
+			? wording("Review each action", "Jede Aktion bestätigen")
+			: macVoice.acts
+				? wording("Acts without asking", "Handelt ohne Rückfrage")
+				: routineWindow.checked
+					? wording("Routine actions run unasked", "Routine ohne Rückfrage")
+					: wording("Asks before acting", "Fragt vor dem Handeln");
+	document.getElementById("chip-text")!.textContent = `${shares} · ${asks}`;
+	// The same sentence moves into the details; anything said later shows again.
+	note.textContent = statusMessage.textContent;
+	statusMessage.textContent = "";
 }
 window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !session.stopped) void access(false);
 });
+// The shortcut's window has the keyboard. Show the capsule and the caret at
+// once; what can be run is known a moment later.
+if (new URLSearchParams(location.search).has("shortcut")) {
+	document.body.classList.add("shortcut");
+	document.getElementById("home")!.classList.add("ready");
+	prompt.placeholder = wording("Control computer", "Computer steuern");
+	prompt.addEventListener("input", fit);
+	statusMessage.textContent = "";
+	prompt.focus();
+	const details = document.querySelector<HTMLButtonElement>("#details")!;
+	details.onclick = () => {
+		const open = document.body.classList.toggle("expanded");
+		details.setAttribute("aria-expanded", String(open));
+		fit();
+	};
+	const settingsButton = document.getElementById("chip-settings")!;
+	const closeButton = document.getElementById("chip-close")!;
+	settingsButton.title = wording("Settings", "Einstellungen");
+	closeButton.title = wording("Close", "Schließen");
+	for (const button of [settingsButton, closeButton])
+		button.setAttribute("aria-label", button.title);
+	settingsButton.onclick = () => {
+		if (!customize.disabled) configure();
+	};
+	closeButton.onclick = stopRequest;
+}
 void macVoice.options().then((options) => {
-	if (options.fromShortcut) {
-		document.body.classList.add("shortcut");
-		prompt.placeholder = wording("Control computer", "Computer steuern");
-	}
 	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
 	if (options.result) {
 		const result = document.getElementById("last-result")!;

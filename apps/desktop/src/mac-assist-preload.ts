@@ -35,8 +35,10 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:focus-correction", open),
 		revise: (callback: () => void) =>
 			ipcRenderer.on("mac-assist:revise", callback),
-		height: (pixels: number) =>
-			void ipcRenderer.invoke("mac-assist:height", pixels).catch(() => {}),
+		height: (pixels: number, width?: number) =>
+			void ipcRenderer
+				.invoke("mac-assist:height", width ? { pixels, width } : pixels)
+				.catch(() => {}),
 		planStep: (input: unknown, revision: number) =>
 			ipcRenderer.invoke("mac-assist:planStep", { input, revision }),
 		waitFocus: (taskId: string) =>

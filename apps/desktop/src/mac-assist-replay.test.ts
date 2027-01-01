@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Window } from "happy-dom";
 import { decode, encode } from "jpeg-js";
 import { connectionLost } from "./mac-assist-result";
+import { controlMacKeys } from "./channel";
 import type { SpeechEvent } from "./mac-listener";
 import { OsStreamInterrupted } from "./os-call";
 import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
@@ -64,6 +65,8 @@ class FakeWindow extends EventEmitter {
 	setVisibleOnAllWorkspaces = noop;
 	setAlwaysOnTop = noop;
 	show = mock(noop);
+	showInactive = mock(noop);
+	isDestroyed = () => this.destroyed;
 	focus = () => {
 		this.focused = true;
 	};
@@ -623,6 +626,7 @@ async function replay(
 		| "noTarget"
 		| "timeout"
 		| "idleStop"
+		| "shortcut"
 		| "stop"
 		| "obscured"
 		| "readQuestion"
@@ -1359,7 +1363,8 @@ async function replay(
 				? () => ({ x: 990, y: 0, width: 26, height: 24 })
 				: undefined,
 		);
-		shortcutAvailable = mode === "voice" || mode === "typedCorrection";
+		shortcutAvailable =
+			mode === "voice" || mode === "typedCorrection" || mode === "shortcut";
 		controller.install();
 		const sidebar =
 			mode === "liveVoice" || (mode === "wordEffect" && !routineWindow);
@@ -1369,7 +1374,23 @@ async function replay(
 			frontMonitor.write(`${process.pid} ${sidebar ? 42 : 43} 30\n`);
 			await Bun.sleep(0);
 		}
-		controller.open();
+		if (mode === "shortcut") {
+			activateFixture(42);
+			shortcuts.get(controlMacKeys.open)!();
+			// Its final size from the start: nothing larger is ever shown.
+			expect(panel.getBounds()).toMatchObject({
+				x: bounds.width / 2 - 130,
+				y: display.workArea.y,
+				width: 260,
+				height: 56,
+			});
+			expect(panel.webContents.getURL()).toEndWith("?shortcut=1");
+			panel.emit("ready-to-show");
+			await until(() => panel.show.mock.calls.length === 1, "shortcut shown");
+			expect(panel.webContents.focus).toHaveBeenCalledTimes(1);
+			expect(panel.showInactive).not.toHaveBeenCalled();
+			browser.happyDOM.setURL(panel.webContents.getURL());
+		} else controller.open();
 		if (mode === "typedCorrection") {
 			// The tray icon is at the far edge. The send and stop buttons must stay on screen.
 			const bar = panel.getBounds();
@@ -1385,7 +1406,7 @@ async function replay(
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`);
 		await import(`./mac-assist-preload.ts?${run}`);
-		if (mode === "voiceDraft")
+		if (mode === "voiceDraft" || mode === "shortcut")
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
 		if (mode === "liveVoice") {
@@ -1473,6 +1494,50 @@ async function replay(
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		if (!sidebar && mode !== "noTarget") activateFixture(process.pid);
+		if (mode === "shortcut") {
+			const prompt = browser.document.querySelector("textarea#prompt")!;
+			expect(browser.document.body.classList.contains("shortcut")).toBe(true);
+			expect(browser.document.activeElement?.id).toBe("prompt");
+			// What is shared and that nothing is asked first stay in view.
+			expect(element("chip").hidden).toBe(false);
+			expect(element("chip-text").textContent).toBe(
+				"Screen → local model · Acts without asking",
+			);
+			expect(element("chip-note").textContent).toContain(
+				"Acts without asking.",
+			);
+			expect(element("status").textContent).toBe("");
+			// The window grows with the text, up to its widest; then it wraps.
+			let textWidth = 320;
+			Object.defineProperty(
+				browser.document.querySelector("#measure")!,
+				"offsetWidth",
+				{
+					get: () => textWidth,
+				},
+			);
+			const type = (text: string) => {
+				Object.assign(prompt, { value: text });
+				prompt.dispatchEvent(new browser.Event("input"));
+			};
+			type(typedTask);
+			expect(panel.getBounds().width).toBe(416);
+			textWidth = 900;
+			type(`${typedTask} `.repeat(8));
+			expect(panel.getBounds().width).toBe(450);
+			expect(panel.getBounds().x).toBe(bounds.width / 2 - 225);
+			element("details").click();
+			expect(element("details").getAttribute("aria-expanded")).toBe("true");
+			type(typedTask);
+			element("run").click();
+			await until(() => calls("end") === 1, "shortcut task finished");
+			// The app the person was in gets the keyboard back before any input.
+			expect(restored).toEqual([30]);
+			expect(inputs).toMatchObject([{ window: 30 }]);
+			// The result comes back without taking the keyboard again.
+			expect(panel.show).toHaveBeenCalledTimes(1);
+			return;
+		}
 		if (mode === "idleStop") {
 			// The click left Tedix in front and nothing runs.
 			element("stop").click();
@@ -2551,6 +2616,8 @@ test("in German a finished, a stopped and a refused task show German only", asyn
 }, 20000);
 test("Stop with no task running returns to the app the person came from", () =>
 	replay("idleStop"));
+test("the shortcut opens a capsule ready to type and hands the keyboard back to act", () =>
+	replay("shortcut", undefined, "runs"));
 
 test("Tedix still in front can retry the typed draft by choosing a window", () =>
 	replay("noTarget"));

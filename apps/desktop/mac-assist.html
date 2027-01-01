@@ -852,103 +852,123 @@
 					order: 1;
 					margin-bottom: 0;
 				}
+				/* The shortcut: one capsule, ready to type, and a chip under it. */
 				&.shortcut {
-					width: fit-content;
-					min-width: 270px;
-					max-width: 380px;
+					width: auto;
+					/* The window is the capsule and this margin, focus ring included. */
+					margin-inline: 10px;
 					background: none;
 					box-shadow: none;
 					& header {
-						min-height: 0;
-						height: 0;
-						padding: 0;
-						position: relative;
-						z-index: 1;
-						display: block;
-					}
-					& #signal,
-					& #label,
-					& #call,
-					& #minimize {
 						display: none;
 					}
-					/* Stop and Settings flank the field, clear of its text. */
-					& #stop,
-					& #customize {
-						position: absolute;
-						top: 12px;
-						width: 22px;
-						height: 22px;
-						margin: 0;
-						padding: 0;
-					}
-					& #stop {
-						left: 5px;
-					}
-					& #stop::after {
-						content: "×";
-						font: 17px/1 system-ui;
-						background: none;
-						width: auto;
-						height: auto;
-					}
-					& #customize {
-						right: 5px;
-						font-size: 0;
-					}
-					& #customize::after {
-						content: "⋯";
-						font-size: 14px;
-					}
 					& #setup {
-						padding: 4px;
+						margin: -4px -6px;
+						padding: 4px 6px;
+					}
+					& #composer {
+						margin: 0;
+						min-height: 36px;
+						padding: 2px 3px;
 						background: var(--surface);
-						border-radius: 23px;
+						border-radius: 19px;
 						box-shadow:
 							inset 0 0 0 1px light-dark(#ffffffbc, #ffffff2b),
 							0 2px 8px #10294a40;
 					}
-					& #composer {
-						margin: 0 27px;
-						padding: 2px 3px;
-						border-radius: 19px;
-					}
 					& #prompt {
 						flex: auto;
-						padding-block: 7px;
+						min-height: 32px;
+						margin: 0;
+						padding: 6px 10px;
+						line-height: 20px;
+					}
+					& #start,
+					& #run {
+						width: 30px;
+						height: 30px;
+						align-self: flex-end;
+						margin-block: 1px;
 					}
 					& #run:disabled {
 						display: none;
 					}
+					& #chip:not([hidden]) {
+						display: flex;
+						align-self: center;
+						align-items: center;
+						max-width: 100%;
+						margin-top: 5px;
+						padding: 1px 3px 1px 9px;
+						gap: 2px;
+						background: var(--surface);
+						border: 1px solid var(--line);
+						border-radius: 13px;
+						font-size: 11px;
+						line-height: 1.25;
+					}
+					& #chip button {
+						background: none;
+						color: inherit;
+						font: inherit;
+						padding: 2px 4px;
+					}
+					& #details {
+						min-width: 0;
+						text-align: left;
+						color: var(--subtle);
+					}
+					& #chip #chip-close,
+					& #chip #chip-settings {
+						flex: none;
+						font-size: 13px;
+					}
+					/* Opened details read downwards from the chip. */
+					& #info,
+					& #chip-note,
+					& #history {
+						order: 1;
+					}
 					& #info,
 					& #status,
+					& #chip-note,
 					& #history,
 					& #last-result,
 					& #shortcutNote {
 						box-sizing: border-box;
 						width: auto;
-						contain: inline-size;
 						font-size: 11px;
 						line-height: 1.3;
-						margin: 4px 10px 0;
+						margin: 4px 4px 0;
+						padding: 4px 8px;
+						border-radius: 11px;
+						background: var(--surface);
 					}
-					& #info {
-						margin-top: 5px;
+					& #info:empty,
+					& #status:empty {
+						display: none;
 					}
-					& #status {
-						margin-bottom: 3px;
+					& #chip-note:not(:empty) {
+						display: block;
 					}
-					& #history summary {
-						padding-block: 1px;
-					}
-					& #history {
-						margin-block: 0 3px;
-					}
-					& #last-result {
-						margin-inline: 3px;
-						padding: 5px 7px;
+					&:not(.expanded):has(#chip:not([hidden]))
+						:is(#info, #chip-note, #history) {
+						display: none;
 					}
 				}
+			}
+			#chip,
+			#chip-note {
+				display: none;
+			}
+			#measure {
+				/* Fixed: a long line must not give the panel a scroll bar. */
+				position: fixed;
+				top: 0;
+				left: 0;
+				visibility: hidden;
+				white-space: pre;
+				font: 14px system-ui;
 			}
 			body[data-state] header {
 				background: light-dark(#cbeafff5, #1a2b42fa);
@@ -1145,6 +1165,17 @@
 					<button id="run" data-de="Ausführen" hidden disabled>Run text</button>
 				</div>
 				<p id="last-result" role="status" hidden></p>
+				<div id="chip" hidden>
+					<button id="details" aria-expanded="false">
+						<span id="chip-text"></span>&nbsp;▾
+					</button>
+					<button id="chip-settings" title="Settings" aria-label="Settings">
+						⋯
+					</button>
+					<button id="chip-close" title="Close" aria-label="Close">×</button>
+				</div>
+				<p id="chip-note"></p>
+				<span id="measure" aria-hidden="true"></span>
 			</div>
 			<div id="settings" hidden>
 				<div class="line">

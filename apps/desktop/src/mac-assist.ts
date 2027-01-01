@@ -141,6 +141,8 @@ const HELPER_MS = 115;
 /** A save sheet slides out within this time. */
 const SAVE_SHEET_MS = 400;
 const REVIEW_HEIGHT = 290;
+/** The shortcut's capsule and its margins: narrow when empty, wider as text grows. */
+const CAPSULE = { min: 260, max: 450, height: 56 };
 const toolbarBlocked =
 	"There’s no room to move the Control Mac toolbar away from the target.";
 
@@ -317,7 +319,9 @@ export function createMacAssist(
 			return tour.show(reopen, hasShortcut);
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
-		const url = pathToFileURL(page).href;
+		/** Opened by the keyboard shortcut: a capsule that is ready to type in. */
+		const capsule = fromShortcut && !job;
+		const url = pathToFileURL(page).href + (capsule ? "?shortcut=1" : "");
 		/** The one that is shared, or that the shared window is on. */
 		let display = screen.getPrimaryDisplay();
 		let area = display.workArea;
@@ -339,13 +343,23 @@ export function createMacAssist(
 				show: false,
 				fullscreenable: false,
 				acceptFirstMouse: true,
-				x: Math.max(
-					room.x,
-					Math.min(Math.round(center - 200), room.x + room.width - 400),
-				),
-				y: room.y,
-				width: 400,
-				height: Math.min(448, area.height - 16),
+				// The shortcut opens under the menu bar, centred, at its final size.
+				...(capsule
+					? {
+							x: Math.round(center - CAPSULE.min / 2),
+							y: room.y,
+							width: CAPSULE.min,
+							height: CAPSULE.height,
+						}
+					: {
+							x: Math.max(
+								room.x,
+								Math.min(Math.round(center - 200), room.x + room.width - 400),
+							),
+							y: room.y,
+							width: 400,
+							height: Math.min(448, area.height - 16),
+						}),
 				resizable: false,
 				alwaysOnTop: true,
 				webPreferences: {
@@ -388,14 +402,15 @@ export function createMacAssist(
 			screen.off("display-metrics-changed", changed);
 			screen.off("display-removed", changed);
 		};
-		const resize = (height: number) => {
-			const { x, y } = window.getBounds();
+		const resize = (height: number, width = 400) => {
+			const bounds = window.getBounds();
 			// Control Mac can be on another display than the shared window.
-			const room = screen.getDisplayMatching(window.getBounds()).workArea;
+			const room = screen.getDisplayMatching(bounds).workArea;
 			window.setBounds({
-				x,
-				y: Math.max(room.y, Math.min(y, room.y + room.height - height)),
-				width: 400,
+				// The middle stays where it is when the width changes.
+				x: bounds.x + Math.round((bounds.width - width) / 2),
+				y: Math.max(room.y, Math.min(bounds.y, room.y + room.height - height)),
+				width,
 				height,
 			});
 		};
@@ -559,7 +574,12 @@ export function createMacAssist(
 			window.once("ready-to-show", async () => {
 				// Typing in the panel can activate Tedix. Sample before it takes input.
 				await opening;
-				if (!window.isDestroyed()) window.showInactive();
+				if (window.isDestroyed()) return;
+				// Only the person's shortcut takes the keyboard. The tray and another
+				// program's request leave it where it is.
+				if (!capsule) return window.showInactive();
+				window.show();
+				contents.focus();
 			});
 		const noOtherTedixWindowFocused = () => {
 			const focused = BrowserWindow.getFocusedWindow();
@@ -1082,12 +1102,22 @@ export function createMacAssist(
 			}
 			return true;
 		});
-		handle("height", (pixels) => {
+		handle("height", (size) => {
+			// The shortcut capsule also says how wide its text makes it.
+			const { pixels, width } =
+				typeof size === "number"
+					? { pixels: size, width: undefined }
+					: ((size ?? {}) as { pixels?: unknown; width?: unknown });
 			if (typeof pixels !== "number" || !Number.isFinite(pixels)) return;
 			if (compacted && !correctionFocus && (pending || teach || guiding))
 				return;
 			const most = compacted ? 264 : Math.min(600, area.height - 16);
-			resize(Math.min(most, Math.max(60, Math.ceil(pixels))));
+			resize(
+				Math.min(most, Math.max(CAPSULE.height, Math.ceil(pixels))),
+				capsule && !compacted && typeof width === "number" && width > 0
+					? Math.min(CAPSULE.max, Math.max(CAPSULE.min, Math.ceil(width)))
+					: 400,
+			);
 		});
 		async function compact(
 			typed: unknown,
@@ -1097,6 +1127,17 @@ export function createMacAssist(
 			clearMarkers();
 			window.setFocusable(false);
 			window.setAlwaysOnTop(true, "floating");
+			// A running session sits at the top, clear of the window it works in.
+			if (capsule && !compacted) {
+				const bar = window.getBounds();
+				const room = screen.getDisplayMatching(bar).workArea;
+				window.setBounds({
+					...bar,
+					x: bar.x + Math.round((bar.width - 400) / 2),
+					y: room.y,
+					width: 400,
+				});
+			}
 			resize(68);
 			// Restore focus only at start. Never reclaim it if the person switches away.
 			if (compacted) return true;
@@ -1121,6 +1162,10 @@ export function createMacAssist(
 				.snapshot(signal, 0, false)
 				.catch(() => undefined);
 			if (!current || signal.aborted) return false;
+			// The capsule can hold the keyboard while another app stays in front.
+			// Give it up before any input is sent.
+			if (capsule && current.pid !== process.pid && window.isFocused())
+				window.blur();
 			const target = await opening;
 			// Acting without cards: the request means the window in front now,
 			// not the one remembered when the panel opened. A window chosen in
@@ -3922,7 +3967,6 @@ export function createMacAssist(
 				report: next?.report,
 				previousWindow: next?.selection?.id,
 				cloud: !!cloud,
-				fromShortcut,
 				hasShortcut,
 				hasReviseShortcut,
 				deviceControl: Number.parseInt(process.getSystemVersion()) >= 27,
@@ -4147,7 +4191,9 @@ export function createMacAssist(
 			shell.showItemInFolder(latest.path);
 			return "Asked Finder to reveal the most recently modified PDF in Downloads.";
 		});
-		void window.loadFile(page).catch(() => close("panel failed to open"));
+		void window
+			.loadFile(page, capsule ? { query: { shortcut: "1" } } : undefined)
+			.catch(() => close("panel failed to open"));
 	}
 
 	function resumeTour() {
