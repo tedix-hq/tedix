@@ -45,21 +45,165 @@ window.addEventListener("DOMContentLoaded", () => {
 		}
 		keyboard.append(line);
 	}
+	const el = (id: string) => document.getElementById(id)!;
+	const still = () =>
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	// Every demo timer lives here, so leaving a page cancels all of them.
+	const timers = new Set<number>();
+	const later = (ms: number, run: () => void) => {
+		const id = window.setTimeout(() => {
+			timers.delete(id);
+			run();
+		}, ms);
+		timers.add(id);
+	};
+	function clearDemo() {
+		for (const id of timers) window.clearTimeout(id);
+		timers.clear();
+		document.querySelectorAll(".chip").forEach((chip) => chip.remove());
+	}
+
 	const preview = button("previewVoice");
 	function previewVoice(playing: boolean) {
-		preview.setAttribute("aria-pressed", String(playing));
-		preview.querySelector("span")!.textContent = playing
-			? "Fill out the expense form"
-			: "Control computer";
-		document.getElementById("voiceHint")!.textContent = playing
+		clearDemo();
+		el("liveBar").hidden = !playing;
+		el("idleCard").hidden = playing;
+		el("heard").hidden = true;
+		el("voiceHint").textContent = playing
 			? "Example only · Microphone off"
 			: "Click the microphone to preview voice";
+		if (playing) later(900, () => (el("heard").hidden = false));
 	}
-	preview.onclick = () =>
-		previewVoice(preview.getAttribute("aria-pressed") !== "true");
+	preview.onclick = () => {
+		previewVoice(true);
+		button("voiceStop").focus({ preventScroll: true });
+	};
+	button("voiceStop").onclick = () => {
+		previewVoice(false);
+		preview.focus({ preventScroll: true });
+	};
+
+	const stopPage = el("stop");
+	const pointer = document.getElementById(
+		"stopPointer",
+	) as Element as SVGElement;
+	function showStop(phase: "working" | "stopped" | "idle") {
+		stopPage.dataset.phase = phase;
+		el("stopBar").hidden = phase === "idle";
+		el("stopIdle").hidden = phase !== "idle";
+		el("stopBar").querySelector(".label")!.textContent =
+			phase === "stopped" ? "Stopped" : "Working…";
+		pointer.style.display = phase === "idle" ? "none" : "";
+		button("replay").hidden = phase !== "idle";
+		el("stopState").textContent =
+			phase === "working"
+				? "Example: Tedix is filling a form"
+				: phase === "stopped"
+					? "Stopped. No more actions, listening or sharing."
+					: "Back to idle. Nothing is running.";
+	}
+	function stopDemo() {
+		clearDemo();
+		const wasFocused = document.activeElement === button("end");
+		button("end").classList.remove("pressed");
+		showStop("stopped");
+		if (wasFocused) next.focus({ preventScroll: true });
+		if (still()) showStop("idle");
+		else later(1400, () => showStop("idle"));
+	}
+	function playStop() {
+		clearDemo();
+		button("end").classList.remove("pressed");
+		pointer.style.transform = "";
+		showStop("working");
+		// With reduced motion the example waits for the person to press Stop.
+		if (still()) return;
+		later(1100, () => {
+			const from = pointer.getBoundingClientRect();
+			const to = button("end").getBoundingClientRect();
+			pointer.style.transform = `translate(${to.left + to.width / 2 - from.left}px, ${to.top + to.height / 2 - from.top}px)`;
+		});
+		later(2000, () => button("end").classList.add("pressed"));
+		later(2200, stopDemo);
+	}
+	button("end").onclick = stopDemo;
+	button("replay").onclick = () => {
+		playStop();
+		button("end").focus({ preventScroll: true });
+	};
+
+	const fields = ["merchant", "city", "total"] as const;
+	const output = (name: string) =>
+		document.querySelector<HTMLOutputElement>(`output[data-field="${name}"]`)!;
+	const source = (name: string) =>
+		document.querySelector<HTMLElement>(`[data-source="${name}"]`)!;
+	function progress(done: number) {
+		(el("fillProgress") as HTMLProgressElement).value = done;
+		const complete = done === fields.length;
+		el("fillCount").textContent = complete
+			? "✓ All 3 fields filled, not submitted"
+			: `${done} of ${fields.length} fields`;
+		el("fillCount").classList.toggle("done", complete);
+	}
+	function resetPractice() {
+		button("fill").disabled = false;
+		for (const name of fields) {
+			output(name).value = "";
+			output(name).className = "";
+			source(name).classList.remove("on", "copied");
+		}
+		progress(0);
+		el("demoTitle").textContent = "Try “Fill out the expense form”";
+		el("demo").textContent =
+			"This example runs here without sharing your screen or using your microphone.";
+	}
+	/** Carries the receipt value to its field, so the link is visible. */
+	function carry(name: string, value: string) {
+		if (still()) return;
+		const from = source(name).getBoundingClientRect();
+		const to = output(name).getBoundingClientRect();
+		const chip = document.createElement("span");
+		chip.className = "chip";
+		chip.setAttribute("aria-hidden", "true");
+		chip.textContent = value;
+		chip.style.left = `${from.left}px`;
+		chip.style.top = `${from.top}px`;
+		document.body.append(chip);
+		chip.animate(
+			[
+				{ transform: "none" },
+				{
+					transform: `translate(${to.left + 8 - from.left}px, ${to.top - from.top}px)`,
+				},
+			],
+			{ duration: 480, easing: "ease-in-out", fill: "forwards" },
+		);
+		later(520, () => chip.remove());
+	}
+	function fillField(i: number) {
+		const name = fields[i]!;
+		const value = ["Orbit Café", "Berlin", "€9.50"][i]!;
+		source(name).classList.add("on");
+		output(name).classList.add("active");
+		carry(name, value);
+		later(560, () => {
+			output(name).value = value;
+			output(name).className = "done";
+			source(name).classList.replace("on", "copied");
+			progress(i + 1);
+			if (i + 1 < fields.length) return later(260, () => fillField(i + 1));
+			el("demoTitle").textContent = "The form is filled in";
+			el("demo").textContent =
+				"Example complete. Check the details before submitting a real expense.";
+			next.hidden = false;
+			skip.hidden = true;
+			next.focus();
+		});
+	}
 	let timer: number | undefined;
 	function render() {
 		clearInterval(timer);
+		clearDemo();
 		const page = pages[index]!.id;
 		pages.forEach((section, i) => (section.hidden = i !== index));
 		main.hidden = !!helping;
@@ -88,16 +232,8 @@ window.addEventListener("DOMContentLoaded", () => {
 				: "Open the tour in Control Mac settings to finish permissions.";
 		}
 		if (page === "voice") previewVoice(false);
-		if (page === "practice") {
-			button("fill").disabled = false;
-			document
-				.querySelectorAll("output")
-				.forEach((field) => (field.value = ""));
-			document.getElementById("demoTitle")!.textContent =
-				"Try “Fill out the expense form”";
-			document.getElementById("demo")!.textContent =
-				"This example runs here without sharing your screen or using your microphone.";
-		}
+		if (page === "practice") resetPractice();
+		if (page === "stop") playStop();
 		if (!helping)
 			(page === "launch" && keyboard.hidden
 				? button("helmet")
@@ -187,29 +323,14 @@ window.addEventListener("DOMContentLoaded", () => {
 		index++;
 		render();
 	};
-	next.onclick = button("helmet").onclick = button("end").onclick = advance;
+	next.onclick = button("helmet").onclick = advance;
 	skip.onclick = () =>
 		["practice", "permissions"].includes(pages[index]!.id)
 			? advance()
 			: send("finish");
 	button("fill").onclick = () => {
 		button("fill").disabled = true;
-		const values = ["Orbit Café", "Berlin", "€9.50"];
-		const outputs = document.querySelectorAll("output");
-		let i = 0;
-		timer = window.setInterval(() => {
-			outputs[i]!.value = values[i]!;
-			if (++i === values.length) {
-				clearInterval(timer);
-				document.getElementById("demoTitle")!.textContent =
-					"The form is filled in";
-				document.getElementById("demo")!.textContent =
-					"Example complete. Check the details before submitting a real expense.";
-				next.hidden = false;
-				skip.hidden = true;
-				next.focus();
-			}
-		}, 480);
+		fillField(0);
 	};
 	window.addEventListener("keydown", (e) => {
 		if (e.key === "Escape") helping ? button("return").click() : send("close");
