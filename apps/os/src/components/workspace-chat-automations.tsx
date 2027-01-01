@@ -60,9 +60,14 @@ export function WorkspaceChatAutomations({
 	const { refetch } = list;
 	// A tedi can set or change a schedule in any step of its reply.
 	const steps = turns.reduce((sum, turn) => sum + turn.steps.length + 1, 0);
+	// An automation can finish without adding a step, especially on failure.
+	const runStates = turns
+		.filter((turn) => turn.turnId.startsWith("chat-schedule:"))
+		.map((turn) => `${turn.turnId}:${turn.status}`)
+		.join("|");
 	useEffect(() => {
 		void refetch();
-	}, [steps, refetch]);
+	}, [steps, runStates, refetch]);
 	const change = useMutation({
 		mutationFn: async ({ id, change }: { id: string; change: Change }) => {
 			const done =

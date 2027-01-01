@@ -72,7 +72,9 @@ export function WorkspaceChatAutomationRuns({
 											message: run.turnId,
 										})}`}
 									>
-										Open answer
+										{run.status === "failed"
+											? "Open failed run"
+											: "Open answer"}
 									</Link>
 									{run.status === "failed" && !run.trial ? (
 										<Button

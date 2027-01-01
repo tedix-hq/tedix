@@ -32,7 +32,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
-import { isLocalSession } from "@/lib/local-inference";
+import { isLocalSession, isLocalWorkersAi } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { formatScheduleTimestamp, formatWallClockTime } from "@/lib/time";
@@ -57,8 +57,8 @@ export function NewChatAutomationDialog({
 			}),
 		onSuccess: () => {
 			setOpen(false);
-			toast.success("Automation saved", {
-				description: "Change or pause it in Skills > Schedules.",
+			toast.success("Automation scheduled", {
+				description: "Manage it here in Chat details or in Skills > Schedules.",
 			});
 			void queryClient.invalidateQueries({
 				queryKey: osQuery.osWorkspaces.schedules.key(),
@@ -214,10 +214,20 @@ function NewAutomationForm({
 					({timeZone}).
 				</Text>
 			) : null}
-			{kind === "task" && !isLocalSession() ? (
-				<Text role="label" tone="secondary">
-					Each run can use Tedix credits.
-				</Text>
+			{kind === "task" ? (
+				<div className="grid gap-1">
+					<Text role="caption" tone="secondary">
+						To see an example first, ask the agent in this chat before
+						scheduling the task.
+					</Text>
+					<Text role="caption" tone="secondary">
+						{isLocalWorkersAi()
+							? "Model calls can incur Cloudflare charges."
+							: isLocalSession()
+								? "This local setup does not use Tedix credits."
+								: "Model costs vary by run. Runs can use Tedix credits."}
+					</Text>
+				</div>
 			) : null}
 			{frequency === "repeat" ? (
 				<Text role="label" tone="secondary">
@@ -241,7 +251,7 @@ function NewAutomationForm({
 					Cancel
 				</Button>
 				<Button type="submit" disabled={saving}>
-					{saving ? "Saving…" : "Save"}
+					{saving ? "Scheduling…" : "Schedule"}
 				</Button>
 			</DialogFooter>
 		</form>

@@ -797,16 +797,30 @@ it("links each past automation run to its own answer and retries only the failed
 	act(() => button("Past runs")!.click());
 	expect(host.textContent).toContain("The model took too long to answer.");
 	expect(host.textContent).toContain("Completed");
-	const destinations = [...host.querySelectorAll("a")].map((link) =>
-		validateChatSearch(Object.fromEntries(new URL(link.href).searchParams)),
-	);
-	expect(destinations).toEqual(
-		[failedId, completedId].map((message) => ({
-			workspace: workspaceId,
-			conversation: `ws:${workspaceId}:c1`,
-			message,
-		})),
-	);
+	const links = [...host.querySelectorAll("a")].map((link) => ({
+		label: link.textContent,
+		destination: validateChatSearch(
+			Object.fromEntries(new URL(link.href).searchParams),
+		),
+	}));
+	expect(links).toEqual([
+		{
+			label: "Open failed run",
+			destination: {
+				workspace: workspaceId,
+				conversation: `ws:${workspaceId}:c1`,
+				message: failedId,
+			},
+		},
+		{
+			label: "Open answer",
+			destination: {
+				workspace: workspaceId,
+				conversation: `ws:${workspaceId}:c1`,
+				message: completedId,
+			},
+		},
+	]);
 	act(() => button("Resume and run again")!.click());
 	expect(retry).toHaveBeenCalledExactlyOnceWith(failedId);
 });
