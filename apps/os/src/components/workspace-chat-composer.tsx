@@ -595,6 +595,19 @@ export function Composer({
 		const control = parseWorkspaceChatCommand(draft);
 		if (control) {
 			if (disabledReason) return;
+			// A goal can start a chat, so ask for its text instead of refusing.
+			if (
+				control.name === "goal" &&
+				!control.argument &&
+				!draftConversationId
+			) {
+				setDraft("/goal ");
+				textarea.current?.focus({ preventScroll: true });
+				toast.info(
+					"After /goal, write what has to be true when the work is done, then send.",
+				);
+				return;
+			}
 			const refused = refusedControl(control);
 			if (refused) {
 				toast.error(refused);
