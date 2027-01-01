@@ -33,7 +33,8 @@ import {
 	useDriveSaveTargets,
 } from "@/components/save-to-drive";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
-import { osApi, OS_API_URL } from "@/lib/api";
+import { OS_API_URL } from "@/lib/api";
+import { requestOutputExport } from "@/lib/app-runtime-export";
 import { sheetExportCommentNotice } from "@/lib/sheet-export-comment-notice";
 import { wordExportCommentNotice } from "@/lib/word-export-comment-notice";
 import { errorMessage } from "@/lib/orpc-error";
@@ -57,8 +58,11 @@ type ExportRequest = {
 	sheetId?: string;
 	revisionHeader?: boolean;
 	includeComments?: boolean;
+	includeSuggestions?: boolean;
 	pdfAction?: "recheck" | "continue";
 };
+
+type WordExport = { includeComments?: boolean; target?: DriveSaveTarget };
 
 type Review =
 	| "changed"
@@ -74,16 +78,14 @@ const DRIVE_FORMATS: Partial<Record<OsOutputKind, OsOutputExportFormat>> = {
 
 /** Export the file on the server, read it back, and save it to the person's drive. */
 async function saveOutputToDrive(
-	output: { id: string; title?: string },
-	format: OsOutputExportFormat,
+	title: string | undefined,
+	request: Parameters<typeof requestOutputExport>[0],
 	target: DriveSaveTarget,
 ) {
-	const result = await osApi.osWorkspaces.outputs.export({
-		outputId: output.id,
-		format,
-	});
+	const result = await requestOutputExport(request);
 	const exportUrl = new URL(result.url);
-	const exportName = exportUrl.pathname.split("/").pop() || `export.${format}`;
+	const exportName =
+		exportUrl.pathname.split("/").pop() || `export.${request.format}`;
 	const extension = exportName.slice(exportName.lastIndexOf("."));
 	const response = await fetch(
 		`${OS_API_URL}${exportUrl.pathname}${exportUrl.search}`,
@@ -94,8 +96,8 @@ async function saveOutputToDrive(
 	if (blob.size > OS_OUTPUT_CONTENT_MAX_BYTES)
 		throw new Error("This file is too large to save to a drive.");
 	await saveExportToDrive(target, {
-		fileName: output.title?.trim()
-			? `${output.title.trim().slice(0, 200)}${extension}`
+		fileName: title?.trim()
+			? `${title.trim().slice(0, 200)}${extension}`
 			: exportName,
 		mimeType: blob.type.split(";")[0] || "application/octet-stream",
 		content: { encoding: "base64", data: await blobToBase64(blob) },
@@ -130,12 +132,18 @@ export function OutputExportButtons({
 	phoneActions?: ReactNode;
 }) {
 	const [review, setReview] = useState<Review | null>(null);
+	const [wordExport, setWordExport] = useState<WordExport | null>(null);
+	const savedRevision = {
+		expectedRevision: revision,
+		expectedWorkspaceId: workspaceId ?? undefined,
+	};
 	const exportOutput = useMutation({
 		mutationFn: async ({
 			format,
 			sheetId,
 			revisionHeader,
 			includeComments,
+			includeSuggestions,
 			pdfAction,
 		}: ExportRequest) => {
 			const documentPdf = format === "pdf" && content.kind === "document";
@@ -167,18 +175,14 @@ export function OutputExportButtons({
 					return null;
 				}
 			}
-			return osApi.osWorkspaces.outputs.export({
+			return requestOutputExport({
 				outputId,
 				format,
-				...(documentPdf
-					? {
-							expectedRevision: revision,
-							expectedWorkspaceId: workspaceId ?? undefined,
-						}
-					: {}),
+				...(documentPdf || format === "docx" ? savedRevision : {}),
 				...(sheetId ? { sheetId } : {}),
 				...(revisionHeader ? { revisionHeader } : {}),
 				...(includeComments ? { includeComments } : {}),
+				...(format === "docx" ? { includeSuggestions } : {}),
 			});
 		},
 		onSuccess: (result) => {
@@ -194,9 +198,43 @@ export function OutputExportButtons({
 	const driveTargets = useDriveSaveTargets();
 	const driveFormat = DRIVE_FORMATS[kind];
 	const saveToDrive = useMutation({
-		mutationFn: (target: DriveSaveTarget) =>
-			saveOutputToDrive({ id: outputId, title }, driveFormat!, target),
+		mutationFn: ({
+			target,
+			includeSuggestions,
+		}: {
+			target: DriveSaveTarget;
+			includeSuggestions?: boolean;
+		}) =>
+			saveOutputToDrive(
+				title,
+				{
+					outputId,
+					format: driveFormat!,
+					...(driveFormat === "docx"
+						? { ...savedRevision, includeSuggestions }
+						: {}),
+				},
+				target,
+			),
 	});
+	function exportWord(
+		{ target, includeComments }: WordExport,
+		includeSuggestions: boolean,
+	) {
+		setWordExport(null);
+		if (target) saveToDrive.mutate({ target, includeSuggestions });
+		else
+			exportOutput.mutate({
+				format: "docx",
+				includeComments,
+				includeSuggestions,
+			});
+	}
+	function chooseWordExport(request: WordExport) {
+		if (content.kind === "document" && content.suggested)
+			setWordExport(request);
+		else exportWord(request, false);
+	}
 	const activeFormat = exportOutput.isPending
 		? exportOutput.variables?.format
 		: saveToDrive.isPending
@@ -207,6 +245,43 @@ export function OutputExportButtons({
 		content?.kind === "sheet" ? content.workbook?.sheets : undefined;
 	return (
 		<div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+			<Dialog
+				open={wordExport !== null}
+				onOpenChange={(open) => {
+					if (!open) setWordExport(null);
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>
+							{germanCopy("Before Word export", "Vor dem Word-Export")}
+						</DialogTitle>
+					</DialogHeader>
+					<DialogBody>
+						{germanCopy(
+							"This document has open suggestions. Tracked changes include the suggested edits and reviewer names.",
+							"Dieses Dokument enthält offene Vorschläge. Nachverfolgte Änderungen enthalten die vorgeschlagenen Änderungen und die Namen der Prüfenden.",
+						)}
+					</DialogBody>
+					<DialogFooter className="flex-wrap">
+						<Button variant="secondary" onClick={() => setWordExport(null)}>
+							{germanCopy("Cancel", "Abbrechen")}
+						</Button>
+						<Button onClick={() => wordExport && exportWord(wordExport, false)}>
+							{germanCopy("Without suggestions", "Ohne Vorschläge")}
+						</Button>
+						<Button
+							variant="secondary"
+							onClick={() => wordExport && exportWord(wordExport, true)}
+						>
+							{germanCopy(
+								"With tracked changes",
+								"Mit nachverfolgten Änderungen",
+							)}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			<Dialog
 				open={review !== null}
 				onOpenChange={(open) => {
@@ -338,7 +413,11 @@ export function OutputExportButtons({
 						<DropdownMenuItem
 							key={format}
 							disabled={exportOutput.isPending}
-							onClick={() => exportOutput.mutate({ format })}
+							onClick={() =>
+								format === "docx"
+									? chooseWordExport({})
+									: exportOutput.mutate({ format })
+							}
 						>
 							{FORMAT_LABELS[format] ?? format.toUpperCase()}
 						</DropdownMenuItem>
@@ -347,10 +426,12 @@ export function OutputExportButtons({
 						<DropdownMenuItem
 							disabled={exportOutput.isPending}
 							onClick={() =>
-								exportOutput.mutate({
-									format: kind === "sheet" ? "xlsx" : "docx",
-									includeComments: true,
-								})
+								kind === "document"
+									? chooseWordExport({ includeComments: true })
+									: exportOutput.mutate({
+											format: "xlsx",
+											includeComments: true,
+										})
 							}
 						>
 							{kind === "sheet"
@@ -391,7 +472,11 @@ export function OutputExportButtons({
 								<DropdownMenuItem
 									key={target.connectionInstanceId}
 									disabled={exportOutput.isPending || saveToDrive.isPending}
-									onClick={() => saveToDrive.mutate(target)}
+									onClick={() =>
+										driveFormat === "docx"
+											? chooseWordExport({ target })
+											: saveToDrive.mutate({ target })
+									}
 								>
 									{target.label} ({FORMAT_LABELS[driveFormat]})
 								</DropdownMenuItem>
@@ -412,13 +497,6 @@ export function OutputExportButtons({
 						: wordExportCommentNotice(exportOutput.data.commentCounts)}
 				</span>
 			)}
-			{content?.kind === "document" &&
-			content.suggested &&
-			(saveToDrive.isSuccess || exportOutput.data?.format === "docx") ? (
-				<span role="status">
-					Open suggestions are in it as tracked changes.
-				</span>
-			) : null}
 			{exportOutput.isError ? (
 				<span
 					className={

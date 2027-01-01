@@ -552,6 +552,7 @@ export async function workspaceFileAction(
 							...args,
 							format: action.format,
 							includeComments: action.includeComments,
+							includeSuggestions: action.includeSuggestions,
 							expectedWorkspaceId: sourceId,
 						},
 						rpc,

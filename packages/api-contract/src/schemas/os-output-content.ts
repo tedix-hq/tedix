@@ -57,6 +57,13 @@ export const OsOutputExportFormatSchema = z.enum([
 	"csv",
 ]);
 
+export const includeWordSuggestions = z
+	.boolean()
+	.optional()
+	.describe(
+		"Word only. Set false for the saved text without open suggestions. If omitted or true, keep suggestions as tracked changes.",
+	);
+
 /**
  * Which output kinds each export format applies to. Shared by the router,
  * which refuses an inapplicable format, and by the OS, which only offers the

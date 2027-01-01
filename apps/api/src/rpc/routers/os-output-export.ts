@@ -238,6 +238,11 @@ export const outputsExport = authorOs.outputs.export.handler(
 				ErrorCodes.BAD_REQUEST,
 				"Comments can only be included in Word and Excel exports.",
 			);
+		if (input.includeSuggestions !== undefined && input.format !== "docx")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Open suggestions can only be included in Word exports.",
+			);
 		const revisionRow = await requireCurrentOutputRevision(context, output);
 		const revision = mapOsOutputRevisionRow(revisionRow);
 		if (
@@ -248,9 +253,14 @@ export const outputsExport = authorOs.outputs.export.handler(
 				ErrorCodes.CONFLICT,
 				"The saved revision changed. Reload before exporting.",
 			);
-		// Word gets the fields themselves, so they survive a round trip.
-		if (revision.content.kind === "document" && input.format !== "docx")
-			revision.content = readableDocument(revision.content);
+		const excludeSuggestions = input.includeSuggestions === false;
+		if (revision.content.kind === "document") {
+			// Word gets the fields themselves, so they survive a round trip.
+			if (input.format !== "docx")
+				revision.content = readableDocument(revision.content);
+			else if (excludeSuggestions)
+				revision.content = { ...revision.content, suggested: undefined };
+		}
 		if (input.linkedSheetView) {
 			if (
 				revision.content.kind !== "presentation" ||
@@ -443,13 +453,15 @@ export const outputsExport = authorOs.outputs.export.handler(
 		}
 		const tabSuffix =
 			selectedSheetIndex !== undefined ? `-tab-${selectedSheetIndex + 1}` : "";
-		// A copy with the header is a different file from the plain export of
-		// the same revision, so neither replaces the other.
-		const headerSuffix = revisionHeader ? "-header" : "";
 		// Comments can change independently of the saved revision.
+		// Clean and tracked copies of the same revision must not overwrite each other.
 		const suffix = commentCounts
 			? `-comments-${crypto.randomUUID()}`
-			: headerSuffix;
+			: excludeSuggestions
+				? "-clean"
+				: revisionHeader
+					? "-header"
+					: "";
 		const file = `rev-${revision.revision}${tabSuffix}${suffix}.${extension}`;
 		// An open view can contain values visible only to this caller. Never
 		// replace the shared export for a saved revision with those values.
@@ -479,6 +491,7 @@ export const outputsExport = authorOs.outputs.export.handler(
 		return {
 			key,
 			...(commentCounts ? { commentCounts } : {}),
+			...(excludeSuggestions ? { suggestionsExcluded: true as const } : {}),
 			format: input.format,
 			revision: revision.revision,
 			sizeBytes: bytes.byteLength,

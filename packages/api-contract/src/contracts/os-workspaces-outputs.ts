@@ -17,6 +17,7 @@ import {
 	OsSlideSheetViewSchema,
 } from "../schemas/os-output-presentation";
 import {
+	includeWordSuggestions,
 	OsOutputContentInputSchema,
 	OsOutputExportFormatSchema,
 	OsOutputImageInputSchema,
@@ -692,6 +693,7 @@ export const outputsContract = oc.router({
 						"Add title, revision and save time to document or sheet PDF, PNG or HTML.",
 					),
 				includeComments: includeOfficeComments,
+				includeSuggestions: includeWordSuggestions,
 				linkedSheetView: OsSlideSheetViewSchema.optional().describe(
 					"Download the linked values shown in an unsaved presentation view. Requires expectedRevision and returns a private inline download instead of a saved export.",
 				),
@@ -706,6 +708,7 @@ export const outputsContract = oc.router({
 				revision: z.number().int().positive(),
 				sizeBytes: z.number().int().nonnegative(),
 				commentCounts: WordExportCommentCountsSchema.optional(),
+				suggestionsExcluded: z.literal(true).optional(),
 				url: z.string().describe("Download with an organization bearer token"),
 				inline: z
 					.object({

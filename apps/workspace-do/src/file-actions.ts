@@ -150,6 +150,7 @@ export function parseWorkspaceFileAction(
 		pinned,
 		format,
 		includeComments: fields.includeComments,
+		includeSuggestions: fields.includeSuggestions,
 		...copy,
 	});
 }

@@ -118,6 +118,7 @@ function fixture({
 				return null;
 			}
 			if (method === "app.download") return { filename: "Doc.md" };
+			if (method === "app.exportOutput") return { filename: "Doc.docx" };
 			if (method === "doc.openTaskDraft") return null;
 			if (method === "outputs.patch") {
 				if (refusal) throw Object.assign(new Error(refusal), { code: refusal });
@@ -660,6 +661,59 @@ describe("portable rich Doc client", () => {
 			"app.exportOutput",
 			expect.anything(),
 		);
+	});
+	it("waits for a Word export choice when suggestions are open", async () => {
+		const test = fixture({
+			nodes: [
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "Dear customer" },
+						{
+							type: "text",
+							text: " INTERNAL",
+							marks: [
+								{
+									type: "suggestInsert",
+									attrs: {
+										by: "reviewer",
+										name: "Review Person",
+										at: "2026-01-01T00:00:00Z",
+									},
+								},
+							],
+						},
+					],
+				},
+			],
+		});
+		const { root } = await test.mount();
+		const dialog = root.querySelector<HTMLDialogElement>(".doc-export-dialog")!;
+		const exports = () =>
+			test.calls.mock.calls.filter(([method]) => method === "app.exportOutput");
+		for (const [label, choice] of [
+			["Export as Word", "cancel"],
+			["Export as Word", "clean"],
+			["Export as Word with comments", "tracked"],
+		]) {
+			find(root, "More")!.click();
+			find(root, label!)!.click();
+			await vi.waitFor(() => expect(dialog.open).toBe(true));
+			const count = exports().length;
+			dialog.querySelector<HTMLButtonElement>(`[value=${choice}]`)!.click();
+			await vi.waitFor(() => {
+				expect(dialog.open).toBe(false);
+				expect(exports()).toHaveLength(count + (choice === "cancel" ? 0 : 1));
+			});
+		}
+		expect(exports().map(([, args]) => args)).toEqual([
+			expect.objectContaining({ format: "docx", includeSuggestions: false }),
+			expect.objectContaining({
+				format: "docx",
+				includeComments: true,
+				includeSuggestions: true,
+			}),
+		]);
 	});
 	it("restores a tab draft and saves it with what someone else saved meanwhile", async () => {
 		const test = fixture(),

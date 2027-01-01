@@ -49,9 +49,13 @@ import {
 	vi,
 } from "vite-plus/test";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
-import { withOpenSuggestions } from "@tedix/document-model/saved";
+import {
+	withOpenSuggestions,
+	withTextSuggested,
+} from "@tedix/document-model/saved";
 import { documentSchema } from "@tedix/document-model/schema";
 import { suggestionsIn } from "@tedix/document-model/suggestions";
+import { parseExportFilename } from "../../http/exports-and-renders-response";
 import { fileMentionRequestId } from "../../jobs/tedi-context-wake";
 import { recordFileMentionOutcome } from "./os-output-mention-reply";
 import { osCollaboratorsContractRouter } from "./os-collaborators";
@@ -3866,6 +3870,84 @@ describe("output export", () => {
 		const client = workspaceClient({ context });
 		return { env, client, context, calls, files };
 	}
+
+	it("keeps clean and tracked Word exports separate for the same saved revision", async () => {
+		const { env, client, files } = await exportEnv({ withBrowser: false });
+		const document = (text: string) => ({
+			kind: "document" as const,
+			blocks: [{ type: "paragraph" as const, text }],
+			richText: {
+				type: "doc" as const,
+				content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+			},
+		});
+		const content = withTextSuggested(
+			document("Dear customer"),
+			document("Dear customer INTERNAL"),
+			{ by: "reviewer", name: "Review Person", at: "2026-01-01T00:00:00Z" },
+		)!;
+		const workspaceId = await homeWorkspaceId(env);
+		const { output, revision } = await client.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Letter",
+			content,
+		});
+		const request = {
+			outputId: output.id,
+			format: "docx" as const,
+			expectedRevision: revision.revision,
+		};
+		const clean = await client.outputs.export({
+			...request,
+			includeSuggestions: false,
+		});
+		const tracked = await client.outputs.export({
+			...request,
+			includeSuggestions: true,
+		});
+		expect(clean.suggestionsExcluded).toBe(true);
+		expect(tracked.key).not.toBe(clean.key);
+		const { workspaceFileAction } =
+			await import("../../services/workspace-file-action");
+		await expect(
+			withCoreStore(env, () =>
+				workspaceFileAction(env, {
+					organizationId: "org-1",
+					workspaceId,
+					userId: "user-1",
+					phase: "apply",
+					turnId: "fixture-turn",
+					action: {
+						kind: "output",
+						method: "export",
+						id: output.id,
+						format: "docx",
+						includeSuggestions: false,
+					},
+				}),
+			),
+		).resolves.toMatchObject({
+			download: `/api${new URL(clean.url).pathname}`,
+		});
+		expect(
+			parseExportFilename(new URL(clean.url).pathname.split("/").at(-1)!),
+		).toMatchObject({ revision: String(revision.revision), extension: "docx" });
+		const cleanParts = unzipSync(files.get(clean.key)!.bytes);
+		expect(strFromU8(cleanParts["word/document.xml"]!)).toContain(
+			"Dear customer",
+		);
+		for (const bytes of Object.values(cleanParts)) {
+			const part = strFromU8(bytes);
+			expect(part).not.toMatch(/INTERNAL|Review Person|<w:ins\b|<w:del\b/);
+		}
+		const trackedXml = strFromU8(
+			unzipSync(files.get(tracked.key)!.bytes)["word/document.xml"]!,
+		);
+		expect(trackedXml).toMatch(
+			/<w:ins\b[^>]*w:author="Review Person"[^>]*>.*INTERNAL/,
+		);
+	});
 
 	it("exports a PDF only from the current workspace and revision", async () => {
 		const { env, client, calls, files } = await exportEnv({});

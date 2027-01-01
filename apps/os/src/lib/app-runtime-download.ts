@@ -143,6 +143,9 @@ export async function exportOutput(
 			typeof args.revisionHeader !== "boolean") ||
 		(args.includeComments !== undefined &&
 			typeof args.includeComments !== "boolean") ||
+		(args.includeSuggestions !== undefined &&
+			(typeof args.includeSuggestions !== "boolean" ||
+				format.data !== "docx")) ||
 		(args.downloadName !== undefined &&
 			(typeof args.downloadName !== "string" ||
 				!args.downloadName.trim() ||
@@ -174,6 +177,9 @@ export async function exportOutput(
 			format: format.data,
 			...(args.revisionHeader === true ? { revisionHeader: true } : {}),
 			...(args.includeComments === true ? { includeComments: true } : {}),
+			...(typeof args.includeSuggestions === "boolean"
+				? { includeSuggestions: args.includeSuggestions }
+				: {}),
 			...(typeof args.downloadName === "string"
 				? { downloadName: args.downloadName }
 				: {}),

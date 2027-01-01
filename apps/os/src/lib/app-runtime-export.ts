@@ -2,6 +2,23 @@ import type { OsOutputExportFormat } from "@tedix/api-contract/schemas/os-output
 import type { OsSlideSheetView } from "@tedix/api-contract/schemas/os-output-presentation";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 
+export async function requestOutputExport(
+	request: Parameters<
+		typeof import("./api").osApi.osWorkspaces.outputs.export
+	>[0],
+) {
+	const { osApi } = await import("./api");
+	const result = await osApi.osWorkspaces.outputs.export(request);
+	if (
+		request.includeSuggestions === false &&
+		result.suggestionsExcluded !== true
+	)
+		throw new Error(
+			"Word export without suggestions is unavailable. Try again later.",
+		);
+	return result;
+}
+
 export async function exportAppRuntimeOutput(
 	input: {
 		workspaceId: string;
@@ -11,12 +28,13 @@ export async function exportAppRuntimeOutput(
 		sheetId?: string;
 		revisionHeader?: boolean;
 		includeComments?: boolean;
+		includeSuggestions?: boolean;
 		downloadName?: string;
 		linkedSheetView?: OsSlideSheetView;
 	},
 	previewPdf?: (href: string, filename: string) => Promise<void>,
 ) {
-	const { osApi, OS_API_URL } = await import("./api");
+	const { OS_API_URL } = await import("./api");
 	const { workspaceId, downloadName: requestedName, ...request } = input;
 	const title = requestedName
 		?.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
@@ -24,14 +42,15 @@ export async function exportAppRuntimeOutput(
 		.trim()
 		.slice(0, 120);
 	const downloadName = title ? `${title}.${input.format}` : undefined;
-	const result = await osApi.osWorkspaces.outputs
-		.export({ ...request, expectedWorkspaceId: workspaceId })
-		.catch((error: unknown) => {
-			// The person waited for a file, not for a request.
-			if (/request timed out/i.test(errorMessage(error)))
-				throw new Error("The download took too long. Try again.");
-			throw error;
-		});
+	const result = await requestOutputExport({
+		...request,
+		expectedWorkspaceId: workspaceId,
+	}).catch((error: unknown) => {
+		// The person waited for a file, not for a request.
+		if (/request timed out/i.test(errorMessage(error)))
+			throw new Error("The download took too long. Try again.");
+		throw error;
+	});
 	if (result.revision !== input.expectedRevision)
 		throw new Error("The saved revision changed. Reload before exporting.");
 	if (result.inline) {

@@ -11,8 +11,10 @@ import { hasSuggestions } from "@tedix/document-model/suggestion-marks";
 import { richTextToMarkdown } from "../lib/rich-text-markdown";
 import type { DocClientBridge } from "./doc-client-types";
 import type { Editor } from "./doc-engine";
+import { editorChrome } from "./editor-locale";
 
 export function createDocExport(context: {
+	root: HTMLElement;
 	bridge: DocClientBridge;
 	slot: string;
 	editor: Editor | undefined;
@@ -28,13 +30,31 @@ export function createDocExport(context: {
 	say: (text: string, error?: boolean) => void;
 	reason: (error: unknown, fallback: string) => string;
 }) {
-	const { bridge, slot, visitor, save, say, reason } = context;
+	const { root, bridge, slot, visitor, save, say, reason } = context;
+	const wordChoice = document.createElement("dialog");
+	wordChoice.className = "doc-export-dialog";
+	wordChoice.setAttribute("aria-labelledby", "doc-word-export-title");
+	wordChoice.innerHTML = editorChrome(
+		`<h2 id="doc-word-export-title">Before Word export</h2>
+		<p>This document has open suggestions. Tracked changes include the suggested edits and reviewer names.</p>
+		<form method="dialog"><div class="doc-dialog-actions"><button value="cancel">Cancel</button>
+		<button value="clean">Without suggestions</button><button value="tracked">With tracked changes</button></div></form>`,
+		{
+			"Before Word export": "Vor dem Word-Export",
+			"This document has open suggestions. Tracked changes include the suggested edits and reviewer names.":
+				"Dieses Dokument enthält offene Vorschläge. Nachverfolgte Änderungen enthalten die vorgeschlagenen Änderungen und die Namen der Prüfenden.",
+			Cancel: "Abbrechen",
+			"Without suggestions": "Ohne Vorschläge",
+			"With tracked changes": "Mit nachverfolgten Änderungen",
+		},
+	);
+	root.append(wordChoice);
 	async function exportAs(
 		format: string,
 		name: string,
 		options: { revisionHeader?: boolean; includeComments?: boolean } = {},
 	) {
-		if (!context.loaded || !context.available) return;
+		if (!context.loaded || !context.available || wordChoice.open) return;
 		const emptyFields = () => {
 			if (!context.editor) return "";
 			const names = documentFields(savedText(context.editor.state.doc, {}));
@@ -46,7 +66,24 @@ export function createDocExport(context: {
 			if (format === "pdf" && !(await context.beforePdf())) return;
 			if (context.destroyed || !context.available) return;
 			await save(false);
-			if (context.destroyed) return;
+			if (context.destroyed || !context.available) return;
+			const expectedRevision = context.loaded.revision.revision;
+			let includeSuggestions = false;
+			if (
+				format === "docx" &&
+				context.editor &&
+				hasSuggestions(context.editor.state.doc)
+			) {
+				if (wordChoice.open) return;
+				wordChoice.returnValue = "cancel";
+				wordChoice.showModal();
+				await new Promise<void>((resolve) =>
+					wordChoice.addEventListener("close", () => resolve(), { once: true }),
+				);
+				if (context.destroyed || !context.available) return;
+				if (wordChoice.returnValue === "cancel") return;
+				includeSuggestions = wordChoice.returnValue === "tracked";
+			}
 			if (format === "pdf") {
 				if (context.dirty) {
 					say("Save your changes before previewing pages.", true);
@@ -110,20 +147,15 @@ export function createDocExport(context: {
 				slot,
 				format,
 				...options,
-				expectedRevision: context.loaded.revision.revision,
+				...(format === "docx" ? { includeSuggestions } : {}),
+				expectedRevision,
 			});
 			if (result?.previewed) {
 				say("Page preview ready.");
 				return;
 			}
 			say(
-				`Exported as ${name}.${emptyFields()}${context.dirty ? " Your newest changes are not in it yet." : ""}${result?.commentCounts ? ` ${wordExportCommentNotice(result.commentCounts)}` : ""}${
-					format === "docx" &&
-					context.editor &&
-					hasSuggestions(context.editor.state.doc)
-						? " Open suggestions are in it as tracked changes."
-						: ""
-				}`,
+				`Exported as ${name}.${emptyFields()}${context.dirty ? " Your newest changes are not in it yet." : ""}${result?.commentCounts ? ` ${wordExportCommentNotice(result.commentCounts)}` : ""}`,
 			);
 		} catch (error) {
 			say(reason(error, "Export failed"), true);
@@ -144,5 +176,12 @@ export function createDocExport(context: {
 			["png", "PNG"],
 		] as const
 	).filter(([format]) => !visitor || format === "md");
-	return { exportAs, exports };
+	return {
+		exportAs,
+		exports,
+		stop() {
+			if (wordChoice.open) wordChoice.close();
+			wordChoice.remove();
+		},
+	};
 }

@@ -59,6 +59,8 @@ export function parseExportFilename(name: string): ExportFilename | null {
 			extension: review[2] as "docx" | "xlsx",
 			withComments: true,
 		};
+	const cleanWord = /^rev-(\d+)-clean\.docx$/.exec(name);
+	if (cleanWord) return { name, revision: cleanWord[1]!, extension: "docx" };
 	const match =
 		/^rev-(\d+)(?:-tab-\d+)?(?:-header)?\.(pdf|png|xlsx|docx|pptx|md|html|csv|zip)$/.exec(
 			name,

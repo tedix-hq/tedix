@@ -55,10 +55,11 @@ interface Outputs {
   delete(input: { outputId: string }): Promise<WorkspaceFileActionResult>;
   /**
    * Export the saved file. Formats: pdf, png, html; markdown or docx for documents; csv or xlsx for sheets; pptx for presentations.
+   * For Word, set includeSuggestions to false for a clean copy. Set it to true only when the person wants suggested edits and reviewer names as tracked changes.
    * Include internal open comments only if the person asks, with format "docx" and includeComments true. Report the included and skipped thread counts.
    * Give the person the returned download path as a Markdown link, for example [Report.pdf](<download>).
    */
-  export(input: { outputId: string; format: "pdf" | "png" | "html" | "markdown" | "docx" | "csv" | "xlsx" | "pptx"; includeComments?: boolean }): Promise<WorkspaceFileActionResult & { download?: string; commentCounts?: { included: number; skipped: number } }>;
+  export(input: { outputId: string; format: "pdf" | "png" | "html" | "markdown" | "docx" | "csv" | "xlsx" | "pptx"; includeComments?: boolean; includeSuggestions?: boolean }): Promise<WorkspaceFileActionResult & { download?: string; commentCounts?: { included: number; skipped: number } }>;
   /** Give the person the returned ZIP download link. Use outputIds or folderPath within this workspace. The ZIP includes child folders and lists any files it could not include. */
   downloadZip(input: { outputIds: string[] } | { folderPath: string }): Promise<WorkspaceFileActionResult>;
   /** Saved versions of one file, newest first, up to 50 a call; pass beforeRevision for older ones. Read-only. */

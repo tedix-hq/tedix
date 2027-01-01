@@ -377,6 +377,7 @@ export async function mountDocClient(
 		chooseWorkspaceFile,
 	});
 	const docExport = createDocExport({
+		root,
 		beforePdf: reportFigures.beforePdf,
 		bridge,
 		slot,
@@ -975,6 +976,7 @@ export async function mountDocClient(
 			const { openPop } = popovers;
 			stopOutline();
 			reportFigures.stop();
+			docExport.stop();
 			cancelAnimationFrame(frame);
 			cancelAnimationFrame(caretFrame);
 			workspaceFiles.stop();

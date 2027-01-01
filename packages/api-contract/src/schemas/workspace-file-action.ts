@@ -3,7 +3,10 @@ import {
 	includeOfficeComments,
 	type WordExportCommentCounts,
 } from "./os-output-comments";
-import { OsOutputExportFormatSchema } from "./os-output-content";
+import {
+	includeWordSuggestions,
+	OsOutputExportFormatSchema,
+} from "./os-output-content";
 import { OsOutputFolderPathSchema } from "./os-output-folder";
 import { WorkspaceChatFileLocationSchema } from "./workspace-files";
 import { duplicateDocumentInput } from "./os-output-revision-procedures";
@@ -90,6 +93,7 @@ export const WorkspaceFileActionSchema = z.union([
 		id,
 		format: OsOutputExportFormatSchema,
 		includeComments: includeOfficeComments,
+		includeSuggestions: includeWordSuggestions,
 	}),
 	// Folders belong to the workspace the chat is in.
 	z.object({
