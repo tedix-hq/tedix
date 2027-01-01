@@ -130,6 +130,11 @@ export async function callAppRuntime(
 		!session.previewId &&
 		hasRequiredScope(scopedCaller, "apps:read") &&
 		hasRequiredScope(scopedCaller, "os:read");
+	const goalRead =
+		!session.previewId &&
+		(context.authType === "user" ||
+			hasRequiredScope(scopedCaller, "apps:read")) &&
+		hasRequiredScope(scopedCaller, "mcp:memory.read");
 	// A published revision never changes, so the signed session already
 	// carries its grants and settings and the host reads its code itself.
 	// A draft can change under its id and is re-read with its files.
@@ -180,6 +185,7 @@ export async function callAppRuntime(
 						revisionId: scope.revisionId,
 						machineWorkRead: machineWorkRead ? true : undefined,
 						tediOutputVersions: tediOutputVersions ? true : undefined,
+						goalRead: goalRead ? true : undefined,
 					}),
 		},
 		context.waitUntil,

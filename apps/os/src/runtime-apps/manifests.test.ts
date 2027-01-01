@@ -7,6 +7,7 @@ import eventPrep from "./event-prep/manifest.json";
 import handbookPublication from "./handbook-publication/manifest.json";
 import holidayHandoff from "./holiday-handoff/manifest.json";
 import monthClose from "./month-close/manifest.json";
+import quarterClose from "./quarter-close/manifest.json";
 import quoteHandoff from "./quote-handoff/manifest.json";
 import receiptReconciliation from "./receipt-reconciliation/manifest.json";
 import receiptReview from "./receipt-review/manifest.json";
@@ -30,6 +31,7 @@ describe("bundled runtime app manifests", () => {
 		["handbook-publication", handbookPublication],
 		["holiday-handoff", holidayHandoff],
 		["month-close", monthClose],
+		["quarter-close", quarterClose],
 		["quote-handoff", quoteHandoff],
 		["receipt-reconciliation", receiptReconciliation],
 		["receipt-review", receiptReview],

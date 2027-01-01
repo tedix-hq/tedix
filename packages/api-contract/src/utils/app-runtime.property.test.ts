@@ -53,7 +53,9 @@ describe("app runtime permission matrix, exhaustively", () => {
 				input.role === "owner" ||
 				input.role === "build" ||
 				(input.role === "use" &&
-					(canUse || input.operation === "outputs.versions")) ||
+					(canUse ||
+						input.operation === "outputs.versions" ||
+						input.operation === "goals.read")) ||
 				(input.role === "edit" &&
 					(canUse ||
 						input.operation === "outputs.patch" ||

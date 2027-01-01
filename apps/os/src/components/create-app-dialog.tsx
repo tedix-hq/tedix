@@ -68,6 +68,7 @@ import {
 	galleryAppStarter,
 	goalCheckInStarter,
 	hostAgentStarter,
+	quarterCloseStarter,
 	starterDescription,
 	type AppStarter,
 } from "./create-app-starters";
@@ -373,6 +374,15 @@ export function CreateAppDialog({
 								onClick={() => create.mutate(goalCheckInStarter)}
 							>
 								Add weekly goal check-in
+							</Button>
+						</div>
+						<div className="flex flex-wrap items-center justify-between gap-3">
+							<Text>{quarterCloseStarter.description}</Text>
+							<Button
+								disabled={pending}
+								onClick={() => create.mutate(quarterCloseStarter)}
+							>
+								Add quarter close
 							</Button>
 						</div>
 						<WorkDefaultsStarter onClose={onClose} />

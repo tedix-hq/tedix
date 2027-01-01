@@ -42,6 +42,10 @@ export default defineConfig({
 							return Response.json({
 								json: { rows: [{ id: "fixture-item" }] },
 							});
+						if (body.json?.operation === "goals.read")
+							return Response.json({
+								json: { goals: [{ id: "fixture-goal" }] },
+							});
 						if (body.json?.operation === "skills.read")
 							return Response.json({ json: { run: { id: "fixture-run" } } });
 						if (body.json?.operation === "connections.call") {

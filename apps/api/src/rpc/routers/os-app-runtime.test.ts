@@ -38,7 +38,7 @@ import {
 	osGadgetRevisions,
 	osGadgets,
 } from "@tedix/db/schema-pg/tables/os-apps";
-import { tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { tediObjectives, tedis } from "@tedix/db/schema-pg/tables/tedis";
 import {
 	projects,
 	workAttemptOutcomes,
@@ -271,6 +271,153 @@ function internalClient(f: Fixture) {
 function viewerClient(f: Fixture) {
 	return appUser(f, { sub: "user-2" });
 }
+
+it("limits quarter goal reads to authorized callers and the selected quarter", async () => {
+	const slot = "organization_goals";
+	const f = await fixture({
+		resourceGrants: [{ slot, operations: ["goals.read"] }],
+		operations: [
+			{
+				name: "goals",
+				description: "Read goals for a quarter",
+				effect: "read",
+				input: { type: "object" },
+			},
+		],
+	});
+	const id = crypto.randomUUID();
+	const otherOrgGoal = crypto.randomUUID();
+	const source = "https://metrics.example.test/quarter";
+	await f.db.insert(organizations).values({
+		id: "org-2",
+		name: "Other fictional organization",
+		slug: "other-fictional",
+	});
+	await f.db.insert(tediObjectives).values(
+		[
+			[id, "org-1"],
+			[otherOrgGoal, "org-2"],
+		].map(([id, orgId]) => ({
+			id: id!,
+			orgId: orgId!,
+			title: "Reduce response time",
+			accountableOwnerType: "user" as const,
+			accountableOwnerId: "user-1",
+			status: "completed" as const,
+			createdAt: "2026-10-01",
+			metric: {
+				revision: crypto.randomUUID(),
+				plan: {
+					baseline: 12,
+					baselineDate: "2026-10-01",
+					target: 5,
+					targetDate: "2026-12-31",
+					unit: "hours",
+					source,
+				},
+				readings: [
+					{ date: "2027-01-01", value: 4 },
+					{ date: "2026-12-31", value: 7 },
+					{ date: "2026-10-01", value: 12 },
+				].map((reading) => ({
+					...reading,
+					source,
+					origin: "manual" as const,
+					recordedAt: "2027-01-02T00:00:00Z",
+				})),
+			},
+		})),
+	);
+	const sender = appUser(f, {
+		sub: "user-1",
+		permissions: ["os:read", "os:author", "tedis:read"],
+	});
+	await f.db.insert(tedis).values({
+		runtimeProfileId: "fixture-runtime",
+		id: "tedi-quarter",
+		organizationId: "org-1",
+		name: "Quarter helper",
+		slug: "quarter-helper",
+		scope: "personal",
+		ownerUserId: "user-1",
+		status: "active",
+	});
+	const context = apiKeyContext({ env: f.env, scopes: [] });
+	context.authType = "tedi";
+	context.tediId = "tedi-quarter";
+	context.tediScopes = ["apps:read", "apps:write", "mcp:memory.read"];
+	const tedi = createRouterClient(f.router, {
+		context,
+		interceptors: [workspaceTestRequest],
+	});
+	const internal = internalClient(f);
+	for (const caller of [sender, tedi]) {
+		expect(await caller.listOperations(scope)).toMatchObject({
+			operations: [{ name: "goals", effect: "read" }],
+		});
+		const { session } = await caller.open(scope);
+		await caller.invokeOperation({
+			...scope,
+			session,
+			name: "goals",
+			input: {},
+		});
+		const { callGrant } = (await f.fetch.mock.calls.at(-1)![0].json()) as {
+			callGrant: string;
+		};
+		const args = { view: "list", quarter: "2026-Q4", offset: 0 };
+		const read = {
+			session,
+			callGrant,
+			slot,
+			operation: "goals.read" as const,
+			args,
+		};
+		expect(await internal.capability(read)).toMatchObject({
+			goals: [
+				{
+					id,
+					title: "Reduce response time",
+					target: { value: 5 },
+					actual: { value: 7, date: "2026-12-31", source },
+					result: "missed",
+				},
+			],
+			nextOffset: null,
+		});
+		await expectErrorCode(
+			internal.capability({ ...read, callGrant: undefined }),
+			"FORBIDDEN",
+		);
+		await expectErrorCode(
+			internal.capability({ ...read, slot: "other" }),
+			"FORBIDDEN",
+		);
+		await expectErrorCode(
+			internal.capability({
+				...read,
+				args: { view: "selected", quarter: "2026-Q4", ids: [otherOrgGoal] },
+			}),
+			"NOT_FOUND",
+		);
+	}
+	context.tediScopes = ["apps:read", "apps:write", "mcp:work.read"];
+	const { session } = await tedi.open(scope);
+	await tedi.invokeOperation({ ...scope, session, name: "goals", input: {} });
+	const { callGrant } = (await f.fetch.mock.calls.at(-1)![0].json()) as {
+		callGrant: string;
+	};
+	await expectErrorCode(
+		internal.capability({
+			session,
+			callGrant,
+			slot,
+			operation: "goals.read",
+			args: { view: "access" },
+		}),
+		"FORBIDDEN",
+	);
+});
 
 it("returns the browser files without server code or README", async () => {
 	const browserFiles = {

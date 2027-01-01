@@ -88,6 +88,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 			"skills.run",
 			"work.read",
 			"work.setDueDate",
+			"goals.read",
 		],
 		build: [
 			"app.call",
@@ -101,6 +102,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 			"skills.run",
 			"work.read",
 			"work.setDueDate",
+			"goals.read",
 		],
 		// A share-link visitor allowed to edit: `use`, plus saving the files
 		// the app is granted. Never connected accounts or skill runs.
@@ -118,6 +120,7 @@ const ROLE_OPERATIONS: Record<AppRuntimeRole, readonly AppRuntimeOperation[]> =
 			"outputs.versions",
 			"skills.read",
 			"work.read",
+			"goals.read",
 		],
 		viewer: [],
 	};
@@ -134,6 +137,7 @@ const GRANT_GATED: ReadonlySet<AppRuntimeOperation> = new Set([
 	"skills.run",
 	"work.read",
 	"work.setDueDate",
+	"goals.read",
 ]);
 
 export interface AppRuntimePermissionInput {
@@ -220,7 +224,8 @@ export function appRuntimeGuestRefusal(
 					operation === "skills.read" ||
 					operation === "outputs.versions" ||
 					operation === "work.read" ||
-					operation === "work.setDueDate",
+					operation === "work.setDueDate" ||
+					operation === "goals.read",
 			) ||
 			bound?.kind === "other"
 		)

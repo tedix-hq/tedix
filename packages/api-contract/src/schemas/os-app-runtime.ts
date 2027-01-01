@@ -449,8 +449,24 @@ export const APP_RUNTIME_OPERATIONS = [
 	"skills.run",
 	"work.read",
 	"work.setDueDate",
+	"goals.read",
 ] as const;
 export const AppRuntimeOperationSchema = z.enum(APP_RUNTIME_OPERATIONS);
+
+const QuarterSchema = z.string().regex(/^[1-9]\d{3}-Q[1-4]$/);
+export const AppRuntimeGoalReadSchema = z.discriminatedUnion("view", [
+	z.strictObject({ view: z.literal("access") }),
+	z.strictObject({
+		view: z.literal("list"),
+		quarter: QuarterSchema,
+		offset: z.number().int().nonnegative().max(100_000),
+	}),
+	z.strictObject({
+		view: z.literal("selected"),
+		quarter: QuarterSchema,
+		ids: z.array(z.uuid()).min(1).max(24),
+	}),
+]);
 export type AppRuntimeOperation = z.infer<typeof AppRuntimeOperationSchema>;
 
 const AppRuntimeOutputVersionRefsSchema = z

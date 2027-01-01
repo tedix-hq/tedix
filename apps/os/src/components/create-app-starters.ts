@@ -8,6 +8,7 @@ import {
 	RunnerSupervisorConfigSchema,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { OsAppStarterSlot } from "@tedix/api-contract/schemas/os-workspace-resources";
+import { OsGadgetManifestWriteSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import {
 	type OsAppStarterApp,
 	singleAppStarter,
@@ -18,6 +19,10 @@ import goalCheckInClient from "@/runtime-apps/goal-check-in/client.js?raw";
 import goalCheckInPace from "@/runtime-apps/goal-check-in/pace.js?raw";
 import goalCheckInServer from "@/runtime-apps/goal-check-in/server.js?raw";
 import goalCheckInReadme from "@/runtime-apps/goal-check-in/README.md?raw";
+import quarterCloseClient from "@/runtime-apps/quarter-close/client.js?raw";
+import quarterCloseManifest from "@/runtime-apps/quarter-close/manifest.json";
+import quarterCloseReadme from "@/runtime-apps/quarter-close/README.md?raw";
+import quarterCloseServer from "@/runtime-apps/quarter-close/server.js?raw";
 
 export type AppStarter = {
 	/** The template's blueprint id, in this organization or in the shared gallery. */
@@ -57,6 +62,22 @@ export const goalCheckInStarter: AppStarter = {
 			"pace.js": goalCheckInPace,
 			"server.js": goalCheckInServer,
 			"README.md": goalCheckInReadme,
+		},
+	},
+	slots: [],
+};
+
+export const quarterCloseStarter: AppStarter = {
+	id: "quarter-close",
+	name: quarterCloseManifest.config.settings.copy.title,
+	description: quarterCloseManifest.description,
+	app: {
+		name: quarterCloseManifest.config.settings.copy.title,
+		manifest: OsGadgetManifestWriteSchema.parse(quarterCloseManifest),
+		files: {
+			"client.js": quarterCloseClient,
+			"server.js": quarterCloseServer,
+			"README.md": quarterCloseReadme,
 		},
 	},
 	slots: [],

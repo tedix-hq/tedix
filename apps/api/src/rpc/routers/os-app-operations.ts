@@ -106,13 +106,15 @@ export const capability = internal.capability.handler(
 		const actorUserId = session.actorUserId;
 		const checkedMachine = actorUserId ? null : await checkedRead;
 		const outputVersions = input.operation === "outputs.versions";
+		const goalRead = input.operation === "goals.read";
 		if (
 			!actorUserId &&
 			(session.previewId ||
 				(!(
 					input.operation === "work.read" && checkedMachine?.machineWorkRead
 				) &&
-					!(outputVersions && checkedMachine?.tediOutputVersions)))
+					!(outputVersions && checkedMachine?.tediOutputVersions) &&
+					!(goalRead && checkedMachine?.goalRead)))
 		)
 			throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
 		// The member row, the caller's current access and the slot lookup are
@@ -124,15 +126,16 @@ export const capability = internal.capability.handler(
 					actorUserId,
 				)
 			: null;
-		const resourcesRead = outputVersions
-			? null
-			: listOsWorkspaceResources(queryDb(context), {
-					organizationId: session.organizationId,
-					workspaceId: session.workspaceId,
-					status: "active",
-					slots: [input.slot],
-					limit: 1,
-				});
+		const resourcesRead =
+			outputVersions || goalRead
+				? null
+				: listOsWorkspaceResources(queryDb(context), {
+						organizationId: session.organizationId,
+						workspaceId: session.workspaceId,
+						status: "active",
+						slots: [input.slot],
+						limit: 1,
+					});
 		// Settle both even when one fails, so neither rejects unobserved.
 		void memberRead?.catch(() => {});
 		void resourcesRead?.catch(() => {});
@@ -164,7 +167,7 @@ export const capability = internal.capability.handler(
 					rateLimiter: context.rateLimiter,
 					authType: "service-binding",
 					organizationId: session.organizationId,
-					tediScopes: ["mcp:work.read"],
+					tediScopes: [goalRead ? "mcp:memory.read" : "mcp:work.read"],
 					tediId:
 						session.principal.kind === "tedi"
 							? session.principal.id
@@ -230,6 +233,13 @@ export const capability = internal.capability.handler(
 				ErrorCodes.FORBIDDEN,
 				"Preview resources are read-only",
 			);
+		if (goalRead) {
+			if (!checked?.goalRead || (actorUserId && member?.status !== "active"))
+				throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
+			const { readWorkspaceAppGoals } =
+				await import("../../services/os-app-goal-read");
+			return readWorkspaceAppGoals(acting, input.args);
+		}
 		if (outputVersions) {
 			if (actorUserId && member?.status !== "active")
 				throw createError(ErrorCodes.FORBIDDEN, "App capability denied");

@@ -136,6 +136,7 @@ export async function mintAppCallGrant(
 		revisionId: string;
 		machineWorkRead?: true;
 		tediOutputVersions?: true;
+		goalRead?: true;
 	},
 ) {
 	const now = Math.floor(Date.now() / 1000);
@@ -172,6 +173,7 @@ export async function verifyAppCallGrant(
 				revisionId: z.uuid(),
 				machineWorkRead: z.literal(true).optional(),
 				tediOutputVersions: z.literal(true).optional(),
+				goalRead: z.literal(true).optional(),
 			})
 			.strict()
 			.parse(payload.grant);

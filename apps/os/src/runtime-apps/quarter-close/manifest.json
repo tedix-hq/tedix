@@ -1,0 +1,123 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Close a quarter with a saved scorecard of goal targets, final readings and carry-forward decisions.",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "organization_goals", "operations": ["goals.read"] }
+	],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"slot": "organization_goals",
+			"copy": {
+				"title": "Quarter close",
+				"intro": "Keep a read-only record of how the team’s goals ended the quarter.",
+				"quarter": "Calendar quarter (YYYY-Q1 to YYYY-Q4)",
+				"open": "Open quarter",
+				"recent": "Recent closed quarters",
+				"name": "Scorecard name",
+				"close": "Close quarter",
+				"closed": "Closed · read-only",
+				"draft": "Prepare scorecard",
+				"help": "Choose a carry-forward decision to include a goal. The final actual is the latest weekly reading dated within the quarter. The target is the one on the goal when you close.",
+				"saveHelp": "Closing saves these numbers and decisions without changing any goals.",
+				"missingRecord": "This quarter has not been closed.",
+				"stillOpen": "You can close this quarter after its last day (UTC).",
+				"noGoals": "There are no goals to include.",
+				"moreGoals": "More goals",
+				"target": "Target",
+				"actual": "Final actual",
+				"source": "Open reading source",
+				"result": "Result",
+				"decision": "Carry-forward decision",
+				"met": "Met",
+				"missed": "Missed",
+				"carryForward": "Carry forward",
+				"leaveBehind": "Do not carry forward",
+				"exclude": "Not included",
+				"noTarget": "No measurement plan",
+				"noReading": "No reading in this quarter",
+				"pending": "Loading…",
+				"saving": "Closing…",
+				"readError": "Could not open the scorecard. Try again.",
+				"listError": "Could not load recent quarters.",
+				"goalsError": "Could not load goals. Try again.",
+				"saveError": "Could not confirm the close. Open the quarter again to check.",
+				"sourceError": "Could not open the source link.",
+				"selectGoals": "Include 1–24 goals with a plan, a reading and a carry-forward decision.",
+				"changed": "A selected goal or reading changed. Open the quarter again to review the latest values.",
+				"alreadyClosed": "This quarter was already closed. Open it again to see the saved scorecard.",
+				"none": "—"
+			}
+		}
+	},
+	"operations": [
+		{
+			"name": "recent",
+			"description": "List the 20 most recent closed calendar quarters for this app.",
+			"effect": "read",
+			"input": { "type": "object", "additionalProperties": false }
+		},
+		{
+			"name": "read",
+			"description": "Read the frozen scorecard for one calendar quarter, or null if it was not closed.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"quarter": { "type": "string", "pattern": "^[1-9][0-9]{3}-Q[1-4]$" }
+				},
+				"required": ["quarter"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "goals",
+			"description": "Read a page of current goals and their latest eligible weekly readings for a quarter. Pass nextOffset to get more. Use each selected goal’s ID, title and revision when closing.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"quarter": { "type": "string", "pattern": "^[1-9][0-9]{3}-Q[1-4]$" },
+					"offset": { "type": "integer", "minimum": 0, "maximum": 100000 }
+				},
+				"required": ["quarter"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "close",
+			"description": "Save the immutable record for an ended calendar quarter. Use IDs, titles and revisions returned by goals and an explicitly agreed carry-forward decision for each row. This does not edit goals.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"quarter": { "type": "string", "pattern": "^[1-9][0-9]{3}-Q[1-4]$" },
+					"name": { "type": "string", "minLength": 1, "maxLength": 80 },
+					"decisions": {
+						"type": "array",
+						"minItems": 1,
+						"maxItems": 24,
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": { "type": "string", "format": "uuid" },
+								"title": { "type": "string", "maxLength": 500 },
+								"revision": { "type": "string", "format": "uuid" },
+								"decision": {
+									"type": "string",
+									"enum": ["carryForward", "leaveBehind"]
+								}
+							},
+							"required": ["id", "title", "revision", "decision"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["quarter", "name", "decisions"],
+				"additionalProperties": false
+			}
+		}
+	]
+}

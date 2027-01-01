@@ -20,6 +20,7 @@ export const CAPABILITY_METHODS = new Set([
 	"outputVersions",
 	"skillsRead",
 	"workRead",
+	"goalsRead",
 	"workSetDueDate",
 	"outputsPatch",
 	"outputsWrite",
@@ -88,6 +89,10 @@ export class AppReadCapability extends RpcTarget {
 		this.assertActive();
 		return this.#endpoint.workRead(slot, args);
 	}
+	goalsRead(slot: string, args: unknown) {
+		this.assertActive();
+		return this.#endpoint.goalsRead(slot, args);
+	}
 }
 export class AppBuildCapability extends AppReadCapability {
 	#endpoint: Service<WorkspaceAppCapability>;
@@ -136,6 +141,9 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 	}
 	async workRead(slot: string, args: unknown) {
 		return this.#invoke("work.read", slot, args);
+	}
+	async goalsRead(slot: string, args: unknown) {
+		return this.#invoke("goals.read", slot, args);
 	}
 	async outputsPatch(slot: string, args: unknown) {
 		return this.#invoke("outputs.patch", slot, args);
