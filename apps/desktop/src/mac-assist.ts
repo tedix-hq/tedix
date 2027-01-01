@@ -2724,13 +2724,15 @@ export function createMacAssist(
 			// The receipt after typing only proves what was written, not that it
 			// is what the source says. Compare before anything goes out.
 			let unverified = false;
+			// The planner's declaration, never the request's wording.
+			const copied = "copied" in next && next.copied === true;
 			if (
 				action.action === "type" &&
 				!secret &&
 				!action.noteBody &&
 				// A separator between two copied values has nothing to compare.
 				/[\p{L}\p{N}]/u.test(action.text) &&
-				!givenByPerson(task, action.text)
+				(copied || !givenByPerson(task, action.text))
 			) {
 				// As for opening an app: "from Safari" names it, "notes" does not.
 				const apps = await catalog;
@@ -2766,13 +2768,12 @@ export function createMacAssist(
 							)
 						: [];
 				if (signal.aborted) return;
-				const verdict = sourceVerdict(task, action.text, sources);
+				const verdict = sourceVerdict(task, action.text, sources, copied);
 				// A request that names another app asks for its text. Finding no
 				// source for it is no proof.
 				unverified = verdict === "unknown" && named.length > 0;
 				// Copied text waits until it is found in a source. With no source
 				// to read, as within one window, it is not typed either.
-				const copied = "copied" in next && next.copied === true;
 				if (copied && verdict === "unknown") {
 					log("Control Mac step held back: source text not found");
 					if (misread === taskId)
@@ -2798,7 +2799,7 @@ export function createMacAssist(
 					return ends("sourceDiffers", {
 						message: "The text differs from the screen.",
 						stale: true,
-						hint: "Not typed: this text is close to, but not the same as, text the Mac reads in the source window. Read the source again character by character and type exactly what it says. Do not add or drop characters by guess.",
+						hint: "Not typed: this text is close to, but not the same as, text the Mac reads in the source window. Read the source again character by character and type exactly what it says. Do not add or drop characters by guess. To enter only part of a longer value, select that part there, copy it with cmd+c and paste it.",
 					});
 				}
 			}

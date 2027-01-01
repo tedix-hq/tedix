@@ -165,6 +165,15 @@ stops. Replies, summaries and other text it writes itself are not held this way.
 The planning model decides which of the two a text is, so still check text that
 matters.
 
+Copied text has to be the whole value in the source. `AB-12` is not enough when
+the source says `AB-12-9`, `report` when it says `report.pdf`, or `481` when it
+says `Balance - 481`. Words in your request, such as “copy”, do not stand in for
+the source. To take only part of a longer value, select that part, then copy and
+paste it. Some cases stay unclear from text alone: two words separated by a
+space, a sign or unit written apart from its number in another way, such as
+`(481)` or `481 %`, and a minus sign that starts a line, which is read as a list
+mark.
+
 When you stop sharing, or a typed task ends, Control Mac lists what the last
 task did: what you asked, each step that went through, how long it took, and the
 result it read on the screen. If the task stopped early, the list says why and

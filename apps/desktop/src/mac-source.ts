@@ -27,11 +27,33 @@ const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const spaced = (value: string) =>
 	value.normalize("NFC").split(/\s+/u).filter(Boolean).join(" ");
 
+/** Marks that bind what they stand between into one value, as in AB-12-9. */
+const BINDER = String.raw`(?:(?![\u2014\u2015])\p{Pd}|[\p{Pc}\u2212./\\@])`;
+const ENDS_VALUE = /[\p{L}\p{M}\p{N}]$/u;
+const STARTS_VALUE = /^[\p{L}\p{N}]/u;
+const ENDS_BOUND = new RegExp(String.raw`[\p{L}\p{M}\p{N}]${BINDER}$`, "u");
+const STARTS_BOUND = new RegExp(String.raw`^${BINDER}[\p{L}\p{N}]`, "u");
+
+/** Whether this place is inside one longer value. */
+function inside(source: string, at: number) {
+	const before = source.slice(Math.max(0, at - 4), at);
+	const after = source.slice(at, at + 4);
+	return (
+		(ENDS_VALUE.test(before) && STARTS_BOUND.test(after)) ||
+		(ENDS_BOUND.test(before) && STARTS_VALUE.test(after)) ||
+		// A colon or comma binds only digits: 12:30, not Reference:AB-12.
+		(/\p{N}$/u.test(before) && /^[:,]\p{N}/u.test(after)) ||
+		(/\p{N}[:,]$/u.test(before) && /^\p{N}/u.test(after))
+	);
+}
+
 /**
  * Whether the source holds exactly this text, beginning and ending between
- * words: 481 is not in 4810, 4.81 or -481.
+ * words: 481 is not in 4810, 4.81 or -481. With `whole`, it is also no piece
+ * of a longer identifier and no amount without its spaced minus sign.
  */
-function holds(source: string, text: string) {
+function holds(lines: string, text: string, whole = false) {
+	const source = lines.replaceAll("\n", " ");
 	let at = source.indexOf(text);
 	if (!text || at < 0) return false;
 	const edges = new Set([source.length]);
@@ -41,7 +63,15 @@ function holds(source: string, text: string) {
 		if (
 			edges.has(at) &&
 			edges.has(at + text.length) &&
-			!(number && "-−+".includes(source[at - 1] || " "))
+			!(number && "-−+".includes(source[at - 1] || " ")) &&
+			!(
+				whole &&
+				(inside(source, at) ||
+					inside(source, at + text.length) ||
+					// On the same line: at the start of one it marks a list item.
+					(/^[\p{N}\p{Sc}]/u.test(text) &&
+						/[^\n ] [-\u2212] $/u.test(lines.slice(Math.max(0, at - 4), at))))
+			)
 		)
 			return true;
 	return false;
@@ -74,16 +104,31 @@ function near(a: string, b: string, limit: number) {
 	return row[b.length]! <= limit;
 }
 
+/** As `spaced`, with each line break kept as one. */
+const lined = (value: string) =>
+	value
+		.split(/[\n\r\u2028\u2029]+/u)
+		.map(spaced)
+		.filter(Boolean)
+		.join("\n");
+
 export function sourceVerdict(
 	task: string,
 	text: string,
 	/** What each source window reads. Never the window typed into. */
 	windows: readonly string[],
+	/**
+	 * The planner declared the text taken over from something written. Then the
+	 * request's own words are no source for it, and only a whole value counts.
+	 * Composed text, and a part the planner worked out, are not held to this.
+	 */
+	copied = false,
 ): SourceVerdict {
-	if (givenByPerson(task, text)) return "given";
+	if (!copied && givenByPerson(task, text)) return "given";
 	const wanted = spaced(text);
+	if (windows.some((window) => holds(lined(window), wanted, copied)))
+		return "shown";
 	const sources = windows.map(spaced);
-	if (sources.some((source) => holds(source, wanted))) return "shown";
 	// Too short to tell a misreading from another word.
 	if (wanted.length < 3 || wanted.length > NEAR_LENGTH) return "unknown";
 	const limit = wanted.length < 5 ? 1 : 2;

@@ -1176,6 +1176,7 @@ async function replay(
 								routineEdit: true,
 								exactText: true,
 								completes: true,
+								copied: false,
 							}),
 						},
 					},
@@ -1188,7 +1189,9 @@ async function replay(
 					x: 200,
 					y: 400,
 					text: "",
-					then: [{ action: "type", text: "Draft", routineEdit: true }],
+					then: [
+						{ action: "type", text: "Draft", routineEdit: true, copied: false },
+					],
 				},
 				{ action: "type", text: "Draft" },
 				{
@@ -1200,6 +1203,7 @@ async function replay(
 						{
 							action: "type",
 							text: "Hello",
+							copied: false,
 							routineEdit: true,
 							completes: true,
 						},
@@ -1218,6 +1222,7 @@ async function replay(
 								x2: 0,
 								y2: 0,
 								routineEdit: true,
+								copied: false,
 								...step,
 							}),
 						},
@@ -1235,6 +1240,7 @@ async function replay(
 				x2: 0,
 				y2,
 				routineEdit: true,
+				copied: false,
 			});
 			const sent = (name: string) =>
 				previousSteps.some((entry) =>
@@ -3167,6 +3173,24 @@ for (const [name, source, plans, typed, status, task, copied] of [
 		checked,
 	],
 	[
+		"a piece of a longer identifier",
+		"Reference AB-12-9",
+		["AB-12", "AB-12"],
+		undefined,
+		"Not typed",
+		undefined,
+		true,
+	],
+	[
+		"a copied word the request happens to use",
+		"unrelated",
+		["phrase", "phrase"],
+		undefined,
+		"Not typed",
+		undefined,
+		true,
+	],
+	[
 		"a composed summary",
 		"Cobalt Meadow 481 arrives on Friday after the warehouse count.",
 		["Delivery due Friday"],
@@ -3201,7 +3225,7 @@ for (const [name, source, plans, typed, status, task, copied] of [
 					routineEdit: true,
 					// The planner's own claim that typing finishes the task.
 					completes: !!text,
-					...(copied === false && { copied }),
+					...(copied !== undefined && { copied }),
 				},
 				then: Promise.resolve([]),
 			};
