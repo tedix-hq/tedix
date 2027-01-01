@@ -19,6 +19,10 @@ export interface PanelState {
 	busy: boolean;
 	/** Undefined when the app runs unpackaged, where the switch is hidden. */
 	openAtLogin?: boolean;
+	newChatShortcut?: {
+		keys: string;
+		status: "active" | "off" | "unavailable";
+	};
 	/** Notify when a task on this Mac finishes, fails or needs an answer. */
 	taskNotifications: boolean;
 	taskNotificationMode: "all" | "attention" | "off";

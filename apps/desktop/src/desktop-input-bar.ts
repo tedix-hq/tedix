@@ -7,7 +7,7 @@ import {
 	screen,
 	type WebPreferences,
 } from "electron";
-import type { NewChatOutcome } from "./api";
+import type { NewChatOutcome, PanelState } from "./api";
 import { osOrigin, windowState } from "./desktop-window-state";
 import { readHotkeyPrefs, registerHotkey } from "./hotkey";
 import { log } from "./log";
@@ -33,6 +33,7 @@ export function createDesktopInputBar({
 	let inputBarBlurredAt = 0;
 	/** When the bar was last shown, to tell a real loss of focus from the one macOS causes as it appears. */
 	let inputBarShownAt = 0;
+	let newChatShortcut: PanelState["newChatShortcut"];
 
 	/** The system-wide shortcut for New Chat; its choice is saved in `hotkey.json` beside `window.json`. */
 	function registerNewChatHotkey(): void {
@@ -40,11 +41,19 @@ export function createDesktopInputBar({
 		try {
 			raw = readFileSync(join(app.getPath("userData"), "hotkey.json"), "utf8");
 		} catch {}
+		const prefs = readHotkeyPrefs(raw);
 		const used = registerHotkey(
-			readHotkeyPrefs(raw),
+			prefs,
 			(accelerator, handler) => globalShortcut.register(accelerator, handler),
 			() => openInputBar(),
 		);
+		newChatShortcut = {
+			keys:
+				process.platform === "darwin"
+					? prefs.accelerator.replace(/\bAlt(?=\s*\+)/gi, "Option")
+					: prefs.accelerator,
+			status: used ? "active" : prefs.enabled ? "unavailable" : "off",
+		};
 		log(used ? `hotkey: ${used}` : "hotkey: not registered");
 	}
 
@@ -177,6 +186,9 @@ export function createDesktopInputBar({
 	return {
 		get window() {
 			return inputBar;
+		},
+		get newChatShortcut() {
+			return newChatShortcut;
 		},
 		newChat,
 		openInputBar,

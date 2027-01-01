@@ -13,6 +13,13 @@ export const desktopName =
 		: desktopChannel === "local"
 			? "Tedix Local Build"
 			: "Tedix";
+
+export const newChatKeys = {
+	stable: "Alt+Space",
+	nightly: "Control+Shift+Space",
+	local: "Command+Shift+Space",
+} as const;
+
 /**
  * Each copy has its own Control Mac keys. With the same keys in two open
  * copies, one press would open, stop or approve in both.

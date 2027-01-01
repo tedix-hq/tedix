@@ -57,7 +57,7 @@ function folderName(path: string): string {
 }
 
 export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
-	const { app, setup } = now;
+	const { app, setup, newChatShortcut } = now;
 	const signedIn = setup.app.state === "in";
 	const local = app.localWorkspace;
 	const noLocal =
@@ -157,6 +157,24 @@ export function settingsFor(now: PanelState, tedixShell: PanelApi): Setting[] {
 			],
 		},
 		...(computer === "Mac" ? [openAtLogin] : []),
+		...(newChatShortcut
+			? [
+					{
+						section: "general" as const,
+						title: "New Chat shortcut",
+						note:
+							newChatShortcut.status === "off"
+								? "Off"
+								: newChatShortcut.status === "unavailable"
+									? `${newChatShortcut.keys} is unavailable.`
+									: "Opens the input bar even when Tedix is in the background.",
+						control:
+							newChatShortcut.status === "active"
+								? [el("kbd", "", newChatShortcut.keys)]
+								: [],
+					},
+				]
+			: []),
 		{
 			section: "general",
 			title: "Task notifications",

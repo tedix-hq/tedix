@@ -192,15 +192,16 @@ const desktopSignIn = createDesktopSignIn({
 });
 const { openAppLink, readAppSignIn, signIn } = desktopSignIn;
 
+const inputBar = createDesktopInputBar({ root, localPage, showMain });
 const panel = createDesktopPanel({
 	cloudWaits,
 	openAppLink,
 	openOsPage,
 	updates: desktopUpdates,
 	menu: () => desktopMenu,
+	getNewChatShortcut: () => inputBar.newChatShortcut,
 });
 const runners = createDesktopRunners({ panel, ask: desktopUpdates.ask });
-const inputBar = createDesktopInputBar({ root, localPage, showMain });
 const getHelp = createGetHelp({
 	panel,
 	getAppSignIn: () => desktopSignIn.appSignIn,

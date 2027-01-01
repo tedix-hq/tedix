@@ -2,6 +2,7 @@ import { computer } from "@/lib/this-computer";
 import { SettingsRow } from "@/components/kumo/settings-row";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { absoluteDate, absoluteTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	PanelGroup,
 	PanelItem,
@@ -98,11 +99,13 @@ export function ThisMacAccess({
 	const showAccess = state.setup.signedIn && !state.app.localWorkspace;
 	// Packaged apps include a local workspace even when signed in to Tedix Cloud.
 	const showLink = state.setup.signedIn && state.setup.app.state === "in";
+	const shortcut = state.newChatShortcut;
 	if (!(
 		showLink ||
 		showAccess ||
 		(organizations && !state.app.localWorkspace) ||
-		state.openAtLogin !== undefined
+		state.openAtLogin !== undefined ||
+		shortcut
 	))
 		return null;
 
@@ -193,6 +196,30 @@ export function ThisMacAccess({
 							)
 						}
 					/>
+				</SettingsRow>
+			) : null}
+			{shortcut ? (
+				<SettingsRow
+					title={germanCopy("New Chat shortcut", "Tastenkürzel für neuen Chat")}
+					description={
+						shortcut.status === "active"
+							? germanCopy(
+									"Opens the input bar even when Tedix is in the background.",
+									"Öffnet die Eingabeleiste auch dann, wenn Tedix im Hintergrund läuft.",
+								)
+							: undefined
+					}
+				>
+					{shortcut.status === "off" ? (
+						germanCopy("Off", "Aus")
+					) : shortcut.status === "unavailable" ? (
+						germanCopy(
+							`${shortcut.keys} is unavailable.`,
+							`${shortcut.keys} ist nicht verfügbar.`,
+						)
+					) : (
+						<kbd>{shortcut.keys}</kbd>
+					)}
 				</SettingsRow>
 			) : null}
 		</PanelGroup>

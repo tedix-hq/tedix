@@ -148,10 +148,12 @@ from the repository root with Tedix Local Build closed. They share a profile.
   then keeps its last size and place (in `window.json` in the app's data
   folder) as long as that is on a connected screen. Links to other sites open in your default
   browser. Back, forward and reload are in the **View** menu.
-- **Open New Chat from anywhere.** The shortcut Alt+Space opens the input bar
-  even when Tedix is in the background. It stays quiet if another app already
-  uses the key. Turn it off or pick another key in `hotkey.json` in the app's
-  data folder (`{"enabled": false, "accelerator": "Ctrl+Shift+K"}`).
+- **Open New Chat from anywhere.** The shortcut opens the input bar even when
+  Tedix is in the background. On Mac, the defaults are Option+Space in Tedix,
+  Control+Shift+Space in Tedix Nightly and Command+Shift+Space in Tedix Local
+  Build. Settings shows the shortcut for the copy you're using, or says if it
+  is off or unavailable. Turn it off or pick another key in `hotkey.json` in
+  that copy's data folder (`{"enabled": false, "accelerator": "Ctrl+Shift+K"}`).
 - **Sign in with an emailed link.** Start the sign-in in the app and click the
   emailed link as usual. The page that opens in your browser offers to open
   the Tedix app, and the app window finishes the sign-in. Keep the app open

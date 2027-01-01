@@ -231,6 +231,11 @@ export interface PanelState {
 	helpNote: string;
 	busy: boolean;
 	openAtLogin?: boolean;
+	/** Missing from desktop builds that do not report their New Chat shortcut. */
+	newChatShortcut?: {
+		keys: string;
+		status: "active" | "off" | "unavailable";
+	};
 	/** Missing from apps that cannot notify about tasks yet. */
 	taskNotifications?: boolean;
 	taskNotificationMode?: "all" | "attention" | "off";

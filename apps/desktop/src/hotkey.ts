@@ -1,5 +1,4 @@
-/** The system-wide shortcut that opens New Chat. Pure, so it can be tested without Electron. */
-const DEFAULT_HOTKEY = "Alt+Space";
+import { desktopChannel, newChatKeys } from "./channel";
 
 export type HotkeyPrefs = { enabled: boolean; accelerator: string };
 
@@ -32,7 +31,10 @@ function isValidAccelerator(value: unknown): value is string {
 }
 
 /** Reads the saved preference; anything missing or invalid becomes the default, on. */
-export function readHotkeyPrefs(raw: string | undefined): HotkeyPrefs {
+export function readHotkeyPrefs(
+	raw: string | undefined,
+	channel = desktopChannel,
+): HotkeyPrefs {
 	let saved: { enabled?: unknown; accelerator?: unknown } = {};
 	try {
 		const parsed: unknown = raw ? JSON.parse(raw) : {};
@@ -42,7 +44,7 @@ export function readHotkeyPrefs(raw: string | undefined): HotkeyPrefs {
 		enabled: saved.enabled !== false,
 		accelerator: isValidAccelerator(saved.accelerator)
 			? saved.accelerator
-			: DEFAULT_HOTKEY,
+			: newChatKeys[channel],
 	};
 }
 

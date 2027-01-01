@@ -66,6 +66,7 @@ export function createDesktopPanel({
 	openOsPage,
 	updates,
 	menu,
+	getNewChatShortcut,
 }: {
 	cloudWaits: () => boolean;
 	openAppLink: (link: string) => void;
@@ -87,6 +88,7 @@ export function createDesktopPanel({
 		ReturnType<typeof createDesktopMenu>,
 		"refreshMenu" | "clearTrayCount" | "checkThisMac" | "loginBadge"
 	>;
+	getNewChatShortcut: () => PanelState["newChatShortcut"];
 }) {
 	let status: Status | undefined;
 	/** Notes shown in Settings; the app's actions set them, `publish` sends them. */
@@ -162,6 +164,7 @@ export function createDesktopPanel({
 				process.platform === "darwin" && app.isPackaged
 					? app.getLoginItemSettings().openAtLogin
 					: undefined,
+			newChatShortcut: getNewChatShortcut(),
 			taskNotifications: taskPreference !== false,
 			taskNotificationMode:
 				taskPreference === false
