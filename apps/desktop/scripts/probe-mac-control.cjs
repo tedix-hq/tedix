@@ -72,11 +72,13 @@ function setupMedia() {
 				);
 			}
 			src.connect(dest);
+			const start = Date.now();
+			const playback = new Promise((resolve) => {
+				src.onended = () => resolve({ start, end: Date.now() });
+			});
 			src.start();
 			if (!pcm) src.stop(audio.currentTime + 0.55);
-			return new Promise(
-				(resolve) => (src.onended = () => resolve(Date.now())),
-			);
+			return playback;
 		};
 		return (window.mic = dest.stream);
 	};
@@ -155,6 +157,7 @@ async function check(
 	initial,
 	approving = false,
 ) {
+	const phase = running ? "acting" : approving ? "approving" : "planning";
 	const heard = [],
 		plans = [],
 		approved = [],
@@ -172,15 +175,21 @@ async function check(
 			resource: "",
 			teach: false,
 			automatic: true,
+			choices: { browser: ["Safari"], editor: ["TextEdit"] },
+			browser: "Safari",
+			editor: "TextEdit",
 		}),
 		access: () => true,
+		waitForScreenAlert: () => false,
 		share: () => true,
 		connect: () => ({ ready: true }),
 		compact: () => true,
 		height: () => {},
 		handoff: () => undefined,
 		done: () => {},
+		drop: () => {},
 		end: () => {},
+		timing: () => {},
 		listen: () => {
 			heard.push(Date.now());
 			return heard.length <= initial
@@ -190,22 +199,22 @@ async function check(
 					: words;
 		},
 		planStep: async (_, { input }) => {
-			plans.push(input.task);
+			plans.push({ task: input.task, at: Date.now() });
+			let request = { message: "done: Checked" };
 			if (plans.length === initial + 1) {
 				if (!running) await held;
-				return {
-					timing: { freshnessMs: 0, completionMs: 0 },
-					request: {
-						ticket: "stale",
-						description: "Choose a pear",
-						automatic: true,
-						own: [{ x: 480, y: 480, width: 40, height: 40 }],
-					},
+				request = {
+					ticket: "stale",
+					description: "Choose a pear",
+					automatic: true,
+					own: [{ x: 480, y: 480, width: 40, height: 40 }],
 				};
 			}
+			// Before 0da437a453 the renderer read the request fields directly.
 			return {
+				...request,
 				timing: { freshnessMs: 0, completionMs: 0 },
-				request: { message: "done: Checked" },
+				request,
 			};
 		},
 		approve: async (_, { ticket }) => {
@@ -228,69 +237,90 @@ async function check(
 		},
 	});
 	const js = (s) => win.webContents.executeJavaScript(s, true);
-	await win.loadFile(join(root, "mac-assist.html"));
-	await until(() =>
-		js(
-			"!document.getElementById('start').disabled && document.getElementById('model').hidden",
-		),
-	);
-	await js(`(${setupMedia.toString()})()`);
-	await until(() =>
-		js(
-			"!!window.speak && document.getElementById('label').textContent.includes('Listening')",
-		),
-	);
-	const delays = [];
-	for (let i = 0; i <= initial; i++) {
-		await wait(300);
-		const end = await js("speak()");
-		await until(() => plans.length > i);
-		delays.push(heard[i] - end);
+	try {
+		await win.loadFile(join(root, "mac-assist.html"));
+		await until(() =>
+			js(
+				"!document.getElementById('start').disabled && document.getElementById('model').hidden",
+			),
+		);
+		await js(`(${setupMedia.toString()})()`);
+		// The label changes before the audio listener receives its first frame.
+		await until(() =>
+			js(
+				"!!window.speak && document.getElementById('label').textContent.includes('Listening') && document.body.style.getPropertyValue('--level') !== ''",
+			),
+		);
+		const delays = [];
+		for (let i = 0; i <= initial; i++) {
+			await wait(300);
+			const { end } = await js("speak()");
+			await until(() => plans.length > i);
+			delays.push(heard[i] - end);
+		}
+		if (running) await until(() => approved.length === 1);
+		const before = cancelled.length;
+		if (approving) release();
+		const { start, end } = await js("speak(" + JSON.stringify(pcm) + ")");
+		const cancelAt = cancelled[before];
+		const interruptedDuringSpeech = cancelAt >= start && cancelAt <= end;
+		release();
+		await wait(2200);
+		await js("document.getElementById('mute').click()");
+		const muted = await js("!mic.getAudioTracks()[0].enabled");
+		await js("document.getElementById('stop').click()");
+		await until(() =>
+			js(
+				"[mic,screenStream].every(s=>s.getTracks().every(t=>t.readyState==='ended'))",
+			),
+		);
+		// A dispatched action cannot be undone. Reject every follow-up for that task.
+		const correction = plans
+			.slice(initial + 1)
+			.find(({ task }) => task.includes(words));
+		const corrected = plans.length === initial + 2 && correction !== undefined;
+		const passed =
+			interruptedDuringSpeech &&
+			approved.length === (running ? 1 : 0) &&
+			corrected &&
+			muted;
+		console.log(
+			JSON.stringify({
+				input: name,
+				phase,
+				passed,
+				cancelMs: interruptedDuringSpeech ? cancelAt - start : null,
+				correctedPlanMs: correction ? correction.at - end : null,
+				delays,
+				heard: heard.length,
+				plans: plans.map(({ task }) => task),
+				interruptedDuringSpeech,
+				approved,
+				corrected,
+				muted,
+				tracksEnded: true,
+			}),
+		);
+		return passed;
+	} catch (error) {
+		console.log(
+			JSON.stringify({
+				input: name,
+				phase,
+				passed: false,
+				error: error.message,
+				heard: heard.length,
+				plans: plans.map(({ task }) => task),
+				approved,
+			}),
+		);
+		return false;
+	} finally {
+		release();
+		win.destroy();
+		for (const key of Object.keys(handlers))
+			ipcMain.removeHandler("mac-assist:" + key);
 	}
-	if (running) await until(() => approved.length === 1);
-	const before = cancelled.length;
-	const onset = Date.now();
-	if (approving) release();
-	await js("speak(" + JSON.stringify(pcm) + ")");
-	const interruptedDuringSpeech = cancelled.length > before;
-	release();
-	await wait(2200);
-	await js("document.getElementById('mute').click()");
-	const muted = await js("!mic.getAudioTracks()[0].enabled");
-	await js("document.getElementById('stop').click()");
-	await until(() =>
-		js(
-			"[mic,screenStream].every(s=>s.getTracks().every(t=>t.readyState==='ended'))",
-		),
-	);
-	win.destroy();
-	for (const key of Object.keys(handlers))
-		ipcMain.removeHandler("mac-assist:" + key);
-	// A dispatched action cannot be undone. Reject every follow-up for that task.
-	const corrected =
-		plans.length === initial + 2 && plans.at(-1).includes(words);
-	const passed =
-		interruptedDuringSpeech &&
-		approved.length === (running ? 1 : 0) &&
-		corrected &&
-		muted;
-	console.log(
-		JSON.stringify({
-			input: name,
-			phase: running ? "acting" : approving ? "approving" : "planning",
-			passed,
-			cancelMs: interruptedDuringSpeech ? cancelled[before] - onset : null,
-			delays,
-			heard: heard.length,
-			plans,
-			interruptedDuringSpeech,
-			approved,
-			corrected,
-			muted,
-			tracksEnded: true,
-		}),
-	);
-	return passed;
 }
 app
 	.whenReady()
