@@ -215,7 +215,7 @@ export const STAGED_REASON = "staged_for_review";
 
 /** Writes to data Tedix stores itself that stage, by gate resource. */
 const STAGED_WRITES: Record<string, readonly string[]> = {
-	output: ["create", "revise", "replace", "edit", "filter"],
+	output: ["create", "revise", "replace", "edit", "filter", "convert"],
 	work: ["create", "comment", "accept"],
 };
 

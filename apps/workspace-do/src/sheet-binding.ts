@@ -9,6 +9,12 @@ import {
 } from "@tedix/api-contract/schemas/os-output-content";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { OsSheetChartSourceSchema } from "@tedix/api-contract/schemas/os-output-presentation";
+import { setSheetRangeInput } from "@tedix/api-contract/schemas/os-output-patch-procedures";
+import {
+	applySheetColumnConversion,
+	SheetConversionError,
+	type ConversionFormat,
+} from "@tedix/api-contract/utils/sheet-column-conversion";
 import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
 import {
 	OsWorkbookSheetSchema,
@@ -124,6 +130,34 @@ export function buildSheetBinding(deps: BindingDeps) {
 				});
 				return { ...output, reviewRows: [...reviewRows] };
 			},
+			convert: async (input: {
+				outputId: string;
+				expectedRevision: number;
+				column: number;
+				format: ConversionFormat;
+				firstRowIsHeader?: boolean;
+			}) => {
+				const options = parseInput(
+					setSheetRangeInput.shape.convert.unwrap(),
+					input,
+				);
+				const { content } = await read(input);
+				let converted: ReturnType<typeof applySheetColumnConversion>;
+				try {
+					converted = applySheetColumnConversion(content, options);
+				} catch (error) {
+					if (error instanceof SheetConversionError)
+						throw new CallNotApplied(error.message);
+					throw error;
+				}
+				const output = await deps.data.reviseOutput({
+					outputId: input.outputId,
+					expectedRevision: input.expectedRevision,
+					content: OsOutputContentSchema.parse(converted.content),
+					actorId: deps.actor.id,
+				});
+				return { ...output, conversion: converted.conversion };
+			},
 			readChart: async (input: unknown) => {
 				const source = parseInput(OsSheetChartSourceSchema, input);
 				const { content } = await read(source);
@@ -213,6 +247,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 				readChart: { riskTier: "read", blastRadius: "none" },
 				replace: sheetWrite,
 				filter: sheetWrite,
+				convert: sheetWrite,
 				edit: sheetWrite,
 			},
 		},

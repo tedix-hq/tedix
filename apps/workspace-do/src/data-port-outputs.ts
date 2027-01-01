@@ -21,6 +21,7 @@ import {
 } from "@tedix/api-contract/utils/os-output-assets";
 import { keepSuggestions } from "@tedix/api-contract/utils/os-output-input";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { withDateFormulaFormats } from "@tedix/api-contract/utils/workbook-date-formulas";
 import {
 	sheetBlockManifest,
 	type SheetBlockManifest,
@@ -366,10 +367,11 @@ export async function createOutput(
 	},
 ): Promise<OutputDetail> {
 	await host.deps.assertWorkspaceAuthority();
-	const content = canonicalizeOutputContent(
+	const canonical = canonicalizeOutputContent(
 		parseInput(OsOutputContentInputSchema, input.content),
 	);
-	refuseDisagreeingSheet(content);
+	refuseDisagreeingSheet(canonical);
+	const content = withDateFormulaFormats(canonical);
 	const body = JSON.stringify(content);
 	const stored = await storeOutputBody(
 		host.deps.bucket,
@@ -430,8 +432,11 @@ export async function reviseOutput(
 	);
 	refuseDisagreeingSheet(written);
 	const content = existing.content
-		? keepSuggestions(written, existing.content)
-		: written;
+		? withDateFormulaFormats(
+				keepSuggestions(written, existing.content),
+				existing.content,
+			)
+		: withDateFormulaFormats(written);
 	if (content.kind !== existing.kind)
 		throw new CallNotApplied(
 			`Output is a ${existing.kind}; a ${content.kind} body cannot revise it`,

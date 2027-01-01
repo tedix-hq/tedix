@@ -429,6 +429,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	filter(...args: unknown[]) {
 		return this.#call("filter", args);
 	}
+	convert(...args: unknown[]) {
+		return this.#call("convert", args);
+	}
 	describe(...args: unknown[]) {
 		return this.#call("describe", args);
 	}

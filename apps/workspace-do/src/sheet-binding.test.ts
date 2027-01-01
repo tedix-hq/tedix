@@ -10,6 +10,7 @@ import type {
 import { buildSheetBinding } from "./sheet-binding";
 import { type StagedCapture, stagedDataPort } from "./staged-changes";
 import type { StagedChanges } from "./staged-change-store";
+import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { stagedTitle } from "./staged-change-review";
 
@@ -206,6 +207,92 @@ describe("Sheet binding", () => {
 				edits: 1,
 			}),
 		).toContain("delete 4 rows");
+	});
+	test("converts text amounts and dates as the button does and names unclear cells", async () => {
+		const { binding } = fixture();
+		const rows = [
+			["Invoice", "Customer", "Amount", "Due date", "Status"],
+			["INV-101", "Ana", "1.234", "03/07/2025", "Unpaid"],
+			["INV-102", "Ben", "250.00", "15/11/2026", "Unpaid"],
+			["INV-103", "Cem", "nope", "20/03/2027", "Unpaid"],
+			["INV-104", "Dia", "980.50", "31/02/2027", "Paid"],
+			["INV-105", "Eli", "1,420.00", "28/10/2026", "Unpaid"],
+			["INV-106", "Fay", "75.25", "25/04/2027", "Unpaid"],
+		];
+		let revision = (
+			await binding.replace({
+				outputId: "sheet",
+				expectedRevision: 1,
+				content: { kind: "sheet", columns: ["A", "B", "C", "D", "E"], rows },
+			})
+		).revision;
+		const convert = async (column: number, format: "en-US" | "dmy") => {
+			const result = await binding.convert({
+				outputId: "sheet",
+				expectedRevision: revision,
+				column,
+				format,
+				firstRowIsHeader: true,
+			});
+			revision = result.revision;
+			return result;
+		};
+		const amounts = await convert(2, "en-US");
+		const dates = await convert(3, "dmy");
+		expect(amounts.conversion.unchanged.map(({ cell }) => cell)).toEqual([
+			"C2",
+			"C4",
+		]);
+		expect(dates.conversion.unchanged).toEqual([
+			{ cell: "D2", text: "03/07/2025", reason: "ambiguous" },
+			{ cell: "D5", text: "31/02/2027", reason: "invalid" },
+		]);
+		if (dates.content?.kind !== "sheet") throw new Error("Expected sheet");
+		expect(dates.content.rows.map((row) => row.slice(0, 5))).toEqual(rows);
+		const saved = dates.content.workbook.sheets[0]!.rows.slice(1);
+		const shown = (column: number) =>
+			saved.map((row) =>
+				formatWorkbookNumber(row[column] ?? null, { locale: "en-GB" }),
+			);
+		expect(shown(5)).toEqual(["", "250.00", "", "980.50", "1,420.00", "75.25"]);
+		expect(shown(6)).toEqual([
+			"",
+			"15/11/2026",
+			"20/03/2027",
+			"",
+			"28/10/2026",
+			"25/04/2027",
+		]);
+		await expect(convert(0, "dmy")).rejects.toThrow("Nothing was converted");
+	});
+	test("a date formula an agent writes shows as a date, not as a day count", async () => {
+		const formulas = [
+			["=DATE(2026,11,15)", '=iferror(DATE(2026,11,15),"a)b")+30'],
+			["=TODAY()-DATE(2026,1,1)", "=SUM(1,2)"],
+		];
+		const input = { outputId: "sheet", expectedRevision: 1 };
+		const formats = (output: OutputDetail) => {
+			if (output.content?.kind !== "sheet") throw new Error("Expected sheet");
+			return output.content.workbook.sheets[0]!.rows.map((row) =>
+				row.map((cell) => cell?.format?.numberFormat),
+			);
+		};
+		const expected = [
+			["date", "date"],
+			[undefined, undefined],
+		];
+		const edited = await fixture().binding.edit({
+			...input,
+			startRow: 0,
+			startColumn: 0,
+			cells: formulas,
+		});
+		expect(formats(edited)).toEqual(expected);
+		const replaced = await fixture(false, { writes: [] }).binding.replace({
+			...input,
+			content: { kind: "sheet", columns: ["A", "B"], rows: formulas },
+		});
+		expect(formats(replaced)).toEqual(expected);
 	});
 	test("holds a range write for approval without mutating the output", async () => {
 		const { edit, adapters, writes } = fixture(true);

@@ -57,6 +57,7 @@ await env.outputs.list({ status: "active" }) → [{ id, kind, title }]
 await env.outputs.get(id) → file and content
 Edit with env.documents, env.sheets or env.presentations. Link: [title](/outputs/id).
 "Show only": use env.sheets.filter; keep all rows and name reviewRows.
+Text to real amounts or dates: use env.sheets.convert; name cells in conversion.unchanged.
 Tasks:
 await env.work.listOpen() → { items: [{ id, title, disposition }] }
 await env.work.get(id) → one task with its comments
