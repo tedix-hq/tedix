@@ -90,13 +90,12 @@ export function DocumentPdfPreview({
 							>
 								Open PDF to print
 							</a>
-							<a
-								className={buttonVariants({ className: "max-sm:min-h-11" })}
-								href={url}
-								download={file.name}
+							<Button
+								className="max-sm:min-h-11"
+								render={<a href={url} download={file.name} />}
 							>
 								Download PDF
-							</a>
+							</Button>
 						</>
 					)}
 				</DialogFooter>
