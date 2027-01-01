@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -36,13 +37,24 @@ function undoSummary(results: UndoResult[]): string {
 	const undone = results.length - missed.length;
 	const head =
 		missed.length > 0
-			? `Undid ${undone} of ${results.length} changes.`
+			? germanCopy(
+					`Undid ${undone} of ${results.length} changes.`,
+					`${undone} von ${results.length} Änderungen rückgängig gemacht.`,
+				)
 			: undone === 1
-				? "Undid 1 change."
-				: `Undid ${undone} changes.`;
+				? germanCopy("Undid 1 change.", "1 Änderung rückgängig gemacht.")
+				: germanCopy(
+						`Undid ${undone} changes.`,
+						`${undone} Änderungen rückgängig gemacht.`,
+					);
 	return [
 		head,
-		...missed.map(({ title, reason }) => `${title} was not undone: ${reason}.`),
+		...missed.map(({ title, reason }) =>
+			germanCopy(
+				`${title} was not undone: ${reason}.`,
+				`${title} wurde nicht rückgängig gemacht: ${reason}.`,
+			),
+		),
 	].join(" ");
 }
 
@@ -124,7 +136,10 @@ export function ReplyApprovalActions({
 			setUndoneHere(restored);
 			setSummary(
 				unsaved
-					? `${undoSummary(results)} The chat could not save this, so a reload may offer Undo again.`
+					? germanCopy(
+							`${undoSummary(results)} The chat could not save this, so a reload may offer Undo again.`,
+							`${undoSummary(results)} Der Chat konnte das nicht speichern, deshalb wird Rückgängig nach einem Neuladen vielleicht noch einmal angeboten.`,
+						)
 					: undoSummary(results),
 			);
 			await Promise.all([
@@ -149,7 +164,12 @@ export function ReplyApprovalActions({
 					disabled={approvingAll}
 					onClick={() => onApproveAll(held.map(({ approvalId }) => approvalId))}
 				>
-					{approvingAll ? "Approving all…" : `Approve all (${held.length})`}
+					{approvingAll
+						? germanCopy("Approving all…", "Alle werden freigegeben …")
+						: germanCopy(
+								`Approve all (${held.length})`,
+								`Alle freigeben (${held.length})`,
+							)}
 				</Button>
 			)}
 			{(approvalsApplied.length > 0 || appDrafts.length > 0) && (
@@ -159,32 +179,54 @@ export function ReplyApprovalActions({
 					aria-expanded={open}
 					onClick={() => setOpen(!open)}
 				>
-					{open ? "Hide changes from this reply" : "Changes from this reply"}
+					{open
+						? germanCopy(
+								"Hide changes from this reply",
+								"Änderungen dieser Antwort ausblenden",
+							)
+						: germanCopy(
+								"Changes from this reply",
+								"Änderungen dieser Antwort",
+							)}
 				</Button>
 			)}
 			{open && (
 				<section
-					aria-label="Changes from this reply"
+					aria-label={germanCopy(
+						"Changes from this reply",
+						"Änderungen dieser Antwort",
+					)}
 					className="grid min-w-0 gap-3 rounded-xl border border-kumo-line p-3"
 				>
 					<Text as="p" role="caption" tone="secondary">
-						Changes recorded for this reply. Undo restores earlier versions or
-						archives files this reply created. Newer versions are kept.
+						{germanCopy(
+							"Changes recorded for this reply. Undo restores earlier versions or archives files this reply created. Newer versions are kept.",
+							"Erfasste Änderungen dieser Antwort. Rückgängig stellt frühere Versionen wieder her oder archiviert Dateien, die diese Antwort angelegt hat. Neuere Versionen bleiben erhalten.",
+						)}
 					</Text>
 					{appProposals.some((query) => query.isPending) && (
 						<Text as="p" role="caption" aria-live="polite">
-							Checking which app drafts were published…
+							{germanCopy(
+								"Checking which app drafts were published…",
+								"Veröffentlichte App-Entwürfe werden geprüft …",
+							)}
 						</Text>
 					)}
 					{appProposals.some((query) => query.isError) && (
 						<Text as="p" role="caption" tone="warning">
-							Some app changes could not be loaded.
+							{germanCopy(
+								"Some app changes could not be loaded.",
+								"Einige App-Änderungen konnten nicht geladen werden.",
+							)}
 						</Text>
 					)}
 					{changes.length === 0 &&
 						appProposals.every((query) => query.isSuccess) && (
 							<Text as="p" role="caption">
-								No applied changes were recorded.
+								{germanCopy(
+									"No applied changes were recorded.",
+									"Es wurden keine angewendeten Änderungen erfasst.",
+								)}
 							</Text>
 						)}
 					<ul className="m-0 grid min-w-0 list-none divide-y divide-kumo-line p-0">
@@ -193,7 +235,10 @@ export function ReplyApprovalActions({
 								<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 									{canUndo(change) && (
 										<Checkbox
-											aria-label={`Select ${change.title} to undo`}
+											aria-label={germanCopy(
+												`Select ${change.title} to undo`,
+												`${change.title} zum Rückgängigmachen auswählen`,
+											)}
 											checked={!excluded.has(change.id)}
 											disabled={undoing}
 											onCheckedChange={(checked) =>
@@ -217,23 +262,32 @@ export function ReplyApprovalActions({
 												size="sm"
 												variant="outline"
 												disabled={undoing}
-												aria-label={`Undo ${change.title}`}
+												aria-label={germanCopy(
+													`Undo ${change.title}`,
+													`${change.title} rückgängig machen`,
+												)}
 												onClick={() => void undo([change])}
 											>
-												Undo
+												{germanCopy("Undo", "Rückgängig")}
 											</Button>
 										)
 									}
 								/>
 								{undone.has(change.id) ? (
 									<Text as="p" role="caption" tone="success">
-										Undone
+										{germanCopy("Undone", "Rückgängig gemacht")}
 									</Text>
 								) : !canUndoReplyChange(change) ? (
 									<Text as="p" role="caption" tone="secondary">
 										{change.kind === "work"
-											? "Cannot undo here. Open the task to review its history."
-											: "Cannot undo from this reply."}
+											? germanCopy(
+													"Cannot undo here. Open the task to review its history.",
+													"Hier nicht rückgängig zu machen. Öffne die Aufgabe, um den Verlauf zu prüfen.",
+												)
+											: germanCopy(
+													"Cannot undo from this reply.",
+													"Aus dieser Antwort nicht rückgängig zu machen.",
+												)}
 									</Text>
 								) : null}
 							</li>
@@ -248,10 +302,16 @@ export function ReplyApprovalActions({
 								onClick={() => void undo(selected)}
 							>
 								{undoing
-									? "Undoing…"
+									? germanCopy("Undoing…", "Wird rückgängig gemacht …")
 									: selected.length === undoable.length
-										? "Undo all from this reply"
-										: `Undo selected (${selected.length})`}
+										? germanCopy(
+												"Undo all from this reply",
+												"Alles aus dieser Antwort rückgängig machen",
+											)
+										: germanCopy(
+												`Undo selected (${selected.length})`,
+												`Auswahl rückgängig machen (${selected.length})`,
+											)}
 							</Button>
 						</div>
 					)}

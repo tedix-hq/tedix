@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
@@ -66,9 +67,14 @@ export function ReplyChangeTitle({
 }
 
 function fileState(state: WorkspaceFileState | undefined) {
-	if (!state) return "Not recorded";
+	if (!state) return germanCopy("Not recorded", "Nicht erfasst");
 	return sanitizeUntrustedText(
-		[state.name, state.status, state.folderPath, state.pinned ? "Pinned" : null]
+		[
+			state.name,
+			state.status,
+			state.folderPath,
+			state.pinned ? germanCopy("Pinned", "Angeheftet") : null,
+		]
 			.filter(Boolean)
 			.join(" · "),
 	);
@@ -86,50 +92,53 @@ export function ReplyChangeDetails({
 	const [show, setShow] = useState(false);
 	const comparable =
 		change.kind === "output" || (change.kind === "app_revision" && workspaceId);
-	let before = "Not recorded";
-	let after = "Applied";
+	const version = (n: number) => `Version ${n}`;
+	const noFile = germanCopy("File did not exist", "Datei gab es noch nicht");
+	let before = germanCopy("Not recorded", "Nicht erfasst");
+	let after = germanCopy("Applied", "Angewendet");
 	switch (change.kind) {
 		case "output":
-			before =
-				change.revision === 1
-					? "File did not exist"
-					: `Version ${change.revision - 1}`;
-			after = `Version ${change.revision}`;
+			before = change.revision === 1 ? noFile : version(change.revision - 1);
+			after = version(change.revision);
 			break;
 		case "app_revision":
-			before = `Version ${change.before}`;
-			after = `Version ${change.after}`;
+			before = version(change.before);
+			after = version(change.after);
 			break;
 		case "app_created":
-			before = "App did not exist";
-			after = "App created";
+			before = germanCopy("App did not exist", "App gab es noch nicht");
+			after = germanCopy("App created", "App angelegt");
 			break;
 		case "folder":
-			before = change.created ? "File did not exist" : "Earlier local file";
-			after = change.created ? "Local file created" : "Local file changed";
+			before = change.created
+				? noFile
+				: germanCopy("Earlier local file", "Frühere lokale Datei");
+			after = change.created
+				? germanCopy("Local file created", "Lokale Datei angelegt")
+				: germanCopy("Local file changed", "Lokale Datei geändert");
 			break;
 		case "file_action":
 			before = fileState(change.detail?.before);
 			after = change.detail
 				? fileState(change.detail.item)
-				: "File action applied";
+				: germanCopy("File action applied", "Dateiaktion ausgeführt");
 			break;
 		case "work":
 			before = change.before ?? before;
-			after = change.after ?? "Task changed";
-			break;
-		case "outside":
-			after = "Action applied";
+			after = change.after ?? germanCopy("Task changed", "Aufgabe geändert");
 			break;
 	}
 	return (
 		<div className="grid min-w-0 gap-2">
-			<dl className="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 type-tedix-caption">
-				<dt>Before</dt>
-				<dd className="m-0 wrap-anywhere">{before}</dd>
-				<dt>After</dt>
-				<dd className="m-0 wrap-anywhere">{after}</dd>
-			</dl>
+			{/* Nothing is recorded about an outside action's state. */}
+			{change.kind !== "outside" && (
+				<dl className="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 type-tedix-caption">
+					<dt>{germanCopy("Before", "Vorher")}</dt>
+					<dd className="m-0 wrap-anywhere">{before}</dd>
+					<dt>{germanCopy("After", "Nachher")}</dt>
+					<dd className="m-0 wrap-anywhere">{after}</dd>
+				</dl>
+			)}
 			{(comparable || action) && (
 				<div className="flex flex-wrap items-center gap-2">
 					{action}
@@ -140,7 +149,9 @@ export function ReplyChangeDetails({
 							aria-expanded={show}
 							onClick={() => setShow(!show)}
 						>
-							{show ? "Hide comparison" : "Compare versions"}
+							{show
+								? germanCopy("Hide comparison", "Vergleich ausblenden")
+								: germanCopy("Compare versions", "Versionen vergleichen")}
 						</Button>
 					)}
 				</div>
@@ -187,33 +198,44 @@ function OutputComparison({
 		<div className="grid min-w-0 gap-2">
 			{newer && (
 				<Text as="p" role="caption" tone="warning">
-					Version {newer.revision} is current. Undoing this change alone will
-					keep that version.
+					{germanCopy(
+						`Version ${newer.revision} is current. Undoing this change alone will keep that version.`,
+						`Aktuell ist Version ${newer.revision}. Wenn du nur diese Änderung rückgängig machst, bleibt diese Version erhalten.`,
+					)}
 				</Text>
 			)}
 			{saved.isPending || (revision > 1 && earlier.isPending) ? (
 				<Text as="p" role="caption" aria-live="polite">
-					Loading saved versions…
+					{germanCopy(
+						"Loading saved versions…",
+						"Gespeicherte Versionen werden geladen …",
+					)}
 				</Text>
 			) : before?.kind === "sheet" && after?.kind === "sheet" ? (
 				<SheetChangeList changes={sheetChanges(before, after)} />
 			) : (
 				<div className="grid min-w-0 gap-2 sm:grid-cols-2">
 					<SavedSide
-						label="Before"
+						label={germanCopy("Before", "Vorher")}
 						outputId={outputId}
 						content={before}
 						empty={
 							revision === 1
-								? "File did not exist."
-								: "Earlier version is unavailable."
+								? germanCopy("File did not exist.", "Datei gab es noch nicht.")
+								: germanCopy(
+										"Earlier version is unavailable.",
+										"Die frühere Version ist nicht verfügbar.",
+									)
 						}
 					/>
 					<SavedSide
-						label="After"
+						label={germanCopy("After", "Nachher")}
 						outputId={outputId}
 						content={after}
-						empty="Saved version is unavailable."
+						empty={germanCopy(
+							"Saved version is unavailable.",
+							"Die gespeicherte Version ist nicht verfügbar.",
+						)}
 					/>
 				</div>
 			)}
@@ -221,16 +243,25 @@ function OutputComparison({
 				(after?.kind === "sheet" && newer.content.kind === "sheet" ? (
 					<div className="grid min-w-0 gap-1">
 						<Text as="p" role="label">
-							Changes since version {revision}
+							{germanCopy(
+								`Changes since version ${revision}`,
+								`Änderungen seit Version ${revision}`,
+							)}
 						</Text>
 						<SheetChangeList changes={sheetChanges(after, newer.content)} />
 					</div>
 				) : (
 					<SavedSide
-						label={`Current version ${newer.revision}`}
+						label={germanCopy(
+							`Current version ${newer.revision}`,
+							`Aktuelle Version ${newer.revision}`,
+						)}
 						outputId={outputId}
 						content={newer.content}
-						empty="The current version is unavailable."
+						empty={germanCopy(
+							"The current version is unavailable.",
+							"Die aktuelle Version ist nicht verfügbar.",
+						)}
 					/>
 				))}
 		</div>
@@ -255,7 +286,13 @@ function SavedSide({
 			</Text>
 			{content ? (
 				<div className="max-h-72 min-w-0 overflow-auto">
-					<Suspense fallback={<Text role="caption">Opening version…</Text>}>
+					<Suspense
+						fallback={
+							<Text role="caption">
+								{germanCopy("Opening version…", "Version wird geöffnet …")}
+							</Text>
+						}
+					>
 						<SavedContent outputId={outputId} content={content} />
 					</Suspense>
 				</div>
@@ -289,13 +326,16 @@ function AppComparison({
 	if (before.isPending || after.isPending)
 		return (
 			<Text as="p" role="caption" aria-live="polite">
-				Loading app versions…
+				{germanCopy("Loading app versions…", "App-Versionen werden geladen …")}
 			</Text>
 		);
 	if (!before.data?.code || !after.data?.code || !after.data.manifest)
 		return (
 			<Text as="p" role="caption">
-				App versions are unavailable. Opening app code requires build access.
+				{germanCopy(
+					"App versions are unavailable. Opening app code requires build access.",
+					"App-Versionen sind nicht verfügbar. Für den App-Code brauchst du das Recht zum Bauen.",
+				)}
 			</Text>
 		);
 	const changes = appDraftFileChanges(
@@ -307,13 +347,18 @@ function AppComparison({
 		<div className="grid min-w-0 gap-2">
 			{latest && latest.id !== change.afterId && (
 				<Text as="p" role="caption" tone="warning">
-					Version {latest.revision} is current. Undoing this change alone will
-					keep that version.
+					{germanCopy(
+						`Version ${latest.revision} is current. Undoing this change alone will keep that version.`,
+						`Aktuell ist Version ${latest.revision}. Wenn du nur diese Änderung rückgängig machst, bleibt diese Version erhalten.`,
+					)}
 				</Text>
 			)}
 			{changes.length === 0 && (
 				<Text as="p" role="caption">
-					The saved app code and settings match.
+					{germanCopy(
+						"The saved app code and settings match.",
+						"Der gespeicherte App-Code und die Einstellungen sind gleich.",
+					)}
 				</Text>
 			)}
 			{changes.map(({ path, before, after }) => (
@@ -321,7 +366,13 @@ function AppComparison({
 					<Text as="p" role="label" className="wrap-anywhere">
 						{path}
 					</Text>
-					<Suspense fallback={<Text role="caption">Opening comparison…</Text>}>
+					<Suspense
+						fallback={
+							<Text role="caption">
+								{germanCopy("Opening comparison…", "Vergleich wird geöffnet …")}
+							</Text>
+						}
+					>
 						<ProposalDiff
 							baseText={before}
 							previewTextValue={after}

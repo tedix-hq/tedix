@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import type {
@@ -22,13 +23,17 @@ const day = (at: string | null) =>
 				month: "short",
 				year: "numeric",
 			})
-		: "No date";
+		: germanCopy("No date", "Ohne Datum");
 
-const SECTIONS = [
-	{ title: "Files", kinds: ["file"] },
-	{ title: "Tasks", kinds: ["task"] },
-	{ title: "Last messages", kinds: ["email", "chat"] },
-] as const;
+const sections = () =>
+	[
+		{ title: germanCopy("Files", "Dateien"), kinds: ["file"] },
+		{ title: germanCopy("Tasks", "Aufgaben"), kinds: ["task"] },
+		{
+			title: germanCopy("Last messages", "Letzte Nachrichten"),
+			kinds: ["email", "chat"],
+		},
+	] as const;
 
 /** Opens a path in the OS without a page load; modified clicks stay native. */
 function OpenLink({ href, children }: { href: string; children: ReactNode }) {
@@ -85,29 +90,39 @@ function RecordRow({
 			<div className="flex shrink-0 flex-wrap items-center gap-2">
 				{record.match === "possible" ? (
 					<>
-						<Badge variant="warning">Possible match</Badge>
+						<Badge variant="warning">
+							{germanCopy("Possible match", "Mögliche Zuordnung")}
+						</Badge>
 						<Button
 							size="sm"
 							variant="outline"
 							disabled={deciding}
 							onClick={() => decide("confirmed")}
-							aria-label={`Confirm ${record.title}`}
+							aria-label={germanCopy(
+								`Confirm ${record.title}`,
+								`${record.title} bestätigen`,
+							)}
 						>
-							Confirm
+							{germanCopy("Confirm", "Bestätigen")}
 						</Button>
 						<Button
 							size="sm"
 							variant="ghost"
 							disabled={deciding}
 							onClick={() => decide("removed")}
-							aria-label={`Remove ${record.title}`}
+							aria-label={germanCopy(
+								`Remove ${record.title}`,
+								`${record.title} entfernen`,
+							)}
 						>
-							Remove
+							{germanCopy("Remove", "Entfernen")}
 						</Button>
 					</>
 				) : (
 					<Badge variant="secondary">
-						{record.match === "linked" ? "Linked" : "Confirmed"}
+						{record.match === "linked"
+							? germanCopy("Linked", "Verknüpft")
+							: germanCopy("Confirmed", "Bestätigt")}
 					</Badge>
 				)}
 			</div>
@@ -126,7 +141,7 @@ function PageBody({
 }) {
 	return (
 		<>
-			<Section title="Contact">
+			<Section title={germanCopy("Contact", "Kontakt")}>
 				{page.contact.length ? (
 					<dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1">
 						{page.contact.map(({ label, value }) => (
@@ -142,17 +157,23 @@ function PageBody({
 					</dl>
 				) : (
 					<Text tone="secondary">
-						No row for this name in the customer sheet.
+						{germanCopy(
+							"No row for this name in the customer sheet.",
+							"Keine Zeile für diesen Namen in der Kundentabelle.",
+						)}
 					</Text>
 				)}
 				{page.sheet?.row ? (
 					<Text tone="secondary" role="caption">
-						<OpenLink href={page.sheet.href}>{page.sheet.title}</OpenLink>, row{" "}
-						{page.sheet.row} · saved {day(page.sheet.updatedAt)}
+						<OpenLink href={page.sheet.href}>{page.sheet.title}</OpenLink>
+						{germanCopy(
+							`, row ${page.sheet.row} · saved ${day(page.sheet.updatedAt)}`,
+							`, Zeile ${page.sheet.row} · gespeichert ${day(page.sheet.updatedAt)}`,
+						)}
 					</Text>
 				) : null}
 			</Section>
-			<Section title="Open questions">
+			<Section title={germanCopy("Open questions", "Offene Fragen")}>
 				{page.questions.length ? (
 					<ul className="flex flex-col gap-2">
 						{page.questions.map((question) => (
@@ -165,10 +186,15 @@ function PageBody({
 						))}
 					</ul>
 				) : (
-					<Text tone="secondary">No open questions for you.</Text>
+					<Text tone="secondary">
+						{germanCopy(
+							"No open questions for you.",
+							"Keine offenen Fragen an dich.",
+						)}
+					</Text>
 				)}
 			</Section>
-			{SECTIONS.map(({ title, kinds }) => {
+			{sections().map(({ title, kinds }) => {
 				const records = page.records.filter((record) =>
 					(kinds as readonly string[]).includes(record.kind),
 				);
@@ -186,7 +212,12 @@ function PageBody({
 								))}
 							</ul>
 						) : (
-							<Text tone="secondary">Nothing found that you can open.</Text>
+							<Text tone="secondary">
+								{germanCopy(
+									"Nothing found that you can open.",
+									"Nichts gefunden, das du öffnen kannst.",
+								)}
+							</Text>
 						)}
 					</Section>
 				);
@@ -239,22 +270,29 @@ export function CustomerPageApp({
 		if (typed.trim().length >= 2) open(typed.trim());
 	};
 	const page = query.data;
+	const nothing =
+		!!name &&
+		!!page &&
+		!page.sheet?.row &&
+		!page.contact.length &&
+		!page.questions.length &&
+		!page.records.length;
 	return (
 		<div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 p-4">
 			<form onSubmit={submit} className="flex flex-wrap items-end gap-2">
 				<div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
 					<Input
-						aria-label="Customer name"
-						placeholder="Customer name"
+						aria-label={germanCopy("Customer name", "Kundenname")}
+						placeholder={germanCopy("Customer name", "Kundenname")}
 						value={typed}
 						maxLength={120}
 						onChange={(event) => setTyped(event.target.value)}
 					/>
 				</div>
-				<Button type="submit">Open page</Button>
+				<Button type="submit">{germanCopy("Open page", "Seite öffnen")}</Button>
 				{name ? (
 					<Button type="button" variant="ghost" onClick={() => open(undefined)}>
-						All customers
+						{germanCopy("All customers", "Alle Kunden")}
 					</Button>
 				) : null}
 			</form>
@@ -265,7 +303,10 @@ export function CustomerPageApp({
 			) : null}
 			{query.error ? (
 				<LoadError
-					title="Could not load the customer page"
+					title={germanCopy(
+						"Could not load the customer page",
+						"Die Kundenseite konnte nicht geladen werden",
+					)}
 					error={query.error}
 					onRetry={() => void query.refetch()}
 				/>
@@ -280,31 +321,46 @@ export function CustomerPageApp({
 						<Button
 							size="sm"
 							variant="ghost"
+							hidden={nothing}
 							onClick={() =>
 								void navigator.clipboard
 									.writeText(window.location.href)
 									.then(() => setCopied(true))
 							}
 						>
-							{copied ? "Link copied" : "Copy link for the sheet"}
+							{copied
+								? germanCopy("Link copied", "Link kopiert")
+								: germanCopy(
+										"Copy link for the sheet",
+										"Link für die Tabelle kopieren",
+									)}
 						</Button>
 					</div>
-					<PageBody
-						page={page}
-						deciding={decision.isPending}
-						decide={(record, value) =>
-							decision.mutate({
-								...scope,
-								name,
-								kind: record.kind,
-								id: record.id,
-								decision: value,
-							})
-						}
-					/>
+					{nothing ? (
+						<Text tone="secondary">
+							{germanCopy(
+								"Nothing found for this name. Check the spelling, or open All customers.",
+								"Zu diesem Namen wurde nichts gefunden. Prüfe die Schreibweise oder öffne „Alle Kunden“.",
+							)}
+						</Text>
+					) : (
+						<PageBody
+							page={page}
+							deciding={decision.isPending}
+							decide={(record, value) =>
+								decision.mutate({
+									...scope,
+									name,
+									kind: record.kind,
+									id: record.id,
+									decision: value,
+								})
+							}
+						/>
+					)}
 				</>
 			) : (
-				<Section title="Customers">
+				<Section title={germanCopy("Customers", "Kunden")}>
 					{page.customers.length ? (
 						<ul className="divide-kumo-line flex flex-col divide-y">
 							{page.customers.map((row) => (
@@ -321,15 +377,18 @@ export function CustomerPageApp({
 						</ul>
 					) : (
 						<Text tone="secondary">
-							Type a customer name. To list customers here, choose a customer
-							sheet in this app's settings.
+							{germanCopy(
+								"Type a customer name. To list customers here, choose a customer sheet in this app’s settings.",
+								"Gib einen Kundennamen ein. Damit hier Kunden aufgelistet werden, wähle in den Einstellungen dieser App eine Kundentabelle.",
+							)}
 						</Text>
 					)}
 				</Section>
 			)}
 			{page?.notRead.length ? (
 				<Text tone="secondary" role="caption">
-					Not included: {page.notRead.join(", ")}.
+					{germanCopy("Not included", "Nicht enthalten")}:{" "}
+					{page.notRead.join(", ")}.
 				</Text>
 			) : null}
 		</div>

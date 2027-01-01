@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { Stop } from "@phosphor-icons/react";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -29,7 +30,7 @@ function Answer({
 	const step = turn?.steps.at(-1);
 	return (
 		<section
-			aria-label={`Answer from ${name}`}
+			aria-label={germanCopy(`Answer from ${name}`, `Antwort von ${name}`)}
 			className="flex min-w-0 flex-col gap-2 rounded-lg border border-kumo-line p-3"
 			data-testid="chat-compare-answer"
 		>
@@ -38,11 +39,13 @@ function Answer({
 			</Text>
 			{gone ? (
 				<Text role="caption" tone="secondary">
-					This chat was deleted.
+					{germanCopy("This chat was deleted.", "Dieser Chat wurde gelöscht.")}
 				</Text>
 			) : working(turn) ? (
 				<Text role="caption" tone="secondary" aria-live="polite">
-					{turn ? `${step?.label ?? "Working"}…` : "Starting…"}
+					{turn
+						? `${step?.label ?? germanCopy("Working", "Arbeitet")}…`
+						: germanCopy("Starting…", "Startet …")}
 				</Text>
 			) : null}
 			{turn?.reply ? (
@@ -52,12 +55,16 @@ function Answer({
 			) : null}
 			{turn?.status === "error" ? (
 				<Text role="label" tone="error">
-					{turn.error ?? "This answer did not finish."}
+					{turn.error ??
+						germanCopy(
+							"This answer did not finish.",
+							"Diese Antwort wurde nicht fertig.",
+						)}
 				</Text>
 			) : null}
 			{turn?.status === "cancelled" ? (
 				<Text role="caption" tone="secondary">
-					Stopped.
+					{germanCopy("Stopped.", "Gestoppt.")}
 				</Text>
 			) : null}
 			{onKeep ? (
@@ -68,7 +75,7 @@ function Answer({
 					size="sm"
 					variant="outline"
 				>
-					Keep this answer
+					{germanCopy("Keep this answer", "Diese Antwort behalten")}
 				</Button>
 			) : null}
 		</section>
@@ -163,11 +170,14 @@ export function ChatCompare({
 						size="sm"
 						variant="outline"
 					>
-						Stop
+						{germanCopy("Stop", "Stoppen")}
 					</Button>
 				) : null}
 				<Text role="caption" tone="secondary">
-					Keep one to continue. The other stays in your chats.
+					{germanCopy(
+						"Keep one to continue. The other stays in your chats.",
+						"Behalte eine, um weiterzumachen. Die andere bleibt in deinen Chats.",
+					)}
 				</Text>
 			</div>
 		</div>
@@ -192,15 +202,23 @@ export function ChatCompareNote({
 		<div className="flex flex-wrap items-center gap-2 px-3" role="note">
 			<Text role="caption" tone="secondary">
 				{keptHere
-					? "This question also went to a second model."
-					: "You kept the other answer."}
+					? germanCopy(
+							"This question also went to a second model.",
+							"Diese Frage ging auch an ein zweites Modell.",
+						)
+					: germanCopy(
+							"You kept the other answer.",
+							"Du hast die andere Antwort behalten.",
+						)}
 			</Text>
 			<Button
 				onClick={() => onOpen(other.conversationId)}
 				size="xs"
 				variant="ghost"
 			>
-				{keptHere ? "Read the other answer" : "Open the kept chat"}
+				{keptHere
+					? germanCopy("Read the other answer", "Andere Antwort lesen")
+					: germanCopy("Open the kept chat", "Behaltenen Chat öffnen")}
 			</Button>
 		</div>
 	);

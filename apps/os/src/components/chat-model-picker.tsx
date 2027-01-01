@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { chatModelFilter } from "@/lib/model-selection";
 import { formatCount } from "@/lib/format";
 import { isLocalSession } from "@/lib/local-inference";
@@ -143,7 +144,10 @@ export function ChatModelPicker({
 	const details = useMemo(() => indexModelsDev(catalog), [catalog]);
 	const selected = models.find((model) => model.ref === selectedRef);
 	const label = extraRefs.length
-		? `${extraRefs.length + 1} models`
+		? germanCopy(
+				`${extraRefs.length + 1} models`,
+				`${extraRefs.length + 1} Modelle`,
+			)
 		: (selected?.presentation?.displayName ??
 			selected?.label ??
 			(selectedRef === "" ? defaultChoice?.label : undefined) ??
@@ -202,7 +206,8 @@ export function ChatModelPicker({
 					<span className="grid min-w-0 flex-1">
 						<span className={cn("truncate", unavailable && "text-kumo-subtle")}>
 							{name}
-							{extraRefs.includes(model.ref) && " · also asked"}
+							{extraRefs.includes(model.ref) &&
+								germanCopy(" · also asked", " · wird auch gefragt")}
 							{model.ref === defaultRef && (
 								<span className="text-kumo-subtle"> · Default</span>
 							)}
@@ -232,8 +237,11 @@ export function ChatModelPicker({
 					<DropdownMenuItem
 						aria-label={
 							extraRefs.includes(model.ref)
-								? `Do not also ask ${name}`
-								: `Also ask ${name}`
+								? germanCopy(
+										`Do not also ask ${name}`,
+										`${name} nicht auch fragen`,
+									)
+								: germanCopy(`Also ask ${name}`, `${name} auch fragen`)
 						}
 						className="hidden min-w-11 shrink-0 justify-center coarse:flex"
 						closeOnClick={false}
@@ -382,9 +390,18 @@ export function ChatModelPicker({
 					)}
 					{onToggle && (
 						<span className="px-2 py-1 text-kumo-subtle type-tedix-caption">
-							<span className="coarse:hidden">Shift-click</span>
-							<span className="hidden coarse:inline">Tap +</span> to ask several
-							models, each in its own chat.
+							<span className="coarse:hidden">
+								{germanCopy(
+									"Shift-click to ask several models, each in its own chat.",
+									"Mit Umschalt-Klick fragst du mehrere Modelle, jedes in einem eigenen Chat.",
+								)}
+							</span>
+							<span className="hidden coarse:inline">
+								{germanCopy(
+									"Tap + to ask several models, each in its own chat.",
+									"Tippe auf +, um mehrere Modelle zu fragen, jedes in einem eigenen Chat.",
+								)}
+							</span>
 						</span>
 					)}
 					<DropdownMenuEmpty className="px-2 py-1.5 text-kumo-subtle type-tedix-control">

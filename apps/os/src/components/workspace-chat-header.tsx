@@ -154,7 +154,10 @@ export function WorkspaceChatHeader({
 				...(onSaveAsTask
 					? [
 							{
-								label: "Save as repeatable task…",
+								label: germanCopy(
+									"Save as repeatable task…",
+									"Als wiederholbare Aufgabe speichern …",
+								),
 								icon: <Repeat aria-hidden />,
 								disabled: running,
 								onSelect: onSaveAsTask,

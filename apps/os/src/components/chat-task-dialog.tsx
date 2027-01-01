@@ -3,6 +3,7 @@
  * the person edits it, and the preview is the whole of what gets saved.
  */
 
+import { germanCopy } from "@/shared/os-copy-de";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { skillSlug } from "@tedix/api-contract/utils/skill-slug";
@@ -42,13 +43,24 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { readWorkspaceChatTurns } from "@/lib/workspace-chat-markdown";
 
-const REFUSALS = {
-	personal_account:
+const refusals = () => ({
+	personal_account: germanCopy(
 		"This chat read a personal account, so it cannot become a shared task.",
-	archived: "Restore this chat before saving it as a task.",
-	gone: "This chat no longer exists.",
-	no_access: "You need to be able to send messages here to save this chat.",
-} as const;
+		"Dieser Chat hat ein persönliches Konto gelesen und kann deshalb keine gemeinsame Aufgabe werden.",
+	),
+	archived: germanCopy(
+		"Restore this chat before saving it as a task.",
+		"Stelle den Chat wieder her, bevor du ihn als Aufgabe speicherst.",
+	),
+	gone: germanCopy(
+		"This chat no longer exists.",
+		"Diesen Chat gibt es nicht mehr.",
+	),
+	no_access: germanCopy(
+		"You need to be able to send messages here to save this chat.",
+		"Um diesen Chat zu speichern, musst du hier Nachrichten senden dürfen.",
+	),
+});
 
 type Chat = { workspaceId: string; conversationId: string };
 
@@ -75,15 +87,24 @@ async function readSuggestion(chat: Chat) {
 	)
 		return {
 			...empty,
-			why: "This chat used a model on a computer, so it is not sent to another model. Write the task yourself.",
+			why: germanCopy(
+				"This chat used a model on a computer, so it is not sent to another model. Write the task yourself.",
+				"Dieser Chat hat ein Modell auf einem Computer genutzt und geht deshalb an kein anderes Modell. Schreibe die Aufgabe selbst.",
+			),
 		};
-	if (!messages.length) return { ...empty, why: "This chat is empty." };
+	if (!messages.length)
+		return {
+			...empty,
+			why: germanCopy("This chat is empty.", "Dieser Chat ist leer."),
+		};
 	const sent =
 		messages.length > 40
 			? [...messages.slice(0, 10), ...messages.slice(-30)]
 			: messages;
-	const failed =
-		"Tedix could not suggest a task just now. Write it yourself, or try again later.";
+	const failed = germanCopy(
+		"Tedix could not suggest a task just now. Write it yourself, or try again later.",
+		"Tedix konnte gerade keine Aufgabe vorschlagen. Schreibe sie selbst oder versuche es später noch einmal.",
+	);
 	try {
 		const { proposal } = await osApi.skills.proposeFromChat({
 			messages: sent.map(({ role, content }) => ({
@@ -108,7 +129,7 @@ export function ChatTaskDialog({
 		...osQuery.osShares.shares.chats.get.queryOptions({ input: chat }),
 		staleTime: 0,
 	});
-	const blocked = state.data?.refusal ? REFUSALS[state.data.refusal] : null;
+	const blocked = state.data?.refusal ? refusals()[state.data.refusal] : null;
 	const suggestion = useQuery({
 		// One entry per chat that no other read or mutation uses.
 		queryKey: osQuery.skills.proposeFromChat.key({
@@ -131,10 +152,18 @@ export function ChatTaskDialog({
 				{error ? (
 					<>
 						<DialogHeader>
-							<DialogTitle>Save as repeatable task</DialogTitle>
+							<DialogTitle>
+								{germanCopy(
+									"Save as repeatable task",
+									"Als wiederholbare Aufgabe speichern",
+								)}
+							</DialogTitle>
 						</DialogHeader>
 						<LoadError
-							title="The chat could not be loaded"
+							title={germanCopy(
+								"The chat could not be loaded",
+								"Der Chat konnte nicht geladen werden",
+							)}
 							error={error}
 							onRetry={() => {
 								void state.refetch();
@@ -146,7 +175,12 @@ export function ChatTaskDialog({
 				) : blocked ? (
 					<>
 						<DialogHeader>
-							<DialogTitle>Save as repeatable task</DialogTitle>
+							<DialogTitle>
+								{germanCopy(
+									"Save as repeatable task",
+									"Als wiederholbare Aufgabe speichern",
+								)}
+							</DialogTitle>
 						</DialogHeader>
 						<Alert>
 							<AlertDescription>{blocked}</AlertDescription>
@@ -162,10 +196,17 @@ export function ChatTaskDialog({
 				) : (
 					<>
 						<DialogHeader>
-							<DialogTitle>Save as repeatable task</DialogTitle>
+							<DialogTitle>
+								{germanCopy(
+									"Save as repeatable task",
+									"Als wiederholbare Aufgabe speichern",
+								)}
+							</DialogTitle>
 							<DialogDescription>
-								Reading the chat to suggest a name, steps and what changes each
-								time. Nothing is saved yet.
+								{germanCopy(
+									"Reading the chat to suggest a name, steps and what changes each time. Nothing is saved yet.",
+									"Der Chat wird gelesen, um Name, Schritte und die wechselnden Angaben vorzuschlagen. Noch ist nichts gespeichert.",
+								)}
 							</DialogDescription>
 						</DialogHeader>
 						<LoadingArea className="h-24" />
@@ -235,19 +276,29 @@ function TaskEditor({
 			<>
 				<DialogHeader>
 					<DialogTitle>
-						{save.data.on ? "Saved for the team" : "Saved as a draft"}
+						{save.data.on
+							? germanCopy("Saved for the team", "Für das Team gespeichert")
+							: germanCopy("Saved as a draft", "Als Entwurf gespeichert")}
 					</DialogTitle>
 					<DialogDescription>
 						{save.data.on
-							? "Teammates find it under Skills and start it with Use in chat."
-							: "It could not be turned on. Open it and choose Turn on before teammates can use it."}
+							? germanCopy(
+									"Teammates find it under Skills and start it with Use in chat.",
+									"Dein Team findet sie unter Fähigkeiten und startet sie mit „Im Chat verwenden“.",
+								)
+							: germanCopy(
+									"It could not be turned on. Open it and choose Turn on before teammates can use it.",
+									"Sie konnte nicht eingeschaltet werden. Öffne sie und wähle Einschalten, bevor dein Team sie nutzen kann.",
+								)}
 					</DialogDescription>
 				</DialogHeader>
 				<Text as="p" role="body" className="m-0">
-					<Link href={`/skills/${save.data.id}`}>Open the task</Link>
+					<Link href={`/skills/${save.data.id}`}>
+						{germanCopy("Open the task", "Aufgabe öffnen")}
+					</Link>
 				</Text>
 				<DialogFooter>
-					<Button onClick={onClose}>Done</Button>
+					<Button onClick={onClose}>{germanCopy("Done", "Fertig")}</Button>
 				</DialogFooter>
 			</>
 		);
@@ -256,10 +307,14 @@ function TaskEditor({
 		return (
 			<>
 				<DialogHeader>
-					<DialogTitle>What your team will see</DialogTitle>
+					<DialogTitle>
+						{germanCopy("What your team will see", "Das sieht dein Team")}
+					</DialogTitle>
 					<DialogDescription>
-						Only this text is saved. The chat, its files and its results are
-						not. Marked words also appear in your chat, so check them.
+						{germanCopy(
+							"Only this text is saved. The chat, its files and its results are not. Marked words also appear in your chat, so check them.",
+							"Nur dieser Text wird gespeichert, nicht der Chat, seine Dateien oder Ergebnisse. Markierte Wörter stehen auch in deinem Chat, prüfe sie.",
+						)}
 					</DialogDescription>
 				</DialogHeader>
 				<div
@@ -285,7 +340,13 @@ function TaskEditor({
 				{save.isError ? (
 					<Alert variant="destructive">
 						<AlertDescription>
-							{errorMessage(save.error, "The task could not be saved.")}
+							{errorMessage(
+								save.error,
+								germanCopy(
+									"The task could not be saved.",
+									"Die Aufgabe konnte nicht gespeichert werden.",
+								),
+							)}
 						</AlertDescription>
 					</Alert>
 				) : null}
@@ -295,10 +356,12 @@ function TaskEditor({
 						disabled={save.isPending}
 						onClick={() => setPreview(false)}
 					>
-						Back to edit
+						{germanCopy("Back to edit", "Weiter bearbeiten")}
 					</Button>
 					<Button disabled={save.isPending} onClick={() => save.mutate()}>
-						{save.isPending ? "Saving…" : "Save for the team"}
+						{save.isPending
+							? germanCopy("Saving…", "Wird gespeichert …")
+							: germanCopy("Save for the team", "Für das Team speichern")}
 					</Button>
 				</DialogFooter>
 			</>
@@ -307,10 +370,18 @@ function TaskEditor({
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>Save as repeatable task</DialogTitle>
+				<DialogTitle>
+					{germanCopy(
+						"Save as repeatable task",
+						"Als wiederholbare Aufgabe speichern",
+					)}
+				</DialogTitle>
 				<DialogDescription>
 					{why ??
-						"Suggested from this chat. Change anything; you see the shared text before it is saved."}
+						germanCopy(
+							"Suggested from this chat. Change anything; you see the shared text before it is saved.",
+							"Aus diesem Chat vorgeschlagen. Ändere, was du willst. Vor dem Speichern siehst du den geteilten Text.",
+						)}
 				</DialogDescription>
 			</DialogHeader>
 			<form
@@ -321,7 +392,7 @@ function TaskEditor({
 				}}
 			>
 				<Input
-					label="Name"
+					label={germanCopy("Name", "Name")}
 					value={draft.title}
 					maxLength={120}
 					onChange={(event) =>
@@ -329,7 +400,7 @@ function TaskEditor({
 					}
 				/>
 				<Input
-					label="What it produces"
+					label={germanCopy("What it produces", "Was dabei herauskommt")}
 					value={draft.summary}
 					maxLength={200}
 					onChange={(event) =>
@@ -337,7 +408,7 @@ function TaskEditor({
 					}
 				/>
 				<Label className="grid gap-1">
-					Steps, one per line
+					{germanCopy("Steps, one per line", "Schritte, einer pro Zeile")}
 					<Textarea
 						rows={5}
 						value={draft.steps}
@@ -350,7 +421,10 @@ function TaskEditor({
 				<fieldset className="m-0 grid min-w-0 gap-3 border-0 p-0">
 					<legend className="mb-1 p-0">
 						<Text as="span" role="label" weight="semibold">
-							What changes each time
+							{germanCopy(
+								"What changes each time",
+								"Was sich jedes Mal ändert",
+							)}
 						</Text>
 					</legend>
 					{draft.inputs.map((input, index) => {
@@ -365,7 +439,7 @@ function TaskEditor({
 								<div className="flex min-w-0 flex-wrap items-end gap-2">
 									<div className="min-w-0 flex-1">
 										<Input
-											label="Input"
+											label={germanCopy("Input", "Angabe")}
 											value={input.label}
 											maxLength={60}
 											onChange={(event) =>
@@ -381,20 +455,29 @@ function TaskEditor({
 											})
 										}
 									>
-										<SelectTrigger aria-label="Kind of input">
+										<SelectTrigger
+											aria-label={germanCopy("Kind of input", "Art der Angabe")}
+										>
 											<SelectValue>
-												{input.kind === "file" ? "A file" : "Text"}
+												{input.kind === "file"
+													? germanCopy("A file", "Eine Datei")
+													: "Text"}
 											</SelectValue>
 										</SelectTrigger>
 										<SelectContent>
 											<SelectItem value="text">Text</SelectItem>
-											<SelectItem value="file">A file</SelectItem>
+											<SelectItem value="file">
+												{germanCopy("A file", "Eine Datei")}
+											</SelectItem>
 										</SelectContent>
 									</Select>
 									<Button
 										type="button"
 										variant="ghost"
-										aria-label={`Remove ${input.label || "input"}`}
+										aria-label={germanCopy(
+											`Remove ${input.label || "input"}`,
+											`${input.label || "Angabe"} entfernen`,
+										)}
 										onClick={() =>
 											setDraft({
 												...draft,
@@ -402,11 +485,11 @@ function TaskEditor({
 											})
 										}
 									>
-										Remove
+										{germanCopy("Remove", "Entfernen")}
 									</Button>
 								</div>
 								<Input
-									label="What to give"
+									label={germanCopy("What to give", "Was angegeben wird")}
 									value={input.description}
 									maxLength={200}
 									onChange={(event) =>
@@ -415,7 +498,10 @@ function TaskEditor({
 								/>
 								{was ? (
 									<Text as="span" role="label" tone="secondary">
-										In this chat: {was} (not saved)
+										{germanCopy(
+											`In this chat: ${was} (not saved)`,
+											`In diesem Chat: ${was} (wird nicht gespeichert)`,
+										)}
 									</Text>
 								) : null}
 							</div>
@@ -436,13 +522,13 @@ function TaskEditor({
 								})
 							}
 						>
-							Add input
+							{germanCopy("Add input", "Angabe hinzufügen")}
 						</Button>
 					</div>
 				</fieldset>
 				<DialogFooter>
 					<Button type="submit" disabled={!complete}>
-						Preview what is shared
+						{germanCopy("Preview what is shared", "Geteilten Text ansehen")}
 					</Button>
 				</DialogFooter>
 			</form>

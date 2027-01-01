@@ -1,6 +1,7 @@
 /** Starting an instruction skill that declares inputs, as a new chat. */
 
 import { useQuery } from "@tanstack/react-query";
+import { germanCopy } from "@/shared/os-copy-de";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
@@ -111,20 +112,31 @@ export function SkillUseInChat({
 	};
 	return (
 		<>
-			<Button onClick={() => setOpen(true)}>Use in chat</Button>
+			<Button onClick={() => setOpen(true)}>
+				{germanCopy("Use in chat", "Im Chat verwenden")}
+			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
 				<DialogContent>
 					<DialogHeader>
 						<DialogTitle>{skill.title}</DialogTitle>
 						<DialogDescription>
-							A new chat opens with your values written. Check it, then send.{" "}
+							{germanCopy(
+								"A new chat opens with your values written. Check it, then send.",
+								"Ein neuer Chat öffnet sich mit deinen Angaben. Prüfe ihn und sende ihn ab.",
+							)}{" "}
 							{where.checking || where.failed
 								? null
 								: where.place
-									? `It runs in ${where.place.name}, where this task's files are. ${where.place.visibilityNotice ? "Members of that workspace can see the chat." : ""}`
+									? germanCopy(
+											`It runs in ${where.place.name}, where this task's files are. ${where.place.visibilityNotice ? "Members of that workspace can see the chat." : ""}`,
+											`Er läuft in ${where.place.name}, wo die Dateien dieser Aufgabe liegen. ${where.place.visibilityNotice ? "Mitglieder dieses Arbeitsbereichs können den Chat sehen." : ""}`,
+										)
 									: where.outOfReach
 										? null
-										: "It runs in your private chat."}
+										: germanCopy(
+												"It runs in your private chat.",
+												"Er läuft in deinem privaten Chat.",
+											)}
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -137,16 +149,20 @@ export function SkillUseInChat({
 						{where.outOfReach ? (
 							<Alert>
 								<AlertDescription>
-									This task's files are in a workspace you can't use. It will
-									run in your private chat, where it can't change them. Ask an
-									owner of that workspace for access.
+									{germanCopy(
+										"This task's files are in a workspace you can't use. It will run in your private chat, where it can't change them. Ask an owner of that workspace for access.",
+										"Die Dateien dieser Aufgabe liegen in einem Arbeitsbereich, den du nicht nutzen kannst. Sie läuft in deinem privaten Chat und kann sie dort nicht ändern. Bitte eine Person, der der Arbeitsbereich gehört, um Zugriff.",
+									)}
 								</AlertDescription>
 							</Alert>
 						) : null}
 						{where.failed ? (
 							<Alert variant="destructive">
 								<AlertDescription>
-									Could not check where this task runs. Close and try again.
+									{germanCopy(
+										"Could not check where this task runs. Close and try again.",
+										"Es konnte nicht geprüft werden, wo diese Aufgabe läuft. Schließe das Fenster und versuche es noch einmal.",
+									)}
 								</AlertDescription>
 							</Alert>
 						) : null}
@@ -177,12 +193,13 @@ export function SkillUseInChat({
 						/>
 						{files.length ? (
 							<Text as="p" role="label" className="m-0">
-								Attach before sending: {files.map(inputLabel).join(", ")}
+								{germanCopy("Attach before sending", "Vor dem Senden anhängen")}
+								: {files.map(inputLabel).join(", ")}
 							</Text>
 						) : null}
 						<DialogFooter>
 							<Button type="submit" disabled={where.checking || where.failed}>
-								Open chat
+								{germanCopy("Open chat", "Chat öffnen")}
 							</Button>
 						</DialogFooter>
 					</form>

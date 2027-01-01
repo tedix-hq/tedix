@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import { CaretRight, PushPin, PushPinSlash } from "@phosphor-icons/react";
 import {
 	CHAT_PIN_NOTE_MAX,
@@ -52,20 +53,28 @@ export function PinMessageButton(target: WorkspaceChatPinTarget) {
 	const { pins, setPin } = use(ChatPinsContext);
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
+	// Pinning swaps the button, so the keyboard would lose its place.
+	const refocus = useRef(false);
 	if (!setPin) return null;
 	if (pins.some((pin) => samePin(pin, target)))
 		return (
 			<Button
-				aria-label="Unpin message"
+				aria-label={germanCopy("Unpin message", "Nachricht lösen")}
 				icon={<PushPin size={16} weight="fill" />}
 				onClick={() => setPin(target, null)}
+				ref={(node: HTMLButtonElement | null) => {
+					if (!node || !refocus.current) return;
+					refocus.current = false;
+					node.focus();
+				}}
 				size="icon-sm"
-				title="Unpin message"
+				title={germanCopy("Unpin message", "Nachricht lösen")}
 				variant="ghost"
 			/>
 		);
 	const save = (event: FormEvent) => {
 		event.preventDefault();
+		refocus.current = true;
 		setPin(target, note.trim());
 		setOpen(false);
 		setNote("");
@@ -75,10 +84,10 @@ export function PinMessageButton(target: WorkspaceChatPinTarget) {
 			<PopoverTrigger
 				render={
 					<Button
-						aria-label="Pin message"
+						aria-label={germanCopy("Pin message", "Nachricht anheften")}
 						icon={<PushPin size={16} />}
 						size="icon-sm"
-						title="Pin message"
+						title={germanCopy("Pin message", "Nachricht anheften")}
 						variant="ghost"
 					/>
 				}
@@ -87,17 +96,23 @@ export function PinMessageButton(target: WorkspaceChatPinTarget) {
 				<form className="grid gap-2" onSubmit={save}>
 					<Input
 						autoFocus
-						label="Why pin it? (optional)"
+						label={germanCopy(
+							"Why pin it? (optional)",
+							"Warum anheften? (optional)",
+						)}
 						maxLength={CHAT_PIN_NOTE_MAX}
 						onChange={(event) => setNote(event.target.value)}
-						placeholder="Agreed price"
+						placeholder={germanCopy("Agreed price", "Vereinbarter Preis")}
 						value={note}
 					/>
 					<Text role="caption" tone="secondary">
-						Everyone who can open this chat sees it. Nobody is notified.
+						{germanCopy(
+							"Everyone who can open this chat sees it. Nobody is notified.",
+							"Alle, die diesen Chat öffnen können, sehen es. Niemand wird benachrichtigt.",
+						)}
 					</Text>
 					<Button className="justify-self-end" size="sm" type="submit">
-						Pin
+						{germanCopy("Pin", "Anheften")}
 					</Button>
 				</form>
 			</PopoverContent>
@@ -136,8 +151,11 @@ function PinnedRow({
 					</span>
 				) : null}
 				<span className="truncate type-tedix-label text-kumo-subtle">
-					{pin.part === "reply" ? "Reply · " : ""}
-					Pinned by {pin.pinnedBy === viewerId ? "you" : name} ·{" "}
+					{pin.part === "reply" ? germanCopy("Reply · ", "Antwort · ") : ""}
+					{pin.pinnedBy === viewerId
+						? germanCopy("Pinned by you", "Von dir angeheftet")
+						: germanCopy(`Pinned by ${name}`, `Angeheftet von ${name}`)}{" "}
+					·{" "}
 					<time dateTime={pin.pinnedAt} title={absoluteTime(pin.pinnedAt)}>
 						{relativeTime(pin.pinnedAt)}
 					</time>
@@ -145,11 +163,11 @@ function PinnedRow({
 			</Button>
 			{setPin ? (
 				<Button
-					aria-label={`Unpin ${label}`}
+					aria-label={germanCopy(`Unpin ${label}`, `${label} lösen`)}
 					icon={<PushPinSlash size={16} />}
 					onClick={() => setPin(pin, null)}
 					size="icon-sm"
-					title="Unpin"
+					title={germanCopy("Unpin", "Lösen")}
 					variant="ghost"
 				/>
 			) : null}
@@ -173,13 +191,15 @@ export function PinnedMessages({
 	if (!newest) return null;
 	return (
 		<section
-			aria-label="Pinned messages"
+			aria-label={germanCopy("Pinned messages", "Angeheftete Nachrichten")}
 			className="workspace-chat-pins shrink-0 border-b border-kumo-line px-3 py-1"
 		>
 			<Collapsible open={open} onOpenChange={setOpen}>
 				<CollapsibleTrigger className="flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left type-tedix-label text-kumo-default pointer-coarse:min-h-11">
 					<PushPin aria-hidden size={14} />
-					<span className="shrink-0">Pinned ({pins.length})</span>
+					<span className="shrink-0">
+						{germanCopy("Pinned", "Angeheftet")} ({pins.length})
+					</span>
 					<span className="min-w-0 flex-1 truncate text-kumo-subtle">
 						{open ? "" : newest.note || newest.excerpt}
 					</span>

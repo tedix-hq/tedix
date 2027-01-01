@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import type {
 	RunChangeItem,
 	RunChanges,
@@ -7,34 +8,59 @@ import { Text } from "@/components/kumo/text";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { formatDayAwareTimestamp } from "./workspace-chat-step-detail";
 
-const headings = { new: "New", changed: "Changed", removed: "Gone" } as const;
+const headings = () => ({
+	new: germanCopy("New", "Neu"),
+	changed: germanCopy("Changed", "Geändert"),
+	removed: germanCopy("Gone", "Entfallen"),
+});
 
-const notComparable = {
-	no_structure: "this result has no table or headings to compare",
-	layout: "its table is laid out differently from last time",
-	repeated_names: "two rows or headings have the same name",
-} as const;
+const notComparable = () => ({
+	no_structure: germanCopy(
+		"this result has no table or headings to compare",
+		"Dieses Ergebnis hat keine Tabelle oder Überschriften zum Vergleichen",
+	),
+	layout: germanCopy(
+		"its table is laid out differently from last time",
+		"Die Tabelle ist anders aufgebaut als beim letzten Mal",
+	),
+	repeated_names: germanCopy(
+		"two rows or headings have the same name",
+		"Zwei Zeilen oder Überschriften haben denselben Namen",
+	),
+});
 
 function lineOf(
 	kind: RunChangeItem["kind"],
 	{ label, before, after }: RunChangeItem["values"][number],
 ) {
 	const name = label ? `${label}: ` : "";
-	if (kind === "new") return `${name}${after || "empty"}`;
+	const empty = germanCopy("empty", "leer");
+	if (kind === "new") return `${name}${after || empty}`;
+	// The "Gone" heading already says these are earlier values.
+	if (kind === "removed") return `${name}${before || empty}`;
 	if (after === undefined)
-		return `${kind === "removed" ? "Was" : "Before"} · ${name}${before || "empty"}`;
-	return `${name}${after || "empty"} (was ${before || "empty"})`;
+		return `${germanCopy("Before", "Vorher")} · ${name}${before || empty}`;
+	return `${name}${after || empty} (${germanCopy("was", "vorher")} ${before || empty})`;
 }
 
 function summary(changes: RunChanges) {
 	if (changes.status === "first")
-		return "First successful run. The next one will show what changed.";
+		return germanCopy(
+			"First successful run. The next one will show what changed.",
+			"Erster erfolgreicher Lauf. Der nächste zeigt, was sich geändert hat.",
+		);
 	if (changes.status === "not_comparable")
-		return `Can’t compare with the last successful run: ${notComparable[changes.reason]}. Read the full result below.`;
+		return germanCopy(
+			`Can’t compare with the last successful run: ${notComparable()[changes.reason]}. Read the full result below.`,
+			`Kein Vergleich mit dem letzten erfolgreichen Lauf möglich. ${notComparable()[changes.reason]}. Lies das ganze Ergebnis unten.`,
+		);
 	if (changes.status === "unchanged")
 		return changes.by === "row"
-			? "No rows changed. Text around the table isn’t compared."
-			: "No sections changed.";
+			? germanCopy(
+					"No rows changed. Text around the table isn’t compared.",
+					"Keine Zeile hat sich geändert. Text neben der Tabelle wird nicht verglichen.",
+				)
+			: germanCopy("No sections changed.", "Kein Abschnitt hat sich geändert.");
 	return null;
 }
 
@@ -45,8 +71,15 @@ export function ScheduledRunChanges({ turn }: { turn: ChatTurn }) {
 	if (turn.status === "error" || turn.status === "cancelled")
 		return (
 			<ChatCard
-				title={turn.status === "error" ? "This run failed" : "Run stopped"}
-				meta="Nothing was compared, so there may be changes."
+				title={
+					turn.status === "error"
+						? germanCopy("This run failed", "Dieser Lauf ist fehlgeschlagen")
+						: germanCopy("Run stopped", "Lauf gestoppt")
+				}
+				meta={germanCopy(
+					"Nothing was compared, so there may be changes.",
+					"Es wurde nichts verglichen, es kann also Änderungen geben.",
+				)}
 			/>
 		);
 	const changes = turn.status === "done" ? turn.runChanges : undefined;
@@ -56,10 +89,16 @@ export function ScheduledRunChanges({ turn }: { turn: ChatTurn }) {
 		: null;
 	const title =
 		changes.status === "first"
-			? "Nothing to compare yet"
+			? germanCopy("Nothing to compare yet", "Noch nichts zum Vergleichen")
 			: since
-				? `Since the last successful run, ${since}`
-				: "Since the last successful run";
+				? germanCopy(
+						`Since the last successful run, ${since}`,
+						`Seit dem letzten erfolgreichen Lauf, ${since}`,
+					)
+				: germanCopy(
+						"Since the last successful run",
+						"Seit dem letzten erfolgreichen Lauf",
+					);
 	const note = summary(changes);
 	return (
 		<ChatCard title={title} meta={note ?? undefined}>
@@ -73,12 +112,14 @@ export function ScheduledRunChanges({ turn }: { turn: ChatTurn }) {
 						return items.length ? (
 							<section key={kind} className="grid min-w-0 gap-1">
 								<Text role="label">
-									{headings[kind]} ({items.length})
+									{headings()[kind]} ({items.length})
 								</Text>
 								<ul className="m-0 grid list-none gap-1 p-0">
 									{items.map((item) => (
 										<li key={item.name} className="min-w-0">
-											<Text role="control">{item.name || "Opening text"}</Text>
+											<Text role="control">
+												{item.name || germanCopy("Opening text", "Einleitung")}
+											</Text>
 											{item.values.map((value) => (
 												<Text
 													key={value.label}
@@ -97,7 +138,10 @@ export function ScheduledRunChanges({ turn }: { turn: ChatTurn }) {
 					})}
 					{changes.more ? (
 						<Text role="caption" tone="secondary">
-							And {changes.more} more changes, in the full result below.
+							{germanCopy(
+								`And ${changes.more} more changes, in the full result below.`,
+								`Und ${changes.more} weitere Änderungen im ganzen Ergebnis unten.`,
+							)}
 						</Text>
 					) : null}
 				</div>

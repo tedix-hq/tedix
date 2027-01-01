@@ -1,3 +1,4 @@
+import { germanCopy } from "@/shared/os-copy-de";
 import {
 	ChatCalendarRepeatSchema,
 	chatScheduleEditFields,
@@ -245,14 +246,19 @@ export function ChatScheduleOnlyChanges({
 	return (
 		<div className="grid gap-1">
 			<Checkbox
-				label="Notify me only when something changed"
+				label={germanCopy(
+					"Notify me only when something changed",
+					"Nur benachrichtigen, wenn sich etwas geändert hat",
+				)}
 				checked={checked}
 				disabled={disabled}
 				onCheckedChange={(value) => onChange(value === true)}
 			/>
 			<Text role="caption" tone="secondary">
-				You still hear about failed runs, approvals and results that can’t be
-				compared. Every result is kept in this chat.
+				{germanCopy(
+					"You still hear about failed runs, approvals and results that can’t be compared. Every result is kept in this chat.",
+					"Fehlgeschlagene Läufe, Freigaben und nicht vergleichbare Ergebnisse meldet Tedix trotzdem. Jedes Ergebnis bleibt in diesem Chat.",
+				)}
 			</Text>
 		</div>
 	);

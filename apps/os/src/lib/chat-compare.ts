@@ -3,6 +3,7 @@
  * person kept. Only this browser remembers the pairing; both chats are stored
  * like any other and stay readable without it.
  */
+import { germanCopy } from "@/shared/os-copy-de";
 import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import { useCallback, useSyncExternalStore } from "react";
 
@@ -108,12 +109,26 @@ export function compareCostNote(
 ): string {
 	const answers = ownAi.length;
 	const times = answers === 2 ? "twice" : `${answers} times`;
-	const lead = `${answers} models will answer, so this costs about ${times} as much as one.`;
+	const lead = germanCopy(
+		`${answers} models will answer, so this costs about ${times} as much as one.`,
+		`${answers} Modelle antworten, das kostet also etwa ${answers}-mal so viel wie eines.`,
+	);
 	// A local copy runs the models itself, so it names what Cloud would charge.
 	if (local)
-		return `${lead} With Tedix models in Tedix Cloud that is about ${answers * NOMINAL_TURN_CREDITS} Tedix credits. This local copy bills nothing.`;
+		return germanCopy(
+			`${lead} With Tedix models in Tedix Cloud that is about ${answers * NOMINAL_TURN_CREDITS} Tedix credits. This local copy bills nothing.`,
+			`${lead} Mit Tedix-Modellen in Tedix Cloud wären das etwa ${answers * NOMINAL_TURN_CREDITS} Tedix-Credits. Diese lokale Kopie berechnet nichts.`,
+		);
 	const paid = ownAi.filter((own) => !own).length;
-	const estimate = `about ${paid * NOMINAL_TURN_CREDITS} Tedix credits`;
-	if (!paid) return `${lead} It uses your own AI, not Tedix credits.`;
-	return `${lead} Estimate: ${estimate}${paid < answers ? ", plus your own AI" : ""}. Long answers can cost more.`;
+	const credits = paid * NOMINAL_TURN_CREDITS;
+	if (!paid)
+		return germanCopy(
+			`${lead} It uses your own AI, not Tedix credits.`,
+			`${lead} Dafür wird deine eigene KI genutzt, keine Tedix-Credits.`,
+		);
+	const own = paid < answers;
+	return germanCopy(
+		`${lead} Estimate: about ${credits} Tedix credits${own ? ", plus your own AI" : ""}. Long answers can cost more.`,
+		`${lead} Schätzung: etwa ${credits} Tedix-Credits${own ? " und deine eigene KI" : ""}. Lange Antworten können mehr kosten.`,
+	);
 }
