@@ -2,7 +2,7 @@
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
 		"allowImportingTsExtensions": true,
-		"lib": ["es2023", "DOM"]
+		"lib": ["es2024", "DOM"]
 	},
 	"include": ["src/**/*.test.ts"],
 	"exclude": ["node_modules", "drizzle"]

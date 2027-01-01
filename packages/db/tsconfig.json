@@ -1,6 +1,7 @@
 {
 	"extends": "@tedix/tsconfig/base.json",
 	"compilerOptions": {
+		"lib": ["es2024", "DOM"],
 		"types": ["@cloudflare/workers-types"],
 		"noEmit": true
 	},
