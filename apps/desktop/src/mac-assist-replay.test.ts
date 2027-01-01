@@ -212,6 +212,7 @@ let frontMonitor: PassThrough;
 const restored: number[] = [];
 const keyboardHandoffs: string[][] = [];
 let refuseFirstPasteStep = false;
+let returnsToFirstApp = false;
 function activateFixture(pid: number) {
 	frontPid = pid;
 	frontMonitor.write(`${pid}\n`);
@@ -271,9 +272,11 @@ mock.module("node:child_process", () => ({
 				text: app,
 				at: performance.now(),
 			});
-			frontWindow = 32;
+			// The app the task started in keeps its own process and window.
+			const back = returnsToFirstApp && app === "Safari";
+			frontWindow = back ? 30 : 32;
 			frontBundle = `com.apple.${app}`;
-			activateFixture(43);
+			activateFixture(back ? 42 : 43);
 			reply(null, "");
 			return { stdin: { on: noop, end: noop } };
 		}
@@ -379,8 +382,12 @@ mock.module("node:child_process", () => ({
 	},
 }));
 
-async function until(check: () => boolean, description: string) {
-	const deadline = performance.now() + 2500;
+async function until(
+	check: () => boolean,
+	description: string,
+	limit = 2500,
+) {
+	const deadline = performance.now() + limit;
 	while (!check()) {
 		if (performance.now() >= deadline)
 			throw Error(`Waiting for ${description}`);
@@ -456,6 +463,7 @@ async function replay(
 	frontBundle = mode === "crossAppCopy" ? "com.apple.Safari" : "test.fixture";
 	inputs.length = restored.length = keyboardHandoffs.length = 0;
 	refuseFirstPasteStep = mode === "crossAppCopy";
+	returnsToFirstApp = mode === "crossAppCopy";
 	const browser = new Window({
 		settings: { disableJavaScriptEvaluation: true },
 	});
@@ -748,12 +756,17 @@ async function replay(
 				["press", "cmd+down"],
 				["press", "cmd+v"],
 				["open_app", "Safari"],
-			][inputs.length] ?? ["done", "The value was appended."];
+				["press", "cmd+c"],
+				["open_app", "TextEdit"],
+			][inputs.length] ?? ["done", "Both values were appended."];
 			// Back in the first app, the task knows it has written already.
-			if (inputs.length === 5)
-				expect(previousSteps.join("\n")).toContain(
-					"already typed or pasted text",
-				);
+			// After a second copy a second insertion is meant: no new note.
+			if (inputs.length === 5 || inputs.length === 7)
+				expect(
+					previousSteps.filter((step) =>
+						step.includes("already typed or pasted once"),
+					),
+				).toHaveLength(1);
 			return Response.json({
 				choices: [
 					{
@@ -1063,13 +1076,20 @@ async function replay(
 				expect(calls("share")).toBe(1);
 			} else element("run").click();
 			if (mode === "crossAppCopy") {
-				await until(() => calls("timing") === 1, "cross-app copy completed");
+				// Seven steps across two apps take longer than the other cases.
+				await until(
+					() => calls("timing") === 1,
+					"cross-app copy completed",
+					4500,
+				);
 				expect(inputs).toMatchObject([
 					{ action: "press", text: "cmd+c", window: 30 },
 					{ action: "open_app", text: "TextEdit" },
 					{ action: "press", text: "cmd+down", window: 32 },
 					{ action: "press", text: "cmd+v", window: 32 },
 					{ action: "open_app", text: "Safari" },
+					{ action: "press", text: "cmd+c" },
+					{ action: "open_app", text: "TextEdit" },
 				]);
 				expect(keyboardHandoffs).toEqual([["32", "43", "0,0,800,600"]]);
 				expect(element("review").hidden).toBe(true);

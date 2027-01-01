@@ -1661,7 +1661,7 @@ export function createMacAssist(
 				delete grant.followedInsert;
 				memory.record(
 					"result",
-					"This task already typed or pasted text before this app came forward. Do not insert it a second time: if the request's text is in place, go on with what is left or finish.",
+					"Text from this task was already typed or pasted once before this app came forward. Check what is there and insert only what is still missing.",
 				);
 			}
 			if (
@@ -3184,6 +3184,12 @@ export function createMacAssist(
 					(a.action === "type" || shortcutName(a) === "cmd+v")
 				)
 					taskApp.wrote = true;
+				// A new copy means a new insertion is meant.
+				else if (
+					taskApp?.taskId === request.taskId &&
+					shortcutName(a) === "cmd+c"
+				)
+					taskApp.wrote = false;
 				settling = undefined;
 				// The approval lasts while the task keeps going in its window.
 				if (grant?.taskId === request.taskId)
