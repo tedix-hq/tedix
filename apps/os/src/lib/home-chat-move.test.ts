@@ -1,13 +1,21 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const readMessages = vi.fn();
+const readAttachment = vi.fn();
+const upload = vi.fn();
+const saveChatImport = vi.fn();
 const previewChatImport = vi.fn();
-const saveChosenConversation = vi.fn();
-vi.mock("./api", () => ({ osApi: { kernelRuntime: { readMessages } } }));
+vi.mock("./api", () => ({
+	osApi: { kernelRuntime: { readMessages, readAttachment } },
+}));
+vi.mock("./workspace-file-upload", () => ({ uploadWorkspaceChatFile: upload }));
 vi.mock("./chat-import-save", () => ({
 	previewChatImport,
-	saveChosenConversation,
-	saveChatImport: vi.fn(),
+	saveChatImport,
+	chatImportPages: () => [{}],
+	missingImportFiles: () => [
+		{ key: "plan", messageKey: "1", file: { id: "0", name: "plan.txt" } },
+	],
 }));
 
 const { moveHomeChat } = await import("./home-chat-move");
@@ -25,10 +33,15 @@ const message = (id: string, role: string, content: string, extra = {}) => ({
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	previewChatImport.mockResolvedValue({ kind: "new" });
-	saveChosenConversation.mockResolvedValue({
-		address: { workspaceId: "w", conversationId: "c" },
+	previewChatImport.mockResolvedValue({ kind: "new", workspaceId: "w" });
+	saveChatImport.mockResolvedValue({ workspaceId: "w", conversationId: "c" });
+	readAttachment.mockResolvedValue({
+		attachment: {
+			content: "data:text/plain;base64,aGk=",
+			mimeType: "text/plain",
+		},
 	});
+	upload.mockResolvedValue({ resourceId: "r" });
 });
 
 it("copies every page of an older chat in order and leaves out unfinished replies", async () => {
@@ -47,14 +60,19 @@ it("copies every page of an older chat in order and leaves out unfinished replie
 				message("1", "user", "First question", {
 					attachments: [
 						{
-							content: "x",
-							fileName: "plan.pdf",
-							mimeType: "a/b",
+							content: "tedix-attachment:abc",
+							fileName: "plan.txt",
+							mimeType: "text/plain",
 							type: "file",
 						},
 					],
 				}),
-				message("2", "assistant", "First answer"),
+				message("2", "assistant", "First answer", {
+					metadata: { metadata: { approvalRequestId: "a1" } },
+				}),
+				message("6", "user", "[System: the run ended]", {
+					metadata: { author: { type: "service" } },
+				}),
 			],
 			nextCursor: null,
 		});
@@ -82,11 +100,19 @@ it("copies every page of an older chat in order and leaves out unfinished replie
 		title: "Plans",
 		thread: { threadId: "home:1" },
 	});
-	expect(
-		sections[0].messages.map(({ text }: { text: string }) => text),
-	).toEqual([
-		"First question\n\n[File: plan.pdf]",
-		"First answer",
-		"Second question",
-	]);
+	const [first, answer, second, notice] = sections[0].messages;
+	expect(first).toMatchObject({
+		text: "First question",
+		at: "2026-01-01T00:00:01.000Z",
+		files: [{ id: "0", name: "plan.txt" }],
+	});
+	expect(first.sender).toBeUndefined();
+	expect(answer.text).toContain("/work?tab=needs-you&type=approvals");
+	expect(second.text).toBe("Second question");
+	expect(notice.sender).toBe("system");
+
+	// The file's contents travel with the copy.
+	const [, chosen, uploads] = saveChatImport.mock.calls[0]!;
+	expect(await chosen.get("plan").text()).toBe("hi");
+	expect(uploads.get(chosen.get("plan"))).toBe("r");
 });

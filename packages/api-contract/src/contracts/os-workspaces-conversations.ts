@@ -22,6 +22,7 @@ import {
 	ChatImportConfirmInputSchema,
 	ChatImportFindInputSchema,
 	ChatImportFindResultSchema,
+	ChatImportHomeCopiesResultSchema,
 	ChatImportRefreshInputSchema,
 } from "../schemas/chat-import";
 import { ChatReadStartInputSchema } from "../schemas/chat-read";
@@ -69,6 +70,10 @@ export const conversationsContract = oc.router({
 		.route({ method: "GET" })
 		.input(ChatImportFindInputSchema)
 		.output(ChatImportFindResultSchema),
+	/** Which chats from the older Home the caller already has a copy of. */
+	listHomeCopies: oc
+		.route({ method: "GET" })
+		.output(ChatImportHomeCopiesResultSchema),
 	/** Adds newer messages and chosen files to one of the caller's own imports. */
 	refreshImport: oc
 		.route({ method: "POST" })

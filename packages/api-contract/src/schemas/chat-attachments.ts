@@ -15,3 +15,18 @@ export const UploadHomeAttachmentInputSchema =
 		mimeType: z.string().min(1).max(100),
 		type: z.enum(["image", "file"]),
 	});
+
+/**
+ * One file of one message in a Home conversation. `sentAt` is the message's own
+ * time, which finds it without reading the whole history.
+ */
+export const ReadHomeAttachmentInputSchema = z.object({
+	conversationId: z.string().min(1),
+	messageId: z.string().min(1),
+	sentAt: z.string().min(1),
+	index: z.coerce
+		.number()
+		.int()
+		.min(0)
+		.max(CHAT_ATTACHMENT_MAX_COUNT - 1),
+});

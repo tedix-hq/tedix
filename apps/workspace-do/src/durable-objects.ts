@@ -40,6 +40,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		exportMemory: true,
 		fetch: true,
 		findChatImports: true,
+		listHomeChatCopies: true,
 		finishConversationImport: true,
 		forgetPersonChatWorkspace: true,
 		hasConversation: true,

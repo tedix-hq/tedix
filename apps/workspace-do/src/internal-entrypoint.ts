@@ -476,6 +476,9 @@ export class InternalEntrypoint
 			threadId,
 		);
 	}
+	listHomeChatCopies(scope: WorkspaceScope, userId: string) {
+		return workspaceStub(this.env, scope).listHomeChatCopies(scope, userId);
+	}
 	refreshChatImport(
 		scope: WorkspaceScope,
 		userId: string,

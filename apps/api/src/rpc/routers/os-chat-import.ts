@@ -104,6 +104,15 @@ export const findImport = authorOs.conversations.findImport.handler(
 	},
 );
 
+export const listHomeCopies = authorOs.conversations.listHomeCopies.handler(
+	async ({ context }) => {
+		const { runtime, scope, userId } = await privateChatsTarget(context);
+		const copies = await runtime.listHomeChatCopies(scope, userId);
+		if (!copies) throw refused("not_private");
+		return { copies };
+	},
+);
+
 export const refreshImport = authorOs.conversations.refreshImport.handler(
 	async ({ context, input }) => {
 		const { runtime, scope, userId } = await privateChatsTarget(context);

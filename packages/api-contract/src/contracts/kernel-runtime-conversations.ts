@@ -2,7 +2,10 @@ import "@orpc/openapi/extensions/route";
 import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { UploadHomeAttachmentInputSchema } from "../schemas/chat-attachments";
+import {
+	ReadHomeAttachmentInputSchema,
+	UploadHomeAttachmentInputSchema,
+} from "../schemas/chat-attachments";
 import { TediMessageAttachmentSchema } from "../schemas/cognitive-runtime";
 import {
 	ConversationCapabilityReplayNameSchema,
@@ -167,6 +170,17 @@ export const kernelRuntimeConversationsContract = {
 		})
 		.input(UploadHomeAttachmentInputSchema)
 		.output(TediMessageAttachmentSchema),
+	readAttachment: oc
+		.route({
+			method: "GET",
+			path: "/conversations/{conversationId}/attachment",
+			summary: "Read one file sent in a Home conversation",
+			description:
+				"Returns the file's contents as a data URL to someone who can read the conversation, or null when the file is no longer stored.",
+			mcp: { scope: "mcp:tedis.read" },
+		})
+		.input(ReadHomeAttachmentInputSchema)
+		.output(z.object({ attachment: TediMessageAttachmentSchema.nullable() })),
 	listConversations: oc
 		.route({
 			mcp: {

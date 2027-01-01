@@ -8,6 +8,7 @@ import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-cat
 import type {
 	ChatImportPartLink,
 	ChatImportProvider,
+	ChatImportSender,
 } from "@tedix/api-contract/schemas/chat-import";
 import type { OwnKeyFallback } from "@tedix/api-contract/schemas/model-fallback";
 import type { WorkspaceChatMemoryReceipt } from "@tedix/api-contract/schemas/memory-revision";
@@ -72,7 +73,7 @@ export type WireEventBody =
 			turnId: string;
 			importedFrom?: ChatImportProvider;
 			/** Another agent, not a person, sent this imported prompt. */
-			importedSender?: "agent";
+			importedSender?: ChatImportSender;
 			importedSideChat?: true;
 			sideChatParentId?: string;
 			/** On the first message of one part of a long imported conversation. */

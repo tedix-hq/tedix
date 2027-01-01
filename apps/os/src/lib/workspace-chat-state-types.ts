@@ -22,6 +22,7 @@ import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-c
 import type {
 	ChatImportPartLink,
 	ChatImportProvider,
+	ChatImportSender,
 } from "@tedix/api-contract/schemas/chat-import";
 import type {
 	ConversationWorkCard,
@@ -196,7 +197,7 @@ export type ChatTurn = {
 	retryOfTurnId?: string;
 	importedFrom?: ChatImportProvider;
 	/** Another agent, not a person, sent this imported prompt. */
-	importedSender?: "agent";
+	importedSender?: ChatImportSender;
 	/** On the first message of one part of a long imported conversation. */
 	importPart?: ChatImportPartLink;
 	/** On the last message of a part, when another part follows. */

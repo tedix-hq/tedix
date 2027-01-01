@@ -26,6 +26,7 @@ import type {
 	ChatImportRefreshInput,
 	ChatImportRefreshOutcome,
 	SavedChatImport,
+	ChatImportHomeCopy,
 } from "@tedix/api-contract/schemas/chat-import";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceChatApproval } from "@tedix/api-contract/schemas/workspace-unread";
@@ -308,6 +309,10 @@ export interface WorkspaceRpc
 		userId: string,
 		threadId: string,
 	): Promise<SavedChatImport[] | null>;
+	listHomeChatCopies(
+		scope: WorkspaceScope,
+		userId: string,
+	): Promise<ChatImportHomeCopy[] | null>;
 	refreshChatImport(
 		scope: WorkspaceScope,
 		userId: string,

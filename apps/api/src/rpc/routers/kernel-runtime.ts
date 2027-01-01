@@ -52,6 +52,10 @@ export const kernelRuntimeContractRouter = kernelRuntimeOs.router({
 		async () =>
 			(await import("./kernel-runtime/attachments")).uploadAttachmentRoute,
 	),
+	readAttachment: deferred(
+		async () =>
+			(await import("./kernel-runtime/attachments")).readAttachmentRoute,
+	),
 	listConversations: deferred(
 		async () =>
 			(await import("./kernel-runtime/conversation-list-route"))

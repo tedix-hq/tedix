@@ -1076,6 +1076,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:tedis.admin",
 	},
 	"kernelRuntime/uploadAttachment": { scope: "mcp:tedis.write" },
+	"kernelRuntime/readAttachment": { scope: "mcp:tedis.read" },
 	"kernelRuntime/listConversations": {
 		tool: "list_kernel_runtime_conversations",
 		homeAliases: ["list_conversations", "read_conversation_title"],

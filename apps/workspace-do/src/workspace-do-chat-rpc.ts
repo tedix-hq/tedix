@@ -254,6 +254,10 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		return this.svc.chatImports.findChatImports(scope, userId, threadId);
 	}
 
+	listHomeChatCopies(scope: WorkspaceScope, userId: string) {
+		return this.svc.chatImports.listHomeChatCopies(scope, userId);
+	}
+
 	refreshChatImport(
 		scope: WorkspaceScope,
 		userId: string,

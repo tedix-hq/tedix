@@ -49,7 +49,12 @@ import {
 	conversationRedirect,
 	workspaceConversationCharges,
 } from "./os-workspace-conversations";
-import { confirmImport, findImport, refreshImport } from "./os-chat-import";
+import {
+	confirmImport,
+	findImport,
+	listHomeCopies,
+	refreshImport,
+} from "./os-chat-import";
 import {
 	gadgetsSearch,
 	gadgetsList,
@@ -378,6 +383,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...workspaceChatCorrectionProcedures,
 		confirmImport,
 		findImport,
+		listHomeCopies,
 		refreshImport,
 		startRead: deferred(async () => (await import("./os-chat-read")).startRead),
 		declineMove: conversationDeclineMove,

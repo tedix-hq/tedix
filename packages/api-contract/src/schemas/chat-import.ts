@@ -40,17 +40,22 @@ export function chatImportProviderName(provider: ChatImportProvider) {
 export function chatImportSpeaker(
 	provider: ChatImportProvider,
 	role: "user" | "assistant",
-	sender?: "agent",
+	sender?: ChatImportSender,
 ) {
 	if (role === "assistant") return chatImportProviderName(provider);
+	if (sender === "system") return "Automatic message";
 	return sender === "agent" ? "Another agent" : "Person";
 }
+
+/** Who wrote a saved prompt when it was not a person. */
+export const ChatImportSenderSchema = z.enum(["agent", "system"]);
+export type ChatImportSender = z.infer<typeof ChatImportSenderSchema>;
 
 /** The caption of a saved message: who wrote it and where it came from. */
 export function chatImportCaption(
 	provider: ChatImportProvider,
 	role: "user" | "assistant",
-	sender?: "agent",
+	sender?: ChatImportSender,
 ) {
 	const speaker = chatImportSpeaker(provider, role, sender);
 	return role === "assistant"
@@ -103,8 +108,10 @@ const ChatImportMessageSchema = z
 	.object({
 		role: z.enum(["user", "assistant"]),
 		text: z.string().max(CHAT_IMPORT_MAX_TEXT),
-		/** Set when another agent, not a person, sent this prompt. */
-		sender: z.literal("agent").optional(),
+		/** Set when an agent or the product itself, not a person, wrote this prompt. */
+		sender: ChatImportSenderSchema.optional(),
+		/** When the message was written, when the source says. */
+		at: z.iso.datetime({ offset: true }).optional(),
 		source: ChatImportMessageSourceSchema.optional(),
 		files: z
 			.array(ChatImportFileSchema)
@@ -232,6 +239,14 @@ const SavedChatImportSchema = z.object({
 		.min(1),
 });
 export type SavedChatImport = z.infer<typeof SavedChatImportSchema>;
+
+/** The chats from the older Home that the caller has copies of. */
+export const ChatImportHomeCopiesResultSchema = z.object({
+	copies: z.array(z.object({ threadId: SourceIdSchema, copiedAt: z.string() })),
+});
+export type ChatImportHomeCopy = z.infer<
+	typeof ChatImportHomeCopiesResultSchema
+>["copies"][number];
 
 export const ChatImportFindInputSchema = z
 	.object({ threadId: SourceIdSchema })

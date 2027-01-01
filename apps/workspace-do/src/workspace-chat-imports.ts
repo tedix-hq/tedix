@@ -2,11 +2,13 @@ import type { Message } from "@earendil-works/pi-ai";
 import {
 	type ChatImportConfirmInput,
 	type ChatImportFile,
+	type ChatImportHomeCopy,
 	type ChatImportMessage,
 	type ChatImportProvider,
 	type ChatImportRefreshInput,
 	type ChatImportRefreshOutcome,
 	chatImportProviderName,
+	HOME_CHAT_PROVIDER,
 	type SavedChatImport,
 	type SavedChatImportMessage,
 } from "@tedix/api-contract/schemas/chat-import";
@@ -63,7 +65,7 @@ type ResolvedFiles = {
 };
 
 /** A message ready to store: its chosen files are read and its text is final. */
-type PreparedMessage = Pick<ChatImportMessage, "role" | "sender"> & {
+type PreparedMessage = Pick<ChatImportMessage, "role" | "sender" | "at"> & {
 	turnId: string;
 	text: string;
 	files?: ResolvedFiles;
@@ -97,6 +99,19 @@ function shownText({ text, files = [] }: ChatImportMessage) {
 	]
 		.filter((part) => part.trim())
 		.join("\n\n");
+}
+
+/** When the first and last of `messages` were written, if the source says. */
+function writtenSpan(messages: readonly Pick<ChatImportMessage, "at">[]) {
+	const times = messages.flatMap(({ at }) =>
+		at ? [Math.min(Date.parse(at), Date.now())] : [],
+	);
+	return times.length
+		? {
+				first: new Date(Math.min(...times)).toISOString(),
+				last: new Date(Math.max(...times)).toISOString(),
+			}
+		: null;
 }
 
 /** Saves chosen conversations from other apps, and later exports of them. */
@@ -145,13 +160,14 @@ export function createWorkspaceChatImports(host: Host) {
 		const prepared: PreparedMessage[] = [];
 		const saved: StoredMessage[] = [];
 		for (const message of messages) {
-			const { role, sender, source, text } = message;
+			const { role, sender, source, text, at } = message;
 			const files = chosen(message.files);
 			const turnId = crypto.randomUUID();
 			prepared.push({
 				turnId,
 				role,
 				...(sender ? { sender } : {}),
+				...(at ? { at } : {}),
 				text: shownText(message),
 				files: await readFiles(scope, userId, files),
 			});
@@ -186,7 +202,10 @@ export function createWorkspaceChatImports(host: Host) {
 		const now = Date.now();
 		for (const [index, message] of messages.entries()) {
 			const { turnId, role, sender, text, files, started } = message;
-			const timestamp = now - messages.length + index;
+			// The time it was first written, so the chat is dated like its source.
+			const timestamp = message.at
+				? Math.min(Date.parse(message.at), now)
+				: now - messages.length + index;
 			const at = new Date(timestamp).toISOString();
 			const append = (body: WireEventBody) =>
 				host.events.append(conversationId, body, { broadcast, at });
@@ -240,7 +259,7 @@ export function createWorkspaceChatImports(host: Host) {
 			if (role === "user") {
 				appendForModel({
 					role,
-					content: `${sender === "agent" ? "[Message from another agent]\n" : ""}${text}${files?.context ?? ""}`,
+					content: `${sender === "agent" ? "[Message from another agent]\n" : sender === "system" ? "[Automatic message, not written by a person]\n" : ""}${text}${files?.context ?? ""}`,
 					timestamp,
 					...images,
 				});
@@ -373,7 +392,10 @@ export function createWorkspaceChatImports(host: Host) {
 					).length
 				)
 					return "already_imported";
-				const at = new Date().toISOString();
+				const now = new Date().toISOString();
+				const span = writtenSpan(messages);
+				const at = span?.last ?? now;
+				const copiedAt = !section || section.number === section.count;
 				let updated: WireEvent | null = null;
 				if (host.hasConversation(scope, importId))
 					host.store.run(
@@ -387,7 +409,7 @@ export function createWorkspaceChatImports(host: Host) {
 						"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
 						importId,
 						title,
-						at,
+						span?.first ?? now,
 						at,
 						at,
 					);
@@ -430,16 +452,17 @@ export function createWorkspaceChatImports(host: Host) {
 					);
 					if (row)
 						host.store.run(
-							"UPDATE chat_imports SET messages = ? WHERE conversation_id = ?",
+							"UPDATE chat_imports SET messages = ?, copied_at = ? WHERE conversation_id = ?",
 							JSON.stringify([
 								...(JSON.parse(row.messages) as StoredMessage[]),
 								...saved,
 							]),
+							copiedAt ? now : null,
 							importId,
 						);
 				} else if (thread)
 					host.store.run(
-						"INSERT INTO chat_imports (conversation_id, thread_id, import_id, environment_id, provider, number, messages) VALUES (?, ?, ?, ?, ?, ?, ?)",
+						"INSERT INTO chat_imports (conversation_id, thread_id, import_id, environment_id, provider, number, messages, copied_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 						importId,
 						thread.threadId,
 						group,
@@ -447,6 +470,7 @@ export function createWorkspaceChatImports(host: Host) {
 						provider,
 						part?.number ?? 1,
 						JSON.stringify(saved),
+						copiedAt ? now : null,
 					);
 				host.markPersonChats([userId]);
 				return updated;
@@ -589,16 +613,18 @@ export function createWorkspaceChatImports(host: Host) {
 						note: `[The next messages were added later from a newer ${source} export of this conversation.]`,
 					},
 				);
-				host.store.run(
-					"UPDATE chat_imports SET messages = ? WHERE conversation_id = ?",
-					JSON.stringify([...saved, ...ready.saved]),
-					conversationId,
-				);
 				const now = new Date().toISOString();
 				host.store.run(
-					"UPDATE conversations SET updated_at = ?, last_turn_at = ? WHERE id = ?",
+					"UPDATE chat_imports SET messages = ?, copied_at = ? WHERE conversation_id = ?",
+					JSON.stringify([...saved, ...ready.saved]),
 					now,
-					now,
+					conversationId,
+				);
+				const last = added.length ? now : (writtenSpan(messages)?.last ?? now);
+				host.store.run(
+					"UPDATE conversations SET updated_at = MAX(updated_at, ?), last_turn_at = MAX(COALESCE(last_turn_at, ''), ?) WHERE id = ?",
+					last,
+					last,
 					conversationId,
 				);
 				host.markPersonChats([userId]);
@@ -615,5 +641,30 @@ export function createWorkspaceChatImports(host: Host) {
 		});
 	}
 
-	return { importExternalConversation, findChatImports, refreshChatImport };
+	/** The older-Home chats the caller has copies of, and when each was taken. */
+	async function listHomeChatCopies(
+		scope: WorkspaceScope,
+		userId: string,
+	): Promise<ChatImportHomeCopy[] | null> {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			if (!(await host.onlyOpenableBy(scope, userId))) return null;
+			host.bindScope(scope);
+			// A copy taken before the time was recorded was last written then.
+			return host.store
+				.exec<{ thread_id: string; copied_at: string }>(
+					`SELECT i.thread_id, MAX(COALESCE(i.copied_at, c.updated_at)) AS copied_at
+					FROM chat_imports i JOIN conversations c ON c.id = i.conversation_id
+					WHERE i.provider = ? GROUP BY i.thread_id`,
+					HOME_CHAT_PROVIDER,
+				)
+				.map((row) => ({ threadId: row.thread_id, copiedAt: row.copied_at }));
+		});
+	}
+
+	return {
+		importExternalConversation,
+		findChatImports,
+		listHomeChatCopies,
+		refreshChatImport,
+	};
 }

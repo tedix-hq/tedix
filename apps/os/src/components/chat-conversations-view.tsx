@@ -14,7 +14,7 @@ import { ChatDirectoryPanel } from "@/components/chat-directory-panel";
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ChatReadingLayout } from "@/components/chat-reading-layout";
 import { useChatPanelConnections } from "@/components/chat-panel-connections";
-import { HomeChatMove } from "@/components/home-chat-move";
+import { HomeChatMove, HomeChatRead } from "@/components/home-chat-move";
 import { ChatTediThread } from "@/components/chat-tedi-thread";
 import {
 	ChatCorrectionDraft,
@@ -604,6 +604,16 @@ export function ChatConversations() {
 								}
 								onRetry={() => conversationLookup.refetch()}
 								retrying={conversationLookup.isFetching}
+							/>
+						) : activeConversation && access.isPending ? (
+							<LoadingArea
+								className="flex-1"
+								label={germanCopy("Loading chat", "Chat wird geladen")}
+							/>
+						) : activeConversation && readOnly ? (
+							<HomeChatRead
+								key={activeConversation.id}
+								conversation={activeConversation}
 							/>
 						) : activeConversation ? (
 							<HomeChatMove

@@ -22,6 +22,7 @@ import {
 } from "@/lib/query-options/workspaces";
 import { workspaceChatSearchOptions } from "@/lib/query-options/workspace-chat-search";
 import { useTediProfiles } from "@/lib/use-tedi-names";
+import { osQuery } from "@/lib/os-query-options";
 import { ChatCircle } from "@phosphor-icons/react";
 import { hasWords } from "@tedix/api-contract/utils/search-words";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
@@ -93,10 +94,29 @@ export function useConversationList({
 			normalizedSearch,
 		),
 	);
+	const homeCopies = useQuery({
+		...osQuery.osWorkspaces.conversations.listHomeCopies.queryOptions(),
+		retry: false,
+		enabled: personalWorkspace !== undefined,
+	});
 	const merged = useMemo(() => {
 		const byId = new Map<string, HomeConversation>();
+		const copiedAt = new Map(
+			homeCopies.data?.copies.map((copy) => [copy.threadId, copy.copiedAt]),
+		);
 		for (const page of conversations.data?.pages ?? []) {
 			for (const conversation of page.conversations) {
+				// An earlier chat gives way to its copy until it gets a newer message.
+				// A search still finds it.
+				const copied = copiedAt.get(conversation.id);
+				if (
+					copied &&
+					!normalizedSearch &&
+					conversation.id !== activeConversationId &&
+					Date.parse(conversation.lastMessageAt ?? conversation.createdAt) <=
+						Date.parse(copied)
+				)
+					continue;
 				byId.set(conversation.id, conversation);
 			}
 		}
@@ -131,6 +151,8 @@ export function useConversationList({
 		return { rows: [...byId.values()], extras };
 	}, [
 		conversations.data,
+		homeCopies.data,
+		activeConversationId,
 		activeAutomated,
 		extraConversations,
 		normalizedSearch,

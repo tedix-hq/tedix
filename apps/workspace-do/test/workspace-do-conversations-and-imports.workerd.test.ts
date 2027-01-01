@@ -2363,3 +2363,38 @@ test("groups workspace-store auto-saves while indexing every revision and recove
 		}),
 	).toEqual(["burst-r3"]);
 });
+
+test("a copy of an earlier chat keeps its dates and is listed as copied", async () => {
+	const scope = await newWorkspaceScope();
+	const ws = workspace(scope);
+	await privateTo(scope, "u1");
+	const importId = crypto.randomUUID();
+	const at = "2026-03-01T10:00:00.000Z";
+	expect(
+		await ws.importExternalConversation(scope, "u1", {
+			importId,
+			transcript: {
+				provider: "tedix-home",
+				title: "Earlier",
+				thread: { threadId: "home:earlier" },
+				messages: [
+					{
+						role: "user",
+						sender: "system",
+						text: "The run ended.",
+						at,
+						source: { id: "m1" },
+					},
+				],
+			},
+		}),
+	).toBe(true);
+	expect(await ws.listConversations(scope)).toMatchObject([
+		{ id: importId, updatedAt: at },
+	]);
+	const copies = await ws.listHomeChatCopies(scope, "u1");
+	expect(copies).toMatchObject([{ threadId: "home:earlier" }]);
+	// When the copy was taken, not when its messages were written.
+	expect(Date.parse(copies![0]!.copiedAt)).toBeGreaterThan(Date.parse(at));
+	expect(await ws.listHomeChatCopies(scope, "someone-else")).toBe(null);
+});

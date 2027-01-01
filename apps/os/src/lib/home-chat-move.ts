@@ -2,23 +2,28 @@
  * Copies a chat from the older Home into the person's private chats, so it
  * opens in the current chat screen. The older copy stays where it is.
  */
-import { homeChatSections } from "@tedix/api-contract/utils/home-chat-import";
 import type {
 	HomeConversation,
 	HomeMessage,
 } from "@tedix/api-contract/schemas/kernel-conversations";
+import { homeChatSections } from "@tedix/api-contract/utils/home-chat-import";
 import { osApi } from "./api";
 import {
 	type ChatImportAddress,
+	type ChatImportPreview,
+	chatImportPages,
+	missingImportFiles,
 	previewChatImport,
 	saveChatImport,
-	saveChosenConversation,
 } from "./chat-import-save";
+import { uploadWorkspaceChatFile } from "./workspace-file-upload";
 
 const PAGE = 200;
 
 /** Every message of the chat, oldest first, however far back it goes. */
-async function readHomeChat(conversationId: string): Promise<HomeMessage[]> {
+export async function readHomeChat(
+	conversationId: string,
+): Promise<HomeMessage[]> {
 	const byId = new Map<string, HomeMessage>();
 	let cursor: string | undefined;
 	do {
@@ -58,16 +63,79 @@ export function moveHomeChat(
 
 const inFlight = new Map<string, Promise<ChatImportAddress>>();
 
+/**
+ * Uploads the contents of every file the copy still lacks. A file that is no
+ * longer stored, or larger than a chat takes, stays named in the chat.
+ */
+async function copyFiles(
+	conversationId: string,
+	messages: readonly HomeMessage[],
+	preview: ChatImportPreview,
+) {
+	const chosen = new Map<string, File>();
+	const uploads = new Map<File, string>();
+	const { workspaceId } = preview;
+	if (!workspaceId) return { chosen, uploads };
+	const byId = new Map(messages.map((message) => [message.id, message]));
+	for (const { key, messageKey, file } of missingImportFiles(preview)) {
+		const message = byId.get(messageKey);
+		const index = Number(file.id);
+		const sent = message?.attachments?.[index];
+		if (!message || !sent) continue;
+		const attachment = sent.content.startsWith("data:")
+			? sent
+			: (
+					await osApi.kernelRuntime.readAttachment({
+						conversationId,
+						messageId: message.id,
+						sentAt: message.createdAt,
+						index,
+					})
+				).attachment;
+		if (!attachment) continue;
+		// Decoded here: the page's security policy need not allow a data address.
+		const binary = atob(
+			attachment.content.slice(attachment.content.indexOf(",") + 1),
+		);
+		const picked = new File(
+			[Uint8Array.from(binary, (char) => char.charCodeAt(0))],
+			file.name,
+			{ type: attachment.mimeType },
+		);
+		const { resourceId } = await uploadWorkspaceChatFile(
+			workspaceId,
+			picked,
+			undefined,
+			{ failWhenOffline: true },
+		);
+		chosen.set(key, picked);
+		uploads.set(picked, resourceId);
+	}
+	return { chosen, uploads };
+}
+
 async function copyHomeChat(
 	conversation: HomeConversation,
 ): Promise<ChatImportAddress> {
-	const sections = homeChatSections(
-		conversation,
-		await readHomeChat(conversation.id),
+	const messages = await readHomeChat(conversation.id);
+	const preview = await previewChatImport(
+		homeChatSections(conversation, messages),
+		true,
 	);
-	const preview = await previewChatImport(sections, true);
+	const { chosen, uploads } = await copyFiles(
+		conversation.id,
+		messages,
+		preview,
+	);
+	if (
+		preview.kind === "update" &&
+		!chatImportPages(preview).length &&
+		!chosen.size
+	)
+		return {
+			workspaceId: preview.workspaceId,
+			conversationId: preview.plan.last.conversationId,
+		};
 	// A copy that no longer matches is kept; the chat is saved beside it.
-	if (preview.kind === "new" && preview.separate)
-		return saveChatImport(preview, new Map(), new Map());
-	return (await saveChosenConversation(preview)).address;
+	return saveChatImport(preview, chosen, uploads);
 }

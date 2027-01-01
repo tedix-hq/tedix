@@ -18,6 +18,8 @@ function importedChatHref(destination: string, origin: string): string | null {
 	const path = destination.startsWith(`${origin}/`)
 		? destination.slice(origin.length)
 		: destination;
+	// A copied earlier chat says where its approvals are still answered.
+	if (path === "/work?tab=needs-you&type=approvals") return path;
 	if (!path.startsWith("/chat?") || path.includes("#")) return null;
 	const params = new URLSearchParams(path.slice("/chat?".length));
 	const keys = [...params.keys()];
