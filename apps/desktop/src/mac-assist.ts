@@ -64,6 +64,7 @@ import {
 	usesKeys,
 	windowAction,
 	controlTool,
+	type Action,
 	type LocalScreenModel,
 	screenPlanner,
 	parseAction,
@@ -145,6 +146,9 @@ const finderTool = {
 
 /** From the screen to its picture, and from starting the helper to its click. */
 const HELPER_MS = 115;
+const REVIEW_HEIGHT = 290;
+const toolbarBlocked =
+	"There’s no room to move the Control Mac toolbar away from the target.";
 
 export function createMacAssist(
 	root: string,
@@ -285,6 +289,53 @@ export function createMacAssist(
 				height,
 			});
 		};
+		function makePointerRoom(action: Action, reserveHeight = 0) {
+			if (background || action.action === "open_app" || usesKeys(action))
+				return "clear";
+			const { x, y, width, height } = display.bounds;
+			const point = (x1000: number, y1000: number) => ({
+				x: x + (x1000 * width) / 1000,
+				y: y + (y1000 * height) / 1000,
+			});
+			const points = [point(action.x, action.y)];
+			if (action.action === "drag") points.push(point(action.x2, action.y2));
+			const coversTarget = (bar: Electron.Rectangle) =>
+				points.some(
+					(p) =>
+						p.x >= bar.x &&
+						p.x < bar.x + bar.width &&
+						p.y >= bar.y &&
+						p.y < bar.y + bar.height,
+				);
+			const bar = window.getBounds();
+			const room = screen.getDisplayMatching(bar).workArea;
+			const footprint = Math.max(bar.height, reserveHeight);
+			const bottom = room.y + room.height - footprint;
+			const fitsTarget = (bounds: Electron.Rectangle) =>
+				!coversTarget(bounds) &&
+				!coversTarget({
+					...bounds,
+					y: Math.max(room.y, Math.min(bounds.y, bottom)),
+					height: footprint,
+				});
+			if (fitsTarget(bar)) return "clear";
+			const right = room.x + room.width - bar.width;
+			if (bottom < room.y || right < room.x) return "blocked";
+			const inset = Math.min(16, bottom - room.y);
+			for (const left of [
+				Math.max(room.x, Math.min(bar.x, right)),
+				room.x,
+				right,
+			]) {
+				for (const top of [room.y + inset, bottom - inset, room.y, bottom]) {
+					const next = { ...bar, x: left, y: top };
+					if (!fitsTarget(next)) continue;
+					window.setBounds(next);
+					return fitsTarget(window.getBounds()) ? "moved" : "blocked";
+				}
+			}
+			return "blocked";
+		}
 		/** Works on this display, and Control Mac goes there. */
 		const useDisplay = (next: Electron.Display) => {
 			if (next.id === display.id) return;
@@ -1657,22 +1708,28 @@ export function createMacAssist(
 				const placed = selected
 					? windowAction(turn.action, before.rect, display.bounds)
 					: turn.action;
-				const inspected =
+				let inspected: string | undefined;
+				if (
 					placed &&
 					sameTargets(turn.action, due.frame, seen.frame as string, bitmap, [
 						due.pointer,
 						pointer,
 					])
-						? await input
-								.inspect(
-									placed,
-									before.pid,
-									display.id,
-									signal,
-									selected || undefined,
-								)
-								.catch(() => undefined)
-						: undefined;
+				) {
+					const room = makePointerRoom(placed, acts ? 0 : REVIEW_HEIGHT);
+					if (room === "moved" && !selected)
+						return { message: "Control Mac moved.", stale: true };
+					if (room !== "blocked")
+						inspected = await input
+							.inspect(
+								placed,
+								before.pid,
+								display.id,
+								signal,
+								selected || undefined,
+							)
+							.catch(() => undefined);
+				}
 				if (signal.aborted) return;
 				const [identity, , role, flags] = inspected?.split("\n") ?? [];
 				const savedFromEditor =
@@ -1900,6 +1957,12 @@ export function createMacAssist(
 					message:
 						"Background control supports buttons, empty text fields and drags within one window.",
 				};
+			// Reserve space for the review card too. A display picture can contain
+			// the toolbar; plan from a fresh frame after uncovering its target.
+			const room = makePointerRoom(action, acts ? 0 : REVIEW_HEIGHT);
+			if (room === "blocked") return { message: toolbarBlocked };
+			if (room === "moved" && !selected)
+				return { message: "Control Mac moved.", stale: true };
 			const inspected =
 				action.action === "open_app"
 					? "launch"
@@ -2002,12 +2065,7 @@ export function createMacAssist(
 			// Without cards a task works in any window of its app, as when a
 			// save sheet or a new document opens, also after a wait or a new
 			// plan. With cards it stays in the approved window.
-			if (
-				acts &&
-				routine &&
-				taskApp?.taskId === taskId &&
-				taskApp.pid === pid
-			)
+			if (acts && routine && taskApp?.taskId === taskId && taskApp.pid === pid)
 				grant = {
 					pid,
 					window: target,
@@ -2183,7 +2241,7 @@ export function createMacAssist(
 				};
 			if (!grant) {
 				acting = false;
-				resize(290);
+				resize(REVIEW_HEIGHT);
 				job?.progress("review");
 			}
 			const beats = keyCycle(action);
@@ -2343,24 +2401,6 @@ export function createMacAssist(
 			if (operation.aborted) return "Cancelled. Ask again.";
 			if (request.expires < Date.now()) return approvalExpired;
 			job?.progress("acting");
-			const bar = window.getBounds();
-			const hitsBar = (x: number, y: number) => {
-				const px = display.bounds.x + (x * display.bounds.width) / 1000,
-					py = display.bounds.y + (y * display.bounds.height) / 1000;
-				return (
-					px >= bar.x &&
-					px < bar.x + bar.width &&
-					py >= bar.y &&
-					py < bar.y + bar.height
-				);
-			};
-			if (
-				!background &&
-				a.action !== "open_app" &&
-				!usesKeys(a) &&
-				(hitsBar(a.x, a.y) || (a.action === "drag" && hitsBar(a.x2, a.y2)))
-			)
-				return "Move the toolbar out of the way first.";
 			try {
 				let timing: { expiryUptimeMs: number; bounds: string } | undefined;
 				if (request.delivery) {
@@ -2387,6 +2427,7 @@ export function createMacAssist(
 						bounds: request.bounds,
 					};
 				}
+				if (makePointerRoom(a) === "blocked") return toolbarBlocked;
 				if (watching && decision === "task" && request.window)
 					grant = {
 						window: request.window,

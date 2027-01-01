@@ -13,7 +13,7 @@ import type { SpeechEvent } from "./mac-listener";
 // qa/replay/duplex_controller.mjs (Apache-2.0, 96055b6). Recheck the target before
 // dispatch, as in owainlewis/skyfall Controller.swift:104-111 (MIT, d934fa9).
 const root = fileURLToPath(new URL("..", import.meta.url));
-const bounds = { x: 0, y: 0, width: 800, height: 600 };
+const bounds = { x: 0, y: 0, width: 1024, height: 768 };
 const display = { id: 1, bounds, workArea: bounds };
 const noop = () => {};
 const handlers = new Map<string, (event: object, value: unknown) => unknown>();
@@ -23,6 +23,19 @@ const appEvents = new EventEmitter();
 const powerEvents = new EventEmitter();
 let panel: FakeWindow;
 let shortcutAvailable = false;
+let coveredClick = false;
+
+function toolbarCovers(x: number, y: number) {
+	const bar = panel.getBounds();
+	const px = (x * bounds.width) / 1000;
+	const py = (y * bounds.height) / 1000;
+	return (
+		px >= bar.x &&
+		px < bar.x + bar.width &&
+		py >= bar.y &&
+		py < bar.y + bar.height
+	);
+}
 
 class FakeWindow extends EventEmitter {
 	static getFocusedWindow = () => null;
@@ -273,6 +286,12 @@ mock.module("node:child_process", () => ({
 						return reply(null, "");
 					}
 					if (mode === "keyboard") return reply(null, String(frontPid));
+					if (coveredClick && (mode === "inspect" || !mode)) {
+						const { x, y, target } = JSON.parse(data);
+						if (toolbarCovers(x, y))
+							return reply(Error("Tedix covers the target"), "Focus changed");
+						if (!mode) expect(target).toBe("fixture-control");
+					}
 					if (mode === "inspect")
 						return protectedControl
 							? reply(Error("Secure input"), "Secure input")
@@ -314,6 +333,7 @@ async function replay(
 		| "readWatch"
 		| "questionAction"
 		| "ambiguous"
+		| "coveredClick"
 		| "panel"
 		| "stopActivation"
 		| "note",
@@ -334,6 +354,7 @@ async function replay(
 	acts?: "runs" | "refused",
 	noteCase?: "unverified" | "takeover",
 ) {
+	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
 	const readOnly = mode === "readQuestion" || mode === "readWatch";
 	fixtureFocus = delayed?.change === "neverFocus" ? "-" : "field-a";
@@ -552,7 +573,7 @@ async function replay(
 	}[] = [];
 	const coordinates = new Map([
 		[pear, 250],
-		[apple, 750],
+		[apple, coveredClick ? 500 : 750],
 		[plum, 500],
 		[orange, 450],
 		[peach, 600],
@@ -560,6 +581,8 @@ async function replay(
 		[lime, 300],
 	]);
 	replace(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+		if (coveredClick && plans.length < 2)
+			expect(toolbarCovers(500, 75)).toBe(plans.length === 0);
 		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
 		const content = JSON.parse(String(init?.body)).messages[1].content;
 		expect(content.at(-1).image_url.url).toBe(frame);
@@ -641,7 +664,7 @@ async function replay(
 			: {
 					action: delayed?.step ?? (request === fig ? "type" : "click"),
 					x: coordinates.get(request),
-					y: 600,
+					y: coveredClick ? 75 : 600,
 					x2: 0,
 					y2: 0,
 					text:
@@ -878,6 +901,12 @@ async function replay(
 				await until(() => calls("end") === 1, "task without a card ended");
 				expect(element("review").hidden).toBe(true);
 				expect(inputs).toHaveLength(acts === "runs" ? 1 : 0);
+				if (coveredClick) {
+					expect(inputs).toMatchObject([{ x: 500 }]);
+					expect(element("status").textContent).toContain(
+						"The apple is selected.",
+					);
+				}
 				const lines = log.mock.calls.flat();
 				if (acts === "runs")
 					expect(lines).toContain(
@@ -887,6 +916,19 @@ async function replay(
 				return;
 			}
 			await until(() => !!expireReview, "typed action awaiting review");
+			if (mode === "coveredClick") {
+				expect(plans).toHaveLength(2);
+				expect(panel.getBounds().height).toBe(290);
+				expect(toolbarCovers(500, 75)).toBe(false);
+				expect(inputs).toHaveLength(0);
+				element("allow").click();
+				await until(() => calls("end") === 1, "covered click completed");
+				expect(inputs).toMatchObject([{ x: 500 }]);
+				expect(element("status").textContent).toContain(
+					"The apple is selected.",
+				);
+				return;
+			}
 			if (mode === "panel") {
 				expect(inputs).toHaveLength(0);
 				activateFixture(process.pid);
@@ -1118,6 +1160,10 @@ test("Stop aborts pending activation and ignores a late refusal", () =>
 
 test("the selected window can recover focus from Tedix before planning and after Allow once", () =>
 	replay("panel"));
+test("a 1024×768 click moves the toolbar and keeps its approval card off the target", () =>
+	replay("coveredClick"));
+test("a 1024×768 click moves the toolbar in Nightly without an approval card", () =>
+	replay("coveredClick", undefined, "runs"));
 
 for (const step of ["type", "press", "click"] as const) {
 	for (const change of ["same", "focus", "content"] as const)
