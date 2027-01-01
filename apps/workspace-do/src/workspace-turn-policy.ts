@@ -188,9 +188,18 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 			settings.defaultApprovalMode ?? "auto",
 			highest,
 		);
+		// The person's routine-chat default only loosens: it never pulls a chat
+		// below what the organization's default already starts it in.
+		const routine = capApprovalMode(
+			PERSONAL_AGENT_DEFAULTS.routineChat.mode,
+			ceiling,
+		);
 		const mode =
-			!picked && settings.personalDefaultsAllowed && prefs?.routineChat
-				? capApprovalMode(PERSONAL_AGENT_DEFAULTS.routineChat.mode, ceiling)
+			!picked &&
+			settings.personalDefaultsAllowed &&
+			prefs?.routineChat &&
+			capApprovalMode(inherited, routine) !== routine
+				? routine
 				: inherited;
 		const background =
 			settings.personalDefaultsAllowed && prefs?.backgroundWork
