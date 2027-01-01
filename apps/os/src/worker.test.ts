@@ -1378,6 +1378,61 @@ describe("collaboration socket routing", () => {
 		},
 	);
 
+	it.each(["build", null])(
+		"opens the exact task roster only with a task edit grant (%s)",
+		async (role) => {
+			mockSession("colleague", "T-host-org");
+			const env = collabEnv(() =>
+				Response.json({
+					roles: { colleague: role },
+					names: { colleague: "Jo Reed" },
+				}),
+			);
+			const response = await handleOsRequest(
+				new Request(`${TENANT_ORIGIN}/collab/work/${gadgetId}/task%3Adetails`, {
+					headers: {
+						Upgrade: "websocket",
+						Authorization: "Bearer session",
+						"X-Tedix-Collab-Access": '{"userId":"owner"}',
+					},
+				}),
+				{ ...env, DESCOPE_PROJECT_ID: "project" },
+				async () => ({
+					provisioned: true,
+					descopeTenantId: "T-host-org",
+					organizationId: "org-1",
+				}),
+			);
+			const task = { organizationId: "org-1", workItemId: gadgetId };
+			expect(await env.seen[0]!.json()).toEqual({
+				task,
+				userIds: ["colleague"],
+				includeNames: true,
+			});
+			if (!role) {
+				expect(response.status).toBe(403);
+				expect(env.roomRequests).toHaveLength(0);
+				return;
+			}
+			await expect(response.text()).resolves.toBe("room-upgrade");
+			expect(env.roomNames).toEqual([
+				JSON.stringify(["task", "org-1", gadgetId]),
+			]);
+			const headers = env.roomRequests[0]!.headers;
+			expect(headers.get("Authorization")).toBeNull();
+			expect(JSON.parse(headers.get("X-Tedix-Collab-Access")!)).toMatchObject({
+				task,
+				userId: "colleague",
+			});
+			expect(JSON.parse(headers.get("X-Tedix-Collab-Presence")!)).toMatchObject(
+				{
+					displayName: "Jo Reed",
+					verified: true,
+				},
+			);
+		},
+	);
+
 	it("admits a use guest to the workspace roster with only allowlisted identity fields", async () => {
 		mockSession("guest-user", "guest-org");
 		const env = collabEnv(() =>

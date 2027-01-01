@@ -3,8 +3,9 @@ import {
 	LOCAL_DEMO_USER_ID,
 	LOCAL_DEMO_USER_NAME,
 } from "@tedix/auth/local-demo";
-import { type DocumentRoomScope } from "./collab/collab-access";
+import type { DocumentRoomScope, TaskRoomScope } from "./collab/collab-access";
 import { readSessionAccess } from "./collab/collab-room-auth";
+import { TASK_DETAILS_ROOM_KEY } from "./collab/protocol";
 import {
 	callRpc,
 	RpcCallError,
@@ -137,6 +138,7 @@ export async function handleCollabUpgrade(
 		timeoutMs: COLLAB_AUTHORIZATION_TIMEOUT_MS,
 	};
 	let document: DocumentRoomScope | undefined;
+	let task: TaskRoomScope | undefined;
 	let workspacePresence: WorkspacePresenceIdentity | null = null;
 	let suggestionAuthorName: string | undefined;
 	let repositoryCandidate: RepositoryCandidateDescriptor | undefined;
@@ -151,7 +153,15 @@ export async function handleCollabUpgrade(
 			throw new CollabAccessDenied("Malformed collaboration document key");
 		// `app:<gadgetId>` is a runtime app's own room (who is using it, and its
 		// live updates); it is admitted by the same read as the app's manifest.
-		if (workScoped) {
+		if (workItemId && docKey === TASK_DETAILS_ROOM_KEY) {
+			const organizationId = localDemo
+				? LOCAL_DEMO_ORGANIZATION_ID
+				: hostOrganizationId;
+			const origin = request.headers.get("Origin");
+			if (!organizationId || (origin && origin !== url.origin))
+				throw new CollabAccessDenied("Malformed task presence scope");
+			task = { organizationId, workItemId };
+		} else if (workScoped) {
 			const [candidateWorkId, attemptId] = documentId.split(":");
 			if (
 				localDemo ||
@@ -262,7 +272,7 @@ export async function handleCollabUpgrade(
 		return refuse(403, "You do not have access to this workspace.");
 	}
 	let collabUserId: string | null =
-		localDemo && document ? LOCAL_DEMO_USER_ID : null;
+		localDemo && (document || task) ? LOCAL_DEMO_USER_ID : null;
 	const authenticatedPresence = localDemo
 		? await localCollabPresence("local")
 		: env.DESCOPE_PROJECT_ID
@@ -273,7 +283,7 @@ export async function handleCollabUpgrade(
 						hostTenantId,
 						undefined,
 						request.headers.get(COLLAB_VERIFIED_SESSION_HEADER) ?? undefined,
-						workspacePresence || document
+						workspacePresence || document || task
 							? undefined
 							: async (subject) => {
 									const context = await callRpc<{
@@ -321,6 +331,7 @@ export async function handleCollabUpgrade(
 			: authenticatedPresence;
 	if (
 		!presence ||
+		(task && (!collabUserId || presence.kind !== "human")) ||
 		(repositoryCandidate && !collabUserId) ||
 		(appDraft && !localDemo && !collabUserId)
 	) {
@@ -329,6 +340,32 @@ export async function handleCollabUpgrade(
 		// recording a credential, document id, or identity payload.
 		console.warn("Collab upgrade refused: presence verification failed");
 		return refuse(403, "Collaboration identity is unavailable.");
+	}
+	if (task) {
+		if (!collabUserId) return refuse(403, "Task edit access required.");
+		try {
+			const { roles, names } = await readSessionAccess(env.API_SERVICE, {
+				task,
+				userIds: [collabUserId],
+				includeNames: true,
+			});
+			if (roles[collabUserId] !== "build")
+				return refuse(403, "Task edit access required.");
+			const name = names[collabUserId];
+			presence = {
+				...presence,
+				displayName:
+					typeof name === "string" &&
+					name.length <= 100 &&
+					name.trim() &&
+					!name.includes("@")
+						? name.trim()
+						: presence.displayName,
+				role: "build",
+			};
+		} catch {
+			return refuse(503, "Tedix is busy. Live editing will reconnect.");
+		}
 	}
 	if (document) {
 		if (!collabUserId)
@@ -361,11 +398,17 @@ export async function handleCollabUpgrade(
 		}
 	}
 	const tenantScope = tenant.kind === "tenant" ? tenant.slug : "local";
-	const roomName = repositoryCandidate
-		? repositoryCandidate.roomName
-		: appDraft
-			? appDraftRoomName({ tenantSlug: tenantScope, workspaceId, ...appDraft })
-			: `${tenantScope}:${workspaceId}:${docKey}`;
+	const roomName = task
+		? JSON.stringify(["task", task.organizationId, task.workItemId])
+		: repositoryCandidate
+			? repositoryCandidate.roomName
+			: appDraft
+				? appDraftRoomName({
+						tenantSlug: tenantScope,
+						workspaceId,
+						...appDraft,
+					})
+				: `${tenantScope}:${workspaceId}:${docKey}`;
 	const room = durableObjectStubByName(env.COLLAB_ROOM, env, roomName);
 	// Credentials stop at this Worker. The DO receives only a strict, verified,
 	// privacy-safe presence projection over the internal namespace binding.
@@ -390,8 +433,9 @@ export async function handleCollabUpgrade(
 		headers.set(
 			"X-Tedix-Collab-Access",
 			headerJson({
-				workspaceId,
+				workspaceId: task?.workItemId ?? workspaceId,
 				userId: collabUserId,
+				...(task ? { task } : {}),
 				...(suggestionAuthorName ? { suggestionAuthorName } : {}),
 				...(appDraft ? { appDraft } : {}),
 				...(document

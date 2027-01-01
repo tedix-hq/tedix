@@ -48,6 +48,11 @@ export interface DocumentRoomScope {
 	outputId: string;
 }
 
+export interface TaskRoomScope {
+	organizationId: string;
+	workItemId: string;
+}
+
 export interface SocketAttachment {
 	peerId: number;
 	identity: CollabVerifiedIdentity | null;
@@ -61,6 +66,7 @@ export interface SocketAttachment {
 		role?: "use" | "build";
 		suggestionAuthorName?: string;
 		document?: DocumentRoomScope;
+		task?: TaskRoomScope;
 		appDraft?: { gadgetId: string; proposalId: string; baseRevisionId: string };
 	};
 	/** Files this socket follows live; see `CollabRoomContext.live`. */
@@ -78,6 +84,16 @@ export function parseAccess(value: unknown): SocketAttachment["access"] {
 	)
 		return undefined;
 	const document = scope.document as Partial<DocumentRoomScope> | undefined;
+	const task = scope.task as Partial<TaskRoomScope> | undefined;
+	if (
+		scope.task !== undefined &&
+		(!task ||
+			typeof task.organizationId !== "string" ||
+			typeof task.workItemId !== "string" ||
+			scope.document !== undefined ||
+			scope.appDraft !== undefined)
+	)
+		return undefined;
 	if (
 		scope.document !== undefined &&
 		(!document ||
@@ -106,6 +122,12 @@ export function parseAccess(value: unknown): SocketAttachment["access"] {
 				workspaceId: scope.workspaceId,
 				userId: scope.userId,
 				role: scope.role === "use" ? "use" : "build",
+				...(task && {
+					task: {
+						organizationId: task.organizationId!,
+						workItemId: task.workItemId!,
+					},
+				}),
 				...(document && {
 					document: {
 						organizationId: document.organizationId!,

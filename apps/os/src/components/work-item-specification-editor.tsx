@@ -1,4 +1,5 @@
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { taskRepeat, tediRepeat } from "@tedix/api-contract/utils/task-repeat";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -23,11 +24,13 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { TaskRepeatField } from "@/components/task-repeat-field";
 import { TaskWorkspaceField } from "@/components/task-workspace-field";
+import { TASK_DETAILS_ROOM_KEY } from "@/collab/protocol";
 import { osApi } from "@/lib/api";
 import { errorMessage, isConflictError } from "@/lib/orpc-error";
 import { sentenceCase } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work-detail";
+import { useCollabDoc } from "@/lib/use-collab-doc";
 import {
 	chosenRepeat,
 	type RepeatChoice,
@@ -53,6 +56,14 @@ export function WorkItemSpecificationEditor({
 	maySetRepeat?: boolean;
 	tediRunActive?: boolean;
 }) {
+	const [open, setOpen] = useState(false);
+	const { participants } = useCollabDoc({
+		workItemId: item.id,
+		docKey: TASK_DETAILS_ROOM_KEY,
+		enabled: open,
+		canonical: null,
+	});
+	const editors = participants.filter((person) => !person.isSelf);
 	const [title, setTitle] = useState(item.title);
 	const [description, setDescription] = useState(item.description ?? "");
 	const [doneWhen, setDoneWhen] = useState(describedDoneWhen(item) ?? "");
@@ -161,6 +172,13 @@ export function WorkItemSpecificationEditor({
 		},
 	});
 	const changedElsewhere = item.version > baseVersion && !save.isPending;
+	const refusedSave = isConflictError(save.error);
+	const conflictData =
+		isRecord(save.error) && isRecord(save.error.data) ? save.error.data : null;
+	const savedByName =
+		refusedSave && typeof conflictData?.savedByName === "string"
+			? conflictData.savedByName
+			: null;
 	const showLatest = () => {
 		setTitle(item.title);
 		setDescription(item.description ?? "");
@@ -183,7 +201,7 @@ export function WorkItemSpecificationEditor({
 		save.reset();
 	};
 	return (
-		<Collapsible>
+		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleDefaultTrigger>Edit task details</CollapsibleDefaultTrigger>
 			<CollapsibleDefaultContent>
 				<form
@@ -195,6 +213,19 @@ export function WorkItemSpecificationEditor({
 							save.mutate();
 					}}
 				>
+					<div role="status" className="min-w-0">
+						{editors.length > 0 ? (
+							<Text
+								as="p"
+								role="label"
+								tone="secondary"
+								className="wrap-anywhere"
+							>
+								Also editing:{" "}
+								{editors.map((person) => person.displayName).join(", ")}
+							</Text>
+						) : null}
+					</div>
 					<Label htmlFor={`work-title-${item.id}`}>
 						<span id={`work-title-label-${item.id}`}>Title</span>
 					</Label>
@@ -318,19 +349,24 @@ export function WorkItemSpecificationEditor({
 							}}
 						/>
 					)}
-					{changedElsewhere ? (
+					{changedElsewhere || refusedSave ? (
 						<Alert variant="warning">
 							<AlertDescription>
-								Someone else saved changes to this task. Copy any edits you want
-								to keep before loading the latest details; loading replaces
-								what's in this form.
+								{savedByName
+									? `${savedByName} saved changes to this task before your save.`
+									: "Someone else saved changes to this task."}{" "}
+								{changedElsewhere
+									? "Copy any edits you want to keep before loading the latest details; loading replaces what's in this form."
+									: "Your edits are still in this form."}
 							</AlertDescription>
-							<Button type="button" variant="secondary" onClick={loadLatest}>
-								Load latest details
-							</Button>
+							{changedElsewhere ? (
+								<Button type="button" variant="secondary" onClick={loadLatest}>
+									Load latest details
+								</Button>
+							) : null}
 						</Alert>
 					) : null}
-					{save.error && !(changedElsewhere && isConflictError(save.error)) ? (
+					{save.error && !refusedSave ? (
 						<Alert variant="destructive">
 							<AlertDescription>
 								{errorMessage(

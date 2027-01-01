@@ -149,7 +149,7 @@ export class CollabSession implements OtEditSession {
 		private readonly path: string,
 		private readonly handlers: SessionHandlers,
 		private paused = false,
-		private readonly liveDocument = false,
+		private readonly rosterHandshake = false,
 	) {
 		this.#presence = new CollabSessionPresence(this.#transport, (peers) =>
 			handlers.onParticipants(peers),
@@ -505,7 +505,7 @@ export class CollabSession implements OtEditSession {
 		socket.addEventListener("open", () => {
 			if (this.#socket !== socket) return;
 			this.#presence.send();
-			if (this.liveDocument) return;
+			if (this.rosterHandshake) return;
 			// A fresh client per socket: see the module header. The session object
 			// the editor holds is unaffected; it receives the difference as one
 			// ordinary remote change once the base lands.
@@ -647,7 +647,7 @@ export class CollabSession implements OtEditSession {
 		switch (frame.t) {
 			case "hello":
 				this.#presence.setPeerId(frame.peerId);
-				if (this.liveDocument) this.#markReady();
+				if (this.rosterHandshake) this.#markReady();
 				return;
 			case "presence":
 				this.#presence.setPeers(frame.peers);

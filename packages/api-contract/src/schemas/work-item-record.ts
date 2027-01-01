@@ -33,6 +33,7 @@ export const WorkItemAcceptanceContractSchema = z
 export const WorkSpecificationConflictSchema = z.strictObject({
 	expectedWorkItemVersion: z.number().int().positive(),
 	currentWorkItemVersion: z.number().int().positive(),
+	savedByName: z.string().trim().min(1).max(100).optional(),
 	changes: z
 		.array(
 			z.strictObject({

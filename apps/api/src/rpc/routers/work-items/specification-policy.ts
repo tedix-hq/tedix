@@ -67,7 +67,7 @@ export async function workItemSpecificationActor(
 			ErrorCodes.FORBIDDEN,
 			"Members may edit the title, description, priority and workspace, the due and start date of a task they do themselves, and how a task they made for themselves repeats; an owner or admin can change the rest",
 		);
-	if (await mayEditAsMember(context, item, actor.id)) return actor;
+	if (await mayEditAsMember(context.db, item, actor.id)) return actor;
 	throw createError(
 		ErrorCodes.FORBIDDEN,
 		"Only the person who proposed this task, its owner, or an organization owner or admin can edit it.",
@@ -148,7 +148,7 @@ export async function assertSpecificationContributorGrant(
 }
 
 async function mayEditAsMember(
-	context: BaseContext,
+	db: Parameters<typeof isWorkItemCreator>[0],
 	item: WorkItem,
 	userId: string,
 ): Promise<boolean> {
@@ -158,7 +158,7 @@ async function mayEditAsMember(
 	)
 		return true;
 	if (
-		await isWorkItemCreator(context.db, {
+		await isWorkItemCreator(db, {
 			orgId: item.orgId,
 			workItemId: item.id,
 			userId: userId,
@@ -166,11 +166,7 @@ async function mayEditAsMember(
 	)
 		return true;
 	const project = item.projectId
-		? await getProjectByIdForOrganization(
-				context.db,
-				item.orgId,
-				item.projectId,
-			)
+		? await getProjectByIdForOrganization(db, item.orgId, item.projectId)
 		: undefined;
 	const grant = WorkSpecificationContributorsSchema.safeParse(
 		project?.metadata?.workSpecificationContributors,
@@ -184,7 +180,7 @@ async function mayEditAsMember(
 
 /** Whether the signed-in person is offered the edit form at all. */
 export async function canShowSpecificationEditor(
-	context: BaseContext,
+	db: Parameters<typeof isWorkItemCreator>[0],
 	item: WorkItem,
 	membership: { role: string; userId: string } | null,
 ): Promise<boolean> {
@@ -192,6 +188,6 @@ export async function canShowSpecificationEditor(
 	if (membership.role === "owner" || membership.role === "admin") return true;
 	return (
 		membership.role === "member" &&
-		(await mayEditAsMember(context, item, membership.userId))
+		(await mayEditAsMember(db, item, membership.userId))
 	);
 }

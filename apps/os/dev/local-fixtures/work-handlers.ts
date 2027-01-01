@@ -65,6 +65,8 @@ import {
 import { machineHandlers } from "./work-machine-handlers";
 import { attemptHandlers } from "./work-attempt-handlers";
 import { projectHandlers } from "./work-project-handlers";
+import { ORG_MEMBERSHIP } from "./apps";
+import sampleMembers from "../demo-pack/members.json";
 
 const LOCAL_GOALS = [
 	{
@@ -104,6 +106,7 @@ const LOCAL_PROJECT_MOVES = new Map<string, string>();
 const LOCAL_TASK_ARCHIVES = new Map<string, string>();
 const LOCAL_TASK_SENDS = new Map<string, WorkItem>();
 const LOCAL_TASK_DOCUMENTS = new Map<string, string>();
+const localTaskSaves = new Map<string, { version: number; name: string }>();
 const taskComments = new Map<string, Map<string, WorkItemComment>>();
 const localDueDate = z.union([z.iso.date(), z.iso.datetime()]);
 
@@ -115,6 +118,7 @@ export function resetLocalWorkItems(): void {
 	LOCAL_TASK_SENDS.clear();
 	LOCAL_TASK_DOCUMENTS.clear();
 	LOCAL_TASK_ARCHIVES.clear();
+	localTaskSaves.clear();
 	taskComments.clear();
 }
 
@@ -869,6 +873,9 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			executorReference?: { type: string; id: string };
 			expectedWorkItemVersion?: number;
 		} & Parameters<typeof changeLocalRepeat>[0],
+		_origin?: string,
+		_guest?: string,
+		samplePerson?: string,
 	) => {
 		if (input.dueDate != null && !localDueDate.safeParse(input.dueDate).success)
 			throw new RpcError("BAD_REQUEST", "Enter a valid due date");
@@ -887,16 +894,36 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			if (
 				input.expectedWorkItemVersion !== undefined &&
 				input.expectedWorkItemVersion !== item.version
-			)
+			) {
+				const saved = localTaskSaves.get(item.id);
 				throw new RpcError(
 					"CONFLICT",
 					"The task changed before the details could be saved",
+					{
+						expectedWorkItemVersion: input.expectedWorkItemVersion,
+						currentWorkItemVersion: item.version,
+						changes: [],
+						changesTruncated: false,
+						...(saved &&
+							saved.version === item.version &&
+							input.expectedWorkItemVersion < item.version && {
+								savedByName: saved.name,
+							}),
+					},
 				);
+			}
 			if (input.dueDate !== undefined) item.dueDate = input.dueDate;
 			if (input.workspaceId !== undefined) item.workspaceId = input.workspaceId;
 			if (input.title !== undefined) item.title = input.title;
 			if (input.description !== undefined) item.description = input.description;
 			item.version += 1;
+			localTaskSaves.set(item.id, {
+				version: item.version,
+				name:
+					samplePerson === "demo-alex"
+						? sampleMembers[1]!.name
+						: ORG_MEMBERSHIP.member.name,
+			});
 		}
 		if (input.executorReference)
 			LOCAL_EXECUTORS.set(item.id, input.executorReference);

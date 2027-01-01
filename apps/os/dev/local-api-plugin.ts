@@ -32,6 +32,7 @@ import {
 	LOCAL_WIDGET_RESOURCE_URI,
 } from "./local-fixtures/core";
 import { followLocalFileSaves, localFileCursor } from "./local-fixtures/state";
+import { taskPresenceFixtureUpgrade } from "./task-presence-fixture";
 
 const SSE_STREAM_PATH =
 	/^\/api\/kernel\/runtime\/conversations\/[^/]+\/events\/stream(?:\?|$)/;
@@ -370,6 +371,7 @@ export function localApiPlugin(): Plugin {
 			if (server.httpServer && "keepAliveTimeout" in server.httpServer)
 				server.httpServer.keepAliveTimeout = 0;
 			server.httpServer?.on("upgrade", workspaceChatFixtureUpgrade());
+			server.httpServer?.on("upgrade", taskPresenceFixtureUpgrade());
 			server.middlewares.use((req, res, next) => {
 				const url = req.url ?? "";
 				const location = new URL(url || "/", "http://localhost");

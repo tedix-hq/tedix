@@ -6,7 +6,11 @@ import { useCallback, useEffect, useState } from "react";
 import type { OtBlockedState } from "@/collab/ot/client-delegate";
 import { MAX_FILE_TEXT_LENGTH } from "@/collab/ot/code-change-validation";
 import type { CollabParticipant, CollabSelection } from "@/collab/presence";
-import { COLLAB_DOC_PATH, type CollabCanonicalStamp } from "@/collab/protocol";
+import {
+	COLLAB_DOC_PATH,
+	TASK_DETAILS_ROOM_KEY,
+	type CollabCanonicalStamp,
+} from "@/collab/protocol";
 import { publishOutputRevisionNotice } from "@/lib/output-revision-notices";
 import {
 	type OutputLiveNotice,
@@ -39,6 +43,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 	const documentChannelKey = input.document?.channelKey;
 	const scope = input.workItemId !== undefined ? "work" : "workspace";
 	const scopeId = input.workItemId ?? input.workspaceId;
+	const taskPresence = scope === "work" && docKey === TASK_DETAILS_ROOM_KEY;
 	const [session, setSession] = useState<CollabSession | null>(null);
 	// An enabled room still waiting for its document is connecting, not
 	// disconnected: the first paint must not flash a red "Changes paused".
@@ -91,7 +96,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 			!enabled ||
 			scopeId === "" ||
 			docKey === "" ||
-			(!hasCanonical && !documentOutputId) ||
+			(!hasCanonical && !documentOutputId && !taskPresence) ||
 			tooLarge
 		) {
 			return;
@@ -168,7 +173,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 				},
 			},
 			canonicalBox.paused,
-			Boolean(documentOutputId),
+			Boolean(documentOutputId) || taskPresence,
 		);
 		setSession(next);
 		const unregisterLive = liveKey
@@ -222,6 +227,7 @@ export function useCollabDoc(input: UseCollabDocInput): UseCollabDocResult {
 		canonicalBox,
 		documentOutputId,
 		documentChannelKey,
+		taskPresence,
 	]);
 
 	useEffect(() => {

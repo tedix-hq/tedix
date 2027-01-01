@@ -211,7 +211,7 @@ export const getByIdProcedure = authOs.getById.handler(
 		const handInMember =
 			assignee || typeof submitter === "string" ? viewer : null;
 		const [canEditDetails, canWithdraw, canSetRepeat] = await Promise.all([
-			open && canShowSpecificationEditor(context, workItem, viewer),
+			open && canShowSpecificationEditor(context.db, workItem, viewer),
 			viewer &&
 				canWithdrawOwnProposal(context, workItem, {
 					type: "user",

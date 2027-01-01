@@ -40,6 +40,8 @@ import {
 } from "@tedix/auth/workspace-viewer-token";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import { admitPersonalRequest } from "../../services/personal-request-authority";
+import { workspaceSessionAccess } from "../../services/os-workspace-session-access";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
@@ -472,6 +474,9 @@ describe("Work Item router canonical specification reads and writes", () => {
 	});
 
 	it("returns strict MCP Work schemas and reports intervening changes on a stale update", async () => {
+		await exec(
+			"UPDATE organization_members SET name = 'Morgan Reed' WHERE id = 'm1'",
+		);
 		const c = client();
 		const owner = client("owner");
 		const created = await c.create({ ...PURPOSE, title: "Draft" });
@@ -498,6 +503,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 			data: {
 				expectedWorkItemVersion: created.version,
 				currentWorkItemVersion: updated.version,
+				savedByName: "Morgan Reed",
 				changes: [
 					{
 						workItemVersion: updated.version,
@@ -508,6 +514,54 @@ describe("Work Item router canonical specification reads and writes", () => {
 			},
 		});
 	});
+
+	it("returns task presence identities only to the room for current task editors", async () => {
+		const task = await client().create({
+			...PURPOSE,
+			title: "Private editing roster",
+		});
+		await exec(`
+			INSERT INTO organization_members (id, organization_id, user_id, email, name, role, status) VALUES
+			('room-author', '${ORG_ID}', 'room-author', 'author@example.test', 'Jo Reed', 'member', 'active'),
+			('room-bystander', '${ORG_ID}', 'room-bystander', 'bystander@example.test', 'Outside editor', 'member', 'active');
+			UPDATE organization_members SET name = 'Morgan Reed' WHERE id = 'm1';
+			UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'room-author' WHERE id = '${task.id}';
+		`);
+		const env = {
+			CORE_STORE: "postgres",
+			CORE_DATABASE_URL: core.url,
+		} as CloudflareEnv;
+		const read = async (organizationId: string) => {
+			const request = new Request(
+				"https://api/__internal/workspace-session-access",
+				{
+					method: "POST",
+					body: JSON.stringify({
+						task: { organizationId, workItemId: task.id },
+						userIds: ["owner-1", "room-author", "room-bystander"],
+						includeNames: true,
+					}),
+				},
+			);
+			const response = await withCoreStore(env, () =>
+				workspaceSessionAccess(request, env),
+			);
+			return response.json();
+		};
+		await expect(read(ORG_ID)).resolves.toEqual({
+			roles: { "owner-1": "build", "room-author": "build" },
+			names: { "owner-1": "Morgan Reed", "room-author": "Jo Reed" },
+		});
+		await expect(read(OTHER_ORG_ID)).resolves.toEqual({ roles: {} });
+		await exec(
+			"UPDATE organization_members SET status = 'deactivated' WHERE id = 'room-author'",
+		);
+		await expect(read(ORG_ID)).resolves.toEqual({
+			roles: { "owner-1": "build" },
+			names: { "owner-1": "Morgan Reed" },
+		});
+	});
+
 	it("resolves Work prefixes within the caller organization and returns ambiguity candidates", async () => {
 		const first = "abcdef01-0000-4000-8000-000000000001";
 		const second = "abcdef01-0000-4000-8000-000000000002";

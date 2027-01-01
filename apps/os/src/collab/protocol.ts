@@ -61,6 +61,7 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
  * output body — are one document each, and this is that document's path.
  */
 export const COLLAB_DOC_PATH = "document";
+export const TASK_DETAILS_ROOM_KEY = "task:details";
 
 /** Application cap below Workers' 32 MiB received-message limit. Measured in UTF-8 bytes. */
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;

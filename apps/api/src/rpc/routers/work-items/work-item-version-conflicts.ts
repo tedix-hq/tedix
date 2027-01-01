@@ -5,7 +5,11 @@ import {
 } from "@tedix/db/queries/work-items/purpose";
 import { taskContractRefusal } from "@tedix/db/queries/work-items/task-contract";
 import { inheritedChildAuthority } from "@tedix/db/queries/work-items/child-delegation-authority";
-import { listWorkItemVersionChanges } from "@tedix/db/queries/work-items/events";
+import {
+	getWorkItemSpecificationAuthor,
+	listWorkItemVersionChanges,
+} from "@tedix/db/queries/work-items/events";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import {
 	type BaseContext,
 	createError,
@@ -19,15 +23,26 @@ export async function throwWorkItemVersionConflict(
 	workItem: { id: string; orgId: string; version: number },
 	expectedWorkItemVersion: number,
 ): Promise<never> {
-	const { changes, truncated } = await listWorkItemVersionChanges(context.db, {
+	const scope = {
 		orgId: workItem.orgId,
 		workItemId: workItem.id,
-		afterVersion: expectedWorkItemVersion,
-		throughVersion: workItem.version,
-	});
+	};
+	const [{ changes, truncated }, savedByName] = await Promise.all([
+		listWorkItemVersionChanges(context.db, {
+			...scope,
+			afterVersion: expectedWorkItemVersion,
+			throughVersion: workItem.version,
+		}),
+		expectedWorkItemVersion < workItem.version
+			? readSpecificationAuthorName(context, scope, workItem.version).catch(
+					() => null,
+				)
+			: null,
+	]);
 	throw createErrorWithData(ErrorCodes.CONFLICT, "Work changed before update", {
 		expectedWorkItemVersion,
 		currentWorkItemVersion: workItem.version,
+		...(savedByName && { savedByName }),
 		changes: changes.map((change) => ({
 			workItemVersion: change.workItemVersion,
 			eventType: change.eventType,
@@ -40,6 +55,27 @@ export async function throwWorkItemVersionConflict(
 		})),
 		changesTruncated: truncated,
 	});
+}
+
+async function readSpecificationAuthorName(
+	context: BaseContext,
+	scope: { orgId: string; workItemId: string },
+	version: number,
+) {
+	const id = await getWorkItemSpecificationAuthor(context.db, {
+		...scope,
+		version,
+	});
+	if (!id) return null;
+	const member = await getMemberByCanonicalUserId(context.db, scope.orgId, id);
+	const name = member?.name?.trim();
+	return member?.status === "active" &&
+		member.kind === "human" &&
+		name &&
+		name.length <= 100 &&
+		!name.includes("@")
+		? name
+		: null;
 }
 
 export async function throwWorkItemVersionConflictIfChanged(

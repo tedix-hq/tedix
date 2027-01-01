@@ -218,7 +218,10 @@ it("follows a change made elsewhere while nothing has been typed", async () => {
 });
 
 it("refreshes the task after a rejected stale save without replacing the draft until asked", async () => {
-	updateSpecification.mockRejectedValueOnce({ code: "CONFLICT" });
+	updateSpecification.mockRejectedValueOnce({
+		code: "CONFLICT",
+		data: { savedByName: "Morgan Reed" },
+	});
 	const view = await mount();
 	await edit(view.title, "My stale title");
 	const taskKey = workItemDetailQueryOptions(item.id).queryKey;
@@ -237,6 +240,9 @@ it("refreshes the task after a rejected stale save without replacing the draft u
 		37,
 	);
 	expect(view.client.getQueryState(taskKey)?.isInvalidated).toBe(true);
+	expect(view.host.textContent).toContain(
+		"Morgan Reed saved changes to this task before your save.",
+	);
 	const newer = { ...item, title: "Their title", version: 38 };
 	await view.rerender(newer);
 	expect(view.title.value).toBe("My stale title");

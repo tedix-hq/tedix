@@ -10,11 +10,27 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { z } from "zod";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
 import { getOsOutput } from "./workspace-output-storage-reads";
+import {
+	getMemberAccessByUserId,
+	getMemberNameByUserId,
+} from "@tedix/db/queries/member-reads";
+import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+
+const userIdsSchema = z.array(z.string().min(1)).min(1).max(32);
+
+const taskInputSchema = z.strictObject({
+	task: z.strictObject({
+		organizationId: z.string().min(1),
+		workItemId: z.uuid(),
+	}),
+	userIds: userIdsSchema,
+	includeNames: z.boolean().optional(),
+});
 
 const inputSchema = z
 	.object({
 		workspaceId: z.string().min(1),
-		userIds: z.array(z.string().min(1)).min(1).max(32),
+		userIds: userIdsSchema,
 		appDraft: z
 			.object({
 				gadgetId: z.uuid(),
@@ -40,7 +56,10 @@ export async function workspaceSessionAccess(
 	env: Pick<CloudflareEnv, "CORE_STORE">,
 ) {
 	if (request.method !== "POST") return new Response(null, { status: 405 });
-	const parsed = inputSchema.safeParse(await request.json().catch(() => null));
+	const input = await request.json().catch(() => null);
+	const task = taskInputSchema.safeParse(input);
+	if (task.success) return taskSessionAccess(coreQueryDb(env), task.data);
+	const parsed = inputSchema.safeParse(input);
 	if (!parsed.success) return new Response(null, { status: 400 });
 	const database = coreQueryDb(env);
 	if (parsed.data.document)
@@ -104,6 +123,54 @@ export async function workspaceSessionAccess(
 		),
 	);
 	return Response.json({ roles: Object.fromEntries(roles) });
+}
+
+async function taskSessionAccess(
+	db: ReturnType<typeof coreQueryDb>,
+	{
+		task: { organizationId, workItemId },
+		userIds,
+		includeNames,
+	}: z.infer<typeof taskInputSchema>,
+): Promise<Response> {
+	const item = await getWorkItemById(db, workItemId, organizationId);
+	if (
+		item?.orgId !== organizationId ||
+		(item.disposition !== "proposed" && item.disposition !== "accepted")
+	)
+		return Response.json({ roles: {} });
+	const { canShowSpecificationEditor } =
+		await import("../rpc/routers/work-items/specification-policy");
+	const editors = await Promise.all(
+		[...new Set(userIds)].map(async (subject) => {
+			const member = await getMemberAccessByUserId(db, organizationId, subject);
+			if (
+				member?.status !== "active" ||
+				member.kind !== "human" ||
+				!member.userId ||
+				!(await canShowSpecificationEditor(db, item, {
+					role: member.role,
+					userId: member.userId,
+				}))
+			)
+				return null;
+			const name = includeNames
+				? await getMemberNameByUserId(db, organizationId, subject)
+				: null;
+			return { subject, name };
+		}),
+	);
+	const admitted = editors.filter((editor) => editor !== null);
+	return Response.json({
+		roles: Object.fromEntries(
+			admitted.map(({ subject }) => [subject, "build"]),
+		),
+		...(includeNames && {
+			names: Object.fromEntries(
+				admitted.map(({ subject, name }) => [subject, name]),
+			),
+		}),
+	});
 }
 
 async function documentSessionAccess(

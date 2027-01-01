@@ -13,6 +13,7 @@ import { COLLAB_PRESENCE_HEADER, parseCollabPresenceHeader } from "./presence";
 import {
 	type CollabSocket,
 	type DocumentRoomScope,
+	type TaskRoomScope,
 	parseAccess,
 	parseRepositoryAccess,
 	readAttachment,
@@ -154,6 +155,7 @@ export async function checkAccess(room: CollabRoomContext): Promise<void> {
 			access.workspaceId,
 			access.appDraft,
 			access.document,
+			access.task,
 		]);
 		const group = groups.get(key) ?? { access, sockets: [] };
 		group.sockets.push(ws);
@@ -169,10 +171,14 @@ export async function checkAccess(room: CollabRoomContext): Promise<void> {
 				if (!room.env.API_SERVICE) throw new Error("API_SERVICE unavailable");
 				for (let start = 0; start < userIds.length; start += 32) {
 					const result = await readSessionAccess(room.env.API_SERVICE, {
-						workspaceId: access.workspaceId,
 						userIds: userIds.slice(start, start + 32),
-						...(access.appDraft && { appDraft: access.appDraft }),
-						...(access.document && { document: access.document }),
+						...(access.task
+							? { task: access.task }
+							: {
+									workspaceId: access.workspaceId,
+									appDraft: access.appDraft,
+									document: access.document,
+								}),
 					});
 					Object.assign(roles, result.roles);
 				}
@@ -259,22 +265,28 @@ export function closeChangedAccess(
 		room.liveEditors.delete(`${access.userId}\n${access.document.outputId}`);
 	ws.close(
 		4003,
-		access?.document
-			? "Document edit access changed; reconnect."
-			: "Workspace access changed; reconnect.",
+		access?.task
+			? "Task edit access changed; reconnect."
+			: access?.document
+				? "Document edit access changed; reconnect."
+				: "Workspace access changed; reconnect.",
 	);
 }
 
 export async function readSessionAccess(
 	api: FetcherLike,
 	scope: {
-		workspaceId: string;
 		userIds: string[];
-		appDraft?: NonNullable<SocketAttachment["access"]>["appDraft"];
-		outputId?: string;
-		document?: DocumentRoomScope;
 		includeNames?: boolean;
-	},
+	} & (
+		| { task: TaskRoomScope }
+		| {
+				workspaceId: string;
+				appDraft?: NonNullable<SocketAttachment["access"]>["appDraft"];
+				outputId?: string;
+				document?: DocumentRoomScope;
+		  }
+	),
 ) {
 	const response = await serviceBindingFetch(api)(
 		`https://api${WORKSPACE_SESSION_ACCESS_PATH}`,

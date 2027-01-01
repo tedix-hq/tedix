@@ -202,6 +202,35 @@ export async function hasMatchingWorkCommentEvent(
 	return Boolean(match);
 }
 
+/** The human who saved this exact version, from the event committed with it. */
+export async function getWorkItemSpecificationAuthor(
+	db: DbQueryClient,
+	{
+		orgId,
+		workItemId,
+		version,
+	}: { orgId: string; workItemId: string; version: number },
+): Promise<string | null> {
+	const [event] = await db
+		.select({ actorId: workEvents.actorId })
+		.from(workEvents)
+		.where(
+			and(
+				eq(workEvents.orgId, orgId),
+				eq(workEvents.workItemId, workItemId),
+				eq(workEvents.eventType, "work.specification_updated"),
+				eq(workEvents.actorType, "user"),
+				eq(
+					jsonRead(workEvents.payload, ["workItemVersion"], "number"),
+					version,
+				),
+			),
+		)
+		.orderBy(desc(workEvents.sequence))
+		.limit(1);
+	return event?.actorId ?? null;
+}
+
 export async function listWorkItemVersionChanges(
 	db: DbQueryClient,
 	params: {

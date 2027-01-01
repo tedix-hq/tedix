@@ -211,6 +211,13 @@ export class CollabRoom {
 			await revalidateRepositorySockets(room);
 		const { peerId, identity, repositoryAccess, access } = readAttachment(ws);
 		if (!identity) return;
+		if (access?.task) {
+			if (frame.t === "presence") {
+				noteHeard(ws);
+				presenceFrame(room, ws, peerId, {}, identity);
+			}
+			return;
+		}
 		noteHeard(ws);
 		if (room.repositoryCandidate.descriptor && !repositoryAccess) {
 			ws.serializeAttachment({ peerId, identity: null });

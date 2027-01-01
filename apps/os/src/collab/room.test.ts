@@ -356,6 +356,50 @@ describe("CollabRoom messages", () => {
 });
 
 describe("live workspace access", () => {
+	it("shares only the task roster and removes a peer whose task access changed", async () => {
+		const task = {
+			organizationId: "org-1",
+			workItemId: "11111111-1111-4111-8111-111111111111",
+		};
+		const { env, requests } = roles(() =>
+			Response.json({ roles: { owner: "build" } }),
+		);
+		const room = new CollabRoom(state(), env);
+		const editor = await connect(room, identity, {
+			workspaceId: task.workItemId,
+			userId: "editor",
+			task,
+		});
+		const owner = await connect(room, other, {
+			workspaceId: task.workItemId,
+			userId: "owner",
+			task,
+		});
+		await room.webSocketMessage(
+			editor,
+			encodeFrame({
+				t: "presence",
+				state: { user: other, location: { surface: "canvas" } },
+			}),
+		);
+		expect(
+			owner
+				.of("presence")
+				.at(-1)
+				?.peers.map(([, peer]) => peer),
+		).toEqual([{ user: identity }]);
+		await room.alarm();
+		expect(await requests[0]!.json()).toEqual({
+			task,
+			userIds: ["editor", "owner"],
+		});
+		expect(editor.close).toHaveBeenCalledWith(
+			4003,
+			"Task edit access changed; reconnect.",
+		);
+		expect(owner.of("presence").at(-1)?.peers).toEqual([]);
+	});
+
 	it("uses the document's suggestion name after socket hibernation", async () => {
 		const socket = hibernated({
 			access: {
