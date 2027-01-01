@@ -516,5 +516,8 @@ change the number of credits included in an Enterprise contract.
 - In **Settings**, choose **Usage** in the **Billing** group to see what agent
   runs cost by model, project and provider, each plan's limits, and your budgets. See
   [Read the Usage page](./usage.md).
+- On that page, **What credits paid for** shows a week's credits next to the
+  tasks, files and replies they led to. See
+  [what a week's credits paid for](./usage.md#see-what-a-weeks-credits-paid-for).
 - Home shows what share of this month's credits each conversation used once
   its work is finished. You see it if you can view billing.

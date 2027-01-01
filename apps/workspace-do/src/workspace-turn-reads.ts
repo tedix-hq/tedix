@@ -119,6 +119,28 @@ export function createWorkspaceTurnReads(host: Host) {
 		};
 	}
 
+	/** How turns ended, without their text. Unknown turn IDs are left out. */
+	function readTurnOutcomes(scope: WorkspaceScope, turnIds: string[]) {
+		host.bindScope(scope);
+		return host.store
+			.exec<{
+				turn_id: string;
+				conversation_id: string;
+				status: TurnRow["status"];
+				replied: number;
+			}>(
+				`SELECT turn_id, conversation_id, status, COALESCE(text, '') <> '' AS replied
+				FROM turns WHERE turn_id IN (SELECT value FROM json_each(?))`,
+				JSON.stringify(turnIds),
+			)
+			.map((row) => ({
+				turnId: row.turn_id,
+				conversationId: row.conversation_id,
+				status: row.status,
+				replied: Boolean(row.replied),
+			}));
+	}
+
 	async function agentBrowserChat(
 		scope: WorkspaceScope,
 		sessionId: string,
@@ -227,6 +249,7 @@ export function createWorkspaceTurnReads(host: Host) {
 		readLedger,
 		withTurnAuthors,
 		readTurn,
+		readTurnOutcomes,
 		agentBrowserChat,
 		awaitTurn,
 	};

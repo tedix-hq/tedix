@@ -85,6 +85,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		clearGuestChatRequests: true,
 		readMessages: true,
 		readTurn: true,
+		readTurnOutcomes: true,
 		rebuildPersonChats: true,
 		reconcileActivity: true,
 		recordPersonChats: true,

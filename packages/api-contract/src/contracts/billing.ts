@@ -1,4 +1,8 @@
 import {
+	WeeklyUsageInputSchema,
+	WeeklyUsageSchema,
+} from "../schemas/billing-weekly-usage";
+import {
 	RecordProviderCostEvidenceInputSchema,
 	RecordProviderCostEvidenceResponseSchema,
 } from "../schemas/provider-cost-evidence";
@@ -348,6 +352,18 @@ export const billingContract = oc
 			})
 			.input(z.object({ window: BillingUsageWindowSchema }))
 			.output(BillingDailyUsageSchema),
+
+		getWeeklyUsage: oc
+			.route({
+				method: "GET",
+				path: "/weekly-usage",
+				summary: "Get what a week's credits paid for",
+				description:
+					"One Monday-to-Sunday UTC week of recorded Tedix credit use, by person, tedi and project, with the finished tasks, files and replies it led to, the three most expensive runs, and the runs that failed or were stopped. A person with billing access gets the organization; any other member gets only their own use. Nothing is estimated. Agents and tedis are refused, because other people can read their answers: link Usage (/usage) instead.",
+				mcp: { endpointScope: true, scope: "mcp:apps.read" },
+			})
+			.input(WeeklyUsageInputSchema)
+			.output(WeeklyUsageSchema),
 
 		getAgentUsage: oc
 			.route({

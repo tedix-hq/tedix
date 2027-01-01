@@ -528,6 +528,7 @@
 		"./schemas/workspace-feed": "./src/schemas/workspace-feed.ts",
 		"./schemas/billing": "./src/schemas/billing.ts",
 		"./schemas/billing-agent-usage": "./src/schemas/billing-agent-usage.ts",
+		"./schemas/billing-weekly-usage": "./src/schemas/billing-weekly-usage.ts",
 		"./schemas/billing-usage-limits": "./src/schemas/billing-usage-limits.ts",
 		"./schemas/billing-credits": "./src/schemas/billing-credits.ts",
 		"./schemas/billing-historical-exposure": "./src/schemas/billing-historical-exposure.ts",

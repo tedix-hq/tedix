@@ -422,6 +422,17 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		conversationId: string,
 	): Promise<string[]>;
+	readTurnOutcomes(
+		scope: WorkspaceScope,
+		turnIds: string[],
+	): Promise<
+		{
+			turnId: string;
+			conversationId: string;
+			status: TurnStatus;
+			replied: boolean;
+		}[]
+	>;
 	readTurn(
 		scope: WorkspaceScope,
 		turnId: string,

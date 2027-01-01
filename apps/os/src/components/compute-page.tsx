@@ -22,6 +22,7 @@ import {
 import { ListSkeleton } from "@/components/list-skeleton";
 import { CreditAllowanceApp } from "@/components/credit-allowance-app";
 import { UsageBudgets } from "@/components/usage-budgets";
+import { WeeklyUsage } from "@/components/compute/weekly-usage";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { orpcErrorCode } from "@/lib/orpc-error";
@@ -151,6 +152,7 @@ export function ComputePage({
 							</Text>
 						</>
 					)}
+					{!agent && !checkingAccess && !context.isError && <WeeklyUsage />}
 				</TabsContent>
 				{activePanel === "Details" && (
 					<TabsContent value="Details">

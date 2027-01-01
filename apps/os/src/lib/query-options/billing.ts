@@ -23,6 +23,10 @@ export const agentUsageQueryOptions = (
 	period: ClientInput<typeof osApi.billing.getAgentUsage>["period"],
 ) => osQuery.billing.getAgentUsage.queryOptions({ input: { period } });
 
+/** One week's credits and what they paid for; `week` is any date in it. */
+export const weeklyUsageQueryOptions = (week: string | undefined) =>
+	osQuery.billing.getWeeklyUsage.queryOptions({ input: { week } });
+
 /** Cloudflare's bill for one period; null unless a platform operator asks. */
 export const cloudflareUsageQueryOptions = (
 	period: ClientInput<typeof osApi.billing.getCloudflareUsage>["period"],

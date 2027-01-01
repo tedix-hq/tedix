@@ -216,6 +216,18 @@ interface WorkspaceChatRuntime {
 		scope: WorkspaceScope,
 		conversationId: string,
 	): Promise<string[]>;
+	/** How turns ended, without their text. Unknown turn IDs are left out. */
+	readTurnOutcomes(
+		scope: WorkspaceScope,
+		turnIds: string[],
+	): Promise<
+		{
+			turnId: string;
+			conversationId: string;
+			status: "running" | "finished" | "failed" | "cancelled" | "waiting";
+			replied: boolean;
+		}[]
+	>;
 	readTurn(
 		scope: WorkspaceScope,
 		turnId: string,

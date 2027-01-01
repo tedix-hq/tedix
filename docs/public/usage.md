@@ -2,9 +2,10 @@
 title: "Read the Usage page"
 topic: "Operate"
 resource_type: guide
-description: "See what your organization's agents used and what it cost, by model, project and provider, and set spending budgets."
+description: "See what your organization's agents used, what each week's credits paid for, and what runs cost, and set spending budgets."
 summary: "Settings > Billing > Usage: each tab, the period and Cost or Tokens switches, per-agent views, and how the page relates to credits and caps"
 read_when:
+  - Seeing what last week's credits paid for, or which runs failed
   - Checking what agent runs cost this week or this month
   - Comparing models by cost, tokens or success rate
   - Finding which project or Work Item spent the most
@@ -24,7 +25,8 @@ agent at one Work Item.
 
 ## Who can see it
 
-Without billing access, you see **Overview**. Under **Your credits** you can
+Without billing access, you see **Overview**, including your own week under
+[What credits paid for](#see-what-a-weeks-credits-paid-for). Under **Your credits** you can
 check how many credits you used this month and when they renew. During a trial
 you see when the trial ends instead, because trial credits do not renew. If
 you have a monthly cap, you also see how many credits you have left. If
@@ -39,6 +41,39 @@ With billing access, you see three tabs:
 
 If you can manage billing, **Billing and invoices** also appears at the top
 right.
+
+## See what a week's credits paid for
+
+Under **Overview**, **What credits paid for** shows one week at a time,
+Monday to Sunday in UTC. It opens on last week; use **Previous week** and
+**Next week** to move. With billing access you see the organization. Without
+it you see only your own use. Accounts without Tedix credits do not have this
+section.
+
+It shows:
+
+- The credits recorded in the week, split **by person**, **by tedi** and **by
+  project**. Each split adds up to the week's total. Use that no person, tedi
+  or project is recorded for has its own line.
+- Beside each line, the tasks finished, files made and replies written by the
+  runs those credits paid for. Open a finished task or a file from the lists
+  below.
+- The three most expensive runs, and every run that failed or was stopped,
+  with their credits and a link where the run has a page. A chat that someone
+  else sent links to its workspace, not to the chat.
+
+Nothing is estimated, so read these limits:
+
+- A project is known from a model call's Work Item. Tool runs, other services
+  and chat replies outside a Work Item appear as **Not linked to a project**.
+- Files are counted when they record the run that made them. A file made
+  inside a chat reply is not linked to it yet.
+- If a run's outcome cannot be read, the page says how many such runs there
+  are. It does not count them as successful or failed.
+- A model call can take about 15 minutes to appear.
+- For weeks more than 90 days old, some runs may no longer name a person.
+
+A week with nothing recorded says **No usage was recorded in this week**.
 
 ## Choose a period and a measure
 

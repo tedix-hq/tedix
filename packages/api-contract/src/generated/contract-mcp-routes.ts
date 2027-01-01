@@ -272,6 +272,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"billing/getMyCredits": { endpointScope: true, scope: "mcp:apps.read" },
 	"billing/getTediCredits": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getDailyUsage": { endpointScope: true, scope: "mcp:billing.read" },
+	"billing/getWeeklyUsage": { endpointScope: true, scope: "mcp:apps.read" },
 	"billing/getAgentUsage": { endpointScope: true, scope: "mcp:billing.read" },
 	"billing/getCloudflareUsage": { audience: "platform" },
 	"billing/getUsageLimits": {

@@ -19,6 +19,7 @@ import {
 import { getUsageLimitsContract } from "./billing/usage-limits";
 import {
 	getMyCreditsContract,
+	getWeeklyUsageContract,
 	getOverviewContract,
 	getTediCreditsContract,
 	getPaymentDetailsContract,
@@ -78,6 +79,7 @@ export const billingContractRouter = os.router({
 	createPortal: createPortalContract,
 	getOverview: getOverviewContract,
 	getMyCredits: getMyCreditsContract,
+	getWeeklyUsage: getWeeklyUsageContract,
 	getTediCredits: getTediCreditsContract,
 	getDailyUsage: getDailyUsageContract,
 	getAgentUsage: getAgentUsageContract,

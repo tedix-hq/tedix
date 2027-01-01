@@ -285,6 +285,10 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		);
 	}
 
+	readTurnOutcomes(scope: WorkspaceScope, turnIds: string[]) {
+		return this.svc.turnReads.readTurnOutcomes(scope, turnIds);
+	}
+
 	readTurn(scope: WorkspaceScope, turnId: string) {
 		return this.svc.turnReads.readTurn(scope, turnId);
 	}

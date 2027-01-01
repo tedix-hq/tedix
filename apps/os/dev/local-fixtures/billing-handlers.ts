@@ -22,6 +22,7 @@ import {
 } from "./billing";
 import { fid, ORG_ID, RpcError, T4, T5, TEDI_JUNO, TEDI_MILES } from "./core";
 import { state } from "./state";
+import { weeklyUsageFixture } from "./weekly-usage";
 
 const usageResetGrants: Array<{
 	id: string;
@@ -534,6 +535,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 		return structuredClone(creditUsage);
 	},
 	"billing/getCloudflareUsage": () => ({ cloudflare: null }),
+	"billing/getWeeklyUsage": weeklyUsageFixture,
 	"billing/getMyCredits": () => ({
 		accountStatus: "active" as const,
 		periodStart: CREDIT_PERIOD_START,

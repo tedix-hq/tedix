@@ -524,6 +524,10 @@ export class InternalEntrypoint
 			conversationId,
 		);
 	}
+	readTurnOutcomes(scope: WorkspaceScope, turnIds: string[]) {
+		return workspaceStub(this.env, scope).readTurnOutcomes(scope, turnIds);
+	}
+
 	readTurn(scope: WorkspaceScope, turnId: string) {
 		return workspaceStub(this.env, scope).readTurn(scope, turnId);
 	}

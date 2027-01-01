@@ -27,6 +27,7 @@ export const WIDER_SCOPE_FIGURE_TOOLS = [
 	"get_os_compute_posture",
 	"get_tedi_credits",
 	"get_tedi_usage",
+	"get_weekly_usage",
 	"get_workspace_conversation_charges",
 	"read_conversation_charges",
 ] as const;

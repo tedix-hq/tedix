@@ -41,6 +41,8 @@ import {
 } from "./account-helpers";
 import { NOMINAL_TURN_CREDITS } from "@tedix/api-contract/schemas/billing-credits";
 import { requireManagedSettlement } from "./authority";
+import { readWeeklyUsage } from "../../../services/weekly-usage";
+import { workspaceRuntime } from "../../../services/workspace-runtime";
 import {
 	os,
 	readBillingCredits,
@@ -261,6 +263,41 @@ export const getMyCreditsContract = os.getMyCredits
 			});
 		}
 		return readMyCredits(context, organizationId, userId);
+	});
+
+export const getWeeklyUsageContract = os.getWeeklyUsage
+	.use(withAuth)
+	.use(withFleetAuthority)
+	.use(withPrivateBillingFigures)
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Billing access reads the organization; other members read only their own use",
+			},
+			MY_CREDITS_SCOPE,
+		),
+	)
+	.handler(async ({ context, input }) => {
+		const organizationId = billingOrganization(context);
+		requireManagedSettlement(context);
+		const userId = memberCreditUserId(context) ?? null;
+		const scope = callerReceivesBillingFigures(context)
+			? "organization"
+			: "own";
+		if (scope === "own" && !userId) {
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Only a signed-in member can read their own use",
+			});
+		}
+		return readWeeklyUsage({
+			db: context.db,
+			runtime: workspaceRuntime(context.env),
+			organizationId,
+			scope,
+			userId,
+			week: input.week,
+		});
 	});
 
 export const getTediCreditsContract = os.getTediCredits
