@@ -1174,6 +1174,16 @@ test("a note of text read on screen reaches later plans and no Mac input", async
 	expect(later.at(-1)!.text).toContain("Drew Bell; Paris");
 	memory.clear();
 	expect(memory.snapshot(frame).entries).toEqual([]);
+	// The task's notes outlast the context of the window they were taken in.
+	const notes: string[] = [];
+	const first = macTaskContext(undefined, notes);
+	first.note("Drew Bell; Paris");
+	expect(first.note("Drew Bell; Paris")).toBe(true);
+	expect(notes).toHaveLength(1);
+	first.clear();
+	expect(
+		macTaskContext(undefined, notes).snapshot(frame).entries.at(-1)!.text,
+	).toContain("Drew Bell; Paris");
 });
 
 test("after a step the Mac confirmed, the completion check runs beside the plan", async () => {

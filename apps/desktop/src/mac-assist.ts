@@ -1308,6 +1308,9 @@ export function createMacAssist(
 			observations?.memory.clear();
 			observations = undefined;
 		};
+		// What the task noted in one window is what it types in the next, so
+		// the notes stay while the context of a window is cleared.
+		let taskNotes: { taskId: string; list: string[] } | undefined;
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
 		const switches = switchAttempts();
@@ -1399,6 +1402,7 @@ export function createMacAssist(
 			sequence = undefined;
 			screenWait = undefined;
 			clearContext();
+			taskNotes = undefined;
 			writing = undefined;
 			clearInk();
 			acting = guiding = false;
@@ -1423,6 +1427,7 @@ export function createMacAssist(
 			sequence = undefined;
 			screenWait = undefined;
 			clearContext();
+			taskNotes = undefined;
 			writing = undefined;
 			acting = guiding = false;
 			grant = undefined;
@@ -1760,6 +1765,8 @@ export function createMacAssist(
 			const sameScope = observations?.scope === scope;
 			if (!sameScope) {
 				clearContext();
+				if (taskNotes?.taskId !== command.input.taskId)
+					taskNotes = { taskId: command.input.taskId, list: [] };
 				observations = {
 					scope,
 					pid: before.pid,
@@ -1767,6 +1774,7 @@ export function createMacAssist(
 						!job && !show && !background
 							? join(app.getPath("userData"), "mac-task-context")
 							: undefined,
+						taskNotes.list,
 					),
 				};
 			}
