@@ -9,6 +9,7 @@ import {
 	arrivedForTurn,
 	deliveryWindow,
 	followUps,
+	switchAttempts,
 	nextInSequence,
 	patch,
 	sameTarget,
@@ -458,4 +459,14 @@ test("only a matching named native button can narrow a follow-up check", () => {
 	expect(
 		buttonScope(act("type", "Next").action, "Next", "AXButton", 1000, 800),
 	).toBeUndefined();
+});
+
+test("a window that will not come forward ends the task at the second try", () => {
+	const switches = switchAttempts();
+	expect(switches.failed("a")).toBe(false);
+	expect(switches.failed("a")).toBe(true);
+	// Another task, or a switch that worked in between, starts over.
+	expect(switches.failed("b")).toBe(false);
+	switches.worked();
+	expect(switches.failed("b")).toBe(false);
 });

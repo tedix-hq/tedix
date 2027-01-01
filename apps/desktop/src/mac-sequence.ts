@@ -434,3 +434,23 @@ export function sameTargets(
 		return false;
 	}
 }
+
+/**
+ * A window that will not come to the front is tried twice in one task, then
+ * the task stops and says so instead of planning the same switch again.
+ */
+export function switchAttempts(limit = 2) {
+	let task = "";
+	let failed = 0;
+	return {
+		/** Whether this failure was the last one allowed. */
+		failed(taskId: string) {
+			if (task !== taskId) failed = 0;
+			task = taskId;
+			return ++failed >= limit;
+		},
+		worked() {
+			failed = 0;
+		},
+	};
+}

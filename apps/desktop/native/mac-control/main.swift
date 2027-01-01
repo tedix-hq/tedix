@@ -477,6 +477,22 @@ guard let app = NSWorkspace.shared.frontmostApplication,
       session["CGSSessionScreenIsLocked"] as? Bool != true else { fail("No unlocked session") }
 // Undo activation by our panel only. Never raise a different window, even
 // within the same app, or switch away from a third app that came forward.
+/// Brings an app to the front and says whether it got there. Since macOS 14
+/// `activate` is only a request, which the system may ignore from a helper
+/// that is not the active app. Accessibility, which Tedix already has, sets
+/// the front app directly. `window`: that one must be its front window too.
+func bringForward(_ owner: NSRunningApplication, window: UInt32? = nil) -> Bool {
+    let pid = owner.processIdentifier
+    AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    owner.activate(options: [.activateIgnoringOtherApps])
+    for _ in 0..<30 {
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+           window == nil || frontWindow(pid) == window { return true }
+        usleep(10_000)
+        RunLoop.current.run(until: Date())
+    }
+    return false
+}
 if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "restore" {
     let args = CommandLine.arguments
     guard let own = Int32(args[2]), app.processIdentifier == own,
@@ -487,7 +503,7 @@ if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "restore" {
           // "any": a person may move or resize the window between two requests.
           args[5] == "any" || windowBounds(frame) == args[5],
           NSWorkspace.shared.frontmostApplication?.processIdentifier == own,
-          owner.activate(options: [.activateIgnoringOtherApps]) else { fail("Window changed") }
+          bringForward(owner, window: id) else { fail("Window changed") }
     exit(0)
 }
 // A display task can bring a visible window forward, never click through it.
@@ -525,7 +541,7 @@ if CommandLine.arguments.count == 6 && CommandLine.arguments[1] == "destination"
         let matches = items.filter { axFrame($0) == frame }
         guard matches.count == 1, AXUIElementPerformAction(matches[0], kAXRaiseAction as CFString) == .success else { fail("Ambiguous window") }
     }
-    guard owner.activate(options: [.activateIgnoringOtherApps]) else { fail("Window changed") }
+    guard bringForward(owner, window: id) else { fail("Window changed") }
     exit(0)
 }
 // A window capture remains valid when the toolbar is the active app.
@@ -633,7 +649,8 @@ if activateInFront || (CommandLine.arguments.count == 3 && ["window", "plan-wind
             guard pid == Int32(CommandLine.arguments[3]), windowBounds(frame) == CommandLine.arguments[4],
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { fail("App changed") }
         }
-        _ = owner.activate(options: [.activateIgnoringOtherApps])
+        // The caller reads what is in front afterwards.
+        _ = bringForward(owner, window: id)
         exit(0)
     }
     print(pid)

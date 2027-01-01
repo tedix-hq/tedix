@@ -91,6 +91,7 @@ import {
 	canTime,
 	deliveryWindow,
 	followUps,
+	switchAttempts,
 	pointerArea,
 	buttonScope,
 	sameTargets,
@@ -1255,6 +1256,7 @@ export function createMacAssist(
 		};
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
+		const switches = switchAttempts();
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
 		let screenWait:
 			| { taskId: string; front: Front; deadline: number }
@@ -3037,6 +3039,10 @@ export function createMacAssist(
 						if (acts && !selected && !background) parkBar(front.rect);
 						last = undefined;
 						delivery.scope = inPicture(front.rect);
+						switches.worked();
+						log(
+							`Control Mac window switch confirmed: ${a.action}${request.destination ? " to a window" : " by opening"}`,
+						);
 						if (a.action === "open_page")
 							return "Action sent. Check the newly opened page.";
 						if (
@@ -3200,6 +3206,8 @@ export function createMacAssist(
 					log(
 						`Control Mac action refused: control changed at dispatch (${a.action}${request.destination ? " to another window" : ""})`,
 					);
+					if (request.destination && switches.failed(request.taskId))
+						return "I could not bring that window to the front. Bring it forward and ask again.";
 					return "Moved. Check the latest screen.";
 				}
 				if (String(error).includes("Could not verify text"))
