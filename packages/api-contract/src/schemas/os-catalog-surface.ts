@@ -13,6 +13,11 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
  */
 export const CATALOG_SURFACE_ENTRY = "tedix:app/catalog";
 
+/** Sheet revision IDs by source slot for a saved catalog share. */
+export const CatalogSheetSnapshotSchema = z.object({
+	sheetRevisions: z.record(z.string(), z.uuid()),
+});
+
 const CatalogIdSchema = z
 	.string()
 	.min(1)

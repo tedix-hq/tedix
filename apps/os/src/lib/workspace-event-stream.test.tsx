@@ -97,8 +97,11 @@ async function follow() {
 	);
 	connections[0]?.send({ cursor: 7, kinds: [] });
 	await advance(0);
+	const cacheFiles = () =>
+		client.setQueryData(["resources", workspaceId], ["photo"]);
 	return {
 		container,
+		cacheFiles,
 		stale: (name: string) =>
 			client.getQueryState([name, workspaceId])?.isInvalidated,
 		unmount: () => act(() => root.unmount()),
@@ -108,10 +111,12 @@ async function follow() {
 it("reads files on a hint and resumes a stream the server ended without reading again", async () => {
 	const page = await follow();
 	expect(page.container.textContent).toBe("true");
+	expect(page.stale("resources")).toBe(true);
+	page.cacheFiles();
 	expect(page.stale("resources")).toBe(false);
 
 	connections[0]?.send({ cursor: 8, kinds: ["files"] });
-	await advance(0);
+	await advance(3_000);
 	expect(page.stale("resources")).toBe(true);
 
 	connections[0]?.end();

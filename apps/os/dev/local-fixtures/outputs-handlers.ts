@@ -66,7 +66,7 @@ import {
 	latestRevision,
 	localOutputLibraryItem,
 } from "./lookups";
-import { localOutputAssets, state } from "./state";
+import { localOutputAssets, noteLocalFileSave, state } from "./state";
 import { downloadLocalOutputZip, exportLocalOutput } from "./output-downloads";
 
 /** A document in a saved look, with its logo embedded. */
@@ -505,7 +505,12 @@ export const outputHandlers: Record<
 	},
 	// Newest first. One exact version carries its content; the list does not.
 	"osWorkspaces/outputs/history": (
-		input: { outputId: string; beforeRevision?: number; revision?: number },
+		input: {
+			outputId: string;
+			beforeRevision?: number;
+			revision?: number;
+			revisionId?: string;
+		},
 		_origin?: string,
 		userId = "dev-operator",
 	) => {
@@ -515,6 +520,7 @@ export const outputHandlers: Record<
 				(row) =>
 					row.outputId === output.id &&
 					(input.revision === undefined || row.revision === input.revision) &&
+					(input.revisionId === undefined || row.id === input.revisionId) &&
 					(input.beforeRevision === undefined ||
 						row.revision < input.beforeRevision),
 			)
@@ -522,7 +528,9 @@ export const outputHandlers: Record<
 		return {
 			revisions: rows.map(({ content, ...metadata }) => ({
 				...metadata,
-				...(input.revision === undefined ? {} : { content }),
+				...(input.revision === undefined && !input.revisionId
+					? {}
+					: { content }),
 				...(metadata.createdByKind === "user"
 					? {
 							author: {
@@ -584,6 +592,7 @@ export const outputHandlers: Record<
 		state.outputRevisions.push(revision);
 		output.currentRevisionId = revision.id;
 		output.updatedAt = revision.createdAt;
+		noteLocalFileSave(output.workspaceId);
 		return { status: "saved" as const, output, revision };
 	},
 	"osWorkspaces/outputs/patch": (
@@ -655,6 +664,7 @@ export const outputHandlers: Record<
 		state.outputRevisions.push(revision);
 		output.currentRevisionId = revision.id;
 		output.updatedAt = revision.createdAt;
+		noteLocalFileSave(output.workspaceId);
 		return {
 			output,
 			revision: {
@@ -764,6 +774,7 @@ export const outputHandlers: Record<
 		state.outputRevisions.push(revision);
 		output.currentRevisionId = revision.id;
 		output.updatedAt = revision.createdAt;
+		noteLocalFileSave(output.workspaceId);
 		return { output, revision };
 	},
 	"osWorkspaces/outputs/export": (input, origin = "http://localhost") =>

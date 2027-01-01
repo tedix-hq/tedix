@@ -88,16 +88,27 @@ export function useWorkspaceEventStream(workspaceId: string | null): boolean {
 	return open;
 }
 
-function refreshFiles(queryClient: QueryClient, workspaceId: string) {
+async function refreshFiles(queryClient: QueryClient, workspaceId: string) {
 	const input = { workspaceId };
-	for (const queryKey of [
+	const keys = [
 		osQueryKeys.outputs(),
 		osQuery.osWorkspaces.resources.list.key({ type: "query", input }),
 		osQuery.osWorkspaces.gadgets.list.key({ type: "query", input }),
 		osQuery.osWorkspaces.gadgets.get.key({ type: "query", input }),
 		osQuery.osAppRuntime.client.key({ type: "query", input }),
-	])
-		void queryClient.invalidateQueries({ queryKey });
+	];
+	await Promise.all(
+		keys.map(async (queryKey) => {
+			// Invalidation alone joins a first read that began before the save.
+			await queryClient.cancelQueries({
+				queryKey,
+				type: "active",
+				fetchStatus: "fetching",
+				predicate: (query) => query.state.data === undefined,
+			});
+			await queryClient.invalidateQueries({ queryKey });
+		}),
+	);
 }
 
 /**
@@ -137,13 +148,18 @@ async function followWorkspaceEvents(params: {
 	let refused = false;
 	let filesReadAt = -Infinity;
 	let filesTimer: ReturnType<typeof setTimeout> | undefined;
-	signal.addEventListener("abort", () => clearTimeout(filesTimer), {
-		once: true,
-	});
+	signal.addEventListener(
+		"abort",
+		() => {
+			if (filesTimer !== undefined) progress.gap = true;
+			clearTimeout(filesTimer);
+		},
+		{ once: true },
+	);
 	const readFiles = () => {
 		filesTimer = undefined;
 		filesReadAt = Date.now();
-		refreshFiles(queryClient, workspaceId);
+		void refreshFiles(queryClient, workspaceId);
 	};
 	const apply = (kinds: readonly OsWorkspaceEventKind[]) => {
 		if (kinds.includes("files"))
@@ -167,17 +183,17 @@ async function followWorkspaceEvents(params: {
 			)) {
 				openedAt ??= Date.now();
 				if (signal.aborted) return;
+				const firstCursor = progress.cursor === undefined;
 				progress.cursor = event.cursor;
 				refused = false;
 				params.setOpen(true);
 				if (progress.gap) {
 					progress.gap = false;
 					apply(["access", "files"]);
-				} else apply(event.kinds);
+				} else apply(firstCursor ? [...event.kinds, "files"] : event.kinds);
 			}
 		} catch (error) {
 			if (signal.aborted) return;
-			params.setOpen(false);
 			progress.gap = true;
 			progress.cursor = undefined;
 			if (isWorkspaceAccessDenied(error) && !refused) {
@@ -190,6 +206,8 @@ async function followWorkspaceEvents(params: {
 				});
 			}
 		}
+		if (signal.aborted) return;
+		params.setOpen(false);
 		if (openedAt && Date.now() - openedAt >= SETTLED_STREAM_MS)
 			retryMs = RETRY_MIN_MS;
 		await (refused

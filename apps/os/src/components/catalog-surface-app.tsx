@@ -70,10 +70,7 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { buildAppRuntimeDocument } from "@/lib/build-app-runtime-document";
 import { outputIdForSlot } from "@/lib/app-runtime-slots";
-import {
-	outputDetailQueryOptions,
-	workspaceResourcesQueryOptions,
-} from "@/lib/query-options/workspaces";
+import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
 import { formatCount } from "@/lib/format";
 import { isNotFoundError, orpcErrorCode } from "@/lib/orpc-error";
 import {
@@ -83,6 +80,12 @@ import {
 } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { offerWorkspaceChatDraft } from "@/lib/workspace-chat-draft-handoff";
+import { osQuery } from "@/lib/os-query-options";
+import {
+	useWorkspaceEventStream,
+	useWorkspaceEventStreamOpen,
+	workspacePollMs,
+} from "@/lib/workspace-event-stream";
 
 /** The most slots one resource list request may name. */
 const SLOTS_PER_READ = 50;
@@ -127,10 +130,13 @@ export function CatalogSurfaceApp({
 	colorMode,
 	sampleRows,
 	shared = false,
+	savedSheetRevisions,
 }: {
 	config: CatalogSurfaceConfig;
 	workspaceId?: string;
 	shared?: boolean;
+	/** Exact sheet revisions by slot for a saved share, including an empty snapshot. */
+	savedSheetRevisions?: Readonly<Record<string, string>>;
 	/**
 	 * Rows per data source to draw instead of reading the workspace's sheets:
 	 * a gallery preview of a surface nobody has added yet.
@@ -158,6 +164,16 @@ export function CatalogSurfaceApp({
 		() => Object.entries(config.dataSources ?? {}),
 		[config.dataSources],
 	);
+	const followSheets = Boolean(
+		workspaceId && sourceEntries.length && !sampleRows && !savedSheetRevisions,
+	);
+	const workspaceStreamOpen = useWorkspaceEventStreamOpen();
+	const shareStreamOpen = useWorkspaceEventStream(
+		shared && followSheets ? (workspaceId ?? null) : null,
+	);
+	const refreshInterval = followSheets
+		? workspacePollMs(workspaceStreamOpen || shareStreamOpen, 5_000)
+		: false;
 	// Ask only for the slots the sources name, so the workspace's size does not
 	// matter. A name no resource can carry would fail the whole request.
 	const slotReads = useMemo(() => {
@@ -180,6 +196,7 @@ export function CatalogSurfaceApp({
 		queries: slotReads.map((slots) => ({
 			...workspaceResourcesQueryOptions(workspaceId ?? "", slots),
 			enabled: Boolean(workspaceId && !sampleRows),
+			refetchInterval: refreshInterval,
 		})),
 	});
 	const resources = resourceQueries.flatMap((query) => query.data?.items ?? []);
@@ -189,10 +206,25 @@ export function CatalogSurfaceApp({
 		outputId: workspaceId ? outputIdForSlot(resources, source.slot) : null,
 	}));
 	const outputQueries = useQueries({
-		queries: (sampleRows ? [] : resolvedOutputIds).map(({ outputId }) => ({
-			...outputDetailQueryOptions(outputId ?? ""),
-			enabled: Boolean(outputId),
-		})),
+		queries: (sampleRows ? [] : resolvedOutputIds).map(
+			({ outputId, source }) => {
+				if (savedSheetRevisions) {
+					const revisionId = savedSheetRevisions[source.slot];
+					return osQuery.osWorkspaces.outputs.history.queryOptions({
+						input: { outputId: outputId ?? "", revisionId },
+						enabled: Boolean(outputId && typeof revisionId === "string"),
+						select: ({ revisions }) => revisions[0]?.content ?? null,
+					});
+				}
+				return osQuery.osWorkspaces.outputs.get.queryOptions({
+					input: { outputId: outputId ?? "" },
+					enabled: Boolean(outputId),
+					refetchInterval: refreshInterval,
+					select: ({ output, currentRevision }) =>
+						output.status === "active" ? currentRevision.content : null,
+				});
+			},
+		),
 	});
 	const activeReads = [...resourceQueries, ...outputQueries].filter(
 		(query) => query.isEnabled,
@@ -205,26 +237,16 @@ export function CatalogSurfaceApp({
 					orpcErrorCode(query.error) !== "FORBIDDEN")),
 	);
 	const isLoading = activeReads.some((query) => query.isPending);
-	const missingSheet =
-		shared &&
-		resolvedOutputIds.some(
-			({ outputId }, idx) =>
-				!outputId ||
-				outputQueries[idx]?.data?.currentRevision.content.kind !== "sheet",
-		);
-
 	const { sheetsBySource, columnsBySource } = useMemo(() => {
 		const rows: Record<string, readonly ProjectedSheetRow[]> =
 			Object.create(null);
 		const columns: Record<string, ReadonlySet<string>> = Object.create(null);
 		if (sampleRows)
 			return { sheetsBySource: sampleRows, columnsBySource: columns };
-		resolvedOutputIds.forEach(({ sourceKey, source, outputId }, idx) => {
+		resolvedOutputIds.forEach(({ sourceKey, source }, idx) => {
 			const query = outputQueries[idx];
-			const data = query?.isSuccess ? query.data : undefined;
-			if (!outputId || data?.output.status !== "active") return;
-			const content = data.currentRevision.content;
-			if (content.kind === "sheet") {
+			const content = query?.isEnabled && query.isSuccess ? query.data : null;
+			if (content?.kind === "sheet") {
 				const table = projectWorkbookSheetTable(content, source.sheetTitle);
 				rows[sourceKey] = table.rows;
 				columns[sourceKey] = new Set(table.columns);
@@ -232,6 +254,9 @@ export function CatalogSurfaceApp({
 		});
 		return { sheetsBySource: rows, columnsBySource: columns };
 	}, [resolvedOutputIds, outputQueries, sampleRows]);
+	const missingSheet =
+		shared &&
+		sourceEntries.some(([key]) => !Object.hasOwn(sheetsBySource, key));
 
 	const missingColumns = (
 		value: CatalogDynamicValue | undefined,
@@ -272,12 +297,12 @@ export function CatalogSurfaceApp({
 			} else if (action.kind === "askAgent" && workspaceId) {
 				offerWorkspaceChatDraft(workspaceId, action.prompt);
 			} else if (action.kind === "refresh") {
-				for (const query of [...resourceQueries, ...outputQueries]) {
-					if (query.isEnabled) void query.refetch({ cancelRefetch: false });
+				for (const query of activeReads) {
+					void query.refetch({ cancelRefetch: false });
 				}
 			}
 		},
-		[workspaceId, resourceQueries, outputQueries],
+		[workspaceId, activeReads],
 	);
 
 	const renderElement = (id: string, depth = 0): ReactNode => {

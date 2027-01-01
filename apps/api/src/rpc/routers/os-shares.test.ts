@@ -12,6 +12,7 @@ import {
  */
 
 import { createRouterClient } from "@orpc/server";
+import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import { organizationMembers } from "@tedix/db/schema-pg/tables/access";
 import { kernelRuntimeRuns } from "@tedix/db/schema-pg/tables/kernel";
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
@@ -19,6 +20,7 @@ import {
 	osShareLinkInvitees,
 	osShareLinks,
 	osShareSessions,
+	osWorkspaceResources,
 	osWorkspaces,
 	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
@@ -444,6 +446,60 @@ describe("shares.revoke", () => {
 });
 
 describe("governed resource roles and revision modes", () => {
+	it("captures the source sheet revision when sharing a saved dashboard", async () => {
+		const h = await harness();
+		const { workspace, gadget, app } = await seedApp(h);
+		const content = {
+			kind: "sheet" as const,
+			columns: ["Total"],
+			rows: [[220]],
+		};
+		const { output, revision: saved } = await h.outputs.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Totals",
+			content,
+		});
+		await h.db
+			.update(osWorkspaceResources)
+			.set({ slot: "totals" })
+			.where(eq(osWorkspaceResources.providerResourceId, output.id));
+		const { revision } = await h.outputs.gadgets.revise({
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+			manifest: {
+				entry: CATALOG_SURFACE_ENTRY,
+				capabilities: [],
+				config: {
+					version: 1,
+					dataSources: { totals: { slot: "totals" } },
+					root: "label",
+					elements: { label: { type: "Text", text: "Totals" } },
+				},
+			},
+		});
+		const { token } = await h.org1.shares.create({
+			...app,
+			access: "organization",
+			role: "use",
+			revisionMode: "pinned",
+			pinnedRevisionId: revision.id,
+		});
+		await h.outputs.outputs.revise({
+			outputId: output.id,
+			content: { ...content, rows: [[812]] },
+		});
+		const identify = async () => ({
+			userId: "user-1",
+			email: "author@example.test",
+		});
+		const opened = await handleOsShareRedemption(h.db, token, allow, identify);
+		expect(opened.status).toBe(200);
+		expect(await opened.json()).toMatchObject({
+			resource: { sheetRevisions: { totals: saved.id } },
+		});
+	});
+
 	it("mints pinned build Gadget links, restricts them only downward, and rejects invalid role shapes", async () => {
 		const h = await harness();
 		const { revision, app } = await seedApp(h);

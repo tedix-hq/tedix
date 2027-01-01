@@ -14,6 +14,33 @@ import { seedState } from "./seed-state";
 
 export let state = seedState();
 
+const fileCursors = new Map<string, number>();
+const fileListeners = new Map<string, Set<(cursor: number) => void>>();
+
+export function localFileCursor(workspaceId: string): number {
+	return fileCursors.get(workspaceId) ?? 0;
+}
+
+export function noteLocalFileSave(workspaceId: string | null): void {
+	if (!workspaceId) return;
+	const cursor = localFileCursor(workspaceId) + 1;
+	fileCursors.set(workspaceId, cursor);
+	for (const listener of fileListeners.get(workspaceId) ?? []) listener(cursor);
+}
+
+export function followLocalFileSaves(
+	workspaceId: string,
+	listener: (cursor: number) => void,
+): () => void {
+	const listeners = fileListeners.get(workspaceId) ?? new Set();
+	fileListeners.set(workspaceId, listeners);
+	listeners.add(listener);
+	return () => {
+		listeners.delete(listener);
+		if (listeners.size === 0) fileListeners.delete(workspaceId);
+	};
+}
+
 export function setState(value: typeof state): void {
 	state = value;
 }

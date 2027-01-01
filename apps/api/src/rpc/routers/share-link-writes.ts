@@ -19,6 +19,7 @@ import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes } from "../orpc";
 import { resolveCreator } from "./workspace-request-context";
 import {
+	pinnedCatalogSheetSnapshot,
 	pinnedWorkspaceSnapshot,
 	requireAudienceLink,
 	requireFolder,
@@ -65,7 +66,16 @@ export const sharesCreate = authorOs.shares.create.handler(
 		const pinnedSnapshot =
 			input.revisionMode === "pinned" && input.resourceType === "workspace"
 				? await pinnedWorkspaceSnapshot(context, input.resourceId)
-				: null;
+				: pinnedRevisionId &&
+					  input.resourceType === "gadget" &&
+					  "workspaceId" in resource &&
+					  resource.workspaceId
+					? await pinnedCatalogSheetSnapshot(
+							context,
+							{ id: resource.id, workspaceId: resource.workspaceId },
+							pinnedRevisionId,
+						)
+					: null;
 		if (input.resourceType === "output") {
 			await requireShareableOutputRevision(
 				context,

@@ -98,6 +98,7 @@ export type SharePayload = {
 				type: "gadget";
 				gadget: Omit<SharedGadget, "revision"> & { workspaceId: string };
 				revision: NonNullable<SharedGadget["revision"]>;
+				sheetRevisions?: Record<string, string>;
 				openPath: string | null;
 		  }
 		| {
@@ -286,6 +287,12 @@ export function SharedResourceView({
 		dashboard && canUseDashboard
 			? CatalogSurfaceConfigSchema.safeParse(dashboard.revision.manifest.config)
 			: null;
+	const pinnedDashboard = payload.share.revisionMode === "pinned";
+	const missingDashboardSnapshot =
+		pinnedDashboard &&
+		!dashboard?.sheetRevisions &&
+		dashboardConfig?.success &&
+		Object.keys(dashboardConfig.data.dataSources ?? {}).length > 0;
 	const title =
 		resource.type === "output"
 			? resource.output.title
@@ -539,7 +546,14 @@ export function SharedResourceView({
 					)
 				) : dashboard ? (
 					<div className="min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto">
-						{dashboardConfig?.success ? (
+						{missingDashboardSnapshot ? (
+							<Alert variant="warning">
+								<AlertTitle>This version has no saved sheet data</AlertTitle>
+								<AlertDescription>
+									Ask the app owner to share a new saved version.
+								</AlertDescription>
+							</Alert>
+						) : dashboardConfig?.success ? (
 							<Suspense
 								fallback={<LoadingArea label={t("share_opening_dashboard")} />}
 							>
@@ -547,6 +561,11 @@ export function SharedResourceView({
 									key={dashboard.revision.id}
 									config={dashboardConfig.data}
 									workspaceId={dashboard.gadget.workspaceId}
+									savedSheetRevisions={
+										pinnedDashboard
+											? (dashboard.sheetRevisions ?? {})
+											: undefined
+									}
 									shared
 								/>
 							</Suspense>

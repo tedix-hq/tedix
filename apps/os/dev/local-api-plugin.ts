@@ -29,6 +29,7 @@ import {
 	LOCAL_WIDGET_APP_SLUG,
 	LOCAL_WIDGET_RESOURCE_URI,
 } from "./local-fixtures/core";
+import { followLocalFileSaves, localFileCursor } from "./local-fixtures/state";
 
 const SSE_STREAM_PATH =
 	/^\/api\/kernel\/runtime\/conversations\/[^/]+\/events\/stream(?:\?|$)/;
@@ -190,19 +191,39 @@ async function serveLocalApi(
 	}
 
 	if (WORKSPACE_EVENTS_PATH.test(url)) {
-		// Nothing changes behind the fixtures; the open stream keeps the screen
-		// from polling, as it does against the real API.
+		const raw =
+			req.method === "GET"
+				? location.searchParams.get("data")
+				: await readBody(req);
+		const { workspaceId, after } = raw ? (JSON.parse(raw).json ?? {}) : {};
+		if (typeof workspaceId !== "string") {
+			sendJson(res, 400, { error: "Workspace is required" });
+			return;
+		}
 		res.writeHead(200, {
 			"content-type": "text/event-stream",
 			"cache-control": "no-cache",
 		});
-		const send = () =>
+		const send = (cursor: number, kinds: string[]) =>
 			res.write(
-				`event: message\ndata: ${JSON.stringify({ json: { cursor: 0, kinds: [] } })}\n\n`,
+				`event: message\ndata: ${JSON.stringify({ json: { cursor, kinds } })}\n\n`,
 			);
-		send();
-		const timer = setInterval(send, 25_000);
-		res.on("close", () => clearInterval(timer));
+		const cursor = localFileCursor(workspaceId);
+		send(
+			cursor,
+			typeof after === "number" && after !== cursor ? ["files"] : [],
+		);
+		const stop = followLocalFileSaves(workspaceId, (next) =>
+			send(next, ["files"]),
+		);
+		const timer = setInterval(
+			() => send(localFileCursor(workspaceId), []),
+			25_000,
+		);
+		res.on("close", () => {
+			stop();
+			clearInterval(timer);
+		});
 		return;
 	}
 

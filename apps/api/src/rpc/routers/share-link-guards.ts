@@ -1,4 +1,9 @@
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
+import {
+	CATALOG_SURFACE_ENTRY,
+	CatalogSurfaceConfigSchema,
+} from "@tedix/api-contract/schemas/os-catalog-surface";
+import { OsWorkspaceResourceSlotSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { roleImpliesPermission } from "@tedix/auth/rbac";
 import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-lookups";
 import { getScopedOsShareLink } from "@tedix/db/queries/os-shares";
@@ -11,7 +16,10 @@ import {
 	getOsGadgetRevision,
 	listOsGadgetRevisionsByIds,
 } from "@tedix/db/queries/os-workspaces/gadget-revisions";
-import { getOsWorkspaceResourceCopy } from "@tedix/db/queries/os-workspaces/resources";
+import {
+	getOsWorkspaceResourceCopy,
+	listOsWorkspaceResources,
+} from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";
 import {
@@ -31,6 +39,7 @@ import {
 import { readFullOutputRevision } from "../../services/workspace-output-revisions";
 import {
 	getOsOutput,
+	getOsOutputInWorkspace,
 	listOsOutputFolders,
 } from "../../services/workspace-output-storage-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
@@ -38,6 +47,7 @@ import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { userHoldsPermission } from "../orpc-authorization";
 import { queryDb } from "./share-link-shared";
+import { readWorkspaceAppOutputVersions } from "./os-app-output-versions";
 
 /**
  * Bind the caller's organization into a resource lookup, or 404. `isPrivate`
@@ -301,6 +311,77 @@ export async function pinnedWorkspaceSnapshot(
 		},
 		gadgets: items,
 	});
+}
+
+export async function pinnedCatalogSheetSnapshot(
+	context: BaseContext,
+	app: { id: string; workspaceId: string },
+	revisionId: string,
+) {
+	const organizationId = requireOrgId(context);
+	const db = queryDb(context);
+	const revision = await getOsGadgetRevision(db, {
+		organizationId,
+		revisionId,
+	});
+	if (!revision || revision.gadgetId !== app.id) return null;
+	const manifest = JSON.parse(revision.manifest);
+	if (manifest?.entry !== CATALOG_SURFACE_ENTRY) return null;
+	const config = CatalogSurfaceConfigSchema.safeParse(manifest.config);
+	if (!config.success) return null;
+	const { workspaceId } = app;
+	const scope = { organizationId, workspaceId };
+	const slots = [
+		...new Set(
+			Object.values(config.data.dataSources ?? {}).map(({ slot }) => slot),
+		),
+	].filter((slot) => OsWorkspaceResourceSlotSchema.safeParse(slot).success);
+	const sheetRevisions: Record<string, string> = Object.create(null);
+	for (let offset = 0; offset < slots.length; offset += 50) {
+		const resources = await listOsWorkspaceResources(db, {
+			...scope,
+			status: "active",
+			slots: slots.slice(offset, offset + 50),
+		});
+		const bindings = new Map<string, string>();
+		for (const resource of resources) {
+			if (
+				resource.slot &&
+				resource.providerId === "tedix" &&
+				resource.resourceType === "output" &&
+				resource.providerResourceId &&
+				!bindings.has(resource.slot)
+			)
+				bindings.set(resource.slot, resource.providerResourceId);
+		}
+		const files = (
+			await Promise.all(
+				[...new Set(bindings.values())].map((id) =>
+					getOsOutputInWorkspace(db, scope, id),
+				),
+			)
+		).flatMap((output) =>
+			output?.kind === "sheet" &&
+			output.status === "active" &&
+			output.currentRevisionId
+				? [{ outputId: output.id, revisionId: output.currentRevisionId }]
+				: [],
+		);
+		if (!files.length) continue;
+		const pinned = await readWorkspaceAppOutputVersions(
+			context,
+			{ workspaceId, gadgetId: app.id, mayPin: true },
+			{ view: "pin", files },
+		);
+		const revisions = new Map(
+			pinned.files.map((file) => [file.outputId, file.revisionId]),
+		);
+		for (const [slot, outputId] of bindings) {
+			const id = revisions.get(outputId);
+			if (id) sheetRevisions[slot] = id;
+		}
+	}
+	return JSON.stringify({ sheetRevisions });
 }
 
 export async function requireShareableOutputRevision(

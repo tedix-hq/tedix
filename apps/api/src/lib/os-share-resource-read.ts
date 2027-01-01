@@ -1,6 +1,7 @@
 import type { OsShareResourceType } from "@tedix/api-contract/schemas/os-share-links";
 import {
 	CATALOG_SURFACE_ENTRY,
+	CatalogSheetSnapshotSchema,
 	CatalogSurfaceConfigSchema,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 /** The resource a Tedix OS share link shows: its output, app or workspace. */
@@ -102,6 +103,14 @@ async function readGadget(
 		link.access === "organization" && role === "use",
 	);
 	if (!manifest) return null;
+	const savedSheets =
+		link.revisionMode === "pinned" &&
+		link.pinnedSnapshot &&
+		link.access === "organization" &&
+		role === "use" &&
+		manifest.entry === CATALOG_SURFACE_ENTRY
+			? CatalogSheetSnapshotSchema.safeParse(parseJson(link.pinnedSnapshot))
+			: null;
 	return {
 		type: "gadget" as const,
 		gadget: {
@@ -117,6 +126,7 @@ async function readGadget(
 			manifest,
 			createdAt: revision.createdAt,
 		},
+		...(savedSheets?.success ? savedSheets.data : {}),
 		openPath:
 			role === "build"
 				? `/canvas?workspace=${encodeURIComponent(gadget.workspaceId)}`
