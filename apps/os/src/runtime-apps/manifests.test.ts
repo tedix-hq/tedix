@@ -5,6 +5,7 @@ import customerUpdates from "./customer-updates/manifest.json";
 import holidayHandoff from "./holiday-handoff/manifest.json";
 import monthClose from "./month-close/manifest.json";
 import receiptReconciliation from "./receipt-reconciliation/manifest.json";
+import receiptReview from "./receipt-review/manifest.json";
 import replyCollection from "./reply-collection/manifest.json";
 import weeklyTasks from "./weekly-tasks/manifest.json";
 import workOutcomes from "./work-outcomes/manifest.json";
@@ -19,6 +20,7 @@ describe("bundled runtime app manifests", () => {
 		["holiday-handoff", holidayHandoff],
 		["month-close", monthClose],
 		["receipt-reconciliation", receiptReconciliation],
+		["receipt-review", receiptReview],
 		["reply-collection", replyCollection],
 		["weekly-tasks", weeklyTasks],
 		["work-outcomes", workOutcomes],

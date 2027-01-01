@@ -29,6 +29,7 @@ import {
 import type { AppRuntimeHostResult } from "./app-runtime-protocol";
 import { SheetCellSourceSchema } from "@tedix/api-contract/schemas/os-sheet-source";
 import { sheetSourceHref } from "./sheet-source-link";
+import { WORKSPACE_FILE_IMAGE_TYPES } from "@tedix/api-contract/schemas/workspace-files";
 
 /**
  * The browser half of the workspace app host. `client.js` runs in the OS
@@ -50,6 +51,40 @@ const handlers = new Map<string, AppRuntimeCallHandler>([
 	["context", readRuntimeContext],
 	["billing.platformCosts", readPlatformCosts],
 	["app.openLink", openAppLink],
+	[
+		"workspaceFiles.uploadPhoto",
+		async ({ context, uploadWorkspacePhoto, onWrite }, file) => {
+			if (
+				!uploadWorkspacePhoto ||
+				!context.capabilities?.includes("workspaceFiles.uploadPhoto") ||
+				!["owner", "build", "use"].includes(context.role) ||
+				!window.navigator.userActivation?.isActive
+			)
+				return { ok: false, error: "not_permitted" };
+			if (
+				!(file instanceof File) ||
+				!file.size ||
+				!WORKSPACE_FILE_IMAGE_TYPES.includes(file.type)
+			)
+				return { ok: false, error: "bad_arguments" };
+			if (file.size > 20 * 1024 * 1024)
+				return { ok: false, error: "too_large" };
+			const digest = await crypto.subtle.digest(
+				"SHA-256",
+				await file.arrayBuffer(),
+			);
+			const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+				byte.toString(16).padStart(2, "0"),
+			).join("");
+			const outputId = await uploadWorkspacePhoto(file);
+			onWrite?.(outputId);
+			// A new workspace upload uses its file ID as its first revision ID.
+			return {
+				ok: true,
+				value: { outputId, revisionId: outputId, fingerprint },
+			};
+		},
+	],
 	[
 		"sheet.openSource",
 		(deps, args) => {

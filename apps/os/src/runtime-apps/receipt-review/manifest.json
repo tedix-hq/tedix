@@ -1,0 +1,198 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Collect receipt photos, match corrections and total reviewed expenses by currency.",
+	"capabilities": ["workspaceFiles.uploadPhoto"],
+	"resourceGrants": [
+		{
+			"slot": "workspace_files",
+			"operations": ["outputs.versions"]
+		}
+	],
+	"config": {
+		"version": 1,
+		"settings": {
+			"title": "Receipt review"
+		}
+	},
+	"operations": [
+		{
+			"name": "list",
+			"description": "Read your receipt rows, or the review queue and totals if you have reviewer access. Photo output IDs and version numbers open the exact stored photos. Use the row version on replies and reviews.",
+			"effect": "read",
+			"input": {
+				"type": "object",
+				"properties": {
+					"offset": {
+						"type": "integer",
+						"minimum": 0
+					}
+				},
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "submit",
+			"description": "Submit an existing workspace photo using its output and revision IDs. Enter only readable details. The optional fingerprint is the photo’s SHA-256 as lowercase hex.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"contributor": {
+						"type": "string",
+						"maxLength": 80
+					},
+					"photo": {
+						"type": "object",
+						"properties": {
+							"outputId": {
+								"type": "string",
+								"format": "uuid"
+							},
+							"revisionId": {
+								"type": "string",
+								"format": "uuid"
+							},
+							"fingerprint": {
+								"type": "string",
+								"pattern": "^[a-f0-9]{64}$"
+							}
+						},
+						"required": ["outputId", "revisionId"],
+						"additionalProperties": false
+					},
+					"details": {
+						"type": "object",
+						"properties": {
+							"merchant": {
+								"type": "string",
+								"maxLength": 120
+							},
+							"date": {
+								"type": "string",
+								"maxLength": 10
+							},
+							"amount": {
+								"type": "string",
+								"maxLength": 20
+							},
+							"currency": {
+								"type": "string",
+								"maxLength": 3
+							}
+						},
+						"additionalProperties": false
+					}
+				},
+				"required": ["contributor", "photo"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "reply",
+			"description": "Reply to a correction request on your receipt. Provide the complete corrected details, a note or an uploaded retake using its output and revision IDs. Leave unknown fields blank.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"note": {
+						"type": "string",
+						"maxLength": 400
+					},
+					"details": {
+						"type": "object",
+						"properties": {
+							"merchant": {
+								"type": "string",
+								"maxLength": 120
+							},
+							"date": {
+								"type": "string",
+								"maxLength": 10
+							},
+							"amount": {
+								"type": "string",
+								"maxLength": 20
+							},
+							"currency": {
+								"type": "string",
+								"maxLength": 3
+							}
+						},
+						"additionalProperties": false
+					},
+					"photo": {
+						"type": "object",
+						"properties": {
+							"outputId": {
+								"type": "string",
+								"format": "uuid"
+							},
+							"revisionId": {
+								"type": "string",
+								"format": "uuid"
+							},
+							"fingerprint": {
+								"type": "string",
+								"pattern": "^[a-f0-9]{64}$"
+							}
+						},
+						"required": ["outputId", "revisionId"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["id", "version", "details"],
+				"additionalProperties": false
+			}
+		},
+		{
+			"name": "review",
+			"description": "Request a correction with a reason, match a submitted reply, approve complete details, explicitly count as separate or exclude as a copy, or reopen an excluded row. For separate and exclude use the latest pendingCopyIds as duplicateIds after comparing the originals.",
+			"effect": "write",
+			"input": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"format": "uuid"
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"action": {
+						"type": "string",
+						"enum": [
+							"request",
+							"match",
+							"approve",
+							"separate",
+							"exclude",
+							"reopen"
+						]
+					},
+					"reason": {
+						"type": "string",
+						"maxLength": 400
+					},
+					"duplicateIds": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"format": "uuid"
+						}
+					}
+				},
+				"required": ["id", "version", "action"],
+				"additionalProperties": false
+			}
+		}
+	]
+}

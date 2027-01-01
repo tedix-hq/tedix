@@ -89,6 +89,22 @@ export function useAppRuntimeBridge({
 				{
 					context,
 					callServer,
+					uploadWorkspacePhoto:
+						fileOnly || appRevisionId
+							? undefined
+							: async (file) => {
+									const { uploadWorkspaceFile } =
+										await import("@/lib/workspace-file-upload");
+									const { outputId } = await uploadWorkspaceFile(
+										workspaceId,
+										file,
+										undefined,
+										{ document: true, failWhenOffline: true },
+									);
+									if (!outputId)
+										throw new Error("Photo could not be saved to Files.");
+									return outputId;
+								},
 					readPlatformCostMargin: (input) =>
 						osApi.billing.getPlatformCostMargin(input),
 					exportOutput: exportAppRuntimeOutput,

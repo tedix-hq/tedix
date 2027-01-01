@@ -41,6 +41,8 @@ export type AppRuntimeDraft = {
 
 export interface AppRuntimeHostDeps {
 	context: AppRuntimeContext;
+	/** Save the selected photo as a new file in this workspace. */
+	uploadWorkspacePhoto?: (file: File) => Promise<string>;
 	/** The API checks platform authority on every read, using the viewer's session. */
 	readPlatformCostMargin?: (input: {
 		from: string;
