@@ -3,6 +3,13 @@ import {
 	TaskRepeatSchema,
 } from "@tedix/api-contract/utils/task-repeat";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import {
+	deletedRows,
+	type RowRanges,
+	type SheetChange,
+	type SheetFilterRule,
+	sheetChanges,
+} from "@tedix/api-contract/utils/sheet-changes";
 import type { OutputDetail } from "./data-port";
 import type { StagedWorkState } from "./staged-change-store";
 
@@ -45,9 +52,8 @@ function slideLines(
 	]);
 	return texts
 		.flatMap((text) => (typeof text === "string" ? text.split("\n") : []))
-		.map((line) => line.trim().slice(0, 200))
-		.filter(Boolean)
-		.slice(0, 400);
+		.map((line) => line.trim())
+		.filter(Boolean);
 }
 
 /** Text lines of a file's content, for a short before/after comparison. */
@@ -55,7 +61,6 @@ function contentLines(content: OsOutputContent | null | undefined) {
 	if (content?.kind === "presentation") return slideLines(content);
 	const lines: string[] = [];
 	const visit = (value: unknown, key?: string) => {
-		if (lines.length >= 400) return;
 		if (typeof value === "string") {
 			const text = value.trim();
 			if (
@@ -66,7 +71,7 @@ function contentLines(content: OsOutputContent | null | undefined) {
 				key !== "id" &&
 				key !== "style"
 			)
-				lines.push(text.slice(0, 200));
+				lines.push(text);
 		} else if (typeof value === "number" && key !== "level") {
 			lines.push(String(value));
 		} else if (Array.isArray(value)) value.forEach((item) => visit(item));
@@ -93,8 +98,13 @@ function contentLines(content: OsOutputContent | null | undefined) {
 	return lines;
 }
 
-/** At most this many added and removed lines are shown on the card. */
+/** At most this many changes, or added and removed lines, are on the card. */
 const DIFF_LINES = 6;
+/** At most this much of one text is on the card; the preview has all of it. */
+const DIFF_TEXT = 200;
+
+const shorten = (text: string, max = DIFF_TEXT) =>
+	text.length > max ? `${text.slice(0, max)}…` : text;
 
 interface StagedDiff {
 	added: string[];
@@ -127,26 +137,111 @@ export function contentDiff(
 			return true;
 		});
 	};
-	// Slides and sheets repeat text in derived fields: show each line once.
-	const added = [...new Set(only(now, wasCount))];
-	const removed = [...new Set(only(was, nowCount))];
+	// Slides repeat text in derived fields: show each line once.
+	const shown = (lines: string[]) =>
+		after?.kind === "document" ? lines : [...new Set(lines)];
+	const added = shown(only(now, wasCount));
+	const removed = shown(only(was, nowCount));
 	if (
 		!added.length &&
 		!removed.length &&
-		before &&
-		after?.kind === "presentation" &&
-		JSON.stringify(before) !== JSON.stringify(after)
+		((before?.kind === "presentation" &&
+			after?.kind === "presentation" &&
+			JSON.stringify(before) !== JSON.stringify(after)) ||
+			(before?.kind === "document" &&
+				after?.kind === "document" &&
+				JSON.stringify(before.blocks) !== JSON.stringify(after.blocks)))
 	)
 		added.push("Same words; the order, look or layout changes");
 	return {
-		added: added.slice(0, DIFF_LINES),
-		removed: removed.slice(0, DIFF_LINES),
+		added: added.slice(0, DIFF_LINES).map((line) => shorten(line)),
+		removed: removed.slice(0, DIFF_LINES).map((line) => shorten(line)),
 		...(added.length > DIFF_LINES
 			? { moreAdded: added.length - DIFF_LINES }
 			: {}),
 		...(removed.length > DIFF_LINES
 			? { moreRemoved: removed.length - DIFF_LINES }
 			: {}),
+	};
+}
+
+/** The first changes to a sheet, and exactly how many more saving it makes. */
+export interface StagedSheetDiff {
+	changes: SheetChange[];
+	more?: number;
+	/** A text or list above is cut; the preview has all of it. */
+	shortened?: true;
+}
+
+export function sheetDiff(
+	before: Extract<OsOutputContent, { kind: "sheet" }>,
+	after: Extract<OsOutputContent, { kind: "sheet" }>,
+): StagedSheetDiff {
+	const all = sheetChanges(before, after);
+	let shortened = false;
+	const text = (value: string) => {
+		if (value.length > DIFF_TEXT) shortened = true;
+		return shorten(value);
+	};
+	const first = <T>(list: T[]) => {
+		if (list.length > DIFF_LINES) shortened = true;
+		return list.slice(0, DIFF_LINES);
+	};
+	const rules = (list: SheetFilterRule[]) =>
+		list.map((rule): SheetFilterRule =>
+			rule.kind === "values"
+				? {
+						...rule,
+						column: text(rule.column),
+						values: first(rule.values).map((value) => value && text(value)),
+						...(rule.values.length > DIFF_LINES
+							? { more: rule.values.length - DIFF_LINES }
+							: {}),
+					}
+				: { ...rule, column: text(rule.column) },
+		);
+	const rows = ({ count, ranges }: RowRanges): RowRanges => ({
+		count,
+		ranges: first(ranges),
+	});
+	const changes = all.slice(0, DIFF_LINES).map((change): SheetChange => {
+		switch (change.kind) {
+			case "filter":
+				return {
+					...change,
+					rules: change.rules && rules(change.rules),
+					...(change.was ? { was: rules(change.was) } : {}),
+					...(change.staysVisible
+						? { staysVisible: rows(change.staysVisible) }
+						: {}),
+					...(change.hiddenUnread
+						? { hiddenUnread: rows(change.hiddenUnread) }
+						: {}),
+				};
+			case "cell":
+				return {
+					...change,
+					...(change.row ? { row: text(change.row) } : {}),
+					before: text(change.before),
+					after: text(change.after),
+				};
+			case "column":
+				return {
+					...change,
+					before: text(change.before),
+					after: text(change.after),
+				};
+			case "rowAdded":
+			case "rowRemoved":
+				return { ...change, text: text(change.text) };
+			default:
+				return change;
+		}
+	});
+	return {
+		changes,
+		...(all.length > DIFF_LINES ? { more: all.length - DIFF_LINES } : {}),
+		...(shortened ? { shortened: true } : {}),
 	};
 }
 
@@ -158,7 +253,7 @@ const TABLE_COLUMNS = 8;
 export function sheetTable(
 	content: Extract<OsOutputContent, { kind: "sheet" }>,
 ) {
-	const cell = (value: unknown) => String(value ?? "").slice(0, 60);
+	const cell = (value: unknown) => shorten(String(value ?? ""), 60);
 	return {
 		columns: content.columns.slice(0, TABLE_COLUMNS).map(cell),
 		rows: content.rows
@@ -166,6 +261,12 @@ export function sheetTable(
 			.map((row) => row.slice(0, TABLE_COLUMNS).map(cell)),
 		...(content.rows.length > TABLE_ROWS
 			? { moreRows: content.rows.length - TABLE_ROWS }
+			: {}),
+		...(content.columns.length > TABLE_COLUMNS
+			? { moreColumns: content.columns.length - TABLE_COLUMNS }
+			: {}),
+		...(content.workbook.sheets.length > 1
+			? { moreTabs: content.workbook.sheets.length - 1 }
 			: {}),
 	};
 }
@@ -200,16 +301,7 @@ export function stagedTitle(
 		const before = change.before;
 		const after = change.output.content;
 		if (before?.kind === "sheet" && after?.kind === "sheet") {
-			const previous = before.workbook.sheets;
-			const next = after.workbook.sheets;
-			const deleted = previous.reduce((count, sheet) => {
-				// A replacement supplied as plain rows gets a fresh single-tab workbook.
-				const tab =
-					previous.length === 1 && next.length === 1
-						? next[0]
-						: next.find((t) => t.id === sheet.id);
-				return count + Math.max(0, sheet.rows.length - (tab?.rows.length ?? 0));
-			}, 0);
+			const deleted = deletedRows(sheetChanges(before, after));
 			if (deleted)
 				return `Accepting will delete ${deleted} ${deleted === 1 ? "row" : "rows"} from “${change.output.title}”`;
 		}

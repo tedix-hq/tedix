@@ -124,6 +124,39 @@ export function filteredRows(
 	return hidden;
 }
 
+/**
+ * Table rows (counted from 1) a condition cannot judge, because the cell is
+ * empty or is not a date or amount it can read. An unread date stays visible;
+ * an unread amount is hidden. Rows another rule hides are not listed.
+ */
+export function uncomparedRows(sheet: FilterSheet): {
+	stays: number[];
+	hidden: number[];
+} {
+	const { filter } = sheet;
+	const unread = new Set<number>();
+	const hidden = filteredRows(sheet, (row) => unread.add(row));
+	if (!filter || !unread.size) return { stays: [], hidden: [] };
+	const hiddenByOthers = filteredRows({
+		...sheet,
+		filter: {
+			...filter,
+			conditions: Object.fromEntries(
+				Object.entries(filter.conditions ?? {}).filter(
+					([, rule]) => rule.kind !== "openBalance",
+				),
+			),
+		},
+	});
+	const rows = [...unread].sort((a, b) => a - b);
+	return {
+		stays: rows.filter((row) => !hidden.has(row)).map((row) => row + 1),
+		hidden: rows
+			.filter((row) => hidden.has(row) && !hiddenByOthers.has(row))
+			.map((row) => row + 1),
+	};
+}
+
 /** Both manually hidden rows and rows omitted by the current filter. */
 export function invisibleRows(
 	sheet: FilterSheet & Pick<OsWorkbookSheet, "hiddenRows">,

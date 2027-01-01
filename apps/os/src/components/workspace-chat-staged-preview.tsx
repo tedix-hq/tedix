@@ -5,11 +5,25 @@ import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { OutputContentView } from "@/components/output-content";
+import { SheetChangeList } from "@/components/sheet-change-list";
 import { stagedOutputDiff } from "@/lib/staged-output-diff";
 import { useOutputContentWithImages } from "@/lib/use-output-assets";
 import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { StagedOutputPreview } from "@/lib/workspace-chat-staged";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
+import { germanCopy } from "@/shared/os-copy-de";
+import {
+	type SheetChange,
+	sheetChanges,
+} from "@tedix/api-contract/utils/sheet-changes";
+
+const changesTitle = ({ length }: readonly SheetChange[]) =>
+	length === 1
+		? germanCopy("1 change is saved", "1 Änderung wird gespeichert")
+		: germanCopy(
+				`All ${length} changes that are saved`,
+				`Alle ${length} Änderungen, die gespeichert werden`,
+			);
 
 function PreviewContent({ preview }: { preview: StagedOutputPreview }) {
 	const { output, baseContent } = preview;
@@ -18,9 +32,27 @@ function PreviewContent({ preview }: { preview: StagedOutputPreview }) {
 		() => stagedOutputDiff(baseContent, output.content),
 		[baseContent, output.content],
 	);
+	const changes = useMemo(
+		() =>
+			baseContent?.kind === "sheet" && output.content.kind === "sheet"
+				? sheetChanges(baseContent, output.content)
+				: [],
+		[baseContent, output.content],
+	);
 	const content = useOutputContentWithImages(output.id, output.content);
 	return (
 		<>
+			{changes.length ? (
+				<section className="grid gap-1" aria-label={changesTitle(changes)}>
+					<Text as="h3" role="label">
+						{changesTitle(changes)}
+					</Text>
+					<SheetChangeList
+						changes={changes}
+						className="max-h-60 overflow-auto"
+					/>
+				</section>
+			) : null}
 			<Text role="caption" tone="secondary">
 				{isNew
 					? "A new file. It is saved when you accept it."

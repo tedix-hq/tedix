@@ -490,7 +490,12 @@ describe("approval modes and computer access", () => {
 		);
 		if (requested?.type !== "approval.requested")
 			throw new Error("The edit was not staged");
-		expect(requested.staged?.kind).toBe("output");
+		expect(requested.staged).toMatchObject({
+			kind: "output",
+			sheet: {
+				changes: [{ kind: "cell", cell: "A1", after: "Staged line" }],
+			},
+		});
 		expect(await revision()).toBe(before);
 		await ws.setApprovalMode(own, {
 			conversationId: staged.conversationId,

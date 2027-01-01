@@ -1,6 +1,7 @@
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 import type { StagedWorkDestination } from "@tedix/api-contract/schemas/workspace-work-chat";
+import type { StagedSheetDiff } from "./staged-change-review";
 
 export type AuthorKind = "person" | "tedi";
 
@@ -9,6 +10,8 @@ export interface StagedCard {
 	kind: "output" | "work" | "file_action";
 	/** Nothing decided by then expires, and nothing is applied. */
 	expiresAt: string;
+	/** What saving the sheet changes, in place of `diff`. */
+	sheet?: StagedSheetDiff;
 	/** Lines the staged file adds and removes, at most a few of each. */
 	diff?: {
 		added: string[];
@@ -17,7 +20,13 @@ export interface StagedCard {
 		moreRemoved?: number;
 	};
 	/** A new sheet's first rows, in place of `diff`. */
-	table?: { columns: string[]; rows: string[][]; moreRows?: number };
+	table?: {
+		columns: string[];
+		rows: string[][];
+		moreRows?: number;
+		moreColumns?: number;
+		moreTabs?: number;
+	};
 	/** It stands in the document itself, as suggestions people can decide there. */
 	suggested?: true;
 	/** The staged change this one builds on. */

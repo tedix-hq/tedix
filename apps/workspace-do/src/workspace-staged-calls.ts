@@ -13,7 +13,12 @@ import {
 } from "./file-actions";
 import { hashArguments } from "@tedix/agent-governance/hash";
 import { STAGED_REASON } from "./approval-modes";
-import { contentDiff, sheetTable, stagedTitle } from "./staged-change-review";
+import {
+	contentDiff,
+	sheetDiff,
+	sheetTable,
+	stagedTitle,
+} from "./staged-change-review";
 import { STAGED_TTL_MS, STAGED_WORK_PREFIX } from "./staged-change-schema";
 import type {
 	StagedChanges,
@@ -337,11 +342,12 @@ export function createWorkspaceStagedCalls(host: Host) {
 			kind: "output" as const,
 			expiresAt,
 			...(suggested ? { suggested: true as const } : {}),
-			...(creates && write.output.content?.kind === "sheet"
-				? { table: sheetTable(write.output.content) }
-				: {
-						diff: preview ?? contentDiff(real?.content, write.output.content),
-					}),
+			// Without the saved sheet to compare with, show what would be saved.
+			...(write.output.content?.kind !== "sheet"
+				? { diff: preview ?? contentDiff(real?.content, write.output.content) }
+				: real?.content?.kind === "sheet"
+					? { sheet: sheetDiff(real.content, write.output.content) }
+					: { table: sheetTable(write.output.content) }),
 		};
 		const input = boundedEventInput({
 			title: write.output.title,

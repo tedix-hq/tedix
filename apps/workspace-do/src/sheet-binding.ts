@@ -20,11 +20,22 @@ import {
 	OsWorkbookSheetSchema,
 	type OsWorkbookSheet,
 } from "@tedix/api-contract/schemas/os-output-workbook";
-import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
+import {
+	rowRanges,
+	rowRangeText,
+} from "@tedix/api-contract/utils/sheet-changes";
+import {
+	filterEnd,
+	filteredRows,
+	uncomparedRows,
+} from "@tedix/api-contract/utils/workbook-filter";
 import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { OS_SHEET_MAX_ROWS } from "@tedix/api-contract/utils/os-output-limits";
 import type { BindingDeps } from "./bindings";
 import type { OutputDetail } from "./data-port";
+
+/** At most this many groups of rows are named in the note for the reply. */
+const REVIEW_RANGES = 20;
 
 export function buildSheetBinding(deps: BindingDeps) {
 	const read = async (input: { outputId: string }) => {
@@ -71,7 +82,8 @@ export function buildSheetBinding(deps: BindingDeps) {
 				const { workbook } = content;
 				const active = activeWorkbookSheet(workbook);
 				const sheet = { ...active };
-				const reviewRows = new Set<number>();
+				let reviewRows: number[] = [];
+				let reviewNote: string | undefined;
 				if (input.filter === null) delete sheet.filter;
 				else {
 					const filter = parseInput(
@@ -112,7 +124,29 @@ export function buildSheetBinding(deps: BindingDeps) {
 									(_, i) => filter.row + i + 1,
 								),
 					};
-					filteredRows(sheet, (row) => reviewRows.add(row + 1));
+					const { stays, hidden } = uncomparedRows(sheet);
+					reviewRows = [...stays, ...hidden].sort((a, b) => a - b);
+					const rows = (list: number[]) => {
+						const { count, ranges } = rowRanges(list);
+						const named = rowRangeText(
+							{ count, ranges: ranges.slice(0, REVIEW_RANGES) },
+							"and",
+						);
+						return ranges.length > REVIEW_RANGES
+							? `${count} rows, among them ${named}`
+							: `${count === 1 ? "Row" : "Rows"} ${named}`;
+					};
+					const total = filterEnd(sheet.rows.length, filter) - filter.row;
+					if (reviewRows.length)
+						reviewNote = [
+							stays.length &&
+								`${rows(stays)}: the date is missing or cannot be read, so the filter cannot compare it. These rows stay visible even if they do not match.`,
+							hidden.length &&
+								`${rows(hidden)}: the amount is missing or cannot be read, so these rows are hidden.`,
+							`${total - filteredRows(sheet).size} of ${total} rows show. Say all of this in your reply.`,
+						]
+							.filter(Boolean)
+							.join(" ");
 				}
 				const output = await deps.data.reviseOutput({
 					outputId: input.outputId,
@@ -128,7 +162,8 @@ export function buildSheetBinding(deps: BindingDeps) {
 					},
 					actorId: deps.actor.id,
 				});
-				return { ...output, reviewRows: [...reviewRows] };
+				// First, so a long sheet does not push it out of the result.
+				return { ...(reviewNote ? { reviewNote } : {}), reviewRows, ...output };
 			},
 			convert: async (input: {
 				outputId: string;

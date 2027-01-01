@@ -30,7 +30,8 @@ const columnNumber = (label: string) => {
 	return value - 1;
 };
 
-const columnName = (index: number) => {
+/** The letters over a column: A for the first, AA after Z. */
+export const columnName = (index: number) => {
 	let value = "";
 	for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
 		value = String.fromCharCode(65 + ((n - 1) % 26)) + value;

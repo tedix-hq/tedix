@@ -12,7 +12,8 @@ import { type StagedCapture, stagedDataPort } from "./staged-changes";
 import type { StagedChanges } from "./staged-change-store";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
-import { stagedTitle } from "./staged-change-review";
+import { sheetDiff, stagedTitle } from "./staged-change-review";
+import { sheetChanges } from "@tedix/api-contract/utils/sheet-changes";
 
 function fixture(ask = false, stage?: StagedCapture) {
 	const content: Extract<OsOutputContent, { kind: "sheet" }> = {
@@ -193,6 +194,9 @@ describe("Sheet binding", () => {
 		expect(filtered.content.rows).toEqual(content.rows);
 		expect(filteredRows(sheet)).toEqual(new Set([2, 3]));
 		expect(filtered.reviewRows).toEqual([5, 6]);
+		expect(filtered.reviewNote).toContain("Rows 5–6");
+		expect(filtered.reviewNote).toContain("stay visible");
+		expect(filtered.reviewNote).toContain("3 of 5 rows show");
 		const shortened = await binding.replace({
 			outputId: "sheet",
 			expectedRevision: filtered.revision,
@@ -293,6 +297,50 @@ describe("Sheet binding", () => {
 			content: { kind: "sheet", columns: ["A", "B"], rows: formulas },
 		});
 		expect(formats(replaced)).toEqual(expected);
+	});
+	test("a card smaller than the change counts every cell it leaves out, also one that prints the same", async () => {
+		const { binding } = fixture();
+		const amounts = [250, 980.5, 75.25, 12, 13, 14, 15, 16];
+		const text = (value: number, index: number) =>
+			index === 2 ? "75.25" : value.toFixed(2);
+		const before = await binding.replace({
+			outputId: "sheet",
+			expectedRevision: 1,
+			content: {
+				kind: "sheet",
+				columns: ["A", "B"],
+				rows: [
+					["Invoice", "Amount"],
+					...amounts.map((value, i) => [`INV-10${i + 1}`, text(value, i)]),
+				],
+			},
+		});
+		if (before.content?.kind !== "sheet") throw new Error("Expected sheet");
+		const asText = structuredClone(before.content);
+		for (const [i, value] of amounts.entries()) {
+			const cell = asText.workbook.sheets[0]!.rows[i + 1]![1]!;
+			cell.input = text(value, i);
+			cell.value = text(value, i);
+		}
+		const after = structuredClone(asText);
+		for (const [i, value] of amounts.entries()) {
+			const cell = after.workbook.sheets[0]!.rows[i + 1]![1]!;
+			cell.input = String(value);
+			cell.value = value;
+		}
+		const card = sheetDiff(asText, after);
+		const all = sheetChanges(asText, after);
+		expect(all).toHaveLength(amounts.length);
+		expect(card.changes.length + (card.more ?? 0)).toBe(amounts.length);
+		expect(card.more).toBeGreaterThan(0);
+		expect(all).toContainEqual({
+			kind: "cell",
+			cell: "B4",
+			row: "INV-103",
+			before: "75.25",
+			after: "75.25",
+			types: ["text", "number"],
+		});
 	});
 	test("holds a range write for approval without mutating the output", async () => {
 		const { edit, adapters, writes } = fixture(true);

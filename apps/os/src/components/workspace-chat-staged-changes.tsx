@@ -11,11 +11,13 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
+import { SheetChangeList } from "@/components/sheet-change-list";
 import { ChatCard } from "@/components/workspace-chat-card";
 import { OpenChangedFile } from "@/components/workspace-chat-step-detail";
 import type { ChatApproval } from "@/lib/workspace-chat-state";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import { germanCopy } from "@/shared/os-copy-de";
 
 type Decision = "approve" | "deny";
 
@@ -79,9 +81,83 @@ export function stagedStatus(approval: ChatApproval): {
 }
 
 /** What the person is about to accept: the sheet, the item's text, or the edit. */
-function StagedDetail({ approval }: { approval: ChatApproval }) {
-	const { diff, table, kind, work } = approval.staged ?? {};
-	if (table)
+function StagedDetail({
+	approval,
+	onSeeAll,
+}: {
+	approval: ChatApproval;
+	/** Opens the complete change; absent for people who cannot open it. */
+	onSeeAll?: () => void;
+}) {
+	const { diff, sheet, table, kind, work } = approval.staged ?? {};
+	const seeAll = (label: string) =>
+		onSeeAll ? (
+			<div className="flex">
+				<Button size="sm" variant="outline" onClick={onSeeAll}>
+					{label}
+				</Button>
+			</div>
+		) : (
+			<Text role="caption" tone="secondary">
+				{germanCopy(
+					"The person who asked can see all of it in the preview.",
+					"Wer den Auftrag gegeben hat, sieht alles in der Vorschau.",
+				)}
+			</Text>
+		);
+	if (sheet) {
+		const { changes, more, shortened } = sheet;
+		if (!changes.length)
+			return (
+				<Text role="caption" tone="secondary">
+					{germanCopy(
+						"This changes nothing in the sheet.",
+						"Das ändert nichts in der Tabelle.",
+					)}
+				</Text>
+			);
+		const total = changes.length + (more ?? 0);
+		return (
+			<div className="grid gap-1">
+				<SheetChangeList changes={changes} />
+				{more ? (
+					<Text role="caption">
+						{more === 1
+							? germanCopy(
+									"and 1 more change that is saved when you accept",
+									"und 1 weitere Änderung, die mit gespeichert wird",
+								)
+							: germanCopy(
+									`and ${more} more changes that are saved when you accept`,
+									`und ${more} weitere Änderungen, die mit gespeichert werden`,
+								)}
+					</Text>
+				) : null}
+				{more
+					? seeAll(
+							germanCopy(
+								`See all ${total} changes`,
+								`Alle ${total} Änderungen ansehen`,
+							),
+						)
+					: shortened
+						? seeAll(
+								germanCopy("See the full text", "Vollständigen Text ansehen"),
+							)
+						: null}
+			</div>
+		);
+	}
+	if (table) {
+		const rest = (
+			[
+				[table.moreRows, "row"],
+				[table.moreColumns, "column"],
+				[table.moreTabs, "tab"],
+			] as const
+		).flatMap(([count, unit]) =>
+			count ? [`${count} more ${unit}${count === 1 ? "" : "s"}`] : [],
+		);
 		return (
 			<div className="grid gap-1">
 				<Table scrollLabel={approval.title}>
@@ -102,13 +178,17 @@ function StagedDetail({ approval }: { approval: ChatApproval }) {
 						))}
 					</TableBody>
 				</Table>
-				{table.moreRows ? (
+				{rest.length ? (
 					<Text role="caption" tone="secondary">
-						and {table.moreRows} more {table.moreRows === 1 ? "row" : "rows"}
+						and {rest.join(", ")}
 					</Text>
 				) : null}
+				{rest.length
+					? seeAll(germanCopy("See the whole sheet", "Ganze Tabelle ansehen"))
+					: null}
 			</div>
 		);
+	}
 	const description = asRecord(approval.input)?.description;
 	if (kind === "work")
 		return (
@@ -141,14 +221,19 @@ function StagedDetail({ approval }: { approval: ChatApproval }) {
 		);
 	if (!diff || !(diff.added.length || diff.removed.length)) return null;
 	return (
-		<pre className="workspace-chat-approval-preview m-0">
-			{[
-				...diff.removed.map((line) => `− ${line}`),
-				...(diff.moreRemoved ? [`− and ${moreLines(diff.moreRemoved)}`] : []),
-				...diff.added.map((line) => `+ ${line}`),
-				...(diff.moreAdded ? [`+ and ${moreLines(diff.moreAdded)}`] : []),
-			].join("\n")}
-		</pre>
+		<div className="grid gap-1">
+			<pre className="workspace-chat-approval-preview m-0">
+				{[
+					...diff.removed.map((line) => `− ${line}`),
+					...(diff.moreRemoved ? [`− and ${moreLines(diff.moreRemoved)}`] : []),
+					...diff.added.map((line) => `+ ${line}`),
+					...(diff.moreAdded ? [`+ and ${moreLines(diff.moreAdded)}`] : []),
+				].join("\n")}
+			</pre>
+			{!approval.staged?.suggested && (diff.moreAdded || diff.moreRemoved)
+				? seeAll(germanCopy("See all changes", "Alle Änderungen ansehen"))
+				: null}
+		</div>
 	);
 }
 
@@ -239,6 +324,10 @@ export function StagedChangesCard({
 								(other) => other.approvalId === base && other.decision === null,
 							)
 						: false;
+					const canPreview =
+						approval.staged?.kind === "output" &&
+						approval.requester?.id === viewerId &&
+						onPreview !== undefined;
 					return (
 						<li
 							key={approval.approvalId}
@@ -272,7 +361,16 @@ export function StagedChangesCard({
 									still open.
 								</Text>
 							) : null}
-							{waiting ? <StagedDetail approval={approval} /> : null}
+							{waiting ? (
+								<StagedDetail
+									approval={approval}
+									onSeeAll={
+										canPreview
+											? () => onPreview(approval.approvalId)
+											: undefined
+									}
+								/>
+							) : null}
 							{status.note ? (
 								<Text role="caption" tone="secondary">
 									{status.note}
@@ -294,9 +392,7 @@ export function StagedChangesCard({
 											outputId={approval.target.id}
 											title={approval.target.title}
 										/>
-									) : approval.staged?.kind === "output" &&
-									  approval.requester?.id === viewerId &&
-									  onPreview ? (
+									) : canPreview ? (
 										<Button
 											size="sm"
 											variant="outline"
