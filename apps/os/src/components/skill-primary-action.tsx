@@ -63,7 +63,15 @@ export function SkillPrimaryAction({ actions }: { actions: SkillActions }) {
 		!skill.tediId &&
 		actions.runFields.length > 0
 	) {
-		return <SkillUseInChat key={skill.id} skill={skill} />;
+		return (
+			<SkillUseInChat
+				key={skill.id}
+				skill={skill}
+				workspaceIds={(actions.usedBy ?? [])
+					.filter((user) => user.key.startsWith("workspace:"))
+					.map((user) => user.key.replace("workspace:", ""))}
+			/>
+		);
 	}
 	return undefined;
 }

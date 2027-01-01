@@ -63,6 +63,9 @@ import {
 } from "./tedis";
 
 /** The files and run record one sample run pinned. */
+/** Saved tasks keep the workspace of the chat they came from. */
+const linkedTasks = new Map<string, string>();
+
 function pinnedRevision(runId: string) {
 	const run = findSkillRun(runId);
 	const skill = SKILLS.find((entry) => entry.id === run.skillId);
@@ -248,6 +251,7 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 		description?: string;
 		content: string;
 		inputSchema?: SkillEntry["inputSchema"];
+		workspaceId?: string;
 	}) => {
 		const entry: SkillEntry = {
 			...fixtureSkillEntry(SKILLS[3]!),
@@ -265,11 +269,27 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 			revision: 1,
 		};
 		localSkillDrafts.push(entry);
+		if (input.workspaceId) linkedTasks.set(entry.id, input.workspaceId);
 		return { entry };
 	},
 	"skills/get": (input: { id: string }) => {
 		const saved = localSkillDrafts.find((row) => row.id === input.id);
-		if (saved) return { entry: saved, usedBy: [] };
+		const linked = linkedTasks.get(input.id);
+		if (saved)
+			return {
+				entry: saved,
+				usedBy: linked
+					? [
+							{
+								key: `workspace:${linked}`,
+								kind: "workspace",
+								label: "Linked in a Workspace",
+								lastSeenAt: null,
+								blocksArchive: false,
+							},
+						]
+					: [],
+			};
 		const entry = SKILLS.map(fixtureSkillEntry).find(
 			(row) => row.id === input.id,
 		);

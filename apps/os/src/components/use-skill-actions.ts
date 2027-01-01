@@ -289,6 +289,7 @@ export function useSkillActions({
 		canArchive,
 		canRestore,
 		blockingUsers,
+		usedBy,
 		canTest,
 		runAgain,
 		openRun,

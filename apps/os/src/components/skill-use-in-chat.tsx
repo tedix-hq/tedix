@@ -1,7 +1,9 @@
 /** Starting an instruction skill that declares inputs, as a new chat. */
 
+import { useQuery } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import { useState } from "react";
+import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -11,8 +13,16 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { SkillRunFields } from "@/components/skill-run-fields";
+import { useChatPersonalWorkspace } from "@/components/use-chat-personal-workspace";
 import { keepHandoffDraft } from "@/lib/chat-handoff";
 import { chatTaskMessage, fileInputNames } from "@/lib/chat-task";
 import { inputLabel } from "@/lib/skill-anatomy-labels";
@@ -21,8 +31,49 @@ import {
 	skillRunFields,
 	skillRunParams,
 } from "@/lib/skill-run-fields";
+import { osQuery } from "@/lib/os-query-options";
 
-export function SkillUseInChat({ skill }: { skill: SkillEntry }) {
+/**
+ * Where the task's new chat opens: a workspace that holds its files and that
+ * this person may write in, else their private chat.
+ */
+function useTaskPlace(workspaceIds: readonly string[], open: boolean) {
+	const linked = open && workspaceIds.length > 0;
+	const { personal, personalWorkspace, ensurePersonal } =
+		useChatPersonalWorkspace({ needsFreshChat: linked, enabled: linked });
+	const targets = useQuery({
+		...osQuery.osWorkspaces.conversations.moveTargets.queryOptions({
+			input: { workspaceId: personalWorkspace?.id ?? "" },
+		}),
+		enabled: linked && !!personalWorkspace,
+		staleTime: 0,
+	});
+	const [chosen, setChosen] = useState<string>();
+	const places = (targets.data?.items ?? []).filter(({ id }) =>
+		workspaceIds.includes(id),
+	);
+	// A task kept in the private chat's own workspace already runs there.
+	const inPrivate =
+		!!personalWorkspace && workspaceIds.includes(personalWorkspace.id);
+	return {
+		checking: linked && targets.isPending && !personal.isError,
+		failed:
+			linked && (targets.isError || personal.isError || ensurePersonal.isError),
+		places,
+		place: places.find(({ id }) => id === chosen) ?? places[0],
+		choose: setChosen,
+		outOfReach: linked && targets.isSuccess && !places.length && !inPrivate,
+	};
+}
+
+export function SkillUseInChat({
+	skill,
+	workspaceIds,
+}: {
+	skill: SkillEntry;
+	/** Workspaces the task is linked to: where its files are. */
+	workspaceIds: readonly string[];
+}) {
 	const files = fileInputNames(skill.inputSchema);
 	const fields = skillRunFields(skill.inputSchema).filter(
 		(field) => !files.includes(field.name),
@@ -32,6 +83,7 @@ export function SkillUseInChat({ skill }: { skill: SkillEntry }) {
 		initialSkillRunFieldValues(fields),
 	);
 	const [errors, setErrors] = useState<Record<string, string>>({});
+	const where = useTaskPlace(workspaceIds, open);
 	const start = () => {
 		const result = skillRunParams(fields, values);
 		if (!result.ok) {
@@ -54,6 +106,7 @@ export function SkillUseInChat({ skill }: { skill: SkillEntry }) {
 		);
 		const url = new URL("/chat", window.location.origin);
 		url.searchParams.set("handoff", id);
+		if (where.place) url.searchParams.set("workspace", where.place.id);
 		window.location.assign(url);
 	};
 	return (
@@ -64,7 +117,14 @@ export function SkillUseInChat({ skill }: { skill: SkillEntry }) {
 					<DialogHeader>
 						<DialogTitle>{skill.title}</DialogTitle>
 						<DialogDescription>
-							A new chat opens with your values written. Check it, then send.
+							A new chat opens with your values written. Check it, then send.{" "}
+							{where.checking || where.failed
+								? null
+								: where.place
+									? `It runs in ${where.place.name}, where this task's files are. ${where.place.visibilityNotice ? "Members of that workspace can see the chat." : ""}`
+									: where.outOfReach
+										? null
+										: "It runs in your private chat."}
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -74,6 +134,39 @@ export function SkillUseInChat({ skill }: { skill: SkillEntry }) {
 							start();
 						}}
 					>
+						{where.outOfReach ? (
+							<Alert>
+								<AlertDescription>
+									This task's files are in a workspace you can't use. It will
+									run in your private chat, where it can't change them. Ask an
+									owner of that workspace for access.
+								</AlertDescription>
+							</Alert>
+						) : null}
+						{where.failed ? (
+							<Alert variant="destructive">
+								<AlertDescription>
+									Could not check where this task runs. Close and try again.
+								</AlertDescription>
+							</Alert>
+						) : null}
+						{where.places.length > 1 ? (
+							<Select
+								value={where.place?.id}
+								onValueChange={(id) => where.choose(id ?? undefined)}
+							>
+								<SelectTrigger aria-label="Workspace">
+									<SelectValue>{where.place?.name}</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									{where.places.map(({ id, name }) => (
+										<SelectItem key={id} value={id}>
+											{name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						) : null}
 						<SkillRunFields
 							fields={fields}
 							values={values}
@@ -88,7 +181,9 @@ export function SkillUseInChat({ skill }: { skill: SkillEntry }) {
 							</Text>
 						) : null}
 						<DialogFooter>
-							<Button type="submit">Open chat</Button>
+							<Button type="submit" disabled={where.checking || where.failed}>
+								Open chat
+							</Button>
 						</DialogFooter>
 					</form>
 				</DialogContent>

@@ -154,6 +154,7 @@ export function ChatTaskDialog({
 					</>
 				) : suggestion.data ? (
 					<TaskEditor
+						workspaceId={workspaceId}
 						suggestion={suggestion.data}
 						chatTitle={title}
 						onClose={onClose}
@@ -176,10 +177,12 @@ export function ChatTaskDialog({
 }
 
 function TaskEditor({
+	workspaceId,
 	suggestion,
 	chatTitle,
 	onClose,
 }: {
+	workspaceId: string;
 	suggestion: Awaited<ReturnType<typeof readSuggestion>>;
 	chatTitle: string | null;
 	onClose: () => void;
@@ -199,7 +202,16 @@ function TaskEditor({
 		!!skillSlug(draft.title) && !!draft.summary.trim() && !!draft.steps.trim();
 	const save = useMutation({
 		mutationFn: async () => {
-			const { entry } = await osApi.skills.record(skill);
+			// The task keeps the chat's workspace, so a teammate's run starts where
+			// its files are. A private chat has none to share.
+			const { workspace } = await osApi.osWorkspaces.workspaces.personal({
+				create: false,
+				defaultChats: true,
+			});
+			const { entry } = await osApi.skills.record({
+				...skill,
+				...(workspace?.id === workspaceId ? {} : { workspaceId }),
+			});
 			try {
 				await osApi.skills.improve({ id: entry.id, lifecycleState: "active" });
 			} catch {

@@ -211,6 +211,10 @@ can save it so teammates run the same thing with other values.
    starts a line may not be marked, so read the whole text.
 4. Choose **Save for the team**. The task is saved as a skill and turned on.
 
+A task saved from a chat in a shared workspace is listed in that workspace, so a
+teammate's run starts there, where its files are. A task saved from your private
+chat is not linked to a workspace.
+
 The chat itself, its files and its results are not saved with the task. To
 suggest a task, Tedix sends the chat's messages to a model your organization
 uses. A chat that used a model on a computer is not sent, and you write the
@@ -219,6 +223,12 @@ task yourself. A chat that read a personal account cannot be saved as a task.
 A teammate opens the task under **Skills**, chooses **Use in chat**, fills in
 the values and chooses **Open chat**. The new chat has the task and the values
 written but not sent. They attach any file the task asks for, then send.
+
+Before they open it, the dialog says where it runs. If they can write in the
+task's workspace, the new chat opens there, and members of that workspace can see
+it. If they cannot, the dialog says so and the chat is private: the task cannot
+change documents in that workspace. Tedix does not give them access or move a
+chat. For a task saved earlier, add the skill to its workspace.
 
 ## Move a skill to a folder
 
