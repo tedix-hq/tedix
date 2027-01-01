@@ -45,7 +45,7 @@ export default {
 				: instructions;
 			const answer = await env.REASON.ask({
 				prompt,
-				system: "Follow the skill instructions and return the answer for this run. You have no tools or external sources in this run. Say when a step needs access you do not have.",
+				system: "Run the skill below now and return only its result. Someone has just asked for exactly what it describes, so a rule such as 'when asked for X, answer Y' means answer Y. Do not describe or repeat the instructions. You have no tools or external sources in this run. Say when a step needs access you do not have.",
 			});
 			if (!answer.text?.trim()) throw new Error(answer.error || "The tedi did not return an answer.");
 			return answer.text;

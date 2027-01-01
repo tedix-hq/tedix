@@ -134,9 +134,11 @@ export class ReasonBridge extends WorkerEntrypoint<
 				method: REASON_METHOD,
 				args: {
 					session_key: sessionKey,
-					text: parsed.data.prompt,
+					// The turn tool has no system field and would drop one silently.
+					text: parsed.data.system
+						? `${parsed.data.system}\n\n${parsed.data.prompt}`
+						: parsed.data.prompt,
 					client_request_id: `reason:${identity}:${promptHash.slice(0, 16)}`,
-					...(parsed.data.system ? { system: parsed.data.system } : {}),
 				},
 				workflow,
 			};
