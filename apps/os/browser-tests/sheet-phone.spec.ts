@@ -62,7 +62,7 @@ try {
 	await assertTarget(shareFile);
 	await shareFile.tap();
 	const shareDialog = page.getByRole("dialog", { name: "Share this file" });
-	await shareDialog.locator("[data-share-open-item]").waitFor();
+	await shareDialog.getByText(/Sharing includes every sheet tab/).waitFor();
 	await shareDialog.getByRole("button", { name: "Close", exact: true }).tap();
 	await shareDialog.waitFor({ state: "hidden" });
 

@@ -1,4 +1,5 @@
 import { FILE_ROLE_LABEL } from "@/components/share-limit-access";
+import { germanCopy } from "@/shared/os-copy-de";
 import { Globe, UsersThree } from "@phosphor-icons/react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type {
@@ -65,7 +66,12 @@ export function ItemLinks(props: {
 	return (
 		<div className="grid gap-4" data-share-open-item>
 			<Text role="label" tone="secondary" className="m-0">
-				Share this {props.noun} alone, without the rest of the workspace.
+				{item.type === "output" && output.data?.output.kind === "sheet"
+					? germanCopy(
+							"Sharing includes every sheet tab. Keep private information in a separate file with restricted access.",
+							"Die Freigabe umfasst alle Tabellenblätter. Speichere private Informationen in einer separaten Datei mit beschränktem Zugriff.",
+						)
+					: `Share this ${props.noun} alone, without the rest of the workspace.`}
 			</Text>
 			{itemQuery.isError ? (
 				<LoadError
