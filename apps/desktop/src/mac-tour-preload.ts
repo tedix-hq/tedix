@@ -19,6 +19,44 @@ window.addEventListener("DOMContentLoaded", () => {
 			: 0;
 	let helping: "control" | "screen" | undefined;
 	let granted = false;
+	const keyboard = document.getElementById("keyboard")!;
+	document.getElementById("keys")!.textContent = keys;
+	const rows = [
+		"esc ☀ ☼ ▢ ⌕ ♩ ☾ ◀ ▷ ▶ ◁ ▷ ♪ ◉",
+		"` 1 2 3 4 5 6 7 8 9 0 - = ⌫",
+		"⇥ Q W E R T Y U I O P [ ] \\",
+		"⇪ A S D F G H J K L ; ' ↵",
+		"⇧ Z X C V B N M , . / ⇧",
+		"fn ⌃ ⌥ ⌘ Space ⌘ ⌥ ◀ ▲ ▼ ▶",
+	];
+	for (const row of rows) {
+		const line = document.createElement("div");
+		for (const key of row.split(" ")) {
+			const cap = document.createElement("kbd");
+			cap.textContent = key === "Space" ? "" : key;
+			cap.classList.toggle("space", key === "Space");
+			if (
+				key === "Space" ||
+				(controlMacKeys.symbols.includes(key) &&
+					!line.textContent?.includes(key))
+			)
+				cap.classList.add("hot");
+			line.append(cap);
+		}
+		keyboard.append(line);
+	}
+	const preview = button("previewVoice");
+	function previewVoice(playing: boolean) {
+		preview.setAttribute("aria-pressed", String(playing));
+		preview.querySelector("span")!.textContent = playing
+			? "Fill out the expense form"
+			: "Control computer";
+		document.getElementById("voiceHint")!.textContent = playing
+			? "Example only · Microphone off"
+			: "Click the microphone to preview voice";
+	}
+	preview.onclick = () =>
+		previewVoice(preview.getAttribute("aria-pressed") !== "true");
 	let timer: number | undefined;
 	function render() {
 		clearInterval(timer);
@@ -36,7 +74,7 @@ window.addEventListener("DOMContentLoaded", () => {
 				: page === "permissions"
 					? "Set up later"
 					: "Skip tour";
-		next.hidden = page === "launch" || page === "practice";
+		next.hidden = (page === "launch" && keyboard.hidden) || page === "practice";
 		if (page === "permissions") {
 			send("status");
 			timer = window.setInterval(() => send("status"), 900);
@@ -49,6 +87,7 @@ window.addEventListener("DOMContentLoaded", () => {
 				? "Start voice or type a task. The first time, macOS may ask to access your screen and audio directly. Choose Allow to continue the task."
 				: "Open the tour in Control Mac settings to finish permissions.";
 		}
+		if (page === "voice") previewVoice(false);
 		if (page === "practice") {
 			button("fill").disabled = false;
 			document
@@ -60,7 +99,7 @@ window.addEventListener("DOMContentLoaded", () => {
 				"This example runs here without sharing your screen or using your microphone.";
 		}
 		if (!helping)
-			(page === "launch"
+			(page === "launch" && keyboard.hidden
 				? button("helmet")
 				: page === "practice"
 					? button("fill")
@@ -85,8 +124,11 @@ window.addEventListener("DOMContentLoaded", () => {
 		) => {
 			if (index !== 1) return;
 			document.getElementById("name")!.textContent = state.name;
+			keyboard.hidden = document.getElementById("shortcutTitle")!.hidden =
+				!state.hasShortcut;
+			document.getElementById("clickTitle")!.hidden = state.hasShortcut;
 			document.querySelector("#launch p")!.textContent = state.hasShortcut
-				? `In ${state.name}, choose Control Mac. From any app, press ${keys}.`
+				? `Use it from any app, or choose Control Mac in ${state.name}.`
 				: `Choose Control Mac in ${state.name}. ${keys} is unavailable in this copy.`;
 			const stop = document.getElementById("stopShortcut")!;
 			stop.textContent = ` or press ${keys}`;
@@ -147,7 +189,9 @@ window.addEventListener("DOMContentLoaded", () => {
 	};
 	next.onclick = button("helmet").onclick = button("end").onclick = advance;
 	skip.onclick = () =>
-		index === 3 || index === 1 ? advance() : send("finish");
+		["practice", "permissions"].includes(pages[index]!.id)
+			? advance()
+			: send("finish");
 	button("fill").onclick = () => {
 		button("fill").disabled = true;
 		const values = ["Orbit Café", "Berlin", "€9.50"];

@@ -198,6 +198,7 @@ declare const macVoice: {
 	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
 		hasShortcut: boolean;
+		fromShortcut: boolean;
 		hasReviseShortcut: boolean;
 		task?: string;
 		retryText?: string;
@@ -935,6 +936,10 @@ macVoice.notice((text) => {
 	label.textContent = label.title = onScreen(text);
 });
 const start = document.querySelector<HTMLButtonElement>("#start")!;
+const call = document.querySelector<HTMLButtonElement>("#call")!;
+call.title = wording("Start voice", "Spracheingabe starten");
+call.setAttribute("aria-label", call.title);
+call.onclick = () => start.click();
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const correction = document.querySelector<HTMLInputElement>("#correction")!;
 const correctionLabel = wording("Type a correction", "Korrektur eingeben");
@@ -3245,8 +3250,8 @@ async function access(request: boolean) {
 			)
 		: cloud
 			? wording(
-					`Tedix Cloud gets your task and screenshots of ${scope}. Voice streams your mic and screen to Azure and uses Tedix credits.`,
-					`Tedix Cloud erhält deine Anfrage und Bilder von „${scope}“. Live-Sprache überträgt Mikrofon und Bildschirm an Azure und verbraucht Tedix-Guthaben.`,
+					`Task and screenshots of ${scope} → Tedix Cloud. Voice sends mic and screen to Azure (Tedix credits).`,
+					`Aufgabe und Bilder von „${scope}“ → Tedix Cloud. Sprache sendet Ton und Bildschirm an Azure (Tedix-Guthaben).`,
 				)
 			: wording(
 					`Voice shares your microphone and ${scope} with ${destination}. Text sends the task and screenshots.`,
@@ -3288,7 +3293,7 @@ async function access(request: boolean) {
 									"Routineaktionen sind im aktiven Fenster erlaubt. Stopp beendet die Freigabe.",
 								)
 							: wording(
-									"You allow each task once for its window. Stop ends it and the sharing.",
+									"Approve each task for its window. Stop ends sharing.",
 									"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
 								);
 	start.onclick = () => void (allowed ? share() : access(true));
@@ -3297,12 +3302,16 @@ window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !session.stopped) void access(false);
 });
 void macVoice.options().then((options) => {
+	if (options.fromShortcut) {
+		document.body.classList.add("shortcut");
+		prompt.placeholder = wording("Control computer", "Computer steuern");
+	}
 	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
 	if (options.result) {
 		const result = document.getElementById("last-result")!;
-		// The step list ends with the same words.
+		// Keep the outcome visible when the full report is folded.
 		if (options.report) showReport(runList, options.report, wording, german);
-		result.hidden = !!options.report;
+		result.hidden = false;
 		result.textContent = withoutMark(options.result).split("\n")[0] ?? "";
 		result.title = german ? withoutMark(options.result) : options.result;
 		if (options.recap) {

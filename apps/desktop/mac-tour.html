@@ -13,8 +13,12 @@
 			}
 			body {
 				margin: 0;
-				background: #252525;
-				color: white;
+				color-scheme: light dark;
+				--ink: light-dark(#17202a, #f6f8fc);
+				--muted: light-dark(#52606d, #c4cbd5);
+				--wash: light-dark(#18212f12, #ffffff19);
+				background: light-dark(#e8ebef, #24272c);
+				color: var(--ink);
 				font:
 					500 2.5vw/1.35 -apple-system,
 					BlinkMacSystemFont,
@@ -28,9 +32,9 @@
 			button {
 				font: inherit;
 				border: 0;
-				color: white;
+				color: inherit;
 				cursor: pointer;
-				background: #ffffff19;
+				background: var(--wash);
 				border-radius: 40px;
 				padding: 5px 15px;
 				font-size: 14px;
@@ -42,13 +46,15 @@
 				background-color: #ffffff30;
 			}
 			button.primary {
-				background: #087fff;
+				background: #006fee;
+				color: white;
 				box-shadow: 0 2px 13px #007aff44;
 			}
 			button:disabled {
-				background: #ffffff10;
+				background: var(--wash);
 				box-shadow: none;
-				color: #ffffff60;
+				color: var(--muted);
+				opacity: 0.55;
 				cursor: default;
 			}
 			button:focus-visible {
@@ -86,6 +92,7 @@
 			}
 			.hero {
 				height: 65.8vw;
+				color: white;
 				background:
 					radial-gradient(ellipse at bottom right, #ffd697, transparent 50%),
 					linear-gradient(165deg, #040824, #28356d 44%, #9d77af 89%, #faaf96);
@@ -128,8 +135,7 @@
 				font: 25px/25px -apple-system;
 				margin-right: auto;
 			}
-			.pill,
-			.dock {
+			.pill {
 				display: flex;
 				align-items: center;
 				gap: 2vw;
@@ -212,20 +218,31 @@
 				font-weight: 680;
 			}
 			.gear {
-				font-size: 9vw;
-				line-height: 1.2;
-				margin-bottom: 2vw;
+				display: grid;
+				place-items: center;
+				width: 9vw;
+				height: 9vw;
+				margin: 0 auto 2vw;
+				border-radius: 2.2vw;
+				background: linear-gradient(#afb4bc, #626774);
+				box-shadow:
+					0 2px 4px #0003,
+					inset 0 1px 2px #fff9;
+			}
+			.gear svg {
+				width: 82%;
+				color: white;
 			}
 			.grant {
-				background: #ffffff08;
-				border: 1px solid #ffffff16;
+				background: light-dark(#f1f5f8, #34383f);
+				border: 1px solid light-dark(#fff9, #ffffff16);
 				border-radius: 4vw;
 				margin: 2vw 0;
 				display: flex;
 				align-items: center;
 				gap: 2vw;
 				text-align: left;
-				padding: 3vw;
+				padding: 2vw 3vw 2vw 2vw;
 				box-shadow: 0 5px 16px #0002;
 				font-size: 2.6vw;
 			}
@@ -237,12 +254,12 @@
 			}
 			.grant small {
 				display: block;
-				color: #ccc;
+				color: var(--muted);
 				font-size: 2.15vw;
 			}
-			.grant i {
-				font-style: normal;
-				font-size: 4.7vw;
+			.grant svg {
+				width: 9vw;
+				flex: none;
 			}
 			.grant button {
 				font-size: 2.2vw;
@@ -250,40 +267,92 @@
 			}
 			.grant button:disabled {
 				background: none;
-				color: white;
+				color: var(--ink);
+				opacity: 1;
 			}
 			#permissions p {
 				font-size: 2.25vw;
 			}
 			#permissions .privacy {
 				font-size: 2.1vw;
-				color: #bbb;
-				margin-top: 6vw;
+				color: var(--muted);
+				margin-top: 9vw;
 			}
-			.dock {
-				border-radius: 5vw;
-				background: #292929c9;
-				padding: 2vw;
-				gap: 2vw;
+			#keyboard {
+				width: 84vw;
+				padding: 1vw;
+				background: linear-gradient(#eeeef2, #aeb1b7);
+				border-radius: 3vw;
+				box-shadow:
+					0 0.6vw 1.6vw #06133744,
+					inset 0 0.4vw 0.5vw #fff;
+				display: grid;
+				gap: 0.55vw;
 			}
-			.dock span,
-			.dock button {
-				font-size: 7vw;
-				background: #fff2;
-				border-radius: 2vw;
-				width: 10vw;
-				height: 10vw;
-				padding: 0;
+			#keyboard div {
+				display: flex;
+				gap: 0.55vw;
+			}
+			kbd {
+				flex: 1;
 				display: grid;
 				place-items: center;
+				height: 5vw;
+				font: 500 1.6vw system-ui;
+				border-radius: 0.85vw;
+				color: #525864;
+				background: #f8f9fb;
+				box-shadow:
+					0 0.22vw 0.2vw #45485288,
+					inset 0 0 0 0.12vw #0002;
 			}
-			.dock button {
-				background: #f5f2ff;
-				animation: float 2.6s ease-in-out infinite;
-				box-shadow: 0 0 24px #dbd2ff90;
+			kbd:first-child,
+			kbd:last-child {
+				flex: 1.6;
 			}
-			.dock img {
-				width: 9vw;
+			kbd.space {
+				flex: 6;
+			}
+			kbd.hot {
+				color: #005ccf;
+				background: #d2e7ff;
+				box-shadow:
+					inset 0 0 0 0.38vw #1985ff,
+					0 0 1vw #1483ff99;
+				animation: press 2.6s ease-in-out infinite;
+			}
+			@keyframes press {
+				40%,
+				60% {
+					background: #98ccff;
+					transform: translateY(0.28vw);
+				}
+			}
+			#keyboard:not([hidden]) + #helmet {
+				display: none;
+			}
+			#helmet {
+				background: #eef3ff;
+				padding: 2vw;
+				border-radius: 4vw;
+			}
+			#helmet img {
+				display: block;
+				width: 14vw;
+			}
+			#keys {
+				color: light-dark(#006bdb, #60b1ff);
+			}
+			#voice .hero,
+			#launch .hero,
+			#practice .hero {
+				background: linear-gradient(
+					178deg,
+					#070e30,
+					#35386c 43%,
+					#826499 76%,
+					#ffbc96
+				);
 			}
 			#practice .hero {
 				display: flex;
@@ -339,23 +408,86 @@
 				margin: 2vw 0;
 				font-size: 2.25vw;
 			}
+			#previewVoice,
+			#stop .pill {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				width: 73vw;
+				padding: 2.4vw 4vw;
+				font-size: 3.6vw;
+				background: #c7ddffed;
+				color: #193553;
+				box-shadow:
+					inset 0 0 0 1px #fff8,
+					0 8px 22px #081b4844;
+			}
+			#previewVoice img {
+				width: 4vw;
+			}
+			#voiceHint {
+				position: absolute;
+				top: calc(50% + 9vw);
+				border-radius: 3vw;
+				padding: 2vw 3vw;
+				background: #f4f9ffed;
+				color: #193553;
+				box-shadow: 0 5px 16px #0002;
+			}
+			.wave {
+				display: none;
+				align-items: center;
+				gap: 0.5vw;
+				height: 4vw;
+			}
+			#previewVoice[aria-pressed="true"] img {
+				display: none;
+			}
+			#previewVoice[aria-pressed="true"] .wave {
+				display: flex;
+			}
+			.wave i {
+				width: 0.65vw;
+				height: 2vw;
+				border-radius: 1vw;
+				background: #0065d7;
+				animation: voiceLevel 0.48s ease-in-out infinite alternate;
+			}
+			.wave i:nth-child(even) {
+				height: 3vw;
+				animation-delay: -0.32s;
+			}
+			.wave i:nth-child(3) {
+				height: 4vw;
+				animation-delay: -0.18s;
+			}
+			@keyframes voiceLevel {
+				to {
+					transform: scaleY(0.35);
+				}
+			}
 			#stop .hero {
-				background: linear-gradient(165deg, #132453, #7698dd 60%, #fff4d0);
+				background: linear-gradient(175deg, #111b4b, #6986cd 51%, #fff4d0);
 			}
 			#stop .pill {
-				font-size: 3.7vw;
-				width: 57vw;
-				padding: 2vw 4vw;
+				padding: 1.4vw 1.7vw 1.4vw 4vw;
 			}
 			#stop img {
-				width: 8vw;
+				width: 4vw;
+				margin-left: auto;
+				margin-right: 2vw;
 			}
 			#stop .pill b {
-				background: white;
-				color: #172149;
+				background: #11151b;
+				color: white;
 				border-radius: 50%;
-				width: 5vw;
-				line-height: 5vw;
+				width: 7vw;
+				line-height: 7vw;
+			}
+			.expense output:not(:empty) {
+				animation: enter 0.24s ease-out;
+				background: #eef6ff;
+				border-color: #58a7ff;
 			}
 			#ready .hero {
 				background:
@@ -383,7 +515,7 @@
 				align-items: center;
 				gap: 10px;
 				padding: 8px;
-				border: 1px solid #ffffff30;
+				border: 1px solid var(--wash);
 				border-radius: 12px;
 				cursor: grab;
 				margin-top: 6px;
@@ -460,21 +592,62 @@
 				</div>
 			</section>
 			<section id="permissions" hidden>
-				<div class="gear">⚙️</div>
+				<div class="gear" aria-hidden="true">
+					<svg viewBox="0 0 40 40" fill="none" stroke="currentColor">
+						<circle
+							cx="20"
+							cy="20"
+							r="16"
+							stroke-width="4"
+							stroke-dasharray="1.8 1.55"
+						/>
+						<circle cx="20" cy="20" r="13" stroke-width="2" />
+						<circle cx="20" cy="20" r="6" stroke-width="2" />
+						<path d="M20 14V7M15 23l-6 4m16-4 6 4" stroke-width="3" />
+					</svg>
+				</div>
 				<h1>Tedix works with macOS</h1>
-				<p>
-					Turn on both permissions in System Settings to let Tedix control your
-					Mac.
-				</p>
+				<p>Allow both in System Settings to control your Mac with Tedix.</p>
 				<article class="grant">
-					<i>🎛️</i
+					<svg viewBox="0 0 56 56" aria-hidden="true">
+						<circle cx="28" cy="28" r="28" fill="#008aff" />
+						<circle
+							cx="28"
+							cy="28"
+							r="25"
+							fill="none"
+							stroke="white"
+							stroke-width="1.8"
+						/>
+						<circle cx="28" cy="13" r="4" fill="white" />
+						<path
+							d="M12 19Q28 23 44 19M28 21v9m-7 13 7-14 7 14"
+							stroke="white"
+							stroke-width="4"
+							stroke-linecap="round"
+							fill="none"
+						/></svg
 					><span
 						><strong id="access">Accessibility</strong
 						><small>Let Tedix click and type when you ask.</small></span
 					><button id="control">Allow</button>
 				</article>
 				<article class="grant">
-					<i>📷</i
+					<svg viewBox="0 0 56 56" aria-hidden="true">
+						<path
+							d="M8 18V8h10m20 0h10v10m0 20v10H38m-20 0H8V38"
+							fill="none"
+							stroke="currentColor"
+							opacity=".45"
+							stroke-width="4"
+							stroke-linejoin="round"
+						/>
+						<path
+							fill="currentColor"
+							opacity=".75"
+							fill-rule="evenodd"
+							d="M14 20h7l3-4h8l3 4h7v18H14ZM34 29a6 6 0 1 0-12 0 6 6 0 1 0 12 0"
+						/></svg
 					><span
 						><strong>Screen Recording</strong
 						><small
@@ -490,16 +663,39 @@
 			</section>
 			<section id="launch" hidden>
 				<div class="hero">
-					<div class="dock">
-						<span>🗂️</span><span>🧭</span><span>💬</span><span>📝</span
-						><button id="helmet" aria-label="Show Control Mac">
-							<img src="assets/control-helmet.svg" alt="" />
-						</button>
+					<div id="keyboard" aria-hidden="true" hidden></div>
+					<button id="helmet" aria-label="Show Control Mac">
+						<img src="assets/control-helmet.svg" alt="" />
+					</button>
+				</div>
+				<div class="copy">
+					<h1 id="shortcutTitle" hidden>
+						Press <span id="keys"></span> to open Control Mac
+					</h1>
+					<h1 id="clickTitle">Click the astronaut</h1>
+					<p>In Tedix, choose Control Mac.</p>
+				</div>
+			</section>
+			<section id="voice" hidden>
+				<div class="hero">
+					<button id="previewVoice" aria-pressed="false">
+						<span>Control computer</span>
+						<img src="assets/control-mic.svg" alt="Preview voice" />
+						<span class="wave" aria-hidden="true"
+							><i></i><i></i><i></i><i></i><i></i
+						></span>
+					</button>
+					<div id="voiceHint" role="status">
+						Click the microphone to preview voice
 					</div>
 				</div>
 				<div class="copy">
-					<h1>Click the astronaut</h1>
-					<p>In Tedix, choose Control Mac.</p>
+					<h1>Speak or type a task</h1>
+					<p>
+						This preview stays on your Mac. During a real voice session, your
+						model receives microphone audio and screen images. Ask before
+						including others.
+					</p>
 				</div>
 			</section>
 			<section id="practice" hidden>
@@ -532,13 +728,13 @@
 			<section id="stop" hidden>
 				<div class="hero">
 					<button class="pill" id="end">
-						<img src="assets/control-helmet.svg" alt="" />Listening <b>■</b>
+						Control computer <img src="assets/control-mic.svg" alt="" /><b>■</b>
 					</button>
 				</div>
 				<div class="copy">
 					<h1>Stop at any time</h1>
 					<p>
-						Click the square<span id="stopShortcut" hidden></span>
+						Click the stop button<span id="stopShortcut" hidden></span>
 						to stop actions, listening and screen sharing.
 					</p>
 				</div>

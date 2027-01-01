@@ -243,7 +243,7 @@ export function createMacAssist(
 		});
 		hasShortcut = globalShortcut.register(shortcut, () => {
 			if (stopFromShortcut) stopFromShortcut();
-			else open();
+			else open({ fromShortcut: true });
 		});
 		hasReviseShortcut = globalShortcut.register(controlMacKeys.revise, () => {
 			if (stopFromShortcut && panel)
@@ -256,7 +256,7 @@ export function createMacAssist(
 			const front = await input.snapshot(job.signal).catch(() => undefined);
 			if (!front || panel || job.signal.aborted)
 				return job.finish("Mac busy or locked.");
-			open(job, front);
+			open({ job, targetApp: front });
 		});
 		app.once("will-quit", () => {
 			monitor?.abort();
@@ -285,21 +285,28 @@ export function createMacAssist(
 
 	/** After the tour: with the task that waited for Screen Recording, if any. */
 	function reopen(task?: string) {
-		open(undefined, undefined, task);
+		open({ retryText: task });
 	}
 
-	function open(
-		job?: MacJob,
-		targetApp?: Awaited<ReturnType<typeof input.snapshot>>,
-		retryText?: string,
+	function open({
+		job,
+		targetApp,
+		retryText,
+		next,
+		fromShortcut = false,
+	}: {
+		job?: MacJob;
+		targetApp?: Awaited<ReturnType<typeof input.snapshot>>;
+		retryText?: string;
 		next?: {
 			window: BrowserWindow;
 			result: string;
 			recap: string;
 			report?: MacReport;
 			selection?: { id: string; title: string };
-		},
-	) {
+		};
+		fromShortcut?: boolean;
+	} = {}) {
 		if (process.platform !== "darwin") return;
 		if (panel && !next) return close("stopped");
 		if (tour?.visible()) {
@@ -315,7 +322,7 @@ export function createMacAssist(
 		let display = screen.getPrimaryDisplay();
 		let area = display.workArea;
 		// Position the panel under the menu icon without changing the capture display.
-		const icon = job || next ? undefined : trayBounds?.();
+		const icon = job || next || fromShortcut ? undefined : trayBounds?.();
 		const room = icon?.width ? screen.getDisplayMatching(icon).workArea : area;
 		const center = icon?.width
 			? icon.x + icon.width / 2
@@ -1210,7 +1217,7 @@ export function createMacAssist(
 			)
 				return;
 			retryable = false;
-			window.once("closed", () => open(undefined, undefined, text));
+			window.once("closed", () => open({ retryText: text }));
 			window.destroy();
 		});
 		let initial: typeof targetApp;
@@ -3886,6 +3893,7 @@ export function createMacAssist(
 				report: next?.report,
 				previousWindow: next?.selection?.id,
 				cloud: !!cloud,
+				fromShortcut,
 				hasShortcut,
 				hasReviseShortcut,
 				deviceControl: Number.parseInt(process.getSystemVersion()) >= 27,
@@ -3945,13 +3953,16 @@ export function createMacAssist(
 			if (ready && !job) {
 				window.off("closed", closed);
 				releasePanel();
-				open(undefined, undefined, undefined, {
-					window,
-					...ready,
-					selection:
-						selected && source
-							? { id: source.id, title: source.name }
-							: undefined,
+				open({
+					fromShortcut,
+					next: {
+						window,
+						...ready,
+						selection:
+							selected && source
+								? { id: source.id, title: source.name }
+								: undefined,
+					},
 				});
 			}
 		});
