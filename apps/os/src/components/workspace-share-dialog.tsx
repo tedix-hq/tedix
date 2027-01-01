@@ -9,11 +9,16 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { germanCopy } from "@/shared/os-copy-de";
 import { TooltipProvider } from "@/components/kumo/tooltip";
 import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
 import { WorkspaceAccess } from "./workspace-access-panel";
-import { ItemLinks, type WorkspaceShareItem } from "./workspace-item-access";
+import {
+	ItemLinks,
+	germanNoun,
+	type WorkspaceShareItem,
+} from "./workspace-item-access";
 
 type Scope = "workspace" | "item";
 
@@ -69,7 +74,12 @@ export function WorkspaceShareDialog(props: {
 				<DialogContent data-share-dialog finalFocus={props.opener}>
 					<DialogHeader>
 						<DialogTitle>
-							Share {sharingItem ? `this ${itemNoun}` : "workspace"}
+							{sharingItem
+								? germanCopy(
+										`Share this ${itemNoun}`,
+										`Diese ${germanNoun(itemNoun)} teilen`,
+									)
+								: germanCopy("Share workspace", "Arbeitsbereich teilen")}
 						</DialogTitle>
 						<DialogDescription className="wrap-anywhere">
 							{sharingItem && itemName ? `${itemName} · ` : null}
@@ -79,13 +89,22 @@ export function WorkspaceShareDialog(props: {
 					<DialogBody className="space-y-4 pb-4 sm:pb-5">
 						{item ? (
 							<SegmentedControl
-								ariaLabel="What to share"
+								ariaLabel={germanCopy("What to share", "Was teilen")}
 								fill
 								value={scope}
 								onValueChange={setScope}
 								options={[
-									{ value: "workspace", label: "Workspace" },
-									{ value: "item", label: `This ${itemNoun}` },
+									{
+										value: "workspace",
+										label: germanCopy("Workspace", "Arbeitsbereich"),
+									},
+									{
+										value: "item",
+										label: germanCopy(
+											`This ${itemNoun}`,
+											`Diese ${germanNoun(itemNoun)}`,
+										),
+									},
 								]}
 							/>
 						) : null}

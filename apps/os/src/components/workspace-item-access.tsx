@@ -9,6 +9,7 @@ import type { OsCollaborator } from "@tedix/api-contract/schemas/os-collaborator
 import type { ReactNode } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Text } from "@/components/kumo/text";
+import { germanCopy } from "@/shared/os-copy-de";
 import { LoadingArea } from "@/components/loading-area";
 import { ShareLinksPanel } from "@/components/share-links-panel";
 import { shareStatus } from "@/components/share-status";
@@ -26,6 +27,9 @@ import {
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { PersonRow, SectionHeading } from "./workspace-share-rows";
 import { personLabel, ROLE_LABEL } from "./workspace-share-text";
+
+/** Files and apps are both "diese …" in German. */
+export const germanNoun = (noun: string) => (noun === "app" ? "App" : "Datei");
 
 /** The app or file open in the workspace when Share is pressed. */
 export type WorkspaceShareItem = {
@@ -66,12 +70,18 @@ export function ItemLinks(props: {
 		<div className="grid gap-4" data-share-open-item>
 			{(item.type !== "output" || output.data?.output.kind !== "sheet") && (
 				<Text role="label" tone="secondary" className="m-0">
-					{`Share this ${props.noun} alone, without the rest of the workspace.`}
+					{germanCopy(
+						`Share this ${props.noun} alone, without the rest of the workspace.`,
+						`Teile nur diese ${germanNoun(props.noun)}, ohne den Rest des Arbeitsbereichs.`,
+					)}
 				</Text>
 			)}
 			{itemQuery.isError ? (
 				<LoadError
-					title={`This ${props.noun} could not be loaded`}
+					title={germanCopy(
+						`This ${props.noun} could not be loaded`,
+						`Diese ${germanNoun(props.noun)} konnte nicht geladen werden`,
+					)}
 					error={itemQuery.error}
 					onRetry={() => void itemQuery.refetch()}
 					retrying={itemQuery.isFetching}
@@ -99,8 +109,9 @@ export function ItemLinks(props: {
 	);
 }
 
-const THROUGH_WORKSPACE = "Through the workspace";
-const THROUGH_LINK = "Through this link";
+const throughWorkspace = () =>
+	germanCopy("Through the workspace", "Über den Arbeitsbereich");
+const throughLink = () => germanCopy("Through this link", "Über diesen Link");
 
 function sameInvitedPerson(
 	a: Pick<OsShareInvitee, "userId" | "email">,
@@ -149,15 +160,18 @@ function itemAccessRows(input: {
 		rows.push({
 			key: "owner",
 			name: input.sharing.ownerName,
-			detail: "Owner",
-			through: THROUGH_WORKSPACE,
+			detail: germanCopy("Owner", "Inhaber"),
+			through: throughWorkspace(),
 		});
 	if (input.visibility === "org")
 		rows.push({
 			key: "organization",
-			name: `Everyone in ${input.organization}`,
+			name: germanCopy(
+				`Everyone in ${input.organization}`,
+				`Alle in ${input.organization}`,
+			),
 			group: "organization",
-			through: THROUGH_WORKSPACE,
+			through: throughWorkspace(),
 		});
 	// A person who may only use the workspace's apps does not open its files.
 	const members = (input.sharing?.collaborators ?? []).filter(
@@ -173,8 +187,11 @@ function itemAccessRows(input: {
 			name: personLabel(person),
 			detail: ROLE_LABEL[person.role],
 			through: invited(person)
-				? `${THROUGH_WORKSPACE} and this link`
-				: THROUGH_WORKSPACE,
+				? germanCopy(
+						"Through the workspace and this link",
+						"Über den Arbeitsbereich und diesen Link",
+					)
+				: throughWorkspace(),
 		});
 	for (const folder of input.folders ?? [])
 		for (const invitee of folder.invitees)
@@ -185,25 +202,32 @@ function itemAccessRows(input: {
 			)
 				rows.push({
 					key: `folder:${invitee.id}`,
-					name: invitee.name ?? invitee.email ?? "Someone",
+					name:
+						invitee.name ?? invitee.email ?? germanCopy("Someone", "Jemand"),
 					detail: invitee.name && invitee.email ? invitee.email : undefined,
-					through: `${FILE_ROLE_LABEL.view} · Through the folder “${folder.name}”`,
+					through: germanCopy(
+						`${FILE_ROLE_LABEL.view} · Through the folder “${folder.name}”`,
+						`${germanCopy(FILE_ROLE_LABEL.view, "Kann ansehen")} · Über den Ordner „${folder.name}“`,
+					),
 				});
 	if (!input.link) return rows;
 	if (input.link.access === "anyone_with_link")
 		rows.push({
 			key: "anyone",
-			name: "Anyone with the link",
+			name: germanCopy("Anyone with the link", "Alle mit dem Link"),
 			group: "anyone",
-			through: THROUGH_LINK,
+			through: throughLink(),
 		});
 	else if (input.link.access === "organization") {
 		if (input.visibility !== "org")
 			rows.push({
 				key: "link-organization",
-				name: `People in ${input.organization}`,
+				name: germanCopy(
+					`People in ${input.organization}`,
+					`Mitglieder von ${input.organization}`,
+				),
 				group: "organization",
-				through: THROUGH_LINK,
+				through: throughLink(),
 			});
 	} else
 		for (const invitee of invitees) {
@@ -211,12 +235,12 @@ function itemAccessRows(input: {
 				continue;
 			rows.push({
 				key: `invitee:${invitee.id}`,
-				name: invitee.name ?? invitee.email ?? "Someone",
+				name: invitee.name ?? invitee.email ?? germanCopy("Someone", "Jemand"),
 				detail: invitee.name && invitee.email ? invitee.email : undefined,
 				through:
 					input.itemType === "output"
-						? `${FILE_ROLE_LABEL[invitee.fileRole]} · ${THROUGH_LINK}`
-						: THROUGH_LINK,
+						? `${FILE_ROLE_LABEL[invitee.fileRole]} · ${throughLink()}`
+						: throughLink(),
 			});
 		}
 	return rows;
@@ -296,23 +320,29 @@ function ItemAccess(props: {
 	const heading = (
 		<SectionHeading
 			learnMore={{
-				label: "About access",
-				text: `People in the workspace open this ${noun} there. Its own link lets others open this ${noun} alone: they never see the workspace's other files, its chat or its members.`,
+				label: germanCopy("About access", "Über den Zugriff"),
+				text: germanCopy(
+					`People in the workspace open this ${noun} there. Its own link lets others open this ${noun} alone: they never see the workspace's other files, its chat or its members.`,
+					`Mitglieder des Arbeitsbereichs öffnen diese ${germanNoun(noun)} dort. Der eigene Link öffnet nur diese ${germanNoun(noun)}: Andere Dateien, der Chat und die Mitglieder bleiben verborgen.`,
+				),
 			}}
 		>
-			Who has access
+			{germanCopy("Who has access", "Wer Zugriff hat")}
 		</SectionHeading>
 	);
 	return (
 		<section
 			className="grid gap-1 border-kumo-line border-y py-4"
-			aria-label="Who has access"
+			aria-label={germanCopy("Who has access", "Wer Zugriff hat")}
 			data-item-access
 		>
 			{heading}
 			{failed ? (
 				<LoadError
-					title={`Who has access to this ${noun} could not be loaded`}
+					title={germanCopy(
+						`Who has access to this ${noun} could not be loaded`,
+						`Wer Zugriff auf diese ${germanNoun(noun)} hat, konnte nicht geladen werden`,
+					)}
 					error={failed.error}
 					onRetry={() => {
 						for (const query of needed) if (query.isError) void query.refetch();
@@ -351,7 +381,10 @@ function ItemAccess(props: {
 			{props.invitedPeople}
 			{failed || pending || link || folders.length ? null : (
 				<Text role="label" tone="secondary" className="m-0">
-					Nobody outside the workspace can open this {noun}.
+					{germanCopy(
+						`Nobody outside the workspace can open this ${noun}.`,
+						`Niemand außerhalb des Arbeitsbereichs kann diese ${germanNoun(noun)} öffnen.`,
+					)}
 				</Text>
 			)}
 		</section>

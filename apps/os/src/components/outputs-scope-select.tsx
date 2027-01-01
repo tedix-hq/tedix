@@ -155,11 +155,11 @@ export function ScopeSelect(props: {
 	const label = typeof value === "string" ? SCOPE_LABELS[value] : value.name;
 	const compactLabel =
 		value === "all"
-			? "All files"
+			? germanCopy("All files", "Alle Dateien")
 			: value === "mine"
-				? "Yours"
+				? germanCopy("Yours", "Deine")
 				: value === "organization"
-					? "Team"
+					? germanCopy("Team", "Team")
 					: label;
 	return (
 		<DropdownMenuFilterProvider>

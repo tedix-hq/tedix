@@ -295,7 +295,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 						data-share-explainer
 					>
 						{resourceType === "folder"
-							? "Only people you add can open this folder, to read its files. That includes files you put in it later. They see nothing else of the workspace."
+							? germanCopy(
+									"Only people you add can open this folder, to read its files. That includes files you put in it later. They see nothing else of the workspace.",
+									"Nur Personen, die du hinzufügst, können diesen Ordner öffnen und seine Dateien lesen, auch später hinzugefügte. Sonst sehen sie nichts vom Arbeitsbereich.",
+								)
 							: accessHint(
 									access,
 									organization,
@@ -310,7 +313,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 						{resourceType === "gadget" &&
 							access !== "invited" &&
 							(link?.role ?? defaultRole) !== "viewer" &&
-							" They can use the app, and what they add or change in it is saved."}
+							germanCopy(
+								" They can use the app, and what they add or change in it is saved.",
+								" Sie können die App nutzen, und was sie darin hinzufügen oder ändern, wird gespeichert.",
+							)}
 						{resourceType === "output" &&
 							access === "anyone_with_link" &&
 							(link?.revisionMode === "living" ||
@@ -321,7 +327,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 							)}
 						{resourceType !== "folder" &&
 							!link &&
-							" Nothing changes until you create the link."}
+							germanCopy(
+								" Nothing changes until you create the link.",
+								" Erst wenn du den Link erstellst, ändert sich etwas.",
+							)}
 					</Text>
 				</div>
 			)}
