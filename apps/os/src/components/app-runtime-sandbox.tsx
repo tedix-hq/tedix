@@ -438,6 +438,14 @@ export function AppRuntimeSandbox({
 			: undefined;
 	const canCompareFigures =
 		!!sourceTasksOutput && (role === "build" || role === "owner");
+	const canCompareSlideFigures =
+		officeEditor &&
+		!!legacyResource &&
+		boundContent?.kind === "presentation" &&
+		!sourceDenied &&
+		!draftScopeId &&
+		!sharedFile &&
+		(role === "build" || role === "owner");
 	const canDraftDocTask =
 		portableDoc &&
 		legacyResource &&
@@ -553,6 +561,8 @@ export function AppRuntimeSandbox({
 						},
 					};
 				}
+				if (method === "context" && canCompareSlideFigures)
+					return { ok: true, value: { ...context, canCompareFigures: true } };
 				if (method === "doc.openSourceTasks") {
 					if (
 						!sourceTasksOutput ||
@@ -562,17 +572,29 @@ export function AppRuntimeSandbox({
 					setSourceTasksOutputId(sourceTasksOutput);
 					return { ok: true, value: null };
 				}
-				if (typeof method === "string" && method.startsWith("doc.figures.")) {
+				if (
+					typeof method === "string" &&
+					(method.startsWith("doc.figures.") ||
+						method.startsWith("slides.figures."))
+				) {
+					const slides = method.startsWith("slides.");
 					const client = files["client.js"];
 					if (
-						!canCompareFigures ||
+						!(slides ? canCompareSlideFigures : canCompareFigures) ||
 						!client ||
-						!isKnownOfficeEditorClient("document", await sha256Hex(client))
+						!isKnownOfficeEditorClient(
+							slides ? "presentation" : "document",
+							await sha256Hex(client),
+						)
 					)
 						return { ok: false, error: "not_permitted" };
 					const { callReportFigures } =
 						await import("@/lib/app-runtime-report-figures");
-					return callReportFigures(workspaceId, method, args);
+					return callReportFigures(
+						workspaceId,
+						method.replace(/^slides\./, "doc."),
+						args,
+					);
 				}
 				if (method === "slides.printContent") {
 					if (

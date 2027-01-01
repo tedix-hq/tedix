@@ -24,6 +24,7 @@ import { createSlidesMeasure } from "./slides-measure";
 import { createSlidesMenus } from "./slides-menus";
 import { createSlidesPointer } from "./slides-pointer";
 import { createSlidesPresent } from "./slides-present";
+import { mountSlidesReportFigures } from "./slides-report-figures";
 import { createSlidesRail } from "./slides-rail";
 import { createSlidesSelbar } from "./slides-selbar";
 import { createSlidesSheetCharts } from "./slides-sheet-charts";
@@ -42,6 +43,7 @@ type Context = {
 	settings: { slot: string };
 	grants: { slot: string; operations: string[] }[];
 	capabilities?: string[];
+	canCompareFigures?: boolean;
 	appearance?: PresentationAppearance;
 };
 
@@ -323,6 +325,10 @@ export async function mountSlidesClient(
 	);
 	const charts = createSlidesSheetCharts(shared, storeImage, !visitor);
 	const sheetLinks = createSlidesSheetLinks(shared, !visitor);
+	const figureReview = mountSlidesReportFigures(
+		shared,
+		!!context.canCompareFigures,
+	);
 	const { renderSelbar, stepFontSize } = createSlidesSelbar(
 		shared,
 		charts.refresh,
@@ -449,6 +455,7 @@ export async function mountSlidesClient(
 		button("speaker").disabled = button("present").disabled =
 			!state.available || !slide;
 		button("more").disabled = !state.available || state.exporting;
+		button("check-figures").disabled = !state.available || state.loading;
 		button("copy-slides").disabled = !state.available || state.loading;
 		notes.disabled = !write || !slide;
 		nav
@@ -521,6 +528,7 @@ export async function mountSlidesClient(
 		disposeTables();
 		charts.dispose();
 		sheetLinks.dispose();
+		figureReview?.stop();
 		measure.dispose();
 		present.dispose();
 		disconnectPointer();

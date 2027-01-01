@@ -7,13 +7,14 @@ import {
 	EDITOR_SAVE_STATUS,
 	EDITOR_SAVE_STATUS_CSS,
 } from "./editor-save-status";
+import { OFFICE_FIGURE_CSS } from "./office-figure-style";
 import { ELEMENT_NAMES } from "./slides-context";
 import { SLIDES_CSS } from "./slides-style";
 import { EXPORTS } from "./slides-export";
 
 /** Stylesheet for the editor shell, added to the page when it mounts. */
 export const SLIDES_STYLE_TEXT =
-	EDITOR_ICON_CSS + SLIDES_CSS + EDITOR_SAVE_STATUS_CSS;
+	EDITOR_ICON_CSS + SLIDES_CSS + EDITOR_SAVE_STATUS_CSS + OFFICE_FIGURE_CSS;
 
 const INSERT_GROUPS: OsPresentationElementType[][] = [
 	["text", "title", "subtitle", "bullet", "sectionLabel", "label", "tonePill"],
@@ -100,6 +101,7 @@ const SLIDES_CHROME_DE = {
 	Edit: "Bearbeiten",
 	Present: "Präsentieren",
 	More: "Mehr",
+	"Check figures against a sheet": "Zahlen mit einer Tabelle abgleichen",
 	"Brand and layouts": "Design und Layouts",
 	"Speaker view": "Referentenansicht",
 	"Find and replace": "Suchen und ersetzen",
@@ -176,7 +178,7 @@ export function slidesShellHtml(mac: boolean) {
 					)
 					.join(""),
 		).join("<hr>")}</div></span></div>
-<div class="slides-bar-right"><span class="slides-counter" role="group" aria-label="Slide position"><button id="slide-previous" class="ghost" aria-label="Previous slide" title="Previous slide (←)">${glyph(GLYPHS.previous)}</button><span class="slides-menu-anchor"><button id="slide-count" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Go to slide">1 / 1</button><div class="slides-menu" id="goto-menu" role="menu" aria-label="Go to slide" hidden></div></span><button id="slide-next" class="ghost" aria-label="Next slide" title="Next slide (→)">${glyph(GLYPHS.next)}</button></span><span class="slides-zoom" role="group" aria-label="Zoom"><button id="zoom-out" class="ghost" title="Zoom out (${keys("−")})" aria-label="Zoom out">−</button><button id="zoom-fit" class="ghost" title="Fit (${keys("0")})" aria-label="Zoom to fit">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (${keys("+")})" aria-label="Zoom in">+</button></span><button id="mode" class="ghost" title="Edit (E)" aria-pressed="false" hidden>Edit</button><button id="format" class="ghost" title="Format (Enter)" aria-expanded="false" aria-controls="slides-inspector">${glyph(GLYPHS.format)} Format</button><button id="present" class="ghost primary">${icon("play")} Present</button><span class="slides-menu-anchor">${tool("more", "More", glyph(GLYPHS.more), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu end" id="more-menu" role="menu" aria-label="More" hidden>${EXPORTS.map(
+<div class="slides-bar-right"><span class="slides-counter" role="group" aria-label="Slide position"><button id="slide-previous" class="ghost" aria-label="Previous slide" title="Previous slide (←)">${glyph(GLYPHS.previous)}</button><span class="slides-menu-anchor"><button id="slide-count" class="ghost" aria-haspopup="menu" aria-expanded="false" title="Go to slide">1 / 1</button><div class="slides-menu" id="goto-menu" role="menu" aria-label="Go to slide" hidden></div></span><button id="slide-next" class="ghost" aria-label="Next slide" title="Next slide (→)">${glyph(GLYPHS.next)}</button></span><span class="slides-zoom" role="group" aria-label="Zoom"><button id="zoom-out" class="ghost" title="Zoom out (${keys("−")})" aria-label="Zoom out">−</button><button id="zoom-fit" class="ghost" title="Fit (${keys("0")})" aria-label="Zoom to fit">Fit</button><button id="zoom-in" class="ghost" title="Zoom in (${keys("+")})" aria-label="Zoom in">+</button></span><button id="mode" class="ghost" title="Edit (E)" aria-pressed="false" hidden>Edit</button><button id="format" class="ghost" title="Format (Enter)" aria-expanded="false" aria-controls="slides-inspector">${glyph(GLYPHS.format)} Format</button><button id="present" class="ghost primary">${icon("play")} Present</button><span class="slides-menu-anchor">${tool("more", "More", glyph(GLYPHS.more), "", 'aria-haspopup="menu" aria-expanded="false"')}<div class="slides-menu end" id="more-menu" role="menu" aria-label="More" hidden><button role="menuitem" id="check-figures" hidden>Check figures against a sheet</button>${EXPORTS.map(
 			([format, name]) =>
 				`<button role="menuitem" data-export="${format}">Download as ${name}</button>`,
 		).join(
