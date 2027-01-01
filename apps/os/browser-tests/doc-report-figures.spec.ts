@@ -194,6 +194,10 @@ try {
 				await dialog.getByRole("button", { name: "Add this range" }).click();
 				await choose("Annual figures", "A14:B16");
 			}
+			await dialog
+				.locator("select[name=tab] option:checked")
+				.filter({ hasText: "Sheet1" })
+				.waitFor({ state: "attached" });
 			assert.equal(
 				await dialog.getByLabel("Sheet file").inputValue(),
 				annual.output.id,
