@@ -15,6 +15,10 @@
  * ends together.
  */
 
+import type {
+	WorkspaceChatPin,
+	WorkspaceChatPinChange,
+} from "@tedix/api-contract/schemas/workspace-chat-pins";
 import type { FolderChange } from "@tedix/api-contract/schemas/local-folder";
 import type {
 	ChatPart,
@@ -184,6 +188,11 @@ export type WorkspaceChatClientMessage =
 	  }
 	| { type: "set_approval_mode"; conversationId: string; mode: ApprovalMode }
 	| { type: "fork_chat"; conversationId: string; requestId: string }
+	| {
+			type: "set_message_pin";
+			conversationId: string;
+			pin: WorkspaceChatPinChange;
+	  }
 	| { type: "read_staged"; approvalId: string; requestId?: string }
 	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
@@ -780,6 +789,11 @@ export type WorkspaceChatControlMessage =
 	  } & ApprovalModeState)
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	| { type: "chat_states"; states: WorkspaceChatPersonState[] }
+	| {
+			type: "chat_pins";
+			conversationId: string;
+			pins: WorkspaceChatPin[];
+	  }
 	| {
 			/** A rewind or fork is done; `conversationId` is the chat to show. */
 			type: "history.changed";

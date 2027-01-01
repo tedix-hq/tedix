@@ -24,6 +24,7 @@ import {
 } from "./workspace-socket-frames";
 import { createChatHandlers } from "./workspace-socket-handlers-chat";
 import { exportWorkspaceChat } from "./workspace-chat-export";
+import { createPinHandlers } from "./workspace-socket-handlers-pins";
 import { createOutputHandlers } from "./workspace-socket-handlers-outputs";
 import { OwnModelGoneError } from "./own-model-gone";
 import { createPresenceHandlers } from "./workspace-socket-handlers-presence";
@@ -44,7 +45,8 @@ const ChatHttpActionSchema = WorkspaceChatActionSchema.or(
 export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 	const chat = createChatHandlers(host);
 	const outputs = createOutputHandlers(host);
-	const presence = createPresenceHandlers(host);
+	const pins = createPinHandlers(host);
+	const presence = createPresenceHandlers(host, pins);
 	const { closeDenied, closeRetry, subscribe } = presence;
 
 	// ----------------------------------------------------------------- HTTP
@@ -384,12 +386,18 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 						});
 						return;
 					}
+					case "set_message_pin":
+						await pins.setMessagePin(attachment, frame);
+						return;
 					case "delete_conversation":
 						host.deleteConversation(scope, frame.conversationId);
 						return;
 					case "rewind_conversation":
 					case "fork_conversation":
 						chat.changeHistory(ws, attachment, frame);
+						// A rewind takes the removed messages' pins with them.
+						if (frame.type === "rewind_conversation")
+							await pins.broadcastPins(frame.conversationId);
 						return;
 					case "fork_chat":
 						control(ws, {
@@ -495,6 +503,7 @@ export function createWorkspaceSocket(host: WorkspaceSocketHost) {
 		webSocketClose,
 		webSocketError,
 		control,
+		messagePins: pins,
 		forgetBrowserView: presence.forgetBrowserView,
 		browserSocketSession: presence.browserSocketSession,
 		browserViewer: presence.browserViewer,

@@ -37,6 +37,7 @@ import { Text } from "@/components/kumo/text";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { ChatAgentRunRow } from "@/components/chat-agent-run-row";
 import { ChatQuestionCard } from "@/components/chat-question";
+import { PinMessageButton } from "@/components/workspace-chat-pins";
 import { ReplyApprovalActions } from "@/components/workspace-chat-reply-actions";
 import { WorkspaceChatCorrection } from "@/components/workspace-chat-correction";
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
@@ -399,6 +400,7 @@ export function TurnView({
 				onStartSideChat={onStartSideChat}
 			/>
 			<AddedMessages
+				turnId={turn.turnId}
 				messages={turn.added}
 				workspaceId={workspaceId}
 				canSaveFiles={canSaveFiles}
@@ -731,6 +733,9 @@ export function TurnView({
 					replyActions={
 						turn.reply && turn.status !== "running" ? (
 							<>
+								{turn.replyDone ? (
+									<PinMessageButton turnId={turn.turnId} part="reply" />
+								) : null}
 								{turn.status === "done" &&
 								(!reviewResult || replyAfterReview) ? (
 									<>

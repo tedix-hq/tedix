@@ -374,6 +374,7 @@ export function createWorkspaceConversations(host: Host) {
 				"chat_schedules",
 				"chat_imports",
 				"chat_states",
+				"chat_pins",
 			])
 				host.store.run(
 					`DELETE FROM ${table} WHERE conversation_id = ?`,

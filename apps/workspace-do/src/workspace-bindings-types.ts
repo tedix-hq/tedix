@@ -1,3 +1,4 @@
+import type { createPinHandlers } from "./workspace-socket-handlers-pins";
 import type { createTediApprovalAnswers } from "./workspace-tedi-approval-answers";
 import type { createWorkspaceChatManagement } from "./workspace-chat-management";
 import type {
@@ -194,6 +195,7 @@ export interface WorkspaceBindingHost {
 	): Promise<{ name: string }>;
 	chatDestinationService(): ChatDestinationService;
 	workspaceManagementService(): WorkspaceManagementService;
+	messagePins(): Pick<ReturnType<typeof createPinHandlers>, "list" | "change">;
 	chatManagement: Pick<
 		ReturnType<typeof createWorkspaceChatManagement>,
 		"listChats" | "organizeChat"

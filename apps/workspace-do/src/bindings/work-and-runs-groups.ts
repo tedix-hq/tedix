@@ -971,6 +971,9 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 		mute: (input: unknown) => chatManagement().attention("mute", input),
 		sendTestNotification: () => chatManagement().attention("test_notification"),
 		listPins: () => chatManagement().list(),
+		listMessagePins: () => messagePins().list(),
+		pinMessage: (input: unknown) => messagePins().pin(input),
+		unpinMessage: (input: { id?: unknown }) => messagePins().unpin(input?.id),
 		unpin: (input: { id?: unknown }) => chatManagement().unpin(input?.id),
 		listSchedules: () => schedules().listSchedules(),
 		cancelSchedule: (input: unknown) => schedules().cancelSchedule(input),
@@ -1014,6 +1017,13 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 				"Chat changes require a direct message in a private workspace.",
 			);
 		return deps.chatManagement;
+	}
+	function messagePins() {
+		if (!deps.messagePins)
+			throw new CallNotApplied(
+				"Pinned messages need a message a signed-in person sent directly in this conversation.",
+			);
+		return deps.messagePins;
 	}
 	function schedules() {
 		if (!deps.chatSchedules)
@@ -1062,6 +1072,15 @@ export function buildChatBinding(deps: BindingDeps, common: BindingCommon) {
 				blastRadius: "single_resource",
 			},
 			listPins: { riskTier: "read", blastRadius: "none" },
+			listMessagePins: { riskTier: "read", blastRadius: "none" },
+			pinMessage: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
+			unpinMessage: {
+				riskTier: "bounded_write",
+				blastRadius: "single_resource",
+			},
 			unpin: { riskTier: "bounded_write", blastRadius: "single_resource" },
 			listSchedules: { riskTier: "read", blastRadius: "none" },
 			cancelSchedule: {

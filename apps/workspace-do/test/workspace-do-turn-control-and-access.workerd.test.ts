@@ -1642,6 +1642,63 @@ describe("managing conversations", () => {
 		]);
 	});
 
+	test("a pin reaches everyone in the chat, adds no message and leaves with its message", async () => {
+		const { ws, privateScope, say } = await fixture();
+		const conversationId = await say("What is the price?");
+		const turnId = (
+			await runScriptedTurn(
+				ws,
+				privateScope,
+				"And agreed?",
+				[{ text: "**Agreed:** 40 EUR" }],
+				{ conversationId },
+			)
+		).turnId;
+		const mine = await chat(ws, privateScope, conversationId, "u1");
+		const theirs = await chat(ws, privateScope, conversationId);
+		onTestFinished(() => {
+			mine.close();
+			theirs.close();
+		});
+		const before = await conversationEvents(ws, privateScope, conversationId);
+		const pin = (note: string | null) =>
+			mine.send({
+				type: "set_message_pin",
+				conversationId,
+				pin: { turnId, part: "reply", note },
+			});
+		const pinned = {
+			type: "chat_pins",
+			conversationId,
+			pins: [
+				expect.objectContaining({
+					turnId,
+					note: "Agreed price",
+					excerpt: "Agreed: 40 EUR",
+					pinnedBy: "u1",
+				}),
+			],
+		};
+		pin("Agreed price");
+		await theirs.got(pinned);
+		expect(
+			await conversationEvents(ws, privateScope, conversationId),
+		).toHaveLength(before.length);
+		theirs.frames.length = 0;
+		pin(null);
+		await theirs.got({ type: "chat_pins", conversationId, pins: [] });
+		pin("Agreed price");
+		await theirs.got(pinned);
+		theirs.frames.length = 0;
+		mine.send({
+			type: "rewind_conversation",
+			conversationId,
+			turnId,
+			requestId: "rewind",
+		});
+		await theirs.got({ type: "chat_pins", conversationId, pins: [] });
+	});
+
 	test("a staged output preview is private to the sender's subscribed conversation and requires output access", async () => {
 		const { ws, privateScope, say } = await fixture();
 		const differentConversation = await say("Another conversation");

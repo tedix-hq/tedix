@@ -97,6 +97,7 @@ import {
 	WorkspaceModelPicker,
 } from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
+import { ChatPinsContext } from "./workspace-chat-pins";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { useWorkspaceConversation } from "./use-workspace-conversation";
 import { useWorkspaceConversationModel } from "./use-workspace-conversation-model";
@@ -940,218 +941,239 @@ export function WorkspaceChat({
 					}
 				/>
 			) : (
-				<Thread
-					workspaceId={workspaceId}
-					conversationId={conversationId}
-					searchMessageId={searchMessageId}
-					createdId={conversationId === null ? state.conversationId : null}
-					onInput={(text) =>
-						fillComposer.current?.((draft) => appendTypedText(draft, text)) ??
-						false
-					}
-					onQuote={
-						viewOnly
-							? undefined
-							: (text, comment) => quoteInComposer.current?.(text, comment)
-					}
-					onStartSideChat={
-						onStartSideChat && !viewOnly
-							? (text) => onStartSideChat.start(text)
-							: undefined
-					}
-					onCarryAnswer={onCarryAnswer}
-					emptyText={emptyText}
-					starters={starters}
-					turns={state.turns}
-					firstUnread={firstUnread}
-					chatApproval={chatApproval}
-					onCaughtUp={onCaughtUp}
-					seen={state.seen}
-					browserView={state.browserView}
-					canSaveFiles={!viewOnly}
-					viewerId={state.viewerId}
-					models={state.models}
-					onTrackWork={
-						!viewOnly && !chatOff && client && connection.phase === "open"
-							? (offerId, doneWhen, projectId) => {
-									if (!client.trackWork(offerId, doneWhen, projectId))
-										toast.error(
-											"Chat disconnected before the task could be tracked.",
+				<ChatPinsContext
+					value={{
+						pins: state.pins ?? [],
+						setPin:
+							!viewOnly && conversationId && client?.setMessagePin
+								? (target, note) =>
+										client.setMessagePin?.(conversationId, {
+											turnId: target.turnId,
+											part: target.part,
+											...(target.messageId
+												? { messageId: target.messageId }
+												: {}),
+											note,
+										})
+								: null,
+					}}
+				>
+					<Thread
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						searchMessageId={searchMessageId}
+						createdId={conversationId === null ? state.conversationId : null}
+						onInput={(text) =>
+							fillComposer.current?.((draft) => appendTypedText(draft, text)) ??
+							false
+						}
+						onQuote={
+							viewOnly
+								? undefined
+								: (text, comment) => quoteInComposer.current?.(text, comment)
+						}
+						onStartSideChat={
+							onStartSideChat && !viewOnly
+								? (text) => onStartSideChat.start(text)
+								: undefined
+						}
+						onCarryAnswer={onCarryAnswer}
+						emptyText={emptyText}
+						starters={starters}
+						turns={state.turns}
+						firstUnread={firstUnread}
+						chatApproval={chatApproval}
+						onCaughtUp={onCaughtUp}
+						seen={state.seen}
+						browserView={state.browserView}
+						canSaveFiles={!viewOnly}
+						viewerId={state.viewerId}
+						models={state.models}
+						onTrackWork={
+							!viewOnly && !chatOff && client && connection.phase === "open"
+								? (offerId, doneWhen, projectId) => {
+										if (!client.trackWork(offerId, doneWhen, projectId))
+											toast.error(
+												"Chat disconnected before the task could be tracked.",
+											);
+									}
+								: undefined
+						}
+						onSelectInvestigationOffer={
+							!viewOnly && !chatOff && client && connection.phase === "open"
+								? (offerId) => client.selectInvestigationOffer(offerId)
+								: undefined
+						}
+						onResumeRead={
+							!viewOnly &&
+							!chatOff &&
+							client &&
+							!isOwnComputerModelId(chosenPlan)
+								? (turn) => {
+										const current = client.getSnapshot();
+										if (
+											client.getConversationId() !== turn.conversationId ||
+											current.connection.phase !== "open" ||
+											current.catchingUp ||
+											current.state.pendingSend ||
+											activeTurn(current.state) ||
+											current.state.turns.at(-1)?.turnId !== turn.turnId
+										)
+											return false;
+										client.sendTurn({
+											text: "The account is connected. Retry only the blocked read from my last request. Do not repeat any other actions.",
+											resumeReadOfTurnId: turn.turnId,
+											modelId: sentModelId,
+											...(turn.respondingTediId
+												? { tediId: turn.respondingTediId }
+												: { answerer: "agent" as const }),
+										});
+										return true;
+									}
+								: undefined
+						}
+						onResumeWork={
+							!viewOnly &&
+							!chatOff &&
+							client &&
+							connected &&
+							!catchingUp &&
+							!running &&
+							!state.pendingSend &&
+							!isOwnComputerModelId(chosenPlan)
+								? (sourceConversationId, workItemId) => {
+										const current = client.getSnapshot();
+										if (
+											sourceConversationId !== conversationId ||
+											client.getConversationId() !== conversationId ||
+											current.connection.phase !== "open" ||
+											current.catchingUp ||
+											current.state.pendingSend ||
+											activeTurn(current.state)
+										)
+											return;
+										client.sendTurn({
+											text: "Resume linked task",
+											resumeWorkItemId: workItemId,
+											modelId: sentModelId,
+											...(reasoningEffort ? { reasoningEffort } : {}),
+										});
+									}
+								: undefined
+						}
+						pendingSend={state.pendingSend}
+						sendConnectionOpen={connection.phase === "open"}
+						catchingUp={catchingUp && conversationId !== null}
+						remembered={remembered}
+						followUps={
+							<FollowUps
+								shortcutsRef={followUpShortcuts}
+								key={conversationId ?? "new"}
+								messages={state.queued}
+								turns={state.turns}
+								waitingToSend={
+									waitingToSend +
+									(running && state.pendingSend && !connected ? 1 : 0)
+								}
+								workspaceId={workspaceId}
+								canSaveFiles={!viewOnly}
+								tediNames={tediNames}
+								viewerId={state.viewerId}
+								online={connected}
+								catchingUp={catchingUp}
+								lastError={state.lastError}
+								onChangeMessage={
+									!viewOnly && client && !chatOff
+										? (change) => {
+												const sent = client.changeQueuedMessage(change);
+												if (!sent)
+													toast.error(
+														"The follow-up couldn't be changed. Try again when chat reconnects.",
+													);
+												return sent;
+											}
+										: undefined
+								}
+							/>
+						}
+						renderAfterMessages={
+							conversationId && !viewOnly && !isLocalSession()
+								? (ready) => (
+										<div className="workspace-chat-credit-slot" role="status">
+											{canWarnAboutCredits ? (
+												<CreditsLowNotice
+													key={JSON.stringify([workspaceId, conversationId])}
+													afterMessages={ready}
+													ownPlans={ownPlans}
+													missedFiles={missedFiles()}
+													onUseOwnPlan={selectModel}
+												/>
+											) : null}
+										</div>
+									)
+								: undefined
+						}
+						hasEarlier={state.hasEarlier}
+						onLoadEarlier={() => client?.loadEarlier()}
+						onPreview={onPreview}
+						onDecide={(approvalId, decision, options) => {
+							if (!viewOnly)
+								client?.decideApproval(approvalId, decision, options);
+						}}
+						onApproveAll={(approvalIds, decision = "approve") => {
+							if (!viewOnly) client?.decideApprovals(approvalIds, decision);
+						}}
+						onContinue={
+							!client || chatOff || viewOnly || running || state.pendingSend
+								? null
+								: continueTurn
+						}
+						onRetry={
+							!client || chatOff || viewOnly || running || state.pendingSend
+								? null
+								: (turn, modelId) => {
+										if (modelId) selectModel(modelId);
+										void send(
+											turn.text,
+											turn.attachments?.map(({ outputId, chatOnly }) => ({
+												outputId,
+												...(chatOnly ? { chatOnly } : {}),
+											})),
+											turn.respondingTediId === null
+												? WORKSPACE_AGENT
+												: turn.respondingTediId,
+											turn.turnId,
+											undefined,
+											undefined,
+											undefined,
+											undefined,
+											modelId,
 										);
-								}
-							: undefined
-					}
-					onSelectInvestigationOffer={
-						!viewOnly && !chatOff && client && connection.phase === "open"
-							? (offerId) => client.selectInvestigationOffer(offerId)
-							: undefined
-					}
-					onResumeRead={
-						!viewOnly && !chatOff && client && !isOwnComputerModelId(chosenPlan)
-							? (turn) => {
-									const current = client.getSnapshot();
-									if (
-										client.getConversationId() !== turn.conversationId ||
-										current.connection.phase !== "open" ||
-										current.catchingUp ||
-										current.state.pendingSend ||
-										activeTurn(current.state) ||
-										current.state.turns.at(-1)?.turnId !== turn.turnId
-									)
-										return false;
-									client.sendTurn({
-										text: "The account is connected. Retry only the blocked read from my last request. Do not repeat any other actions.",
-										resumeReadOfTurnId: turn.turnId,
-										modelId: sentModelId,
-										...(turn.respondingTediId
-											? { tediId: turn.respondingTediId }
-											: { answerer: "agent" as const }),
-									});
-									return true;
-								}
-							: undefined
-					}
-					onResumeWork={
-						!viewOnly &&
-						!chatOff &&
-						client &&
-						connected &&
-						!catchingUp &&
-						!running &&
-						!state.pendingSend &&
-						!isOwnComputerModelId(chosenPlan)
-							? (sourceConversationId, workItemId) => {
-									const current = client.getSnapshot();
-									if (
-										sourceConversationId !== conversationId ||
-										client.getConversationId() !== conversationId ||
-										current.connection.phase !== "open" ||
-										current.catchingUp ||
-										current.state.pendingSend ||
-										activeTurn(current.state)
-									)
-										return;
-									client.sendTurn({
-										text: "Resume linked task",
-										resumeWorkItemId: workItemId,
-										modelId: sentModelId,
-										...(reasoningEffort ? { reasoningEffort } : {}),
-									});
-								}
-							: undefined
-					}
-					pendingSend={state.pendingSend}
-					sendConnectionOpen={connection.phase === "open"}
-					catchingUp={catchingUp && conversationId !== null}
-					remembered={remembered}
-					followUps={
-						<FollowUps
-							shortcutsRef={followUpShortcuts}
-							key={conversationId ?? "new"}
-							messages={state.queued}
-							turns={state.turns}
-							waitingToSend={
-								waitingToSend +
-								(running && state.pendingSend && !connected ? 1 : 0)
-							}
-							workspaceId={workspaceId}
-							canSaveFiles={!viewOnly}
-							tediNames={tediNames}
-							viewerId={state.viewerId}
-							online={connected}
-							catchingUp={catchingUp}
-							lastError={state.lastError}
-							onChangeMessage={
-								!viewOnly && client && !chatOff
-									? (change) => {
-											const sent = client.changeQueuedMessage(change);
-											if (!sent)
-												toast.error(
-													"The follow-up couldn't be changed. Try again when chat reconnects.",
-												);
-											return sent;
-										}
-									: undefined
-							}
-						/>
-					}
-					renderAfterMessages={
-						conversationId && !viewOnly && !isLocalSession()
-							? (ready) => (
-									<div className="workspace-chat-credit-slot" role="status">
-										{canWarnAboutCredits ? (
-											<CreditsLowNotice
-												key={JSON.stringify([workspaceId, conversationId])}
-												afterMessages={ready}
-												ownPlans={ownPlans}
-												missedFiles={missedFiles()}
-												onUseOwnPlan={selectModel}
-											/>
-										) : null}
-									</div>
-								)
-							: undefined
-					}
-					hasEarlier={state.hasEarlier}
-					onLoadEarlier={() => client?.loadEarlier()}
-					onPreview={onPreview}
-					onDecide={(approvalId, decision, options) => {
-						if (!viewOnly)
-							client?.decideApproval(approvalId, decision, options);
-					}}
-					onApproveAll={(approvalIds, decision = "approve") => {
-						if (!viewOnly) client?.decideApprovals(approvalIds, decision);
-					}}
-					onContinue={
-						!client || chatOff || viewOnly || running || state.pendingSend
-							? null
-							: continueTurn
-					}
-					onRetry={
-						!client || chatOff || viewOnly || running || state.pendingSend
-							? null
-							: (turn, modelId) => {
-									if (modelId) selectModel(modelId);
-									void send(
-										turn.text,
-										turn.attachments?.map(({ outputId, chatOnly }) => ({
-											outputId,
-											...(chatOnly ? { chatOnly } : {}),
-										})),
-										turn.respondingTediId === null
-											? WORKSPACE_AGENT
-											: turn.respondingTediId,
-										turn.turnId,
-										undefined,
-										undefined,
-										undefined,
-										undefined,
-										modelId,
-									);
-								}
-					}
-					questionAtComposer={canAnswer}
-					onEdit={
-						!client || chatOff || viewOnly || running || state.pendingSend
-							? null
-							: history.askRewind
-					}
-					onFork={!client || viewOnly ? null : history.fork}
-					onOpenChat={onSelectConversation}
-					onInspectMemory={
-						composerOff ? undefined : (command) => void send(command)
-					}
-					onStopPart={
-						client && !viewOnly
-							? (turnId) => client.cancelTurn(turnId)
-							: undefined
-					}
-					onStarter={
-						viewOnly || connection.phase === "unavailable"
-							? null
-							: (text) => fillComposer.current?.(text)
-					}
-				/>
+									}
+						}
+						questionAtComposer={canAnswer}
+						onEdit={
+							!client || chatOff || viewOnly || running || state.pendingSend
+								? null
+								: history.askRewind
+						}
+						onFork={!client || viewOnly ? null : history.fork}
+						onOpenChat={onSelectConversation}
+						onInspectMemory={
+							composerOff ? undefined : (command) => void send(command)
+						}
+						onStopPart={
+							client && !viewOnly
+								? (turnId) => client.cancelTurn(turnId)
+								: undefined
+						}
+						onStarter={
+							viewOnly || connection.phase === "unavailable"
+								? null
+								: (text) => fillComposer.current?.(text)
+						}
+					/>
+				</ChatPinsContext>
 			)}
 			{connection.phase === "unavailable" ? (
 				<Alert

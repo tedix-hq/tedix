@@ -1,3 +1,4 @@
+import type { WorkspaceChatPinChange } from "@tedix/api-contract/schemas/workspace-chat-pins";
 import type { WorkspaceChatStateChange } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -114,6 +115,12 @@ export type ClientFrame =
 			type: "set_chat_state";
 			conversationId: string;
 			change: WorkspaceChatStateChange;
+	  }
+	| {
+			/** Pin a message of a chat, change its note, or unpin it. */
+			type: "set_message_pin";
+			conversationId: string;
+			pin: WorkspaceChatPinChange;
 	  }
 	| {
 			type: "read_ledger";

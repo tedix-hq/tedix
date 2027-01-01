@@ -1,3 +1,4 @@
+import type { WorkspaceChatPin } from "@tedix/api-contract/schemas/workspace-chat-pins";
 import type { FolderChange } from "@tedix/api-contract/schemas/local-folder";
 import type {
 	ChatPart,
@@ -382,6 +383,8 @@ export type WorkspaceChatState = {
 	/** The event `goal` came from. */
 	goalSeq?: number;
 	commandRules: WorkspaceCommandRule[];
+	/** This conversation's pinned messages, newest first. */
+	pins?: WorkspaceChatPin[];
 	/** The reader's own snooze, settle and unread state, by conversation. */
 	chatStates: WorkspaceChatPersonState[];
 	/** The id the object writes this person's turns under; null until hello. */

@@ -130,6 +130,8 @@ export function useWorkspaceChatScroll({
 	const [messageJump, setMessageJump] = useState<{
 		key: string;
 		turnId: string;
+		/** A message inside the turn, which is then marked. */
+		within?: (row: Element) => Element;
 	}>();
 	const [jump, setJump] = useState<{ target: WorkspaceUnreadAnchor }>();
 	const requestedBefore = useRef<{ key: string; before: number } | null>(null);
@@ -233,8 +235,15 @@ export function useWorkspaceChatScroll({
 				`[data-chat-turn-id="${CSS.escape(messageJump.turnId)}"]`,
 			);
 			if (row) {
+				const target = messageJump.within?.(row) ?? row;
+				if (messageJump.within && target instanceof HTMLElement) {
+					target.tabIndex = -1;
+					target.focus({ preventScroll: true });
+					target.dataset.pinFound = "";
+					setTimeout(() => delete target.dataset.pinFound, 2_500);
+				}
 				node.scrollTop +=
-					row.getBoundingClientRect().top -
+					target.getBoundingClientRect().top -
 					node.getBoundingClientRect().top -
 					16;
 				stick.current = isNearBottom(node, LATEST_THRESHOLD);
@@ -327,9 +336,13 @@ export function useWorkspaceChatScroll({
 		setJump({ target });
 	};
 
-	const jumpToMessage = (index: number, turnId: string) => {
+	const jumpToMessage = (
+		index: number,
+		turnId: string,
+		within?: (row: Element) => Element,
+	) => {
 		revealTurn(index);
-		setMessageJump({ key: threadKey, turnId });
+		setMessageJump({ key: threadKey, turnId, within });
 	};
 
 	const onScroll = (node: HTMLDivElement) => {

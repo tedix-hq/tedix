@@ -1266,3 +1266,10 @@ pre.workspace-chat-approval-preview {
 		display: none;
 	}
 }
+
+/* A message just opened from the pinned list. */
+.workspace-chat-thread [data-pin-found] {
+	border-radius: 8px;
+	outline: 2px solid var(--color-kumo-brand);
+	outline-offset: 2px;
+}

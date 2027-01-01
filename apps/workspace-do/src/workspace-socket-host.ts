@@ -119,7 +119,11 @@ export interface WorkspaceSocketHost {
 	>;
 	readonly events: Pick<
 		SqlEventLedger,
-		"historyPage" | "latestSeq" | "usageByConversation" | "replayPage"
+		| "historyPage"
+		| "ofTurn"
+		| "latestSeq"
+		| "usageByConversation"
+		| "replayPage"
 	>;
 	readonly visibleChatEvents: (
 		session: WorkspaceSession,

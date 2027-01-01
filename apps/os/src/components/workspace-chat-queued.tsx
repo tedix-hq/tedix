@@ -1,3 +1,4 @@
+import { PinMessageButton } from "./workspace-chat-pins";
 import { useEffect, useRef } from "react";
 import { Text } from "@/components/kumo/text";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
@@ -34,7 +35,10 @@ export function AddedMessages({
 	tediNames,
 	viewerId = null,
 	onEdit,
+	turnId,
 }: {
+	/** The turn these were added to, for pinning one. */
+	turnId?: string;
 	/** "Edit from here" on the turn these were added to; the person's own only. */
 	onEdit?: (() => void) | null;
 	messages: readonly ChatQueuedMessage[] | undefined;
@@ -47,7 +51,11 @@ export function AddedMessages({
 	return (
 		<>
 			{messages.map((message) => (
-				<div key={message.messageId} data-testid="workspace-chat-added-message">
+				<div
+					key={message.messageId}
+					data-added-message-id={message.messageId}
+					data-testid="workspace-chat-added-message"
+				>
 					{ownMessage(message, viewerId) ? null : (
 						<WorkspaceChatAuthor
 							id={message.authorId}
@@ -58,6 +66,15 @@ export function AddedMessages({
 					<UserBubble
 						text={message.text}
 						header={<SteerLabel />}
+						actions={
+							turnId && message.text ? (
+								<PinMessageButton
+									turnId={turnId}
+									part="message"
+									messageId={message.messageId}
+								/>
+							) : null
+						}
 						sentAt={
 							ownMessage(message, viewerId) ? Date.parse(message.at) : undefined
 						}

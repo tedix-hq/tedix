@@ -9,6 +9,7 @@ import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-f
 import { canvasGadgetsQueryOptions } from "@/lib/query-options/workspaces";
 import type { ChatTurn } from "@/lib/workspace-chat-state";
 import { StartSideChatButton } from "./start-side-chat-button";
+import { PinMessageButton } from "./workspace-chat-pins";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { UserBubble } from "./chat-user-message";
@@ -89,6 +90,7 @@ export function TurnPrompt({
 						actions={
 							turn.text ? (
 								<>
+									<PinMessageButton turnId={turn.turnId} part="message" />
 									{onStartSideChat ? (
 										<>
 											<MakeTaskButton

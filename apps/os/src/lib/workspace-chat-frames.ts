@@ -66,6 +66,7 @@ const CONTROL_TYPES = new Set<WorkspaceChatControlMessage["type"]>([
 	"approval_mode",
 	"command_rules",
 	"chat_states",
+	"chat_pins",
 	"staged.output",
 	"next_message.suggested",
 	"pong",

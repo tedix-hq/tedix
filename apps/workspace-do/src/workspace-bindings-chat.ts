@@ -1,4 +1,6 @@
 import { coreDb } from "@tedix/db/core-store/scope";
+import { CHAT_PIN_NOTE_MAX } from "@tedix/api-contract/schemas/workspace-chat-pins";
+import { chatPinId, chatPinTarget, findPinnableMessage } from "./chat-pins";
 import { z } from "zod";
 import { CallNotApplied, parseInput } from "./call-failure";
 import {
@@ -42,6 +44,11 @@ import type {
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
 
+const pinMessageInput = z.strictObject({
+	text: z.string().trim().min(3).max(500),
+	note: z.string().trim().max(CHAT_PIN_NOTE_MAX).optional(),
+	from: z.enum(["person", "reply"]).optional(),
+});
 const UNKNOWN_CHAT = "Choose a chat from env.chat.listChats.";
 const listChatsInput = z.union([
 	z.strictObject({ everywhere: z.literal(true) }),
@@ -77,6 +84,7 @@ export function workspaceChatBindingDeps(
 	| "tedi"
 	| "chat"
 	| "chatManagement"
+	| "messagePins"
 	| "workAction"
 	| "team"
 	| "chatSchedules"
@@ -574,6 +582,64 @@ export function workspaceChatBindingDeps(
 						api: host.teamService(),
 					})
 				: undefined,
+		// Pins belong to this chat, so a shared workspace has them too.
+		messagePins: directMessage
+			? {
+					async list() {
+						const pins = await host.messagePins().list(
+							{
+								scope,
+								actorId: accountActor.id,
+								actorKind: "user",
+								scopes: null,
+							},
+							turn.conversationId,
+						);
+						return pins.map((pin) => ({
+							id: chatPinId(pin),
+							from: pin.part === "reply" ? "reply" : "person",
+							excerpt: pin.excerpt,
+							note: pin.note,
+							pinnedByYou: pin.pinnedBy === accountActor.id,
+						}));
+					},
+					async pin(input) {
+						const asked = parseInput(pinMessageInput, input);
+						const target = findPinnableMessage(
+							host.store,
+							turn.conversationId,
+							turn.turnId,
+							asked.text,
+							asked.from,
+						);
+						if (!target)
+							throw new CallNotApplied(
+								"No message in this chat has those words. Quote words from the message itself.",
+							);
+						await host
+							.messagePins()
+							.change(accountActor.id, turn.conversationId, {
+								...target,
+								note: asked.note ?? "",
+							});
+						return { id: chatPinId(target) };
+					},
+					async unpin(id) {
+						const target = chatPinTarget(id);
+						if (!target)
+							throw new CallNotApplied(
+								"Choose a pin from env.chat.listMessagePins.",
+							);
+						await host
+							.messagePins()
+							.change(accountActor.id, turn.conversationId, {
+								...target,
+								note: null,
+							});
+						return { unpinApplied: true };
+					},
+				}
+			: undefined,
 		chatManagement:
 			directMessage && !policy.shared
 				? {

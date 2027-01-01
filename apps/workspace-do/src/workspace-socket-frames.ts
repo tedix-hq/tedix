@@ -16,6 +16,7 @@ export const FRAME_TYPES = new Set([
 	"rewind_conversation",
 	"fork_conversation",
 	"set_chat_state",
+	"set_message_pin",
 	"fork_chat",
 	"read_ledger",
 	"read_staged",
@@ -30,6 +31,7 @@ function frameWhat(type: string | undefined) {
 	if (type === "track_work") return "The Work Item could not be tracked";
 	if (type === "select_investigation_offer")
 		return "The read-only file search did not start";
+	if (type === "set_message_pin") return "The pinned messages did not change";
 	if (type === "change_queued_message")
 		return "The queued message was not changed";
 	if (type === "rewind_conversation") return "The chat was not rewound";

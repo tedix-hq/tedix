@@ -1,3 +1,4 @@
+import type { WorkspaceChatPin } from "@tedix/api-contract/schemas/workspace-chat-pins";
 import type { WorkspaceChatPersonState } from "@tedix/api-contract/schemas/workspace-chat-state";
 import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
@@ -90,6 +91,12 @@ export type WireControlFrame =
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	/** The reader's whole chat state, after it changed anywhere. */
 	| { type: "chat_states"; states: WorkspaceChatPersonState[] }
+	/** The open chat's pinned messages: on subscribe and after every change. */
+	| {
+			type: "chat_pins";
+			conversationId: string;
+			pins: WorkspaceChatPin[];
+	  }
 	| {
 			/** A rewind or fork is done; `conversationId` is the chat to show. */
 			type: "history.changed";

@@ -759,6 +759,15 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	unpin(...args: unknown[]) {
 		return this.#call("unpin", args);
 	}
+	listMessagePins(...args: unknown[]) {
+		return this.#call("listMessagePins", args);
+	}
+	pinMessage(...args: unknown[]) {
+		return this.#call("pinMessage", args);
+	}
+	unpinMessage(...args: unknown[]) {
+		return this.#call("unpinMessage", args);
+	}
 	listSchedules(...args: unknown[]) {
 		return this.#call("listSchedules", args);
 	}

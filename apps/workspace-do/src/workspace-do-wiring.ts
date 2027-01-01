@@ -598,6 +598,7 @@ export function wireWorkspaceDo(
 			workspaceManagementService: () => host.workspaceManagementService(),
 			scheduleAlarm,
 			chatManagement,
+			messagePins: () => socket.messagePins,
 			pinConversation: conversations.pinConversation,
 			conversationRow: conversations.conversationRow,
 			compliance,

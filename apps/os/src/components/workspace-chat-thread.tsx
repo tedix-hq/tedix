@@ -1,3 +1,8 @@
+import {
+	pinnedElement,
+	PinnedMessages,
+	usePinJump,
+} from "./workspace-chat-pins";
 import { ChatBrowserHandoff } from "./chat-browser-handoff";
 import { BrowserViewApp } from "@/components/browser-view-app";
 import type { CarriedAnswer } from "@/lib/carried-answer";
@@ -247,8 +252,25 @@ export function Thread({
 		onCaughtUp,
 	});
 	useReloadHold(pendingSend != null || turns.some(isWorking));
+	const openPin = usePinJump({
+		turnIds: visibleTurns.map((turn) => turn.turnId),
+		hasEarlier,
+		connected: sendConnectionOpen,
+		seen,
+		onLoadEarlier,
+		onFound: (index, pin) => {
+			foldReply(pin.turnId, false);
+			jumpToMessage(index, pin.turnId, (row) => pinnedElement(row, pin));
+		},
+	});
 	return (
 		<div className="workspace-chat-thread-frame">
+			<PinnedMessages
+				key={`pins:${threadKey}`}
+				viewerId={viewerId}
+				tediNames={tediNames}
+				onOpen={openPin}
+			/>
 			{conversationId ? (
 				<ChatBrowserHandoff conversationId={conversationId} />
 			) : null}

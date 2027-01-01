@@ -44,12 +44,14 @@ const columns = {
 		"turn_id, started_at, finished_at, status, actor_id, actor_kind, tedi_id, text, error",
 	messages: "turn_id, at, message",
 	events: "turn_id, at, type, body",
+	chat_pins: "turn_id, part, message_id, note, pinned_by, pinned_at",
 } as const;
 
 export const conversationTransferTables = [
 	"turns",
 	"messages",
 	"events",
+	"chat_pins",
 ] as const;
 export type ConversationTransferTable =
 	(typeof conversationTransferTables)[number];
@@ -68,7 +70,9 @@ export function conversationTransferPage(
 			? "length(body)"
 			: table === "messages"
 				? "length(message)"
-				: "coalesce(length(text), 0)";
+				: table === "chat_pins"
+					? "length(note)"
+					: "coalesce(length(text), 0)";
 	const candidates = storage.exec<{ row_cursor: number; bytes: number }>(
 		`SELECT rowid AS row_cursor, ${size} AS bytes FROM ${table} WHERE conversation_id = ? AND rowid > ? ORDER BY rowid LIMIT 128`,
 		id,

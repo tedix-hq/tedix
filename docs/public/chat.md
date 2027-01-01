@@ -394,6 +394,27 @@ choose **Create task**. This works without an agent, so you can use it when
 your credits are used up. An organization owner or admin accepts the task
 before work begins.
 
+## Pin a message
+
+In a long chat, pin what people will need again, such as an agreed price or a
+link. Choose the **Pin message** button on a message or a reply, add a short
+note about why if you like, and choose **Pin**.
+
+**Pinned** then appears at the top of the chat with the number of pins. Open it
+to see each note, the start of the message, and who pinned it. Choose a row to
+jump to that message, or the unpin button beside it to remove the pin. Unpinning
+removes it for everyone.
+
+Everyone who can open the chat sees the same pins, so in a private chat only you
+do. Anyone who can write in the chat can pin and unpin. Pinning sends no message
+and no notification. A guest you share a chat with does not see pins. A chat
+holds up to 50 pins, and a pin goes away when its message is removed with
+**Edit from here**.
+
+You can also ask the agent, for example "Pin the reply with the agreed price".
+This is different from **Pin** in a chat's menu, which keeps the whole chat at
+the top of your list.
+
 ## Share a message as a link
 
 Point at a message you sent and choose **Copy prompt link**. The link opens a

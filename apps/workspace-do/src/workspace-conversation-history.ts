@@ -289,6 +289,7 @@ export function createWorkspaceConversationHistory(host: Host) {
 					id,
 				);
 				storage.run("DELETE FROM turns WHERE turn_id = ?", id);
+				storage.run("DELETE FROM chat_pins WHERE turn_id = ?", id);
 				storage.delete(`create-origins:${id}`);
 				forgetDecidedCalls(storage, id);
 			}

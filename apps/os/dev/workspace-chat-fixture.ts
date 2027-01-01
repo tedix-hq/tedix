@@ -2,13 +2,24 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer } from "ws";
 import * as z from "zod";
-import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-text";
+import type {
+	WorkspaceChatPin,
+	WorkspaceChatPinChange,
+} from "@tedix/api-contract/schemas/workspace-chat-pins";
+import {
+	markdownLineToPlainText,
+	matchingChatSentence,
+} from "@tedix/api-contract/utils/markdown-plain-text";
 import { searchWords } from "@tedix/api-contract/utils/search-words";
 import type {
 	WorkspaceChatClientMessage,
 	WorkspaceChatServerMessage,
 } from "../src/lib/workspace-chat-protocol";
 import { parseWorkspaceChatPath } from "../src/lib/workspace-chat-path";
+import {
+	isSampleMemberHost,
+	SAMPLE_MEMBER_IDENTITY,
+} from "../src/shared/sample-member";
 import { localWorkspaceChat } from "./local-fixtures/search-sample";
 
 const chatSearchFilters = z.object({
@@ -69,10 +80,48 @@ export function searchFixtureWorkspaceChat(
 	return [];
 }
 
+/** Pins of the sample chat, shared by both sample members until a restart. */
+const samplePins = new Map<string, WorkspaceChatPin[]>();
+
+function pinSample(
+	workspaceId: string,
+	conversationId: string,
+	{ note, ...target }: WorkspaceChatPinChange,
+	viewerId: string,
+): WorkspaceChatServerMessage {
+	const pins = samplePins.get(conversationId) ?? [];
+	const same = (pin: WorkspaceChatPin) =>
+		pin.turnId === target.turnId && pin.part === target.part;
+	const event = localWorkspaceChat(workspaceId)?.events.find(
+		(candidate) =>
+			candidate.type ===
+				(target.part === "reply" ? "assistant.done" : "turn.started") &&
+			"turnId" in candidate &&
+			candidate.turnId === target.turnId,
+	);
+	const next = pins.filter((pin) => !same(pin));
+	if (note !== null && event && "text" in event)
+		next.unshift({
+			...target,
+			note,
+			excerpt: String(event.text)
+				.split("\n")
+				.map(markdownLineToPlainText)
+				.filter(Boolean)
+				.join(" ")
+				.slice(0, 160),
+			pinnedBy: viewerId,
+			pinnedAt: new Date().toISOString(),
+		});
+	samplePins.set(conversationId, next);
+	return { type: "chat_pins", conversationId, pins: next };
+}
+
 /** Replay saved sample messages without starting a model run. */
 export function workspaceChatFixtureReplies(
 	message: WorkspaceChatClientMessage,
 	workspaceId: string,
+	viewerId = "dev-operator",
 ): WorkspaceChatServerMessage[] {
 	const sample = localWorkspaceChat(workspaceId);
 	switch (message.type) {
@@ -84,10 +133,19 @@ export function workspaceChatFixtureReplies(
 					serverTime: new Date().toISOString(),
 					conversations: sample ? [sample.conversation] : [],
 					waiting: [],
-					viewerId: "dev-operator",
+					viewerId,
 				},
 				...(sample && sample.conversation.id === message.conversationId
 					? sample.events.filter((event) => event.seq > (message.cursor ?? 0))
+					: []),
+				...(message.conversationId
+					? [
+							{
+								type: "chat_pins" as const,
+								conversationId: message.conversationId,
+								pins: samplePins.get(message.conversationId) ?? [],
+							},
+						]
 					: []),
 				{ type: "caught_up", conversationId: message.conversationId },
 			];
@@ -105,6 +163,10 @@ export function workspaceChatFixtureReplies(
 				},
 			];
 		}
+		case "set_message_pin":
+			return [
+				pinSample(workspaceId, message.conversationId, message.pin, viewerId),
+			];
 		case "ping":
 			return [{ type: "pong" }];
 		default:
@@ -131,12 +193,26 @@ export function workspaceChatFixtureUpgrade() {
 		const { pathname } = new URL(request.url ?? "/", "http://localhost");
 		const workspaceId = parseWorkspaceChatPath(pathname);
 		if (!workspaceId) return;
+		const viewerId = isSampleMemberHost(
+			new URL(`http://${request.headers.host}`).hostname,
+		)
+			? SAMPLE_MEMBER_IDENTITY.subject
+			: "dev-operator";
 		sockets.handleUpgrade(request, stream, head, (socket) => {
 			socket.on("error", () => socket.terminate());
 			socket.on("message", (data) => {
 				const message = JSON.parse(String(data)) as WorkspaceChatClientMessage;
-				for (const reply of workspaceChatFixtureReplies(message, workspaceId))
-					socket.send(JSON.stringify(reply));
+				for (const reply of workspaceChatFixtureReplies(
+					message,
+					workspaceId,
+					viewerId,
+				))
+					// A pin reaches everyone who has the chat open.
+					for (const to of reply.type === "chat_pins" &&
+					message.type === "set_message_pin"
+						? sockets.clients
+						: [socket])
+						to.send(JSON.stringify(reply));
 			});
 		});
 	};

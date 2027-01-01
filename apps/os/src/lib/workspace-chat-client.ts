@@ -1,3 +1,4 @@
+import type { WorkspaceChatPinChange } from "@tedix/api-contract/schemas/workspace-chat-pins";
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
 /**
@@ -161,6 +162,8 @@ export type WorkspaceChatClient = {
 	setApprovalMode(conversationId: string, mode: ApprovalMode): void;
 	readStaged?(approvalId: string): Promise<StagedOutputPreview | null>;
 	removeCommandRule?(ruleId: string): void;
+	/** Pins a message, changes its note, or with `note: null` unpins it. */
+	setMessagePin?(conversationId: string, pin: WorkspaceChatPinChange): void;
 	/**
 	 * Decide several approvals one after another, in the order given. The
 	 * object stops at the first that fails; the snapshot's `approvalRun` shows
@@ -291,6 +294,9 @@ export function createWorkspaceChatClient(
 		},
 		removeCommandRule(ruleId) {
 			send(core, { type: "remove_command_rule", ruleId });
+		},
+		setMessagePin(conversationId, pin) {
+			send(core, { type: "set_message_pin", conversationId, pin });
 		},
 		setApprovalMode(conversationId, mode) {
 			send(core, { type: "set_approval_mode", conversationId, mode });

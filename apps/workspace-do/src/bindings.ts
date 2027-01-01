@@ -227,6 +227,12 @@ export interface BindingDeps {
 	chat?: ReturnType<typeof workspaceChat>;
 	/** Team, tedi and skill actions, for the same direct messages. */
 	team?: ReturnType<typeof workspaceTeam>;
+	/** Pinned messages of this chat, for a direct message. */
+	messagePins?: {
+		list(): Promise<unknown>;
+		pin(input: unknown): Promise<{ id: string }>;
+		unpin(id: unknown): Promise<{ unpinApplied: boolean }>;
+	};
 	/** Direct messages in a workspace only the sender can open. */
 	chatManagement?: {
 		listChats(input?: unknown): Promise<

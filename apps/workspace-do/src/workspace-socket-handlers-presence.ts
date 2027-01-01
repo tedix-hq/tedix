@@ -21,6 +21,7 @@ import type { BrowserViewFrame, WireControlFrame } from "./wire-control-frames";
 import type { WireEvent } from "./wire-events";
 import { control } from "./workspace-socket-frames";
 import { type NextMessage, nextMessageKey } from "./workspace-next-message";
+import type { createPinHandlers } from "./workspace-socket-handlers-pins";
 import type { WorkspaceSocketHost } from "./workspace-socket-host";
 import {
 	canReadPrivateMemoryChat,
@@ -32,7 +33,10 @@ type HelloSettings = Pick<
 	"models" | "approvalMode"
 >;
 
-export function createPresenceHandlers(host: WorkspaceSocketHost) {
+export function createPresenceHandlers(
+	host: WorkspaceSocketHost,
+	pins: Pick<ReturnType<typeof createPinHandlers>, "sendPins">,
+) {
 	/** Live preview links are sender-only and never enter the event ledger. */
 	const browserViews = new Map<
 		string,
@@ -207,6 +211,7 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		if (replayMore) {
 			control(ws, { type: "replay.more", cursor: last, conversationId });
 		} else {
+			if (conversationId) await pins.sendPins(ws, session, conversationId);
 			control(ws, { type: "caught_up", cursor: latest, conversationId });
 			const next =
 				conversationId &&

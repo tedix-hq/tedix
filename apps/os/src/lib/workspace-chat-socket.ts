@@ -282,6 +282,11 @@ function handle(
 			core.state = { ...core.state, chatStates: message.states };
 			publish(core);
 			return;
+		case "chat_pins":
+			if (message.conversationId !== core.conversationId) return;
+			core.state = { ...core.state, pins: message.pins };
+			publish(core);
+			return;
 		case "approval_mode":
 			if (message.conversationId !== core.conversationId) return;
 			core.state = {
