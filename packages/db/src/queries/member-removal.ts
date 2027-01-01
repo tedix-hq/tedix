@@ -31,7 +31,7 @@ function ownershipInventory(
 	const lock = forHandoff ? sql`FOR UPDATE` : sql``;
 	return sql`
 		owned_tasks AS (
-			SELECT id, title FROM work_items
+			SELECT id, title, workspace_id, project_id FROM work_items
 			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
 				AND (
 					(accountable_owner_type = 'user' AND accountable_owner_id = ANY(${person}::text[]))
@@ -40,7 +40,8 @@ function ownershipInventory(
 			${lock}
 		),
 		owned_repeating_work AS (
-			SELECT id, title, executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS needs_authorization
+			SELECT id, title, workspace_id, project_id,
+				executor_type = 'tedi' AND metadata->>'repeatsSetBy' = ANY(${person}::text[]) AS needs_authorization
 			FROM work_items
 			WHERE org_id = ${organizationId} AND disposition IN ('proposed', 'accepted')
 				AND jsonb_typeof(metadata->'repeats') = 'object'
@@ -54,36 +55,44 @@ function ownershipInventory(
 			${lock}
 		),
 		owned_files AS (
-			SELECT DISTINCT ON (id) id, title FROM (
-				SELECT output_id AS id, title, 0 AS priority FROM workspace_output_index
+			SELECT DISTINCT ON (id) id, title, workspace_id, access_envelope, named_upload FROM (
+				SELECT output_id AS id, title, workspace_id, access_envelope,
+					NULL::boolean AS named_upload, 0 AS priority FROM workspace_output_index
 				WHERE organization_id = ${organizationId} AND is_current = 1
 					AND workspace_id IN (SELECT id FROM owned_workspaces)
 				UNION ALL
-				SELECT id, name AS title, 1 AS priority FROM os_workspace_resources
+				SELECT id, name AS title, workspace_id, NULL,
+					connection_scope = 'tenant' AS named_upload, 1 AS priority FROM os_workspace_resources
 				WHERE organization_id = ${organizationId} AND status = 'active'
 					AND provider_id = 'tedix' AND resource_type = 'file'
 					AND workspace_id IN (SELECT id FROM owned_workspaces)
 			) files ORDER BY id, priority, title
 		),
 		owned_tedis AS (
-			SELECT id, name AS title FROM tedis
+			SELECT id, name AS title, scope FROM tedis
 			WHERE organization_id = ${organizationId} AND owner_user_id = ANY(${person}::text[])
 			${lock}
 		),
 		owned_connections AS (
-			SELECT id, label AS title FROM connection_instances
+			SELECT id, label AS title,
+				(problem IS NOT NULL OR jsonb_array_length(token_ids) = 0) AS needs_account
+			FROM connection_instances
 			WHERE organization_id = ${organizationId} AND owner_user_id = ANY(${person}::text[])
 			${lock}
 		),
 		owned_links AS (
-			SELECT id, coalesce(nullif(note, ''), concat(resource_type, ' ', resource_id)) AS title FROM os_share_links
+			SELECT id, coalesce(nullif(note, ''), concat(resource_type, ' ', resource_id)) AS title,
+				note, resource_type, resource_id, pinned_revision_id, folder_path
+			FROM os_share_links
 			WHERE organization_id = ${organizationId} AND created_by_kind = 'user'
 				AND created_by_id = ANY(${person}::text[]) AND revoked_at IS NULL
 				AND (expires_at IS NULL OR expires_at > to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
 			${lock}
 		),
 		owned_workspace_links AS (
-			SELECT id, coalesce(nullif(label, ''), concat('Workspace ', workspace_id)) AS title FROM os_workspace_share_links
+			SELECT id, coalesce(nullif(label, ''), concat('Workspace ', workspace_id)) AS title,
+				label, workspace_id
+			FROM os_workspace_share_links
 			WHERE organization_id = ${organizationId} AND creator_user_id = ANY(${person}::text[])
 				AND revoked_at IS NULL
 			${lock}
@@ -113,7 +122,7 @@ function ownershipInventory(
 					ARRAY(SELECT id FROM owned_workspaces ORDER BY id),
 					ARRAY(SELECT id FROM owned_files ORDER BY id),
 					ARRAY(SELECT id FROM owned_tedis ORDER BY id),
-					ARRAY(SELECT id FROM owned_connections ORDER BY id),
+					ARRAY(SELECT jsonb_build_array(id, needs_account) FROM owned_connections ORDER BY id),
 					ARRAY(SELECT id FROM owned_links ORDER BY id),
 					ARRAY(SELECT id FROM owned_workspace_links ORDER BY id),
 					ARRAY(SELECT id FROM owned_schedule_rows ORDER BY id)
@@ -125,6 +134,7 @@ export async function readMemberRemovalInventory(
 	db: DbQueryClient,
 	scope: RemovalScope,
 ) {
+	const { organizationId } = scope;
 	const [result] = await db.all<{
 		openTasks: number;
 		privateWorkspaces: number;
@@ -135,7 +145,58 @@ export async function readMemberRemovalInventory(
 		repeatingTasks: number;
 		needsScheduleAuthorization: boolean;
 		reviewedInventory: string;
-	}>(sql`WITH ${ownershipInventory(scope)} SELECT * FROM inventory`);
+		items: {
+			kind: HandoverItem["kind"];
+			id: string;
+			title: string | null;
+			workspace_id: string | null;
+			project_id: string | null;
+			needs_account: boolean | null;
+			check_sources: boolean;
+			access_envelope: string | null;
+		}[];
+	}>(sql`
+		WITH ${ownershipInventory(scope)},
+		preview_items(kind, id, title, workspace_id, project_id, needs_account, check_sources, access_envelope) AS (
+			SELECT 'task'::text, id, title, workspace_id, project_id, false, false, NULL::text FROM owned_tasks
+			UNION ALL SELECT 'repeatingTask', id, title, workspace_id, project_id, needs_authorization, false, NULL FROM owned_repeating_work
+			UNION ALL SELECT 'workspace', id, title, id, NULL, false, false, NULL FROM owned_workspaces
+			UNION ALL SELECT 'file', id, CASE WHEN named_upload IS DISTINCT FROM false THEN title END,
+				workspace_id, NULL, false, named_upload IS NULL, access_envelope FROM owned_files
+			UNION ALL SELECT 'tedi', id, CASE WHEN scope = 'organization' THEN title END, NULL, NULL, false, false, NULL FROM owned_tedis
+			UNION ALL SELECT 'connection', id, title, NULL, NULL, needs_account, false, NULL FROM owned_connections
+			UNION ALL SELECT 'repeatingTask', id, NULL, NULL, NULL, needs_authorization, false, NULL FROM owned_schedule_rows
+			UNION ALL
+			SELECT 'workspaceLink', links.id,
+				CASE WHEN workspace.id IS NOT NULL THEN coalesce(nullif(links.label, ''), workspace.name) END,
+				workspace.id, NULL, false, false, NULL
+			FROM owned_workspace_links links
+			LEFT JOIN os_workspaces workspace ON workspace.id = links.workspace_id
+				AND workspace.organization_id = ${organizationId} AND workspace.visibility = 'org'
+			UNION ALL
+			SELECT 'shareLink', links.id,
+				CASE WHEN coalesce(workspace.id, gadget.id, output.output_id) IS NOT NULL
+					THEN coalesce(nullif(links.note, ''), nullif(links.folder_path, ''), workspace.name, gadget.name, output.title) END,
+				coalesce(workspace.id, gadget.workspace_id, output.workspace_id), NULL, false,
+				links.resource_type = 'output', output.access_envelope
+			FROM owned_links links
+			LEFT JOIN os_workspaces workspace ON workspace.id = links.resource_id
+				AND workspace.organization_id = ${organizationId} AND links.resource_type IN ('workspace', 'folder')
+			LEFT JOIN os_gadgets gadget ON gadget.id = links.resource_id
+				AND gadget.organization_id = ${organizationId} AND links.resource_type = 'gadget'
+			LEFT JOIN LATERAL (
+				SELECT output_id, title, workspace_id, access_envelope
+				FROM workspace_output_index
+				WHERE organization_id = ${organizationId} AND links.resource_type = 'output'
+					AND output_id = links.resource_id AND status = 'active'
+					AND (revision_id = links.pinned_revision_id OR (links.pinned_revision_id IS NULL AND is_current = 1))
+				ORDER BY revision DESC LIMIT 1
+			) output ON true
+		)
+		SELECT inventory.*,
+			coalesce((SELECT jsonb_agg(to_jsonb(item) ORDER BY kind, title, id) FROM preview_items item), '[]'::jsonb) AS items
+		FROM inventory
+	`);
 	if (!result) throw new Error("Member removal inventory is unavailable");
 	return result;
 }

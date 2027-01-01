@@ -19,6 +19,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import type { MemberRemovalPreviewItem } from "@tedix/api-contract/schemas/member-removal";
 import type {
 	Member,
 	MemberRole,
@@ -79,15 +80,63 @@ import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsIdentity } from "@/lib/use-os-identity";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
-const ownershipLabels = {
-	openTasks: "Open tasks",
-	privateWorkspaces: "Private workspaces",
-	privateFiles: "Files in private workspaces",
-	tedis: "Tedis",
-	connections: "Organization connections",
-	shareLinks: "Share links",
-	repeatingTasks: "Repeating tasks",
-} as const;
+const handoverLabels: Record<
+	MemberRemovalPreviewItem["kind"],
+	[singular: string, plural: string]
+> = {
+	task: ["Task", "tasks"],
+	taskStewardship: ["Task stewardship", "task stewardship assignments"],
+	workspace: ["Private workspace", "private workspaces"],
+	file: ["File", "files"],
+	tedi: ["Tedi", "tedis"],
+	connection: ["Organization account", "organization accounts"],
+	shareLink: ["Share link", "share links"],
+	workspaceLink: ["Workspace share link", "workspace share links"],
+	repeatingTask: ["Repeating task", "repeating tasks"],
+};
+
+function RemovalItems({
+	title,
+	items,
+}: {
+	title: string;
+	items: MemberRemovalPreviewItem[];
+}) {
+	if (!items.length) return null;
+	return (
+		<section className="min-w-0 space-y-2">
+			<Text as="h3" role="section">
+				{title}
+			</Text>
+			<ul
+				aria-label={title}
+				className="divide-y divide-kumo-hairline rounded-lg bg-kumo-tint px-3"
+			>
+				{items.map((item) => {
+					const [singular, plural] = handoverLabels[item.kind];
+					return "hiddenCount" in item ? (
+						<li key={item.kind} className="py-2">
+							<Text role="body" tone="secondary">
+								{formatNumber(item.hiddenCount)}{" "}
+								{item.hiddenCount === 1 ? singular.toLowerCase() : plural}
+								{" · Names hidden"}
+							</Text>
+						</li>
+					) : (
+						<li key={`${item.kind}:${item.id}`} className="py-2">
+							<Text role="label" tone="secondary">
+								{singular}
+							</Text>
+							<Text role="body" className="wrap-anywhere">
+								{item.title}
+							</Text>
+						</li>
+					);
+				})}
+			</ul>
+		</section>
+	);
+}
 
 function MembersPanelPending() {
 	return (
@@ -256,6 +305,8 @@ function TeamMembersPanelBody({
 		}),
 		enabled: Boolean(memberToRemove) && !withdrawingInvitation,
 		retry: false,
+		gcTime: 0,
+		staleTime: 0,
 	});
 	const inventory = removalPreview.data;
 	const uncheckedScheduleHosts = inventory?.uncheckedScheduleHosts ?? [];
@@ -690,7 +741,7 @@ function TeamMembersPanelBody({
 				description={
 					withdrawingInvitation
 						? `The invitation for ${memberToRemove.email} will no longer work.`
-						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Share links and tedi schedules still tied to them will stop. An admin will see how to follow up on anything left behind in Needs you. Their work and files stay saved.`
+						: `${memberToRemove?.name ?? memberToRemove?.email ?? ""} will lose access to this organization. Review the handover before removing them. Their work and files stay saved.`
 				}
 				confirmLabel={
 					withdrawingInvitation
@@ -705,7 +756,7 @@ function TeamMembersPanelBody({
 				confirmDisabled={
 					!memberToRemove ||
 					(!withdrawingInvitation &&
-						(!inventory ||
+						(!inventory?.items ||
 							removalPreview.isFetching ||
 							removalPreview.isError ||
 							inventory.blockedByRepeatingTasks ||
@@ -737,31 +788,31 @@ function TeamMembersPanelBody({
 								onRetry={() => void removalPreview.refetch()}
 								retrying={removalPreview.isFetching}
 							/>
-						) : inventory ? (
+						) : inventory?.items ? (
 							<>
-								<dl className="grid gap-1.5 rounded-lg bg-kumo-tint p-3 type-tedix-body">
-									{Object.entries(ownershipLabels).map(([kind, label]) => (
-										<div key={kind} className="flex justify-between gap-4">
-											<dt>{label}</dt>
-											<dd>
-												{kind === "repeatingTasks" && hasUncheckedSchedules
-													? "Checked: "
-													: null}
-												{formatNumber(
-													inventory.counts[
-														kind as keyof typeof ownershipLabels
-													],
-												)}
-											</dd>
-										</div>
-									))}
-								</dl>
+								<RemovalItems
+									title="Transfers"
+									items={inventory.items.transfers}
+								/>
+								<RemovalItems
+									title="Needs a new account"
+									items={inventory.items.needsAccount}
+								/>
+								{inventory.items.needsAccount.some(
+									({ kind }) => kind === "connection",
+								) && (
+									<Text role="body" tone="secondary">
+										Reconnect these organization accounts. Their ownership can
+										still transfer.
+									</Text>
+								)}
+								{!needsNewOwner && !hasUncheckedSchedules && (
+									<Text role="body">Nothing needs to be handed over.</Text>
+								)}
 								{hasUncheckedSchedules && (
 									<>
 										<Alert>
-											<AlertTitle>
-												Some repeating tasks could not be checked
-											</AlertTitle>
+											<AlertTitle>Could not be checked</AlertTitle>
 											<AlertDescription>
 												<ul className="list-disc pl-5 break-words">
 													{uncheckedScheduleHosts.map(({ slug, reason }) => (
@@ -844,8 +895,13 @@ function TeamMembersPanelBody({
 									</Alert>
 								)}
 							</>
-						) : (
+						) : removalPreview.isFetching ? (
 							<Text role="body">Checking what this person owns…</Text>
+						) : (
+							<LoadError
+								title="The handover details are unavailable"
+								onRetry={() => void removalPreview.refetch()}
+							/>
 						)}
 					</div>
 				)}

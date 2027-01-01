@@ -348,9 +348,9 @@ export const membersContract = oc
 			.route({
 				method: "GET",
 				path: "/{organizationId}/members/{memberId}/removal-preview",
-				summary: "Count what an organization member owns before removal",
+				summary: "Review what an organization member owns before removal",
 				description:
-					"Return checked ownership counts, any tedi hosts whose schedules could not be checked, and eligible recipients without exposing private content.",
+					"Show items that transfer, items needing a new account or authorization, any unchecked tedi hosts, and eligible recipients. Names are shown only when the caller may see them.",
 				mcp: {
 					tool: "preview_member_removal",
 					scope: "mcp:settings.admin",

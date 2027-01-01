@@ -4,6 +4,7 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type {
 	HandoverItem,
+	MemberRemovalPreviewItem,
 	UncheckedScheduleHost,
 } from "@tedix/api-contract/schemas/member-removal";
 import {
@@ -23,13 +24,19 @@ import {
 	setMemberPermissions as setMemberPermissionsD1,
 	updateMemberRole as updateMemberRoleD1,
 } from "@tedix/db/queries/organization-members";
+import {
+	getOsWorkspacesByIds,
+	isOsWorkspaceVisibleTo,
+} from "@tedix/db/queries/os-workspaces/workspaces";
 import { getDescopeManagement } from "../../lib/descope-management";
 import {
 	assertCanManageTarget,
 	requireAdminOrOwner,
 } from "../../lib/member-roles";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { descopeTenantRolesForMemberRole } from "../../services/membership-reconciliation";
+import { resolveOsWorkspaceContentViewer } from "../../services/os-workspace-visibility";
 import { requireWorkspaceRuntime } from "../../services/workspace-runtime";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -40,6 +47,7 @@ import {
 	getDescopeTenantId,
 } from "./members-common";
 import { requireOrganizationAccess } from "./members-guards";
+import { canReadDerivedRevision } from "./os-output-access";
 import { agentAdminFetch } from "./tedis/runtime-admin";
 
 export const updateMemberRoleContract = authedMembersOs.updateMemberRole
@@ -393,12 +401,83 @@ async function repeatingTaskFingerprint(
 	).join("");
 }
 
+async function previewHandoverItems(
+	context: BaseContext,
+	organizationId: string,
+	items: Awaited<ReturnType<typeof readMemberRemovalInventory>>["items"],
+	repeatingTasks: Awaited<ReturnType<typeof readRepeatingTasks>>,
+) {
+	const workspaceIds = [
+		...new Set(
+			items.flatMap((item) =>
+				item.title && item.workspace_id ? [item.workspace_id] : [],
+			),
+		),
+	];
+	const [workspaces, viewer, excludedProjectId] = await Promise.all([
+		getOsWorkspacesByIds(context.db, { organizationId, workspaceIds }),
+		resolveOsWorkspaceContentViewer(context),
+		excludedAgentReviewProjectId(context, organizationId),
+	]);
+	const sourceAccess = new Map<string | null, Promise<boolean>>();
+	const named = await Promise.all(
+		items.map(async (item) => {
+			const {
+				id,
+				kind,
+				title,
+				workspace_id,
+				project_id,
+				check_sources,
+				access_envelope,
+			} = item;
+			if (!title || project_id === excludedProjectId) return null;
+			if (workspace_id) {
+				const workspace = workspaces.get(workspace_id);
+				if (!workspace || !isOsWorkspaceVisibleTo(workspace, viewer))
+					return null;
+			}
+			if (check_sources) {
+				let readable = sourceAccess.get(access_envelope);
+				if (!readable) {
+					readable = canReadDerivedRevision(context, {
+						organizationId,
+						accessEnvelope: access_envelope,
+					});
+					sourceAccess.set(access_envelope, readable);
+				}
+				if (!(await readable)) return null;
+			}
+			return { id, kind, title };
+		}),
+	);
+
+	function group(needsAccount: boolean, hiddenSchedules: number) {
+		const rows: MemberRemovalPreviewItem[] = [];
+		const hidden = new Map<HandoverItem["kind"], number>();
+		if (hiddenSchedules) hidden.set("repeatingTask", hiddenSchedules);
+		for (const [index, item] of items.entries()) {
+			if (Boolean(item.needs_account) !== needsAccount) continue;
+			const visible = named[index];
+			if (visible) rows.push(visible);
+			else hidden.set(item.kind, (hidden.get(item.kind) ?? 0) + 1);
+		}
+		for (const [kind, hiddenCount] of hidden) rows.push({ kind, hiddenCount });
+		return rows;
+	}
+
+	return {
+		transfers: group(false, repeatingTasks.inherited.length),
+		needsAccount: group(true, repeatingTasks.needsAuthorization),
+	};
+}
+
 export const removalPreviewContract = authedMembersOs.removalPreview
 	.use(withAuthorization("team:manage", "team:write"))
 	.handler(async ({ input, context }) => {
 		const { scope } = await memberRemovalTarget(context, input);
 		const [
-			{ reviewedInventory, needsScheduleAuthorization, ...counts },
+			{ reviewedInventory, needsScheduleAuthorization, items, ...counts },
 			recipients,
 			repeatingTasks,
 		] = await Promise.all([
@@ -407,6 +486,12 @@ export const removalPreviewContract = authedMembersOs.removalPreview
 			readRepeatingTasks(context, scope),
 		]);
 		return {
+			items: await previewHandoverItems(
+				context,
+				scope.organizationId,
+				items,
+				repeatingTasks,
+			),
 			counts: {
 				...counts,
 				repeatingTasks:

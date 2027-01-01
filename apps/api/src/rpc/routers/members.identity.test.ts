@@ -6,11 +6,13 @@ import {
 import { tedis } from "@tedix/db/schema-pg/tables/tedis";
 import { workItems } from "@tedix/db/schema-pg/tables/work";
 import {
+	osShareLinks,
 	osWorkspaceResources,
 	osWorkspaces,
 	workspaceOutputIndex,
 } from "@tedix/db/schema-pg/tables/workspaces";
 import { connectionInstances } from "@tedix/db/schema-pg/tables/connections";
+import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { isOsWorkspaceVisibleTo } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createTediEmailAddress } from "@tedix/db/queries/tedi-email/addresses";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
@@ -214,13 +216,16 @@ describe("member avatars resolve from identity data", () => {
 });
 
 describe("member removal handover", () => {
-	it("shows only counts, refuses stale or foreign handovers, and keeps private files with the workspace", async () => {
+	it("names only readable items, refuses stale or foreign handovers, and keeps private files with the workspace", async () => {
 		const { db, client, agentRow } = await fixture();
 		const target = { organizationId: org, memberId: agent };
 		const workspaceId = crypto.randomUUID();
 		const fileId = crypto.randomUUID();
 		const uploadOnlyId = crypto.randomUUID();
 		const taskId = crypto.randomUUID();
+		const teamWorkspaceId = crypto.randomUUID();
+		const teamLinkId = crypto.randomUUID();
+		const privateLinkId = crypto.randomUUID();
 		const time = new Date().toISOString();
 		const fileTitle = "Contents only the new owner should be able to see";
 		await db.insert(osWorkspaces).values({
@@ -232,6 +237,36 @@ describe("member removal handover", () => {
 			createdByKind: "user",
 			createdById: "juniper",
 		});
+		await db.insert(osWorkspaces).values({
+			id: teamWorkspaceId,
+			organizationId: org,
+			name: "Studio",
+			visibility: "org",
+			createdByKind: "user",
+			createdById: "juniper",
+		});
+		await db.insert(osShareLinks).values([
+			{
+				id: teamLinkId,
+				organizationId: org,
+				resourceType: "workspace",
+				resourceId: teamWorkspaceId,
+				note: "Studio guest link",
+				tokenHash: "team-fixture-token",
+				createdByKind: "user",
+				createdById: "juniper",
+			},
+			{
+				id: privateLinkId,
+				organizationId: org,
+				resourceType: "output",
+				resourceId: fileId,
+				note: "Confidential file link",
+				tokenHash: "private-fixture-token",
+				createdByKind: "user",
+				createdById: "juniper",
+			},
+		]);
 		await db.insert(workspaceOutputIndex).values({
 			id: crypto.randomUUID(),
 			organizationId: org,
@@ -243,6 +278,7 @@ describe("member removal handover", () => {
 			outputKind: "document",
 			title: fileTitle,
 			status: "active",
+			accessEnvelope: '{"version":1,"sources":[]}',
 			outputCreatedByKind: "user",
 			outputCreatedById: "juniper",
 			outputCreatedAt: time,
@@ -269,6 +305,7 @@ describe("member removal handover", () => {
 			id: taskId,
 			orgId: org,
 			title: "Confidential task",
+			workspaceId,
 			disposition: "accepted",
 			executorType: "human",
 			executorId: "juniper",
@@ -293,9 +330,18 @@ describe("member removal handover", () => {
 			connections: 0,
 			repeatingTasks: 1,
 		});
-		expect(JSON.stringify(preview)).not.toMatch(
-			/Confidential|Contents only|juniper-provider/,
+		expect(preview.items.transfers).toEqual(
+			expect.arrayContaining([
+				{ id: teamLinkId, kind: "shareLink", title: "Studio guest link" },
+				{ kind: "file", hiddenCount: 2 },
+				{ kind: "task", hiddenCount: 1 },
+				{ kind: "shareLink", hiddenCount: 1 },
+			]),
 		);
+		expect(JSON.stringify(preview)).not.toMatch(
+			/Confidential|Contents only|juniper-provider|fixture-token/,
+		);
+		expect(JSON.stringify(preview)).not.toContain(privateLinkId);
 		await expect(client.removeMember(target)).rejects.toMatchObject({
 			code: "CONFLICT",
 		});
@@ -314,8 +360,17 @@ describe("member removal handover", () => {
 			...connection,
 			id: crypto.randomUUID(),
 			organizationId: null,
+			label: "Personal account",
 		};
-		await db.insert(connectionInstances).values([connection, personal]);
+		const missingGrant = {
+			...connection,
+			id: crypto.randomUUID(),
+			label: "Studio publishing account",
+			tokenIds: [],
+		};
+		await db
+			.insert(connectionInstances)
+			.values([connection, personal, missingGrant]);
 		await expect(
 			client.removeMember({
 				...target,
@@ -324,7 +379,33 @@ describe("member removal handover", () => {
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(await agentRow()).toMatchObject({ status: "active" });
+		await grantOsWorkspaceAccess(db, {
+			organizationId: org,
+			workspaceId,
+			now: time,
+			edges: [
+				{
+					kind: "user",
+					targetUserId: "river-provider",
+					sharerUserId: "juniper",
+					role: "build",
+				},
+			],
+		});
 		const fresh = await client.removalPreview(target);
+		expect(fresh.items.transfers).toEqual(
+			expect.arrayContaining([
+				{ id: taskId, kind: "task", title: "Confidential task" },
+				{ id: fileId, kind: "file", title: fileTitle },
+				{ id: connection.id, kind: "connection", title: connection.label },
+			]),
+		);
+		expect(fresh.items.needsAccount).toEqual([
+			{ id: missingGrant.id, kind: "connection", title: missingGrant.label },
+		]);
+		expect(JSON.stringify(fresh)).not.toMatch(
+			/Personal account|bound-provider-grant/,
+		);
 		await expect(
 			client.removeMember({
 				...target,
@@ -585,6 +666,9 @@ describe("member removal handover", () => {
 
 it("keeps removal records private even when a non-admin has team permissions", async () => {
 	const { client } = await fixture("member");
+	await expect(
+		client.removalPreview({ organizationId: org, memberId: agent }),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
 	await expect(
 		client.listRemovals({ organizationId: org }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });

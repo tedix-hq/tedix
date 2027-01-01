@@ -25,16 +25,6 @@ const UncheckedScheduleHostSchema = z.object({
 	reason: z.string(),
 });
 
-export const MemberRemovalPreviewSchema = z.object({
-	counts: MemberRemovalCountsSchema,
-	reviewedInventory: z.string(),
-	recipients: z.array(
-		z.object({ memberId: z.string(), name: z.string(), email: z.string() }),
-	),
-	blockedByRepeatingTasks: z.boolean(),
-	uncheckedScheduleHosts: z.array(UncheckedScheduleHostSchema).optional(),
-});
-
 const HandoverItemSchema = z.object({
 	id: z.string(),
 	kind: z.enum([
@@ -50,6 +40,25 @@ const HandoverItemSchema = z.object({
 	]),
 	title: z.string(),
 	newOwner: z.string().nullable(),
+});
+
+const MemberRemovalPreviewItemSchema = z.union([
+	HandoverItemSchema.pick({ id: true, kind: true, title: true }),
+	z.object({ kind: HandoverItemSchema.shape.kind, hiddenCount: count }),
+]);
+
+export const MemberRemovalPreviewSchema = z.object({
+	counts: MemberRemovalCountsSchema,
+	items: z.object({
+		transfers: z.array(MemberRemovalPreviewItemSchema),
+		needsAccount: z.array(MemberRemovalPreviewItemSchema),
+	}),
+	reviewedInventory: z.string(),
+	recipients: z.array(
+		z.object({ memberId: z.string(), name: z.string(), email: z.string() }),
+	),
+	blockedByRepeatingTasks: z.boolean(),
+	uncheckedScheduleHosts: z.array(UncheckedScheduleHostSchema).optional(),
 });
 
 export const MemberRemovalSummarySchema = z.object({
@@ -69,4 +78,7 @@ export const MemberRemovalRecordSchema = MemberRemovalSummarySchema.extend({
 
 export type MemberRemovalSummary = z.infer<typeof MemberRemovalSummarySchema>;
 export type HandoverItem = z.infer<typeof HandoverItemSchema>;
+export type MemberRemovalPreviewItem = z.infer<
+	typeof MemberRemovalPreviewItemSchema
+>;
 export type UncheckedScheduleHost = z.infer<typeof UncheckedScheduleHostSchema>;

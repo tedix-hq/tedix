@@ -161,6 +161,7 @@ it.each([
 				shareLinks: 0,
 				repeatingTasks: 0,
 			},
+			items: { transfers: [], needsAccount: [] },
 			recipients: [],
 			blockedByRepeatingTasks: false,
 			reviewedInventory: "empty-inventory",
@@ -230,7 +231,7 @@ it.each([
 			});
 			if (partial) {
 				const dialog = confirm.closest('[role="alertdialog"]');
-				expect(dialog?.textContent).toContain("Checked: 0");
+				expect(dialog?.textContent).toContain("Could not be checked");
 				const acknowledge = dialog?.querySelector<HTMLInputElement>(
 					'input[type="checkbox"]',
 				);
@@ -276,7 +277,7 @@ it.each([
 	},
 );
 
-it("shows the selected new owner's name and email in the removal dialog", async () => {
+it("shows item details and the selected new owner before confirmation", async () => {
 	listMembers.mockReset().mockResolvedValue({
 		data: [
 			{
@@ -290,6 +291,15 @@ it("shows the selected new owner's name and email in the removal dialog", async 
 	});
 	removalPreview.mockResolvedValue({
 		counts: { openTasks: 1 },
+		items: {
+			transfers: [
+				{ kind: "task", id: "task-1", title: "Review the launch checklist" },
+				{ kind: "file", hiddenCount: 2 },
+			],
+			needsAccount: [
+				{ kind: "connection", id: "account-1", title: "Studio billing" },
+			],
+		},
 		recipients: [
 			{
 				memberId: "recipient-member",
@@ -342,6 +352,16 @@ it("shows the selected new owner's name and email in the removal dialog", async 
 		await act(async () => option!.click());
 
 		expect(ownerField.textContent).toBe("Jamie Rivera (jamie@example.com)");
+		const dialog = ownerField.closest('[role="alertdialog"]');
+		expect(
+			dialog?.querySelector('[aria-label="Transfers"]')?.textContent,
+		).toContain("Review the launch checklist");
+		expect(
+			dialog?.querySelector('[aria-label="Transfers"]')?.textContent,
+		).toContain("2 files · Names hidden");
+		expect(
+			dialog?.querySelector('[aria-label="Needs a new account"]')?.textContent,
+		).toContain("Studio billing");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
