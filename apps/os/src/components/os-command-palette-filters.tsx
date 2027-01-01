@@ -155,7 +155,8 @@ export function OsCommandPaletteFilters({
 				/>
 			</div>
 			<p className="col-span-2 type-tedix-caption text-kumo-subtle">
-				Files, tasks and chat answers. Uses when they were first made.
+				Uses when a file or task was created, or a chat answer was sent. A
+				task’s finish date is not used.
 			</p>
 			{(files.isError || members.isError || tedis.isError) && (
 				<p

@@ -80,6 +80,12 @@ export function OsCommandPaletteContent({
 	select: (command: PaletteCommand) => void;
 	onClose: () => void;
 }) {
+	const hasSearch = Boolean(searchQuery.trim());
+	const showSearchEmpty =
+		!loadingResources &&
+		!commandsOnly &&
+		resultCount === 0 &&
+		(hasSearch || filtering);
 	return (
 		<>
 			<CommandPaletteTitle className="sr-only">
@@ -151,20 +157,17 @@ export function OsCommandPaletteContent({
 						<CommandPalette.Loading />
 					</div>
 				) : null}
-				{!loadingResources &&
-				!commandsOnly &&
-				resultCount === 0 &&
-				(searchQuery.trim() || filtering) ? (
+				{showSearchEmpty ? (
 					<div role="status" className="grid gap-1 px-2 py-3">
 						<Text as="p" weight="medium" className="wrap-anywhere">
-							{searchQuery.trim()
-								? `Nothing found for “${searchQuery.trim()}”`
+							{hasSearch
+								? `No matches for “${searchQuery.trim()}”${unavailableResources.length > 0 ? " in the sources that loaded" : ""}`
 								: "Nothing matches these filters"}
 						</Text>
 						<Text as="p" role="label" tone="secondary">
 							{filtering
-								? "Try a different maker or time."
-								: "Check the spelling, or try one word from the title or the text."}
+								? "Try changing or clearing your filters."
+								: "Try a word from the current title or the text. For a scan, try its file name."}
 							{chatsPartlySearched
 								? ` Chats are searched in ${PALETTE_LIST_LIMIT} workspaces at a time; open a workspace to search its chats.`
 								: ""}{" "}
@@ -247,7 +250,7 @@ export function OsCommandPaletteContent({
 						</CommandPalette.Group>
 					)}
 				</CommandPalette.Results>
-				{loadingResources ? null : (
+				{loadingResources || showSearchEmpty ? null : (
 					<CommandPalette.Empty>
 						{commandsOnly
 							? "No matching commands"

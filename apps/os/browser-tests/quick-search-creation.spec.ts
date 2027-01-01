@@ -47,6 +47,7 @@ try {
 			await dialog
 				.getByRole("button", { name: "Filters", exact: true })
 				.click();
+			await dialog.getByText(/A task’s finish date is not used/).waitFor();
 			const search = dialog.getByRole("combobox", {
 				name: "Search OS pages and resources",
 			});
@@ -84,6 +85,13 @@ try {
 					path: `${proof}/quick-search-${width}-newer.png`,
 				});
 			await dialog.getByRole("button", { name: "Clear filters" }).click();
+			await search.fill("zzq873");
+			await dialog.getByText("No matches for “zzq873”").waitFor();
+			await dialog.getByText(/For a scan, try its file name/).waitFor();
+			assert.equal(
+				await dialog.getByText("No matching pages or resources").count(),
+				0,
+			);
 			await pick("Created", olderDate);
 			await search.fill("churn cohort");
 			await dialog
