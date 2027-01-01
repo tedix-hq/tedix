@@ -7,7 +7,7 @@ const catalogVersion = 5;
 
 // The approved definitions from D1 migration 20261201090406. Postgres assigns
 // its own version numbers. The Stripe catalog version is independent of them.
-const catalog = [
+const paidPlans = [
 	{ key: "solo", name: "Solo", fee: 0, limits: [3, 10, 16] },
 	{ key: "startup", name: "Startup", fee: 49_000_000, limits: [25, 25, 32] },
 	{ key: "agency", name: "Agency", fee: 199_000_000, limits: [100, 50, 64] },
@@ -53,6 +53,31 @@ const catalog = [
 	},
 	effective_at: "2026-12-01T00:00:00.000Z",
 }));
+
+const catalog = [
+	...paidPlans,
+	{
+		id: "starter-trial-500",
+		plan_key: "starter",
+		status: "active",
+		name: "Starter",
+		currency: "eur",
+		monthly_price_micros: 0,
+		annual_price_micros: 0,
+		included_monthly_credits: 500,
+		credit_fx: {
+			microUsdPerEur: 1_000_000,
+			source: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+			asOf: "2026-11-25",
+		},
+		max_tedis: 1,
+		max_cron_jobs_per_tedi: 2,
+		max_iterations_per_task: 8,
+		allow_overage: false,
+		metadata: {},
+		effective_at: "2026-11-25T00:00:00.000Z",
+	},
+];
 
 const definition = JSON.stringify(catalog);
 

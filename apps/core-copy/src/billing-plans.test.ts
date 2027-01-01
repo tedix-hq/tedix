@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { BILLING_CATALOG_PLAN_KEYS } from "@tedix/api-contract/schemas/billing";
+import { createCoreStore } from "@tedix/db/core-store/client";
+import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
+import { createOrganization } from "@tedix/db/queries/organizations/records";
 import { billingPlanVersions } from "@tedix/db/schema/billing";
 import setupTestPostgres from "@tedix/db/test/postgres-global-setup";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -27,22 +31,25 @@ afterAll(() => stopServer?.());
 type Publish = (body: object, gitSha?: string) => Promise<Response>;
 
 async function withStore(
-	run: (sql: postgres.Sql, publish: Publish) => Promise<void>,
+	run: (sql: postgres.Sql, publish: Publish, url: string) => Promise<void>,
 ) {
 	const database = await createIsolatedDatabase(serverUrl, template);
 	const sql = postgres(database.url);
 	try {
-		await run(sql, (body, gitSha = "a".repeat(40)) =>
-			publishBillingPlans(
-				new Request("https://core-copy.test/billing-plans", {
-					method: "POST",
-					body: JSON.stringify(body),
-				}),
-				{
-					GIT_SHA: gitSha,
-					HYPERDRIVE: { connectionString: database.url },
-				} as Env,
-			),
+		await run(
+			sql,
+			(body, gitSha = "a".repeat(40)) =>
+				publishBillingPlans(
+					new Request("https://core-copy.test/billing-plans", {
+						method: "POST",
+						body: JSON.stringify(body),
+					}),
+					{
+						GIT_SHA: gitSha,
+						HYPERDRIVE: { connectionString: database.url },
+					} as Env,
+				),
+			database.url,
 		);
 	} finally {
 		await sql.end();
@@ -116,14 +123,20 @@ test("plans and inserts the approved definitions, then replans unchanged without
 		expect(plan).toMatchObject({
 			productSha: "a".repeat(40),
 			catalogVersion: 5,
-			plans: ["solo", "startup", "agency", "enterprise", "group"].map(
-				(key) => ({
+			plans: [
+				...BILLING_CATALOG_PLAN_KEYS.map((key) => ({
 					key,
 					id: `${key}-eur-v5`,
 					action: "create",
 					nextVersion: key === "enterprise" ? 9 : 1,
-				}),
-			),
+				})),
+				{
+					key: "starter",
+					id: "starter-trial-500",
+					action: "create",
+					nextVersion: 1,
+				},
+			],
 		});
 		expect(await (await publish({ mode: "plan" })).json()).toEqual(plan);
 		expect(await sql`SELECT * FROM billing_plan_versions`).toEqual(oldPlan);
@@ -172,7 +185,72 @@ test("plans and inserts the approved definitions, then replans unchanged without
 		).toBe(200);
 		expect(
 			await sql`SELECT count(*)::int AS count FROM billing_plan_versions`,
-		).toEqual([{ count: 6 }]);
+		).toEqual([{ count: 7 }]);
+	});
+});
+
+test("upgrades only Starter and gives the new allowance only to new trials", async () => {
+	await withStore(async (sql, publish, url) => {
+		for (const paidPlan of approvedDefinitions()) {
+			await sql`INSERT INTO billing_plan_versions ${sql({ ...paidPlan, version: 1 })}`;
+		}
+		await sql`INSERT INTO billing_plan_versions
+			(id, plan_key, version, status, name, included_monthly_credits, max_tedis,
+			 max_cron_jobs_per_tedi, max_iterations_per_task, effective_at)
+			VALUES ('starter-example', 'starter', 2, 'active', 'Starter', 100, 1, 2, 8,
+			        '2026-11-25T00:00:00.000Z')`;
+		const store = await createCoreStore({ CORE_DATABASE_URL: url });
+		try {
+			const trial = (name: string) =>
+				createOrganization(
+					store.db,
+					{ name, slug: name, descopeTenantId: name },
+					{ settlementMode: "managed" },
+				);
+			const existing = await trial("existing");
+			const before =
+				await sql`SELECT * FROM billing_accounts WHERE organization_id = ${existing.id}`;
+			const plan = await (await publish({ mode: "plan" })).json();
+			expect(plan.plans).toEqual([
+				...BILLING_CATALOG_PLAN_KEYS.map((key) => ({
+					key,
+					id: `${key}-eur-v5`,
+					action: "unchanged",
+					nextVersion: null,
+				})),
+				{
+					key: "starter",
+					id: "starter-trial-500",
+					action: "create",
+					nextVersion: 3,
+				},
+			]);
+			expect(
+				(await publish({ mode: "apply", expectedPlanHash: plan.planHash }))
+					.status,
+			).toBe(200);
+			const fresh = await trial("fresh");
+			expect(
+				await sql`SELECT * FROM billing_accounts WHERE organization_id = ${existing.id}`,
+			).toEqual(before);
+			const credits = (organizationId: string) =>
+				getCreditPoolSnapshot(store.db, {
+					organizationId,
+					now: new Date().toISOString(),
+				});
+			expect(await credits(existing.id)).toMatchObject({
+				includedCredits: 100,
+			});
+			expect(await credits(fresh.id)).toMatchObject({
+				includedCredits: 500,
+				availableCredits: 500,
+			});
+			const [starter] =
+				await sql`SELECT metadata FROM billing_plan_versions WHERE id = 'starter-trial-500'`;
+			expect(starter?.metadata).toEqual({});
+		} finally {
+			await store.close();
+		}
 	});
 });
 
