@@ -25,11 +25,10 @@ import {
 	encodedLength,
 	fileTextLines,
 	fileTextUnavailable,
-	hasPages,
-	pdfPageRule,
 	readTextPart,
 	searchTextLines,
 } from "../file-text";
+import { readFileSource } from "../file-source";
 import { bindingCommon, fileActionFor } from "./common";
 
 const DATA_URL = /^data:(image\/[a-z.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i;
@@ -80,10 +79,6 @@ function revisionRef(output: OutputSummary | OutputDetail | null | undefined) {
 	return output?.revisionId ? { revisionId: output.revisionId } : undefined;
 }
 
-/** How to name the page, next to the PDF text it is about. */
-const cite = (lines: readonly string[], outputId: string) =>
-	hasPages(lines) ? { cite: pdfPageRule(outputId) } : undefined;
-
 export function buildOutputsBindings(deps: BindingDeps) {
 	const common = bindingCommon(deps);
 	const data = deps.data;
@@ -94,7 +89,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 	) => {
 		const content = await data.readFileText(file);
 		return content?.status === "text"
-			? { lines: fileTextLines(content.text) }
+			? { lines: fileTextLines(content.text), format: content.format }
 			: { reason: fileTextUnavailable(content) };
 	};
 	const withFileText = async <T extends OutputDetail>(output: T) => {
@@ -106,26 +101,30 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			fileText: text.lines
 				? {
 						readable: true as const,
+						format: text.format,
 						...readTextPart(
 							text.lines,
 							{},
 							OPEN_FILE_TEXT_CHARS,
 							encodedLength,
 						),
-						...cite(text.lines, output.id),
 					}
 				: { readable: false as const, reason: text.reason },
 		};
 	};
 
 	// The lines of an uploaded file's text, or the reason it has none.
-	const fileText = async (input: { outputId?: unknown }) => {
+	const fileText = async (input: {
+		outputId?: unknown;
+		chatOnly?: boolean;
+	}) => {
 		if (typeof input?.outputId !== "string" || !input.outputId)
 			throw new CallNotApplied("Name the file by its outputId");
-		const output = await data.getOutput(input.outputId);
-		const chatFile = output?.content
-			? null
-			: await deps.chatFile?.(input.outputId);
+		const output = input.chatOnly ? null : await data.getOutput(input.outputId);
+		const chatFile =
+			output?.content || input.chatOnly === false
+				? null
+				: await deps.chatFile?.(input.outputId);
 		if (!output?.content && !chatFile)
 			throw new CallNotApplied("File not found or unavailable");
 		const file = chatFile
@@ -145,7 +144,12 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			outputId: input.outputId,
 			title: output?.title ?? chatFile?.filename ?? input.outputId,
 		};
-		return { named, ...(await uploadedText(file)) };
+		return {
+			named,
+			revision: chatFile ? 1 : output?.revisionId ? output.revision : undefined,
+			chatFile,
+			...(await uploadedText(file)),
+		};
 	};
 	// A saved or generated picture goes under the answer too. The file is
 	// already saved, so running out of picture room does not undo that.
@@ -288,6 +292,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			startLine?: number;
 			lineCount?: number;
 			startChar?: number;
+			chatOnly?: boolean;
 		}) => {
 			const file = await fileText(input);
 			if (!file.lines)
@@ -295,14 +300,16 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			return {
 				readable: true as const,
 				...file.named,
+				revision: file.revision,
+				format: file.format,
 				...readTextPart(file.lines, input, FILE_TEXT_PART_CHARS, encodedLength),
-				...cite(file.lines, input.outputId),
 			};
 		},
 		searchFileText: async (input: {
 			outputId: string;
 			query: string;
 			startLine?: number;
+			chatOnly?: boolean;
 		}) => {
 			const file = await fileText(input);
 			if (!file.lines)
@@ -310,9 +317,16 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			return {
 				readable: true as const,
 				...file.named,
+				revision: file.revision,
+				format: file.format,
 				...searchTextLines(file.lines, input),
-				...cite(file.lines, input.outputId),
 			};
+		},
+		readFileSource: async (input: Parameters<typeof readFileSource>[0]) => {
+			const file = await fileText(input);
+			if (file.revision === undefined)
+				throw new CallNotApplied("The file has no saved version to cite.");
+			return readFileSource(input, file);
 		},
 		create: async (input: {
 			title: string;
@@ -497,6 +511,7 @@ export function buildOutputsBindings(deps: BindingDeps) {
 					riskTier: "bounded_write",
 					blastRadius: "single_resource",
 				},
+				readFileSource: { riskTier: "read", blastRadius: "none" },
 				readFileText: { riskTier: "read", blastRadius: "none" },
 				searchFileText: { riskTier: "read", blastRadius: "none" },
 				create: {

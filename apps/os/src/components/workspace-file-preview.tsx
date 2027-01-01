@@ -27,7 +27,10 @@ import { Text } from "@/components/kumo/text";
 import { officeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { ZoomableImage } from "@/components/zoomable-image";
-import { isTextFile } from "@tedix/api-contract/utils/workspace-file-text";
+import {
+	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
+	workspaceFileTextFormat,
+} from "@tedix/api-contract/utils/workspace-file-text";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import {
 	TEXT_PREVIEW_MAX_BYTES,
@@ -235,15 +238,14 @@ export function FilePreviewContent({
 			? officeFileFormat(file.filename, file.mimeType)
 			: null;
 	const textFile =
-		!officeFileFormat(file.filename, file.mimeType) &&
-		isTextFile(file.filename, file.mimeType);
+		workspaceFileTextFormat(file.filename, file.mimeType) === "text";
 	const wrongSourceFormat =
 		sourceLocator &&
 		(sourceLocator.kind === "pdf"
 			? file.mimeType !== "application/pdf"
 			: sourceLocator.kind === "workbook"
-				? officeFileFormat(file.filename, file.mimeType) !== "xlsx"
-				: !textFile);
+				? officeFormat !== "xlsx" && officeFormat !== "csv"
+				: !textFile && officeFormat !== "docx" && officeFormat !== "pptx");
 	return (
 		<figure
 			className="m-0 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
@@ -295,14 +297,19 @@ export function FilePreviewContent({
 						format={officeFormat}
 						allowEditableCopy={allowEditableCopy}
 						sourceLocator={
-							sourceLocator?.kind === "workbook" ? sourceLocator : undefined
+							sourceLocator?.kind !== "pdf" ? sourceLocator : undefined
 						}
 					/>
 				</Suspense>
 			) : textFile ? (
 				<TextFilePreview
 					key={fileKey}
-					partial={file.size > TEXT_PREVIEW_MAX_BYTES}
+					partial={
+						file.size >
+						(sourceLocator
+							? WORKSPACE_FILE_EXTRACT_MAX_BYTES
+							: TEXT_PREVIEW_MAX_BYTES)
+					}
 					workspaceId={workspaceId}
 					resourceId={resourceId}
 					url={src}

@@ -36,7 +36,14 @@ export function isBindingName(binding: string): binding is BindingName {
  */
 const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	folder: ["list", "search", "read"],
-	outputs: ["list", "get", "viewImage", "readFileText", "searchFileText"],
+	outputs: [
+		"list",
+		"get",
+		"viewImage",
+		"readFileText",
+		"searchFileText",
+		"readFileSource",
+	],
 	documents: ["read", "listSaved"],
 	sheets: ["read", "readChart"],
 	presentations: ["read", "listLooks"],
@@ -66,6 +73,7 @@ const READ_CALLS: Partial<Record<BindingName, readonly string[]>> = {
 	work: [
 		"list",
 		"listOpen",
+		"openFile",
 		"insights",
 		"searchContent",
 		"listInteractions",

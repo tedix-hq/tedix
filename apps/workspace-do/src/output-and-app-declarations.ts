@@ -102,16 +102,20 @@ interface Outputs {
    * A line too long for one call comes back cut, with nextStartChar set: read the rest of that line with
    * { startLine: endLine, startChar: nextStartChar } until nextStartChar is absent. startChar counts from 1 within startLine.
    */
-  readFileText(input: { outputId: string; startLine?: number; lineCount?: number; startChar?: number }): Promise<
+  readFileText(input: { outputId: string; startLine?: number; lineCount?: number; startChar?: number; chatOnly?: boolean }): Promise<
     UploadedFileText & { outputId: string; title: string }>;
   /**
    * Find the lines of an uploaded file that contain some text, ignoring case, so you can read just that part. Read-only.
    * At most 100 matching lines a call, each shown as up to 240 characters around the match; when nextStartLine is set, search again from it.
    * In a PDF, page is the page the line is on.
    */
-  searchFileText(input: { outputId: string; query: string; startLine?: number }): Promise<
-    | { readable: true; outputId: string; title: string; totalLines: number; matches: Array<{ line: number; text: string; page?: number }>; nextStartLine: number | null; cite?: string }
+  searchFileText(input: { outputId: string; query: string; startLine?: number; chatOnly?: boolean }): Promise<
+    | { readable: true; outputId: string; title: string; revision: number; format?: string; totalLines: number; matches: Array<{ line: number; text: string; page?: number }>; nextStartLine: number | null }
     | { readable: false; outputId: string; title: string; reason: string }>;
+  /** Read and cite one passage at the revision you opened. Use the returned href beside the claim it supports. A chat upload requires chatOnly: true. Read-only. */
+  readFileSource(input: { outputId: string; revision: number; locator: FileSourceLocator; chatOnly?: boolean }): Promise<
+    | { readable: true; text: string; href: string; partial?: true }
+    | { readable: false; reason: string }>;
   /** Create a new output. For a document, pass lookOutputId from documents.listSaved to write it in the company's look. Set asTaskResult only when the person asks to do the task on the focused Work page and deliver this document as its result. Accepting the card then hands it in for human review. */
   create(input: { title: string; content: OutputContent; lookOutputId?: string; asTaskResult?: boolean }): Promise<OutputDetail & { taskResult?: { workItemId: string }; taskResultWarning?: string }>;
   /** Replace the body. expectedRevision must equal the current revision (a staged file shows its staged revision). Applied at once in Auto, staged in the asking modes. */

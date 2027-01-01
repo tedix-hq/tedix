@@ -21,3 +21,6 @@ export function workbookSourceRange(range: string) {
 
 export const SHEET_SOURCE_MAX_PAGE = 99_999;
 export const SHEET_SOURCE_MAX_LINE = 1_000_000;
+
+export const SHEET_SOURCE_PREVIEW_ROWS = 500;
+export const SHEET_SOURCE_PREVIEW_COLUMNS = 52;

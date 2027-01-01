@@ -134,10 +134,18 @@ export function workspaceOutputBindingDeps(
 							expected: fileActionExpected,
 						})
 				: undefined,
-		chatFile: (resourceId) =>
-			host.events.hasChatFile(turn.conversationId, resourceId)
-				? workspaceChatUpload(host.env.SKILL_ARTIFACTS, scope, resourceId)
-				: Promise.resolve(null),
+		chatFile: async (resourceId) => {
+			const seq = host.events.chatFileSequence(turn.conversationId, resourceId);
+			if (seq === undefined) return null;
+			const file = await workspaceChatUpload(
+				host.env.SKILL_ARTIFACTS,
+				scope,
+				resourceId,
+			);
+			return (
+				file && { ...file, chat: { conversationId: turn.conversationId, seq } }
+			);
+		},
 		openWorkFile: async (input) => {
 			const images = codeRun?.imageAttachments;
 			// Inline task photos cannot be hydrated using the workspace's storage key.

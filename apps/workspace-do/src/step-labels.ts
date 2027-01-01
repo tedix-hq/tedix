@@ -226,6 +226,7 @@ export function stepLabel(
 			showImage: "Showing a picture",
 			saveImage: "Saving a picture",
 			generateImage: "Generating a picture",
+			readFileSource: "Checking a file passage",
 			readFileText: "Reading part of an uploaded file",
 			searchFileText: "Searching an uploaded file",
 			create: "Creating a new output",

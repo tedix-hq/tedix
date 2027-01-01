@@ -1,7 +1,10 @@
 import { osLocale } from "../lib/format";
 import { errorMessage } from "../lib/orpc-error";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { OfficeFileContent } from "@tedix/api-contract/utils/office-file-read";
+import {
+	readOfficeFile,
+	type OfficeFileContent,
+} from "@tedix/api-contract/utils/office-file-read";
 import type { OfficeFileFormat } from "@tedix/api-contract/utils/office-file-format";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
 import { Text } from "@/components/kumo/text";
@@ -10,6 +13,8 @@ import {
 	prepareOfficeCopy,
 	type TrackedCopy,
 } from "@tedix/document-model/prepare-file-copy";
+import { officeFileText } from "@tedix/api-contract/utils/workspace-file-text";
+import { TextPassagePreview } from "./text-file-preview";
 import { EditableFileCopy } from "./editable-file-copy";
 import {
 	DocumentPreview,
@@ -41,7 +46,7 @@ export function OfficeFilePreview({
 	filename: string;
 	format: OfficeFileFormat;
 	allowEditableCopy: boolean;
-	sourceLocator?: Extract<SheetSourceLocator, { kind: "workbook" }>;
+	sourceLocator?: Exclude<SheetSourceLocator, { kind: "pdf" }>;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
 	// The signed link rotates while the file stays the same; read it once.
@@ -54,12 +59,12 @@ export function OfficeFilePreview({
 			try {
 				const response = await fetch(latestUrl.current);
 				if (!response.ok) throw new Error("The file could not be downloaded.");
-				const { content, tracked } = await readOfficeCopySource(
-					new Uint8Array(await response.arrayBuffer()),
-					format,
-					allowEditableCopy,
-				);
-				if (!cancelled) setLoaded({ status: "ready", content, tracked });
+				const bytes = new Uint8Array(await response.arrayBuffer());
+				const result =
+					sourceLocator?.kind === "text"
+						? { content: await readOfficeFile(bytes, format) }
+						: await readOfficeCopySource(bytes, format, allowEditableCopy);
+				if (!cancelled) setLoaded({ status: "ready", ...result });
 			} catch (error) {
 				if (!cancelled)
 					setLoaded({
@@ -74,7 +79,7 @@ export function OfficeFilePreview({
 		return () => {
 			cancelled = true;
 		};
-	}, [workspaceId, resourceId, format, allowEditableCopy]);
+	}, [workspaceId, resourceId, format, allowEditableCopy, sourceLocator?.kind]);
 
 	if (loaded.status === "loading")
 		return (
@@ -89,6 +94,13 @@ export function OfficeFilePreview({
 			</Text>
 		);
 	const { content, tracked } = loaded;
+	if (sourceLocator?.kind === "text")
+		return (
+			<TextPassagePreview
+				text={officeFileText(content)}
+				locator={sourceLocator}
+			/>
+		);
 	const revisions =
 		allowEditableCopy && content.kind === "document"
 			? content.wordRevisions
@@ -147,7 +159,12 @@ export function OfficeFilePreview({
 					</Text>
 				))}
 			{content.kind === "sheet" ? (
-				<SheetPreview content={content} sourceLocator={sourceLocator} />
+				<SheetPreview
+					content={content}
+					sourceLocator={
+						sourceLocator?.kind === "workbook" ? sourceLocator : undefined
+					}
+				/>
 			) : content.kind === "document" ? (
 				!revisions && <DocumentPreview blocks={content.blocks} />
 			) : (

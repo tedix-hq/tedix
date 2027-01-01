@@ -12,6 +12,7 @@ import type { OfficeFileContent } from "./office-file-read";
  * The readable text of an uploaded file, or the reason it has none.
  */
 export const WorkspaceFileTextSchema = z.object({
+	format: z.enum(["text", "pdf", "csv", "xlsx", "docx", "pptx"]).optional(),
 	status: z.enum([
 		// The file's text is in `text`.
 		"text",
@@ -59,6 +60,10 @@ const CUT_NOTE =
 	"[The text of this file is longer than what is kept here. The rest is not available.]";
 const INCOMPLETE_NOTE =
 	"[The file is larger than what can be read. The text stops here.]";
+
+export function isFileTextLimitNote(line: string) {
+	return line === CUT_NOTE || line === INCOMPLETE_NOTE;
+}
 
 /** Joins lines up to the kept length, ending with a note when some are dropped. */
 export function boundedFileText(lines: Iterable<string>, incomplete = false) {

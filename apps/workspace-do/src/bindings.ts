@@ -101,6 +101,7 @@ export interface BindingDeps {
 		resourceId: string;
 		workspaceId: string;
 		filename: string;
+		chat: { conversationId: string; seq: number };
 	} | null>;
 	openWorkFile?: (input: {
 		workItemId: string;

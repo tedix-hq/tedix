@@ -11,6 +11,11 @@ import { osQuery } from "@/lib/os-query-options";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { lazy, Suspense } from "react";
 import { resolveOsTenant } from "@/shared/os-tenant";
+import { LoadError } from "@/components/kumo/alert";
+import {
+	sheetSourceLocation,
+	sheetSourceSearch,
+} from "@/lib/sheet-source-link";
 import { WorkspaceAccessBoundary } from "@/components/workspace-access-boundary";
 import { OsShell } from "@/components/os-shell";
 import {
@@ -151,13 +156,15 @@ function WorkspaceContent() {
 			}),
 	);
 	const [resourceId, seq] = search.chatFile?.split(":") ?? [];
-	const screenshot =
+	const file =
 		resourceId && seq && search.conversation
 			? {
 					resourceId,
 					chat: { conversationId: search.conversation, seq: Number(seq) },
 				}
 			: null;
+	const source = sheetSourceSearch(search)?.locator;
+	const invalidSource = search.sourceVersion !== undefined && !source;
 	const narrow = useMediaQuery("(max-width: 959px)");
 	const phoneChat = narrow && search.pane === "chat" && !search.workpiece;
 	const updateConversation = (conversation: string | null) =>
@@ -166,6 +173,8 @@ function WorkspaceContent() {
 				...previous,
 				conversation: conversation ?? undefined,
 				chatFile: undefined,
+				sourceVersion: undefined,
+				sourceLocation: undefined,
 				page: undefined,
 				chatApproval: undefined,
 				chatDetails: undefined,
@@ -219,7 +228,7 @@ function WorkspaceContent() {
 				</Suspense>
 			)}
 			<Dialog
-				open={screenshot !== null}
+				open={file !== null}
 				onOpenChange={(open) => {
 					if (!open)
 						void navigate({
@@ -227,6 +236,8 @@ function WorkspaceContent() {
 							search: (previous) => ({
 								...previous,
 								chatFile: undefined,
+								sourceVersion: undefined,
+								sourceLocation: undefined,
 								page: undefined,
 							}),
 						});
@@ -235,16 +246,29 @@ function WorkspaceContent() {
 				<DialogContent size="xl">
 					<DialogHeader>
 						<DialogTitle>
-							{search.page ? `Page ${search.page}` : "Screenshot"}
+							{source
+								? `Version 1 · ${sheetSourceLocation(source)}`
+								: invalidSource
+									? "Original source"
+									: search.page
+										? `Page ${search.page}`
+										: "Screenshot"}
 						</DialogTitle>
 					</DialogHeader>
-					{screenshot && (
+					{invalidSource && (
+						<LoadError
+							title="This source could not be opened"
+							help="The file version or passage is invalid."
+						/>
+					)}
+					{file && !invalidSource && (
 						<Suspense fallback={<CanvasPending embedded />}>
 							<WorkspaceFilePreview
 								workspaceId={workspaceId}
-								resourceId={screenshot.resourceId}
-								chat={screenshot.chat}
+								resourceId={file.resourceId}
+								chat={file.chat}
 								page={search.page}
+								sourceLocator={source}
 							/>
 						</Suspense>
 					)}

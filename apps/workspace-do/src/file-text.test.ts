@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { officeFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
 import { SqlComplianceAdapter } from "./adapters";
@@ -149,6 +150,40 @@ describe("the agent's file reads", () => {
 		scan: { status: "no_text", text: "" },
 		binary: { status: "unsupported", text: "" },
 	};
+	const workspaceId = "10000000-0000-4000-8000-000000000001";
+	const contract = "10000000-0000-4000-8000-000000000002";
+	const prices = "10000000-0000-4000-8000-000000000003";
+	const notes = "10000000-0000-4000-8000-000000000004";
+	const conversationId = "10000000-0000-4000-8000-000000000005";
+	texts[contract] = {
+		status: "text",
+		format: "pdf",
+		text: "## Page 1\n\nDeposit: €120\n\n## Page 2\n\n(This page has no readable text.)",
+	};
+	texts[prices] = {
+		status: "text",
+		format: "csv",
+		text: officeFileText({
+			kind: "sheet",
+			format: "csv",
+			sheets: [
+				{
+					name: "Sheet1",
+					rows: [
+						["Item", "Deposit"],
+						["Rental | weekend", 150],
+					],
+					formulas: [],
+				},
+			],
+			truncated: false,
+		}),
+	};
+	texts[notes] = {
+		status: "text",
+		format: "text",
+		text: "Meeting notes\nCheck the deposit before signing.",
+	};
 	const outputs: OutputDetail[] = [
 		fileOutput("long"),
 		fileOutput("budget"),
@@ -157,12 +192,14 @@ describe("the agent's file reads", () => {
 		fileOutput("scan"),
 		{ ...fileOutput("binary"), title: "photo.txt" },
 		fileOutput("old"),
+		{ ...fileOutput(contract), revision: 2 },
+		fileOutput(prices),
 		{
 			...fileOutput("native"),
 			content: { kind: "document", blocks: [] },
 		},
 	];
-	function bindings() {
+	function bindings(kind = "tedi") {
 		const adapters = createInMemoryAdapters();
 		const readFileText = mock(
 			async (file: { resourceId: string }) => texts[file.resourceId] ?? null,
@@ -180,7 +217,16 @@ describe("the agent's file reads", () => {
 			} as WorkspaceDataPort,
 			...adapters,
 			compliance,
-			actor: { id: "agent", kind: "tedi", organizationId: "o" },
+			actor: { id: "agent", kind, organizationId: "o" },
+			chatFile: async (id) =>
+				id === notes
+					? {
+							workspaceId,
+							resourceId: notes,
+							filename: "Notes.txt",
+							chat: { conversationId, seq: 4 },
+						}
+					: null,
 			source: { surface: "workspace_object", traceId: "t" },
 		});
 		return {
@@ -192,6 +238,7 @@ describe("the agent's file reads", () => {
 			outputs: env.outputs as {
 				get(outputId: string): Promise<unknown>;
 				readFileText(input: unknown): Promise<Record<string, unknown>>;
+				readFileSource(input: unknown): Promise<Record<string, unknown>>;
 				searchFileText(input: unknown): Promise<Record<string, unknown>>;
 				revise(input: unknown): Promise<unknown>;
 			},
@@ -281,6 +328,74 @@ describe("the agent's file reads", () => {
 			reason: expect.stringContaining("upload the file again"),
 		});
 	});
+
+	test.each(["agent", "tedi"])(
+		"%s can cite conflicting uploaded sources and chat lines",
+		async (kind) => {
+			const { outputs: files } = bindings(kind);
+			const pdf = {
+				outputId: contract,
+				revision: 2,
+				locator: { kind: "pdf", page: 1 },
+			};
+			const workbook = {
+				outputId: prices,
+				revision: 1,
+				locator: { kind: "workbook", sheet: "Sheet1", range: "B2" },
+			};
+			const upload = {
+				outputId: notes,
+				revision: 1,
+				chatOnly: true,
+				locator: { kind: "text", firstLine: 2, lastLine: 2 },
+			};
+			for (const [input, path, phrase] of [
+				[pdf, `/outputs/${contract}`, "Deposit: €120"],
+				[workbook, `/outputs/${prices}`, "| 2 | 150 |"],
+				[
+					upload,
+					`/workspace/${workspaceId}`,
+					"Check the deposit before signing.",
+				],
+			] as const) {
+				const result = await files.readFileSource(input);
+				expect(result).toMatchObject({
+					readable: true,
+					text: expect.stringContaining(phrase),
+				});
+				const link = new URL(String(result.href), "https://sample.invalid");
+				expect(link.pathname).toBe(path);
+				expect(link.searchParams.get("sourceVersion")).toBe(
+					String(input.revision),
+				);
+				expect(JSON.parse(link.searchParams.get("sourceLocation")!)).toEqual(
+					input.locator,
+				);
+				if (input === upload)
+					expect(link.searchParams.get("chatFile")).toBe(`${notes}:4`);
+			}
+			await expect(
+				files.readFileSource({ ...pdf, revision: 1 }),
+			).rejects.toThrow("file version changed");
+			for (const locator of [
+				{ kind: "pdf", page: 2 },
+				{ kind: "pdf", page: 99 },
+			]) {
+				const result = await files.readFileSource({ ...pdf, locator });
+				expect(result).toMatchObject({ readable: false });
+				expect(result).not.toHaveProperty("href");
+			}
+			await expect(
+				files.readFileSource({ ...upload, chatOnly: false }),
+			).rejects.toThrow("unavailable");
+			expect(
+				await files.readFileSource({
+					...workbook,
+					locator: { ...workbook.locator, range: "C2" },
+				}),
+			).not.toHaveProperty("href");
+		},
+	);
 
 	test("a native document and an unknown output are not uploaded files", async () => {
 		const { outputs: files } = bindings();

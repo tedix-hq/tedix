@@ -11,6 +11,7 @@ const READ_AND_EDIT = {
 const FILE_VERBS: Record<string, Record<string, string>> = {
 	outputs: {
 		get: "Reading",
+		readFileSource: "Checking a passage in",
 		readFileText: "Reading",
 		searchFileText: "Searching",
 		viewImage: "Viewing",

@@ -43,10 +43,6 @@ export function TextFilePreview({
 	sourceLocator?: Extract<SheetSourceLocator, { kind: "text" }>;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
-	const passage = useRef<HTMLElement>(null);
-	useEffect(() => {
-		passage.current?.scrollIntoView({ block: "nearest" });
-	}, [loaded, sourceLocator]);
 	// The signed link rotates while the file stays the same; read it once.
 	const latestUrl = useRef(url);
 	latestUrl.current = url;
@@ -100,9 +96,7 @@ export function TextFilePreview({
 				{loaded.message} Download it to open it.
 			</Text>
 		);
-	const lines = sourceLocator ? loaded.text.split(/\r\n|\n|\r/) : [];
-	if (partial) lines.pop();
-	const located = sourceLocator && sourceLocator.lastLine <= lines.length;
+
 	return (
 		<>
 			{copy && (
@@ -118,50 +112,60 @@ export function TextFilePreview({
 					Showing the first 512 KiB. Download the file to read the rest.
 				</Text>
 			)}
-			{sourceLocator && !located && (
-				<Text as="p" role="body">
-					These lines are outside the preview. Download the original to check
-					the passage.
-				</Text>
-			)}
-			{!partial && !loaded.text.trim() ? (
-				<Text as="p" role="body" tone="secondary">
-					This file is empty.
-				</Text>
-			) : (
-				<Surface
-					render={
-						<pre
-							data-text-preview
-							// A scrolling block must be reachable by keyboard.
-							tabIndex={0}
-						/>
-					}
-					className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
-				>
-					{located ? (
-						<>
-							{lines
-								.slice(0, sourceLocator.firstLine - 1)
-								.map((line) => line + "\n")
-								.join("")}
-							<mark
-								ref={passage}
-								className="bg-kumo-tint text-kumo-default ring-1 ring-kumo-brand"
-							>
-								{lines
-									.slice(sourceLocator.firstLine - 1, sourceLocator.lastLine)
-									.join("\n")}
-							</mark>
-							{sourceLocator.lastLine < lines.length &&
-								"\n" + lines.slice(sourceLocator.lastLine).join("\n")}
-						</>
-					) : (
-						loaded.text
-					)}
-				</Surface>
-			)}
+			<TextPassagePreview
+				text={loaded.text}
+				locator={sourceLocator}
+				partial={partial}
+			/>
 		</>
+	);
+}
+
+export function TextPassagePreview({
+	text,
+	locator,
+	partial = false,
+}: {
+	text: string;
+	locator?: Extract<SheetSourceLocator, { kind: "text" }>;
+	partial?: boolean;
+}) {
+	const passage = useRef<HTMLElement>(null);
+	useEffect(() => {
+		passage.current?.scrollIntoView({ block: "nearest" });
+	}, [text, locator]);
+	const lines = locator ? text.split(/\r\n|\n|\r/) : [];
+	if (partial || lines.at(-1) === "") lines.pop();
+	const located = locator && locator.lastLine <= lines.length;
+	if (locator && !located)
+		return (
+			<Text as="p" role="body">
+				These lines are outside the preview. Download the original to check the
+				passage.
+			</Text>
+		);
+	if (!partial && !located && !text.trim())
+		return (
+			<Text as="p" role="body" tone="secondary">
+				This file is empty.
+			</Text>
+		);
+	return (
+		<Surface
+			render={<pre data-text-preview tabIndex={0} />}
+			className="m-0 max-h-[70vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
+		>
+			{located ? (
+				<mark
+					ref={passage}
+					className="bg-kumo-tint text-kumo-default ring-1 ring-kumo-brand"
+				>
+					{lines.slice(locator.firstLine - 1, locator.lastLine).join("\n")}
+				</mark>
+			) : (
+				text
+			)}
+		</Surface>
 	);
 }
 

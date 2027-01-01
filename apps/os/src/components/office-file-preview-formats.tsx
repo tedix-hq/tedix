@@ -1,7 +1,11 @@
 import { sheetCellAppearance } from "../lib/sheet-cell-appearance";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
-import { workbookSourceRange } from "@tedix/api-contract/utils/sheet-source";
+import {
+	SHEET_SOURCE_PREVIEW_COLUMNS,
+	SHEET_SOURCE_PREVIEW_ROWS,
+	workbookSourceRange,
+} from "@tedix/api-contract/utils/sheet-source";
 import { officeSheetCellText } from "@tedix/api-contract/utils/office-file-blocks";
 import { spreadsheetColumnLabel } from "@tedix/api-contract/utils/workbook-column-labels";
 import type {
@@ -24,9 +28,6 @@ import {
 } from "@/components/kumo/table";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
-
-const PREVIEW_ROWS = 500;
-const PREVIEW_COLUMNS = 52;
 
 export function SheetPreview({
 	content,
@@ -57,15 +58,27 @@ export function SheetPreview({
 			: undefined;
 	const start = range?.start;
 	const end = range?.end;
-	const containsStart =
-		start && start.row <= rowCount && start.column <= widest;
-	const rowOffset = containsStart ? Math.max(0, start.row - 4) : 0;
-	const columnOffset = containsStart ? Math.max(0, start.column - 2) : 0;
+	const located =
+		start &&
+		end &&
+		end.row <= rowCount &&
+		end.column <= widest &&
+		end.row - start.row < SHEET_SOURCE_PREVIEW_ROWS &&
+		end.column - start.column < SHEET_SOURCE_PREVIEW_COLUMNS;
+	const rowOffset = located
+		? Math.max(0, start.row - 4, end.row - SHEET_SOURCE_PREVIEW_ROWS)
+		: 0;
+	const columnOffset = located
+		? Math.max(0, start.column - 2, end.column - SHEET_SOURCE_PREVIEW_COLUMNS)
+		: 0;
 	const rows = Array.from(
-		{ length: Math.min(rowCount - rowOffset, PREVIEW_ROWS) },
+		{ length: Math.min(rowCount - rowOffset, SHEET_SOURCE_PREVIEW_ROWS) },
 		(_, index) => sheet.rows[index + rowOffset] ?? [],
 	);
-	const width = Math.min(PREVIEW_COLUMNS, Math.max(1, widest - columnOffset));
+	const width = Math.min(
+		SHEET_SOURCE_PREVIEW_COLUMNS,
+		Math.max(1, widest - columnOffset),
+	);
 	useEffect(() => {
 		body.current
 			?.querySelector("[data-source-start]")
@@ -97,13 +110,12 @@ export function SheetPreview({
 	);
 	return (
 		<div ref={body} className="grid min-w-0 gap-2">
-			{sourceLocator &&
-				(citedTab < 0 || (active === citedTab && !containsStart)) && (
-					<Text as="p" role="body">
-						This cell or sheet is outside the preview. Download the original to
-						check the location.
-					</Text>
-				)}
+			{sourceLocator && (citedTab < 0 || (active === citedTab && !located)) && (
+				<Text as="p" role="body">
+					This cell or sheet is outside the preview. Download the original to
+					check the location.
+				</Text>
+			)}
 			{content.sheets.length > 1 && (
 				<KumoTabs
 					aria-label="Sheets"
@@ -153,6 +165,7 @@ export function SheetPreview({
 										const cell = row[column] ?? null;
 										const format = formats.get(`${rowIndex}:${column}`);
 										const cited =
+											located &&
 											start &&
 											end &&
 											rowIndex + 1 >= start.row &&
@@ -163,6 +176,7 @@ export function SheetPreview({
 											<TableCell
 												key={column}
 												data-source-start={
+													located &&
 													rowIndex + 1 === start?.row &&
 													column + 1 === start.column
 														? ""

@@ -1,6 +1,7 @@
 import { OsOutputFolderPathSchema } from "@tedix/api-contract/schemas/os-output-folder";
 import { optionalUuidSearchParam } from "@/lib/route-params";
 import { parseCommentPassage, parseOutputPassage } from "./output-passage";
+import { sheetSourceSearch } from "./sheet-source-link";
 import { pdfPageFromSearch } from "./output-navigation";
 import type { CarriedAnswerSearch } from "./carried-answer";
 import { cardSourceSearch } from "./card-source-filter";
@@ -56,6 +57,8 @@ export type CanvasSearch = {
 	conversation?: string;
 	/** Original chat upload and the sequence of the message that attached it. */
 	chatFile?: string;
+	sourceVersion?: number;
+	sourceLocation?: string;
 	chatApproval?: string;
 	chatDetails?: true;
 	workpiece?: string;
@@ -298,6 +301,10 @@ export function validateWorkspaceSearch(
 		/^[1-9]\d*$/.test(seq) &&
 		Number.isSafeInteger(Number(seq)) &&
 		extra === undefined;
+	const hasSource =
+		validChatFile &&
+		(search.sourceVersion !== undefined || search.sourceLocation !== undefined);
+	const source = hasSource ? sheetSourceSearch(search) : undefined;
 	const workpiece = canvasDocFromSearch(search.workpiece);
 	const workpieces = canvasDocsFromSearch(search.workpieces);
 	const page = pdfPageFromSearch(search.page);
@@ -307,6 +314,11 @@ export function validateWorkspaceSearch(
 	return {
 		conversation,
 		...(validChatFile ? { chatFile } : {}),
+		...(hasSource
+			? source?.revision === 1 && source.locator
+				? { sourceVersion: 1, sourceLocation: JSON.stringify(source.locator) }
+				: { sourceVersion: 0 }
+			: {}),
 		chatApproval: conversation
 			? optionalRunIdSearchParam(search.chatApproval)
 			: undefined,

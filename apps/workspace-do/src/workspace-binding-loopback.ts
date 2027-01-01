@@ -347,6 +347,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	generateImage(...args: unknown[]) {
 		return this.#call("generateImage", args);
 	}
+	readFileSource(...args: unknown[]) {
+		return this.#call("readFileSource", args);
+	}
 	readFileText(...args: unknown[]) {
 		return this.#call("readFileText", args);
 	}

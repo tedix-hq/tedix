@@ -200,12 +200,13 @@ export async function readFileText(
 		if (format === "csv")
 			return {
 				status: "text",
+				format,
 				text: officeFileText(await readOfficeFile(bytes, format)),
 			};
 		const text = decodeTextFile(bytes);
 		return text === null
 			? { status: "unsupported", text: "" }
-			: { status: "text", text: plainFileText(text) };
+			: { status: "text", format, text: plainFileText(text) };
 	}
 	const object = await host.deps.bucket.get(
 		workspaceFileTextKey(
@@ -217,7 +218,9 @@ export async function readFileText(
 	);
 	if (!object) return null;
 	const parsed = WorkspaceFileTextSchema.safeParse(await object.json());
-	return parsed.success ? parsed.data : null;
+	return parsed.success
+		? { ...parsed.data, format: format ?? parsed.data.format }
+		: null;
 }
 
 const OUTPUT_PAGE = 500;

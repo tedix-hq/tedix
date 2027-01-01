@@ -43,8 +43,12 @@ type OutputContent =
   | DocumentContent
   | { kind: "sheet"; columns: string[]; rows: SheetCell[][] }
   | { kind: "presentation"; slides: Array<{ title: string; bullets?: string[]; notes?: string }> };
+type FileSourceLocator =
+  | { kind: "pdf"; page: number }
+  | { kind: "workbook"; sheet: string; range: string }
+  | { kind: "text"; firstLine: number; lastLine: number };
 type UploadedFileText =
-  | { readable: true; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string; page?: number; cite?: string }
+  | { readable: true; text: string; startLine: number; endLine: number; totalLines: number; nextStartLine: number | null; nextStartChar?: number; note?: string; page?: number; format?: string; revision?: number }
   | { readable: false; reason: string };
 interface OutputDetail extends OutputSummary { content: OutputContent | null; fileText?: UploadedFileText }
 `.trim();

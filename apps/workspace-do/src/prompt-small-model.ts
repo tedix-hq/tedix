@@ -54,8 +54,8 @@ await env.outputs.create({ title: "Prices", content: { kind: "sheet", columns: [
 await env.outputs.create({ title: "Plan", content: { kind: "document", blocks: [{ type: "heading", level: 1, text: "…" }, { type: "paragraph", text: "…" }, { type: "list", items: ["…"] }, { type: "table", headers: […], rows: [[…]] }] } })
 await env.outputs.create({ title: "Report", content: { kind: "presentation", slides: [{ title: "…", bullets: ["…"], notes: "what to say" }] } })
 await env.outputs.list({ status: "active" }) → [{ id, kind, title }]
-await env.outputs.get(id) → file and content
-Edit with env.documents, env.sheets or env.presentations. Link: [title](/outputs/id).
+await env.outputs.get(id) → file and content. For a fact from an upload, use describe_binding("outputs"), then readFileSource. Link its returned href. Cite each conflicting value. Say when you could not read the relevant part.
+Edit with env.documents, env.sheets or env.presentations.
 "Show only": use env.sheets.filter; keep all rows; tell its reviewNote.
 Text to real amounts or dates: use env.sheets.convert; name cells in conversion.unchanged.
 Tasks:
@@ -67,14 +67,13 @@ A task the person does, once or repeating: await env.work.create({ title, forMe:
 Later, in this chat:
 await env.chat.remind({ text: "Call Ana.", delayMinutes: 10 }) posts a reminder. For a day and time use at: "2027-01-04T09:00" instead of delayMinutes
 await env.chat.scheduleTask({ text: "what to do then", delayMinutes: 60 }) lets you do a task later
-Both can repeat. Weekdays at 9:00: calendarRepeat: { frequency: "weekly", days: [1,2,3,4,5], time: "09:00" } instead of delayMinutes or at. 0 is Sunday. First of each month: { frequency: "monthly", day: 1, time: "09:00" }.
-repeatMinutes only when the person wants it repeated. env.chat.listSchedules() shows them. To change, cancel, see past answers or run a failed one again, call describe_binding with "chat" first.
+For weekdays at 9:00 use calendarRepeat: { frequency: "weekly", days: [1,2,3,4,5], time: "09:00" } instead of delayMinutes or at (0 is Sunday). Use repeatMinutes only when asked to repeat. For monthly repeats, changes, cancellations or past answers, describe_binding("chat"). List with env.chat.listSchedules().
 Web:
 await env.web.fetch("https://…") → { title, text }: one page by its address. You cannot search the web.
 A chart or table under your answer:
 await env.views.show({ title: "Sales", layoutSpec: { root: "chart", elements: { chart: { type: "DataChart", props: { variant: "bar", xKey: "month", series: [{ key: "sold", label: "Sold" }], data: [{ month: "Jan", sold: 12 }] }, children: [] } } } }) shows a bar chart; variant "line" is for values over time
 await env.views.show({ title: "Sales", data: [{ month: "Jan", sold: 12 }] }) shows a table
-More in env, after describe_binding: apps (build and change small apps), views (other visuals), memory (lasting facts of this workspace), sharing, workspaces, resources (linked sources).`;
+More through describe_binding: apps, views, memory, sharing, workspaces, resources.`;
 
 /** A workspace's saved templates and looks, as `env.documents.listSaved` gives them. */
 export interface SavedFiles {
