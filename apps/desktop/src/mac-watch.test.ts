@@ -355,6 +355,30 @@ test("goes on soon after a step's change is followed by a still screen, but not 
 	expect(await wait).toBe(false);
 });
 
+test("a spinner that was already turning does not keep a step waiting for a calm screen", async () => {
+	const spin = (on: boolean, shown = false): Glance => {
+		const next = shown ? picture(1000, 600) : picture();
+		next.light.fill(on ? 255 : 100, 0, 8);
+		return next;
+	};
+	const own: { x: number; y: number; width: number; height: number }[] = [];
+	const wait = (restless: boolean) => {
+		const frames = screenFrames();
+		for (let at = 0; at < 3000; at += 50)
+			frames.observe(spin(at % 100 === 0), at);
+		const response = frames.after(3000, {
+			before: spin(false),
+			own,
+			restless: restless ? frames.restless() : undefined,
+		});
+		for (let at = 3020; at < 3400; at += 50)
+			frames.observe(spin(at % 100 === 20, true), at);
+		return Promise.race([response, "waiting"]);
+	};
+	expect(await wait(false)).toBe("waiting");
+	expect(await wait(true)).toBe(false);
+});
+
 test("only decodes the newest queued JPEG and closes late images on stop", async () => {
 	const decoded: number[] = [],
 		shown: number[] = [],

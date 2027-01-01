@@ -376,6 +376,35 @@ export function createMacAssist(
 			}
 			return "blocked";
 		}
+		/**
+		 * Puts the bar where it does not lie over the window a task has just
+		 * brought forward, so that the next picture shows that window whole and
+		 * no step in it has to move the bar and be planned again.
+		 */
+		function parkBar(avoid: Electron.Rectangle) {
+			const bar = window.getBounds();
+			const room = screen.getDisplayMatching(bar).workArea;
+			const over = (at: { x: number; y: number }) =>
+				at.x < avoid.x + avoid.width &&
+				at.x + bar.width > avoid.x &&
+				at.y < avoid.y + avoid.height &&
+				at.y + bar.height > avoid.y;
+			if (!over(bar)) return;
+			const right = room.x + room.width - bar.width;
+			const bottom = room.y + room.height - bar.height;
+			if (right < room.x || bottom < room.y) return;
+			const middle = Math.max(room.x, Math.min(bar.x, right));
+			const spot = [
+				{ x: middle, y: bottom },
+				{ x: middle, y: room.y },
+				{ x: room.x, y: bottom },
+				{ x: right, y: bottom },
+				{ x: room.x, y: room.y },
+				{ x: right, y: room.y },
+			].find((at) => !over(at));
+			// No free place: the lower edge of a window rarely holds its text.
+			window.setBounds({ ...bar, ...(spot ?? { x: middle, y: bottom }) });
+		}
 		/** Works on this display, and Control Mac goes there. */
 		const useDisplay = (next: Electron.Display) => {
 			if (next.id === display.id) return;
@@ -3011,6 +3040,7 @@ export function createMacAssist(
 							taskApp.pid = front.pid;
 							taskApp.used.add(front.pid);
 						}
+						if (acts && !selected && !background) parkBar(front.rect);
 						last = undefined;
 						delivery.scope = inPicture(front.rect);
 						if (a.action === "open_page")

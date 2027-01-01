@@ -2102,6 +2102,7 @@ async function execute(
 			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
 			const seen = glance(monitor, 0, 480);
+			const restless = frames.restless();
 			const observeDispatch = moving.beforeDispatch(request.own, timing);
 			const unwatch = request.cycleMs
 				? frames.watchCycle(
@@ -2155,6 +2156,7 @@ async function execute(
 				own: request.own ?? [],
 				before: seen,
 				opens: delivery?.opens,
+				restless,
 			};
 		}
 		return current()

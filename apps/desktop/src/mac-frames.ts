@@ -6,7 +6,25 @@ export type Reaction = {
 	before?: Glance;
 	/** The step opens an app, a page or a menu, which draws in stages. */
 	opens?: boolean;
+	/** Points that kept changing before the step, like a spinner or a video. */
+	restless?: Uint8Array;
 };
+
+/** A point that changes in each of three spans this long keeps moving by itself. */
+const RESTLESS_SPAN_MS = 500;
+const DIFFERENT = 15;
+
+/** Points that differ clearly, leaving out those that move by themselves. */
+function moved(a: Glance, b: Glance, restless?: Uint8Array) {
+	if (!restless || restless.length !== b.light.length)
+		return changedPoints(a, b);
+	if (a.width !== b.width || a.height !== b.height) return b.width * b.height;
+	let changed = 0;
+	for (let i = 0; i < a.light.length; i++)
+		if (!restless[i] && Math.abs(a.light[i]! - b.light[i]!) >= DIFFERENT)
+			changed++;
+	return changed;
+}
 
 export type MacDelivery = {
 	sentAt: number;
@@ -82,10 +100,48 @@ export function screenFrames() {
 	let newest = -Infinity;
 	let notify: ((picture: Glance, at: number) => void) | undefined;
 	let cancel: (() => void) | undefined;
+	// Which points changed from one picture to the next, per half second:
+	// the running one first, then the three before it.
+	let previous: Glance | undefined;
+	let spans: Uint8Array[] = [];
+	let spanStart = -Infinity;
 	return {
 		observe(picture: Glance, at: number) {
 			newest = at;
+			const size = picture.light.length;
+			if (
+				previous?.width !== picture.width ||
+				previous.height !== picture.height
+			) {
+				spans = [0, 1, 2, 3].map(() => new Uint8Array(size));
+				spanStart = at;
+			} else {
+				for (let n = 0; n < 4 && at >= spanStart + RESTLESS_SPAN_MS; n++) {
+					spans.unshift(spans.pop()!.fill(0));
+					spanStart =
+						n === 3 ? at : spanStart + RESTLESS_SPAN_MS;
+				}
+				const now = spans[0]!;
+				for (let i = 0; i < size; i++)
+					if (Math.abs(previous.light[i]! - picture.light[i]!) >= DIFFERENT)
+						now[i] = 1;
+			}
+			previous = picture;
 			notify?.(picture, at);
+		},
+		/**
+		 * The points that changed in each of the last three half seconds, like
+		 * a spinner, a video or a blinking cursor. Taken right before a step is
+		 * sent, so that they do not make the step wait for the screen to calm.
+		 * What a step itself changes is over sooner and is not among them.
+		 */
+		restless() {
+			const [, a, b, c] = spans;
+			const mask = new Uint8Array(a?.length ?? 0);
+			if (a && b && c)
+				for (let i = 0; i < mask.length; i++)
+					mask[i] = a[i]! & b[i]! & c[i]!;
+			return mask;
 		},
 		stop() {
 			cancel?.();
@@ -157,11 +213,11 @@ export function screenFrames() {
 					if (!action) return end();
 					clearTimeout(quiet);
 					const now = without(picture, action.own);
-					if (!last || changedPoints(last, now) >= 2) calmSince = at;
+					if (!last || moved(last, now, action.restless) >= 2) calmSince = at;
 					last = now;
 					// Only shorten the wait for a visible response that has settled.
 					// Keep the full grace period for slow apps and tiny changes.
-					const difference = before && changedPoints(before, now);
+					const difference = before && moved(before, now, action.restless);
 					if (at - start < 750) {
 						if ((difference ?? 0) >= 2 && !action.opens)
 							quiet = setTimeout(() => end(), STILL_AFTER_CHANGE_MS);
