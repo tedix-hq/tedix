@@ -32,7 +32,7 @@ const [editor, generated] = {
 	slides: ["presentation", "../../${EDITOR_BUILDS[3]}"],
 }[name];
 const source = (await readFile("src/" + name + ".ts", "utf8")) +
-	(name === "sheet" ? "" : await readFile("../../${SHARED}", "utf8"));
+	await readFile("../../${SHARED}", "utf8");
 if (source.includes("broken")) throw new Error("invalid editor source");
 const sha256 = createHash("sha256").update(source).digest("hex");
 const bundle = JSON.stringify({ sha256, source }) + "\\n";
@@ -45,7 +45,7 @@ if (check) {
 }
 `;
 
-test("editor changes land without a version conflict, a code conflict does not", () => {
+test("push refreshes editor builds and refuses source conflicts or broken builds", () => {
 	const root = mkdtempSync(join(tmpdir(), "push-editors-"));
 	const cwd = join(root, "work");
 	const remote = join(root, "origin.git");
@@ -174,19 +174,18 @@ test("editor changes land without a version conflict, a code conflict does not",
 			source("OTHER", "last"),
 		);
 
-		// Main and the lane agree on the old Slides build, so rebase has
-		// nothing to resolve even though the new shared source makes it stale.
+		// All three builds are stale without any generated-file conflict.
 		git("switch", "--quiet", "--detach", main);
 		write(SHARED, "edited shared source\n");
-		expect(generate("doc").status).toBe(0);
-		git("add", ".");
+		git("add", SHARED);
 		git(
 			"commit",
 			"-m",
 			"Edit shared source\n\nWork-Item: example\nAgent-Session: example",
 		);
 		const sharedEdit = git("rev-parse", "HEAD");
-		expect(generate("slides", "check").status).not.toBe(0);
+		for (const editor of ["doc", "sheet", "slides"])
+			expect(generate(editor, "check").status).not.toBe(0);
 		writeFileSync(
 			join(cwd, ".git/hooks/pre-push"),
 			`#!/bin/sh\nfor editor in doc sheet slides; do bun run --cwd apps/os "$editor:check" || exit 1; done\n`,
@@ -201,9 +200,12 @@ test("editor changes land without a version conflict, a code conflict does not",
 		);
 		expect(
 			git("diff", "--name-only", sharedEdit, repairedHead).split("\n"),
-		).toEqual([SHAS, EDITOR_BUILDS[3]!]);
+		).toEqual([...EDITOR_BUILDS].sort());
 		expect(git("status", "--porcelain")).toBe("");
 
+		// Doc rebuilds before Slides fails. Neither the commit nor the checkout
+		// should keep that partial rebuild.
+		write(SHARED, "another shared source\n");
 		write("apps/os/src/slides.ts", "broken\n");
 		git("commit", "-am", "Break the Slides build");
 		const broken = git("rev-parse", "HEAD");
@@ -214,6 +216,7 @@ test("editor changes land without a version conflict, a code conflict does not",
 		);
 		expect(git("rev-parse", "HEAD")).toBe(broken);
 		expect(git("--git-dir", remote, "rev-parse", "main")).toBe(repairedHead);
+		expect(git("status", "--porcelain")).toBe("");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

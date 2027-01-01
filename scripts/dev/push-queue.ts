@@ -272,8 +272,14 @@ function rebuildEditorClients(deadline: number): string | undefined {
 		).status;
 	for (const editor of OFFICE_EDITORS) {
 		if (run(`${editor}:check`, "pipe") === 0) continue;
-		if (run(`${editor}:generate`, "inherit") !== 0)
-			return `Push refused: the ${editor} editor could not be rebuilt; fix the build error above before running bun run push again.`;
+		if (run(`${editor}:generate`, "inherit") !== 0) {
+			// The generated paths were clean before this push touched them.
+			const restored = git(["restore", "--worktree", "--", ...EDITOR_BUILDS]);
+			const recovery = restored.ok
+				? ""
+				: " and check git status for partial generated files";
+			return `Push refused: the ${editor} editor could not be rebuilt; fix the build error above${recovery} before running bun run push again.`;
+		}
 	}
 	return amendRebuilt(EDITOR_BUILDS, "editor builds");
 }
