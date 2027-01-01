@@ -255,16 +255,22 @@ mock.module("node:child_process", () => ({
 		reply: (error: Error | null, result: string) => void,
 	) {
 		if (file === "/usr/bin/open") {
-			expect(mode).toBe("/Applications/Safari.app");
+			const app =
+				mode === "/System/Applications/TextEdit.app" ? "TextEdit" : "Safari";
+			expect(mode).toBe(
+				app === "TextEdit"
+					? "/System/Applications/TextEdit.app"
+					: "/Applications/Safari.app",
+			);
 			signal.throwIfAborted();
 			inputs.push({
 				action: "open_app",
 				x: 0,
-				text: "Safari",
+				text: app,
 				at: performance.now(),
 			});
 			frontWindow = 32;
-			frontBundle = "com.apple.Safari";
+			frontBundle = `com.apple.${app}`;
 			activateFixture(43);
 			reply(null, "");
 			return { stdin: { on: noop, end: noop } };
@@ -289,7 +295,7 @@ mock.module("node:child_process", () => ({
 					)
 						return reply(
 							null,
-							`${frontPid}\n${frontPid === process.pid ? "Tedix" : frontBundle === "com.apple.Safari" ? "Safari" : "Fixture"}\n${frontWindow}\n${frontBundle}\n0,0,800,600\n${fixtureFocus}`,
+							`${frontPid}\n${frontPid === process.pid ? "Tedix" : frontBundle.replace(/^com\.apple\./, "").replace("test.fixture", "Fixture")}\n${frontWindow}\n${frontBundle}\n0,0,800,600\n${fixtureFocus}`,
 						);
 					if (mode === "activate") {
 						expect(args[0]).toBe("31");
@@ -378,6 +384,7 @@ async function replay(
 		| "screenAlert"
 		| "captureRetry"
 		| "voiceDraft"
+		| "crossAppCopy"
 		| "typedCorrection"
 		| "noTarget"
 		| "timeout"
@@ -435,7 +442,7 @@ async function replay(
 	log.mockClear();
 	frontPid = mode === "noTarget" ? process.pid : 42;
 	frontWindow = 30;
-	frontBundle = "test.fixture";
+	frontBundle = mode === "crossAppCopy" ? "com.apple.Safari" : "test.fixture";
 	inputs.length = restored.length = 0;
 	const browser = new Window({
 		settings: { disableJavaScriptEvaluation: true },
@@ -616,9 +623,11 @@ async function replay(
 	const typedTask =
 		mode === "note"
 			? "Update the title and body of the current note to Draft and Hello."
-			: readOnly || mode === "questionAction"
-				? readingTasks[mode]
-				: apple;
+			: mode === "crossAppCopy"
+				? "Copy the Name field value in Safari and append it in the open TextEdit note"
+				: readOnly || mode === "questionAction"
+					? readingTasks[mode]
+					: apple;
 	const noteEdits: string[] = [];
 	if (mode === "note")
 		noteInput = (action, text) => {
@@ -679,6 +688,35 @@ async function replay(
 			},
 		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
+		if (mode === "crossAppCopy") {
+			if (inputs.length === 2)
+				expect(previousSteps.join("\n")).toContain(
+					"Command-C was sent in the previous app",
+				);
+			const [action, text] = [
+				["press", "cmd+c"],
+				["open_app", "TextEdit"],
+				["press", "cmd+down"],
+				["press", "cmd+v"],
+			][inputs.length] ?? ["done", "The value was appended."];
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								action,
+								text,
+								x: 0,
+								y: 0,
+								x2: 0,
+								y2: 0,
+								routineEdit: true,
+							}),
+						},
+					},
+				],
+			});
+		}
 		if (mode === "note") {
 			const step = [
 				{
@@ -949,6 +987,17 @@ async function replay(
 				pressReturn(); // The task runs by now.
 				expect(calls("share")).toBe(1);
 			} else element("run").click();
+			if (mode === "crossAppCopy") {
+				await until(() => calls("timing") === 1, "cross-app copy completed");
+				expect(inputs).toMatchObject([
+					{ action: "press", text: "cmd+c", window: 30 },
+					{ action: "open_app", text: "TextEdit" },
+					{ action: "press", text: "cmd+down", window: 32 },
+					{ action: "press", text: "cmd+v", window: 32 },
+				]);
+				expect(element("review").hidden).toBe(true);
+				return;
+			}
 			if (mode === "note") {
 				if (noteCase === "takeover") {
 					await until(
@@ -1516,6 +1565,8 @@ test(
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
+test("Nightly carries the copy receipt into the named destination before pasting", () =>
+	replay("crossAppCopy", undefined, "runs"));
 test("a typed task waits for the screen alert and continues without another Run", () =>
 	replay("screenAlert"));
 test("capture that failed during the alert is retried after dismissal", () =>

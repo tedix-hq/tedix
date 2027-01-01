@@ -1087,6 +1087,7 @@ export function createMacAssist(
 					expires: number;
 					display: boolean;
 					navigationTask?: string;
+					followedCopy?: boolean;
 			  }
 			| undefined;
 		let pending:
@@ -1602,6 +1603,19 @@ export function createMacAssist(
 				};
 			}
 			const memory = observations!.memory;
+			if (
+				grant?.followedCopy &&
+				grant.taskId === id &&
+				grant.pid === before.pid &&
+				grant.window === before.window &&
+				grant.expires > Date.now()
+			) {
+				delete grant.followedCopy;
+				memory.record(
+					"result",
+					"Command-C was sent in the previous app before this app came forward. Continue in the current window. If the request needs the copied value, place the insertion point as requested and paste.",
+				);
+			}
 			if (
 				typeof command.input.progress === "string" &&
 				(command.input.turn === 0 ||
@@ -2950,6 +2964,14 @@ export function createMacAssist(
 							pid: front.pid,
 							window: front.window,
 							navigationTask: request.navigationTask,
+							// Keep the copy receipt, but no source pixels or clipboard text.
+							followedCopy:
+								acts &&
+								a.action === "open_app" &&
+								!!request.launch &&
+								front.pid !== request.pid &&
+								last?.taskId === request.taskId &&
+								shortcutName(last.action) === "cmd+c",
 						};
 						if (taskApp?.taskId === request.taskId) taskApp.pid = front.pid;
 						last = undefined;
