@@ -1,4 +1,5 @@
 import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-output-presentation";
+import { germanCopy } from "@/shared/os-copy-de";
 import { editorIcon } from "./editor-icons";
 import { groupBox } from "./slides-pointer";
 import { hexColor } from "./slides-inspector-fields";
@@ -149,11 +150,13 @@ export function createSlidesSelbar(
 					!!one.props?.dashed,
 				),
 			);
-		if (one?.props?.sheetChart && refreshChart)
+		if (one?.props?.sheetChart && refreshChart) {
+			const label = germanCopy("Refresh chart", "Diagramm aktualisieren");
 			parts.push(
 				gap(),
-				tool("Refresh chart", "Refresh chart", () => refreshChart(one)),
+				tool(label, label, () => refreshChart(one)),
 			);
+		}
 		if (
 			one &&
 			!one.props?.sheetChart &&
