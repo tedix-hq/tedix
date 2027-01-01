@@ -20,6 +20,7 @@ import {
 	mapOsOutputRevisionMetadata,
 	mapOsOutputRow,
 } from "../../services/os-output-library";
+import { previewSheetRangeRecovery } from "./os-sheet-recovery";
 import { requireOrgId } from "../org-scope";
 import {
 	assertOsAuthorAuthorization,
@@ -220,6 +221,30 @@ async function shareLinkSavers(
 export const outputsHistory = readOs.outputs.history.handler(
 	async ({ input, context }) => {
 		const output = await requireOutput(context, input.outputId);
+		if (input.previewSheetRestore) {
+			if (
+				input.cell ||
+				input.revision ||
+				input.revisionId ||
+				input.beforeRevision ||
+				input.namedOnly
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Request the range preview separately from other history reads.",
+				);
+			const preview = await previewSheetRangeRecovery(
+				context,
+				output,
+				input.previewSheetRestore,
+			);
+			return {
+				revisions: [],
+				nextBeforeRevision: null,
+				pending: [],
+				sheetRestore: preview,
+			};
+		}
 		const scope = {
 			organizationId: output.organizationId,
 			outputId: output.id,

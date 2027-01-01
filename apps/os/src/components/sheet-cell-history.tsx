@@ -5,10 +5,7 @@ import {
 } from "@tanstack/react-query";
 import type { SheetHistoryCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { allowsSheetInput } from "@tedix/api-contract/utils/sheet-choice-lists";
-import {
-	isFormulaCell,
-	literalCellValue,
-} from "@tedix/api-contract/utils/workbook-literals";
+import { recoveredSheetCell } from "@tedix/api-contract/utils/sheet-recovery";
 import { diffOutputContent } from "@tedix/api-contract/utils/output-patch";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -71,24 +68,7 @@ async function restoreCell(
 	while (tab.rows.length <= row) tab.rows.push([]);
 	const target = tab.rows[row]!;
 	while (target.length <= column) target.push(null);
-	const restored = {
-		...previous,
-		value,
-		input: String(value ?? ""),
-	};
-	if (!restored.input) delete restored.source;
-	delete restored.formulaLink;
-	delete restored.valueFormat;
-	if (
-		typeof value === "string" &&
-		(isFormulaCell(restored) || literalCellValue(restored) !== value)
-	)
-		restored.format = { ...restored.format, numberFormat: "text" };
-	else if (
-		typeof value !== "string" &&
-		restored.format?.numberFormat === "text"
-	)
-		restored.format = { ...restored.format, numberFormat: "automatic" };
+	const restored = recoveredSheetCell(previous, value);
 	if (
 		restored.input !== previous?.input &&
 		!allowsSheetInput(tab, row, column, restored.input)

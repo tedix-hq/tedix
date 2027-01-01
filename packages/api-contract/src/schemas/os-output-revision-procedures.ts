@@ -9,6 +9,7 @@ import {
 import {
 	OsSheetCellSchema,
 	SheetHistoryCellSchema,
+	SheetRangeRecoverySchema,
 } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
 
@@ -33,6 +34,9 @@ export const duplicateDocumentInput = {
 
 export const outputHistoryInput = z.strictObject({
 	outputId: z.uuid(),
+	previewSheetRestore: SheetRangeRecoverySchema.optional().describe(
+		"Preview restoring saved values in a selected range. Shows each replacement and the current revision to pass as expectedRevision to set_os_sheet_range with restoreFrom. Use on its own with outputId.",
+	),
 	cell: SheetHistoryCellSchema.optional().describe(
 		"Project this sheet tab and cell address in each saved version, with its value, formula, author and time.",
 	),
@@ -51,6 +55,20 @@ export const outputHistoryInput = z.strictObject({
 });
 
 export const outputHistoryResult = z.strictObject({
+	sheetRestore: z
+		.strictObject({
+			expectedRevision: z.number().int().positive(),
+			cells: z.array(
+				z.strictObject({
+					row: z.number().int().nonnegative(),
+					column: z.number().int().nonnegative(),
+					currentInput: z.string(),
+					currentValue: OsSheetCellSchema,
+					restoredValue: OsSheetCellSchema,
+				}),
+			),
+		})
+		.optional(),
 	revisions: z.array(
 		OsOutputRevisionSchema.extend({
 			content: OsOutputRevisionSchema.shape.content

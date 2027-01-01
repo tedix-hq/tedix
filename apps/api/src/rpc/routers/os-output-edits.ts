@@ -53,6 +53,7 @@ import {
 	requireOutput,
 	requireSharedOutput,
 } from "./workspace-guards";
+import { restoreSheetRange } from "./os-sheet-recovery";
 import { readSavedLook } from "./os-document-look";
 import { revisionConflict } from "./workspace-errors";
 import {
@@ -361,6 +362,7 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		const { lap, log } = outputSaveTiming();
 		requireSavableText(input);
 		if (
+			!input.restoreFrom &&
 			!input.cells.length &&
 			!input.choiceList &&
 			!input.visibility &&
@@ -405,13 +407,41 @@ export const outputsSetSheetRange = authorOs.outputs.setSheetRange.handler(
 		const output = await requireOutput(
 			context,
 			input.outputId,
-			"outputs.write",
+			input.restoreFrom ? undefined : "outputs.write",
 		);
 		lap("outputLookupMs");
 		if (output.kind !== "sheet") {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				`outputs.setSheetRange edits sheets; this output is a ${output.kind}`,
+			);
+		}
+		if (
+			input.expectedWorkspaceId &&
+			input.expectedWorkspaceId !== output.workspaceId
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This file moved to another workspace. Reopen it before saving.",
+			);
+		if (input.restoreFrom) {
+			if (
+				input.expectedRevision === undefined ||
+				input.cells.length ||
+				input.choiceList ||
+				input.visibility ||
+				input.convert ||
+				input.source !== undefined
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Send the preview's expected revision and restore the range separately from other edits.",
+				);
+			return restoreSheetRange(
+				context,
+				output,
+				input.restoreFrom,
+				input.expectedRevision,
 			);
 		}
 		const blockSave =

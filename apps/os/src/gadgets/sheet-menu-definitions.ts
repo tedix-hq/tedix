@@ -1,3 +1,4 @@
+import { SHEET_RECOVERY_MAX_CELLS } from "@tedix/api-contract/utils/os-output-limits";
 import { germanCopy } from "@/shared/os-copy-de";
 import { workbookCellLink } from "@tedix/api-contract/utils/workbook-links";
 import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
@@ -97,28 +98,40 @@ export function createSheetMenuDefinitions(
 			disabled: !ctx.editable(),
 		},
 	];
-	const historyItems = (): MenuItem[] =>
-		state.historyAvailable &&
-		state.available &&
-		state.selection.anchor.row === state.selection.focus.row &&
-		state.selection.anchor.column === state.selection.focus.column
-			? [
-					{
-						label: germanCopy("Cell history", "Zellverlauf"),
-						action: "cell-history",
-						run: () => {
-							const { row, column } = state.selection.focus;
-							void ctx.bridge
-								.call("sheet.openCellHistory", {
-									sheetId: sheet().id,
-									row,
-									column,
-								})
-								.catch(() => ctx.note("Could not open cell history.", true));
-						},
-					},
-				]
-			: [];
+	const historyItems = (): MenuItem[] => {
+		if (!state.historyAvailable || !state.available) return [];
+		const bounds = ctx.bounds();
+		const size =
+			(bounds.rowEnd - bounds.rowStart + 1) *
+			(bounds.columnEnd - bounds.columnStart + 1);
+		const single = size === 1;
+		return [
+			{
+				label: single
+					? germanCopy("Cell history", "Zellverlauf")
+					: germanCopy("Range history", "Bereichsverlauf"),
+				action: single ? "cell-history" : "range-history",
+				run: () => {
+					if (size > SHEET_RECOVERY_MAX_CELLS) {
+						ctx.note(
+							`Select up to ${SHEET_RECOVERY_MAX_CELLS} cells to view range history.`,
+							true,
+						);
+						return;
+					}
+					const details = single
+						? { row: bounds.rowStart, column: bounds.columnStart }
+						: bounds;
+					void ctx.bridge
+						.call(single ? "sheet.openCellHistory" : "sheet.openRangeHistory", {
+							sheetId: sheet().id,
+							...details,
+						})
+						.catch(() => ctx.note("Could not open sheet history.", true));
+				},
+			},
+		];
+	};
 	const clearItem = (): MenuItem => ({
 		label: germanCopy("Clear cells", "Zellen leeren"),
 		action: "clear",

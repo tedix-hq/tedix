@@ -9,7 +9,10 @@ for (const phone of [undefined, { width: 375, height: 844 }]) {
 		content: {
 			kind: "sheet",
 			columns: ["Quantity", "Double", "Note"],
-			rows: [[3, null, "Keep this"]],
+			rows: [
+				[3, null, "Keep this"],
+				[4, 8, null],
+			],
 		},
 	});
 	try {
@@ -90,8 +93,85 @@ for (const phone of [undefined, { width: 375, height: 844 }]) {
 		assert.equal(content.workbook.sheets[0].rows[0][1].input, "6");
 		await history.getByRole("button", { name: "Close", exact: true }).click();
 		await double.getByText("6", { exact: true }).waitFor();
+		const savedVersion = (await tabs.saved()).revision;
+		const sheetId = content.workbook.sheets[0].id;
+		const put = (
+			row: number,
+			column: number,
+			input: string,
+			value: string | number,
+		) => ({
+			op: "set",
+			path: ["workbook", "sheets", { id: sheetId }, "rows", row, column],
+			value: { input, value },
+		});
+		await tabs.writeAsAgent({
+			kind: "sheet",
+			ops: [put(0, 1, "27", 27), put(1, 1, "28", 28)],
+		});
+		await tabs.writeAsAgent({
+			kind: "sheet",
+			ops: [put(0, 2, "Later note", "Later note")],
+		});
+		await double.getByText("27", { exact: true }).waitFor();
+		const range = frame.getByRole("textbox", { name: "Cell or range" });
+		await range.fill("B1:B2");
+		await range.press("Enter");
+		if (phone) await frame.getByRole("button", { name: "More actions" }).tap();
+		else await double.click({ button: "right" });
+		const menu = frame.getByRole("menuitem", { name: "Range history" });
+		if (phone) await menu.tap();
+		else await menu.click();
+		const rangeHistory = page.getByRole("dialog", {
+			name: "Range history for B1:B2",
+		});
+		await rangeHistory
+			.getByRole("button", {
+				name: `Preview version ${savedVersion}`,
+				exact: true,
+			})
+			.click();
+		const preview = page.getByRole("dialog", {
+			name: `Restore B1:B2 from version ${savedVersion}`,
+		});
+		const replacements = preview.getByRole("row");
+		await replacements.filter({ hasText: "B2" }).waitFor();
+		assert.equal(await replacements.count(), 3);
+		for (const [address, currentValue, savedValue] of [
+			["B1", "27", "6"],
+			["B2", "28", "8"],
+		]) {
+			const row = replacements.filter({
+				has: page.getByRole("rowheader", { name: address, exact: true }),
+			});
+			assert.deepEqual(await row.getByRole("cell").allTextContents(), [
+				currentValue,
+				savedValue,
+			]);
+		}
+		assert.deepEqual((await tabs.saved()).content.rows, [
+			[5, 27, "Later note"],
+			[4, 28, null],
+		]);
+		const restoreRange = preview.getByRole("button", {
+			name: "Restore range",
+			exact: true,
+		});
+		if (phone) {
+			const box = await restoreRange.boundingBox();
+			assert(box && box.x >= 0 && box.x + box.width <= 375);
+			await restoreRange.tap();
+		} else await restoreRange.click();
+		await preview.waitFor({ state: "hidden" });
+		const recovered = await tabs.saved();
+		assert.deepEqual(recovered.content.rows, [
+			[5, 6, "Later note"],
+			[4, 8, null],
+		]);
+		assert.equal(recovered.revision, savedVersion + 3);
+		await double.getByText("6", { exact: true }).waitFor();
 		console.log(
-			`Cell history and single-cell restore passed at ${phone?.width ?? 1280} px.`,
+			`Cell history and B1:B2 range restore passed at ${phone?.width ?? 1280} px. Preview 27 → 6 and 28 → 8. Later note preserved in version ${recovered.revision}.`,
 		);
 	} finally {
 		await tabs.stop();

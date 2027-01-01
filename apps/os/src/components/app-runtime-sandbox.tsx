@@ -18,6 +18,8 @@ import {
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
 	SheetHistoryCellSchema,
+	SheetHistoryRangeSchema,
+	type SheetHistoryRange,
 	type SheetHistoryCell,
 } from "@tedix/api-contract/schemas/os-output-workbook";
 import { isWorkspaceFileMediaKind } from "@tedix/api-contract/schemas/workspace-files";
@@ -93,6 +95,9 @@ import { useAppRuntimeDocument } from "@/components/use-app-runtime-document";
 import { DOC_TASK_DRAFT_MAX, type DocTaskDraft } from "@/lib/doc-task-draft";
 
 const SheetCellHistory = lazy(() => import("@/components/sheet-cell-history"));
+const SheetRangeHistory = lazy(
+	() => import("@/components/sheet-range-history"),
+);
 
 const DocumentPdfPreview = lazy(() =>
 	import("./document-pdf-preview").then((module) => ({
@@ -229,9 +234,9 @@ export function AppRuntimeSandbox({
 		outputId: string;
 		deck: z.infer<typeof OsPresentationDeckSchema>;
 	}>();
-	const [cellHistory, setCellHistory] = useState<{
+	const [sheetHistory, setSheetHistory] = useState<{
 		outputId: string;
-		cell: SheetHistoryCell;
+		selection: SheetHistoryCell | SheetHistoryRange;
 	}>();
 	const [sheetPrint, setSheetPrint] =
 		useState<z.infer<typeof sheetPrintContent>>();
@@ -253,7 +258,7 @@ export function AppRuntimeSandbox({
 		setPdfPreview(undefined);
 		setPrintDeck(undefined);
 		setSheetPrint(undefined);
-		setCellHistory(undefined);
+		setSheetHistory(undefined);
 		setFilePickerOpen(false);
 		setCatalogSurface(null);
 		setTaskDraft(undefined);
@@ -712,18 +717,28 @@ export function AppRuntimeSandbox({
 						});
 					return result;
 				}
-				if (method === "sheet.openCellHistory") {
-					const cell = SheetHistoryCellSchema.safeParse(args);
-					if (!cell.success) return { ok: false, error: "bad_arguments" };
+				if (
+					method === "sheet.openCellHistory" ||
+					method === "sheet.openRangeHistory"
+				) {
+					const schema =
+						method === "sheet.openCellHistory"
+							? SheetHistoryCellSchema
+							: SheetHistoryRangeSchema;
+					const selection = schema.safeParse(args);
+					if (!selection.success) return { ok: false, error: "bad_arguments" };
 					if (
 						!historyOutput ||
 						navigator.userActivation?.isActive === false ||
 						!historyOutput.content.workbook.sheets.some(
-							({ id }) => id === cell.data.sheetId,
+							({ id }) => id === selection.data.sheetId,
 						)
 					)
 						return { ok: false, error: "not_permitted" };
-					setCellHistory({ outputId: historyOutput.id, cell: cell.data });
+					setSheetHistory({
+						outputId: historyOutput.id,
+						selection: selection.data,
+					});
 					return { ok: true, value: null };
 				}
 				if (method === "sheet.printContent") {
@@ -900,29 +915,36 @@ export function AppRuntimeSandbox({
 			onError={officeEditor ? undefined : onAppError}
 		/>
 	);
+	const historyProps =
+		sheetHistory && historyOutput?.id === sheetHistory.outputId
+			? {
+					outputId: sheetHistory.outputId,
+					workspaceId,
+					title: historyOutput.title,
+					tabName: historyOutput.content.workbook.sheets.find(
+						({ id }) => id === sheetHistory.selection.sheetId,
+					)?.name,
+					canRestore: appRuntimePermission({
+						role,
+						grants: context.grants,
+						slot: historyOutput.slot,
+						operation: "outputs.patch",
+					}).allowed,
+					onClose: () => setSheetHistory(undefined),
+				}
+			: undefined;
 	return (
 		<>
-			{cellHistory && historyOutput?.id === cellHistory.outputId && (
+			{sheetHistory && historyProps && (
 				<Suspense fallback={null}>
-					<SheetCellHistory
-						{...cellHistory}
-						workspaceId={workspaceId}
-						title={historyOutput.title}
-						tabName={
-							historyOutput.content.workbook.sheets.find(
-								({ id }) => id === cellHistory.cell.sheetId,
-							)?.name
-						}
-						canRestore={
-							appRuntimePermission({
-								role,
-								grants: context.grants,
-								slot: historyOutput.slot,
-								operation: "outputs.patch",
-							}).allowed
-						}
-						onClose={() => setCellHistory(undefined)}
-					/>
+					{"row" in sheetHistory.selection ? (
+						<SheetCellHistory {...historyProps} cell={sheetHistory.selection} />
+					) : (
+						<SheetRangeHistory
+							{...historyProps}
+							range={sheetHistory.selection}
+						/>
+					)}
 				</Suspense>
 			)}
 			{sourceTasksOutput && (

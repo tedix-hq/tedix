@@ -122,7 +122,7 @@ export async function startEditorTabs(options: {
 				);
 		};
 		await context.route(
-			"**/api/rpc/osWorkspaces/outputs/patch",
+			"**/api/rpc/osWorkspaces/outputs/{patch,setSheetRange}",
 			async (route) => {
 				const response = await route.fetch();
 				if (response.ok()) announce((await response.json()).json.revision);

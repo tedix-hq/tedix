@@ -1,3 +1,5 @@
+import { SheetRangeRecoverySchema } from "@tedix/api-contract/schemas/os-output-workbook";
+import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
 import { boundedArgsJson } from "./runtime-shared";
 import { OUTPUT_EDIT_RECEIPT_VERBS, plainReceiptTitle } from "./write-receipt";
 import type { KernelWriteProposal } from "./write-proposal";
@@ -29,6 +31,11 @@ export function kernelWriteSummary(
 		Array.isArray(args.cells)
 	) {
 		const sheet = outputTitle ? name : "your sheet";
+		const recovery = SheetRangeRecoverySchema.safeParse(args.restoreFrom);
+		if (recovery.success) {
+			const { range, revision } = recovery.data;
+			return `Restore ${workbookRangeText(range)} in ${sheet} from version ${revision}`;
+		}
 		const width = args.cells.reduce(
 			(maxWidth, row) =>
 				Array.isArray(row) ? Math.max(maxWidth, row.length) : maxWidth,
@@ -36,19 +43,13 @@ export function kernelWriteSummary(
 		);
 		if (width === 0) return `Update cells in ${sheet}`;
 
-		const cell = (row: number, column: number) => {
-			let letters = "";
-			for (let n = column + 1; n > 0; n = Math.floor((n - 1) / 26)) {
-				letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters;
-			}
-			return `${letters}${row + 1}`;
-		};
-		const start = cell(args.startRow, args.startColumn);
-		const end = cell(
-			args.startRow + args.cells.length - 1,
-			args.startColumn + width - 1,
-		);
-		summary = `Update cells ${start === end ? start : `${start}:${end}`} in ${sheet}`;
+		const range = workbookRangeText({
+			rowStart: args.startRow,
+			rowEnd: args.startRow + args.cells.length - 1,
+			columnStart: args.startColumn,
+			columnEnd: args.startColumn + width - 1,
+		});
+		summary = `Update cells ${range} in ${sheet}`;
 	} else if (
 		(toolName.split(/\.|__/).at(-1) ?? toolName) === "create_work_items" &&
 		typeof args.title === "string"

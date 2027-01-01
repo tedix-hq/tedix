@@ -31,6 +31,8 @@ export const OS_SHEET_MAX_ROWS = 50_000;
 export const OS_SHEET_MAX_COLUMNS = 702;
 /** Characters one sheet cell may hold. */
 export const OS_SHEET_CELL_MAX_LENGTH = 8_192;
+/** Maximum cells in one sheet recovery preview. */
+export const SHEET_RECOVERY_MAX_CELLS = 500;
 
 /** Slides one deck may hold. */
 export const OS_DECK_MAX_SLIDES = 500;

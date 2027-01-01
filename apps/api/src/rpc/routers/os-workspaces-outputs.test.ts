@@ -1817,12 +1817,16 @@ describe("outputs", () => {
 			{ ...baseline.revision, versionName: renamed.name },
 		]);
 		mocks.authorizeDerivedOutputSources.mockResolvedValue(false);
-		await expect(c.org1.outputs.nameRevision(action)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		await expect(
-			reader.outputs.history({ outputId, namedOnly: true }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		try {
+			await expect(c.org1.outputs.nameRevision(action)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			await expect(
+				reader.outputs.history({ outputId, namedOnly: true }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		} finally {
+			mocks.authorizeDerivedOutputSources.mockResolvedValue(true);
+		}
 	});
 	it("keeps a comment on its passage through edits and restores, tells the people it names, and refuses readers", async () => {
 		const { db, engine } = c.env;
@@ -3713,6 +3717,132 @@ describe("output patch verbs", () => {
 		expect((await original()).items[0]?.cellLocation).toBe("0:74:0");
 		await c.org1.outputs.archive({ outputId: output.id });
 		expect((await original()).items).toEqual([]);
+	});
+
+	it("previews and restores a sheet range through workspace agent and named tedi authority", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const tediId = crypto.randomUUID();
+		await c.env.db.insert(tedis).values({
+			id: tediId,
+			organizationId: "org-1",
+			name: "Harbour assistant",
+			slug: "harbour-assistant",
+			runtimeProfileId: "fixture-runtime",
+			status: "active",
+		});
+		await c.env.db.insert(osWorkspaceAccessEdges).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId,
+			kind: "tedi",
+			targetUserId: tediId,
+			edgeKey: `tedi:${tediId}`,
+			sharerUserId: "user-1",
+			role: "build",
+		});
+		const namedTedi = workspaceClient({
+			context: {
+				...apiKeyContext({ env: c.env, organizationId: "org-1" }),
+				authType: "tedi",
+				tediId,
+				tediScopes: ["apps:read", "apps:write"],
+			},
+		});
+		const workspaceAgent = workspaceClient({
+			context: {
+				...userContext({ env: c.env, organizationId: "org-1" }),
+				workspaceFileSourceId: workspaceId,
+				workspaceAgentTurnId: "fixture-turn",
+			},
+		});
+		for (const actor of [workspaceAgent, namedTedi]) {
+			const { output, revision } = await c.org1.outputs.create({
+				workspaceId,
+				kind: "sheet",
+				title: "Harbour stock",
+				content: {
+					kind: "sheet",
+					columns: ["Count", "Note"],
+					rows: [
+						[6, "Before"],
+						[8, null],
+					],
+				},
+			});
+			if (revision.content.kind !== "sheet")
+				throw new Error("Expected a sheet");
+			const outputId = output.id;
+			const restoreFrom = {
+				revision: revision.revision,
+				range: {
+					sheetId: revision.content.workbook.activeSheetId,
+					rowStart: 0,
+					rowEnd: 1,
+					columnStart: 0,
+					columnEnd: 0,
+				},
+			};
+			await c.org1.outputs.setSheetRange({
+				outputId,
+				startRow: 0,
+				startColumn: 0,
+				cells: [[27], [28]],
+			});
+			const preview = () =>
+				actor.outputs.history({ outputId, previewSheetRestore: restoreFrom });
+			const first = (await preview()).sheetRestore!;
+			expect(first.cells).toEqual([
+				{
+					row: 0,
+					column: 0,
+					currentInput: "27",
+					currentValue: 27,
+					restoredValue: 6,
+				},
+				{
+					row: 1,
+					column: 0,
+					currentInput: "28",
+					currentValue: 28,
+					restoredValue: 8,
+				},
+			]);
+			const restore = (expectedRevision: number) =>
+				actor.outputs.setSheetRange({
+					outputId,
+					startRow: 0,
+					startColumn: 0,
+					cells: [],
+					restoreFrom,
+					expectedRevision,
+				});
+			const later = await c.org1.outputs.setSheetRange({
+				outputId,
+				startRow: 0,
+				startColumn: 1,
+				cells: [["Later note"]],
+			});
+			await expect(restore(first.expectedRevision)).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+			expect((await current(c.org1, outputId)).id).toBe(later.revision.id);
+			const updated = (await preview()).sheetRestore!;
+			expect(updated.cells).toEqual(first.cells);
+			const result = await restore(updated.expectedRevision);
+			expect(result.revision).toMatchObject({
+				revision: updated.expectedRevision + 1,
+				note: "Restored A1:A2 from version 1",
+				content: {
+					rows: [
+						[6, "Later note"],
+						[8, null],
+					],
+				},
+			});
+			expect(await current(c.org1, outputId)).toMatchObject({
+				id: result.revision.id,
+			});
+		}
 	});
 
 	it("finds the recalculated formula value after saving a sheet range", async () => {

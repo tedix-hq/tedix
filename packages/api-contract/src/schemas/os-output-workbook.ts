@@ -3,6 +3,7 @@ import {
 	OS_SHEET_CELL_MAX_LENGTH,
 	OS_SHEET_MAX_COLUMNS,
 	OS_SHEET_MAX_ROWS,
+	SHEET_RECOVERY_MAX_CELLS,
 } from "../utils/os-output-limits";
 import {
 	choicesFitExcel,
@@ -42,6 +43,36 @@ export const SheetHistoryCellSchema = z.strictObject({
 		.max(OS_SHEET_MAX_COLUMNS - 1),
 });
 export type SheetHistoryCell = z.infer<typeof SheetHistoryCellSchema>;
+
+export const SheetHistoryRangeSchema = z
+	.strictObject({
+		sheetId: SheetHistoryCellSchema.shape.sheetId,
+		rowStart: SheetHistoryCellSchema.shape.row,
+		rowEnd: SheetHistoryCellSchema.shape.row,
+		columnStart: SheetHistoryCellSchema.shape.column,
+		columnEnd: SheetHistoryCellSchema.shape.column,
+	})
+	.refine(
+		({ rowStart, rowEnd, columnStart, columnEnd }) =>
+			rowEnd >= rowStart &&
+			columnEnd >= columnStart &&
+			(rowEnd - rowStart + 1) * (columnEnd - columnStart + 1) <=
+				SHEET_RECOVERY_MAX_CELLS,
+		`Select a rectangle of up to ${SHEET_RECOVERY_MAX_CELLS} cells.`,
+	);
+export type SheetHistoryRange = z.infer<typeof SheetHistoryRangeSchema>;
+
+export const SheetRangeRecoverySchema = z.strictObject({
+	revision: z
+		.number()
+		.int()
+		.positive()
+		.describe("Earlier saved version number"),
+	range: SheetHistoryRangeSchema.describe(
+		"Tab ID and inclusive zero-based bounds",
+	),
+});
+export type SheetRangeRecovery = z.infer<typeof SheetRangeRecoverySchema>;
 
 const WorkbookBorderSchema = z.object({
 	style: z.enum(workbookBorderStyles),

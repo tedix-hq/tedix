@@ -242,6 +242,7 @@
 		"./utils/factory-class-autonomy": "./src/utils/factory-class-autonomy.ts",
 		"./utils/agent-decision-journal": "./src/utils/agent-decision-journal.ts",
 		"./utils/sheet-range": "./src/utils/sheet-range.ts",
+		"./utils/sheet-recovery": "./src/utils/sheet-recovery.ts",
 		"./utils/sheet-changes": "./src/utils/sheet-changes.ts",
 		"./utils/sheet-column-conversion": "./src/utils/sheet-column-conversion.ts",
 		"./schemas/os-output-patch-procedures": "./src/schemas/os-output-patch-procedures.ts",

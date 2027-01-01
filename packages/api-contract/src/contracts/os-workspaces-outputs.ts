@@ -369,6 +369,8 @@ export const outputsContract = oc.router({
 			method: "GET",
 			summary:
 				"Read immutable output versions with source access checked for every version",
+			description:
+				"For sheet recovery, provide previewSheetRestore with an earlier revision and the selected range. Show only the returned replacements, then pass the same selection as restoreFrom with the returned expectedRevision to set_os_sheet_range. The preview does not change the sheet.",
 		})
 		.input(outputHistoryInput)
 		.output(outputHistoryResult),
@@ -738,7 +740,7 @@ export const outputsContract = oc.router({
 			path: "/outputs/{outputId}/sheet/range",
 			summary: "Write a cell rectangle into a Tedix OS sheet output",
 			description:
-				"Write a cell rectangle, set or clear a list of choices, or hide or show rows, columns or a sheet. Set source to attach an uploaded file's exact version and PDF page, workbook range or text lines to one numeric cell. Read the original with get_os_output or get_os_output_history for its ID and revision. Send expectedRevision and cells: [] to attach without overwriting the value. Later cell corrections keep the source. For a list-only or visibility-only edit, send the expected revision, cells: [], startRow: 0 and startColumn: 0. To write a cell link, put an http, https or mailto address in the cell, or send a HYPERLINK formula with the destination and label. To turn text amounts or dates into numbers or dates, send convert instead of cells: the column is converted exactly as the Clean up columns button does, including the date format, into a new column, and the original text stays. Values that are not clear come back in conversion.unchanged with their cell and are left as entered; tell the person each cell and ask which reading is right, and do not write a guess. Cell edits keep existing lists and visibility. Rows grow with nulls up to 50,000. Columns for cell edits must already exist.",
+				"To recover saved values after previewing them with get_os_output_history, send restoreFrom with the same range and earlier revision, expectedRevision from the preview, cells: [], startRow: 0 and startColumn: 0. Saved formula results are restored as fixed values. Otherwise, write a cell rectangle, set or clear a list of choices, or hide or show rows, columns or a sheet. Set source to attach an uploaded file's exact version and PDF page, workbook range or text lines to one numeric cell. Read the original with get_os_output or get_os_output_history for its ID and revision. Send expectedRevision and cells: [] to attach without overwriting the value. Later cell corrections keep the source. For a list-only or visibility-only edit, send the expected revision, cells: [], startRow: 0 and startColumn: 0. To write a cell link, put an http, https or mailto address in the cell, or send a HYPERLINK formula with the destination and label. To turn text amounts or dates into numbers or dates, send convert instead of cells: the column is converted exactly as the Clean up columns button does, including the date format, into a new column, and the original text stays. Values that are not clear come back in conversion.unchanged with their cell and are left as entered; tell the person each cell and ask which reading is right, and do not write a guess. Cell edits keep existing lists and visibility. Rows grow with nulls up to 50,000. Columns for cell edits must already exist.",
 		})
 		.input(setSheetRangeInput)
 		.output(setSheetRangeResult),

@@ -16,6 +16,7 @@ import {
 } from "./os-output-presentation";
 import {
 	OsSheetVisibilityEditSchema,
+	SheetRangeRecoverySchema,
 	osSheetRangeEditFields,
 } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
@@ -178,6 +179,13 @@ export const patchSlidesInput = outputIdInput.extend({
 
 export const setSheetRangeInput = outputIdInput.extend({
 	...osSheetRangeEditFields,
+	restoreFrom: SheetRangeRecoverySchema.optional().describe(
+		"Restore the exact range previewed with get_os_output_history and previewSheetRestore. Show the preview before applying it, pass the preview's expectedRevision, and send cells: [], startRow: 0 and startColumn: 0.",
+	),
+	expectedWorkspaceId: z
+		.uuid()
+		.optional()
+		.describe("Require this workspace when restoring a sheet range."),
 	source: SheetCellSourceSchema.nullable()
 		.optional()
 		.describe(

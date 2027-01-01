@@ -12,8 +12,16 @@ import { TEDIS } from "./tedis";
 import memberData from "../demo-pack/members.json";
 import { localSharePeople } from "./sharing";
 import { SAMPLE_FILE_CREATOR } from "./search-sample";
-import type { SheetHistoryCell } from "@tedix/api-contract/schemas/os-output-workbook";
 import { nameOutputRevisionInput } from "@tedix/api-contract/schemas/os-output-version-name";
+import type {
+	SheetHistoryCell,
+	SheetRangeRecovery,
+} from "@tedix/api-contract/schemas/os-output-workbook";
+import { workbookRangeText } from "@tedix/api-contract/utils/os-workbook-pivot";
+import {
+	planSheetRangeRecovery,
+	SheetRecoveryError,
+} from "@tedix/api-contract/utils/sheet-recovery";
 import { sheetCellHistoryValue } from "@tedix/api-contract/utils/sheet-changes";
 import { formatWorkbookNumber } from "@tedix/api-contract/utils/workbook-number-format";
 import {
@@ -518,6 +526,7 @@ export const outputHandlers = {
 			beforeRevision?: number;
 			namedOnly?: boolean;
 			cell?: SheetHistoryCell;
+			previewSheetRestore?: SheetRangeRecovery;
 			revision?: number;
 			revisionId?: string;
 		},
@@ -525,6 +534,18 @@ export const outputHandlers = {
 		userId = "dev-operator",
 	) => {
 		const output = findOutput(input.outputId);
+		if (input.previewSheetRestore) {
+			const { current, plan } = localSheetRecovery(
+				output.id,
+				input.previewSheetRestore,
+			);
+			return {
+				revisions: [],
+				pending: [],
+				nextBeforeRevision: null,
+				sheetRestore: { expectedRevision: current.revision, cells: plan.cells },
+			};
+		}
 		const limit = input.cell ? 20 : 50;
 		const rows = state.outputRevisions
 			.filter(
@@ -762,12 +783,14 @@ export const outputHandlers = {
 			patch: diffOutputContent(editableLocalContent(since.content), content),
 		};
 	},
-	"osWorkspaces/outputs/setSheetRange": (input: {
+	"osWorkspaces/outputs/setSheetRange": async (input: {
 		outputId: string;
 		startRow: number;
 		startColumn: number;
 		cells: (string | number | boolean | null)[][];
 		note?: string;
+		restoreFrom?: SheetRangeRecovery;
+		expectedWorkspaceId?: string;
 		expectedRevision?: number;
 		source?: SheetCellSource | null;
 	}) => {
@@ -792,26 +815,51 @@ export const outputHandlers = {
 			input.expectedRevision !== current.revision
 		)
 			throw revisionConflict(input.expectedRevision, current.revision);
-		const { columns } = current.content;
-		input.cells.forEach((cells) => {
-			cells.forEach((_cell, column) => {
-				if (input.startColumn + column >= columns.length)
-					throw new RpcError("BAD_REQUEST", "The range exceeds the columns");
-			});
-		});
+		if (
+			input.expectedWorkspaceId &&
+			output.workspaceId !== input.expectedWorkspaceId
+		)
+			throw new RpcError("CONFLICT", "This file moved to another workspace.");
+		const recovery = input.restoreFrom;
 		let content;
-		try {
-			content = applySheetRange(
-				current.content,
-				input.startRow,
-				input.startColumn,
-				input.cells,
-				undefined,
-				input.source,
-			);
-		} catch (error) {
-			if (!(error instanceof SheetSourceEditError)) throw error;
-			throw new RpcError("BAD_REQUEST", error.message);
+		let note = input.note;
+		if (recovery) {
+			if (
+				input.expectedRevision === undefined ||
+				input.cells.length ||
+				input.source !== undefined
+			)
+				throw new RpcError(
+					"BAD_REQUEST",
+					"Send the preview's expected revision and restore the range separately.",
+				);
+			const { plan } = localSheetRecovery(output.id, recovery);
+			if (!plan.cells.length)
+				throw new RpcError(
+					"BAD_REQUEST",
+					"There are no values to replace in this range.",
+				);
+			content = await plan.apply();
+			note = `Restored ${workbookRangeText(recovery.range)} from version ${recovery.revision}`;
+		} else {
+			const { columns } = current.content;
+			for (const cells of input.cells) {
+				if (input.startColumn + cells.length > columns.length)
+					throw new RpcError("BAD_REQUEST", "The range exceeds the columns");
+			}
+			try {
+				content = applySheetRange(
+					current.content,
+					input.startRow,
+					input.startColumn,
+					input.cells,
+					undefined,
+					input.source,
+				);
+			} catch (error) {
+				if (!(error instanceof SheetSourceEditError)) throw error;
+				throw new RpcError("BAD_REQUEST", error.message);
+			}
 		}
 		const revision: OsOutputRevision = {
 			id: nextId(),
@@ -819,7 +867,7 @@ export const outputHandlers = {
 			outputId: output.id,
 			revision: current.revision + 1,
 			content,
-			note: input.note ?? null,
+			note: note ?? null,
 			producedBy: null,
 			accessEnvelope: null,
 			createdByKind: "user",
@@ -1100,3 +1148,31 @@ export const outputHandlers = {
 	string,
 	(input: never, origin?: string, userId?: string) => unknown
 >;
+
+function localSheetRecovery(
+	outputId: string,
+	{ revision, range }: SheetRangeRecovery,
+) {
+	const revisions = state.outputRevisions.filter(
+		(row) => row.outputId === outputId,
+	);
+	const current = latestRevision(revisions);
+	const saved = revisions.find((row) => row.revision === revision);
+	if (
+		!current ||
+		!saved ||
+		revision >= current.revision ||
+		current.content.kind !== "sheet" ||
+		saved.content.kind !== "sheet"
+	)
+		throw new RpcError("BAD_REQUEST", "Choose an earlier sheet version.");
+	try {
+		return {
+			current,
+			plan: planSheetRangeRecovery(current.content, saved.content, range),
+		};
+	} catch (error) {
+		if (!(error instanceof SheetRecoveryError)) throw error;
+		throw new RpcError("BAD_REQUEST", error.message);
+	}
+}
