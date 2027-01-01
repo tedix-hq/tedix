@@ -533,6 +533,9 @@ let hears = false;
 let mixed: ReturnType<typeof withSound> | undefined;
 /** The live session is hearing what this Mac plays. */
 let hearing = false;
+/** The latest start was answered: parts of an earlier one have all arrived. */
+let heardAnew = false;
+let hearingTurn = 0;
 let hearingEnds: ReturnType<typeof setTimeout> | undefined;
 /** A film must not keep the live session open after the person has left. */
 const HEARING_MS = 2 * 60_000;
@@ -546,12 +549,17 @@ function hearMac(on: boolean) {
 	if (wanted) hearingEnds = setTimeout(() => hearMac(false), HEARING_MS);
 	if (wanted === hearing) return;
 	hearing = wanted;
+	heardAnew = false;
+	const turn = ++hearingTurn;
+	if (!wanted) mixed?.cut();
 	document.getElementById("sound-on")!.hidden = !hearing;
 	void macVoice
 		.hear(hearing)
 		.catch(() => false)
 		.then((hears) => {
-			if (!hears && wanted) hearMac(false);
+			if (turn !== hearingTurn || !wanted) return;
+			if (hears) heardAnew = true;
+			else hearMac(false);
 		});
 }
 macVoice.sound((part) => {
@@ -563,7 +571,7 @@ macVoice.sound((part) => {
 			"Der Ton ist weg. Prüfe in den Systemeinstellungen, ob Tedix Bildschirm und Systemaudio aufnehmen darf.",
 		);
 		note.hidden = false;
-	} else if (hearing) mixed?.play(part);
+	} else if (heardAnew) mixed?.play(part);
 });
 let spokenLanguage = navigator.language;
 let speaking = false;
