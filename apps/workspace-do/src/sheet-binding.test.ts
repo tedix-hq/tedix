@@ -19,7 +19,11 @@ import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { sheetDiff, stagedTitle } from "./staged-change-review";
 import { sheetChanges } from "@tedix/api-contract/utils/sheet-changes";
 
-function fixture(ask = false, stage?: StagedCapture) {
+function fixture(
+	ask = false,
+	stage?: StagedCapture,
+	actorKind: "tedi" | "user" = "tedi",
+) {
 	const content: Extract<OsOutputContent, { kind: "sheet" }> = {
 		kind: "sheet",
 		columns: ["A", "B"],
@@ -144,7 +148,7 @@ function fixture(ask = false, stage?: StagedCapture) {
 				)
 			: data,
 		...adapters,
-		actor: { id: "agent", kind: "tedi", organizationId: "org" },
+		actor: { id: "agent", kind: actorKind, organizationId: "org" },
 		source: { surface: "workspace_object", traceId: "test" },
 	});
 	const edit = (startRow = 0, startColumn = 0) =>
@@ -281,6 +285,77 @@ describe("Sheet binding", () => {
 			}),
 		).toContain("delete 4 rows");
 	});
+	test.each(["user", "tedi"] as const)(
+		"applies calendar months and inclusive ranges as %s through the shared filter",
+		async (actorKind) => {
+			const { binding, writes } = fixture(false, undefined, actorKind);
+			const outputId = "sheet";
+			const content = {
+				kind: "sheet",
+				columns: ["Date"],
+				rows: [
+					["2027-01-31"],
+					["2027-02-01"],
+					["2027-02-28"],
+					["2027-03-01"],
+					[null],
+					["2027-02-29"],
+				],
+			};
+			const before = await binding.replace({
+				outputId,
+				expectedRevision: 1,
+				content,
+			});
+			const apply = (
+				expectedRevision: number,
+				rule:
+					| { kind: "dateMonth"; month: string }
+					| { kind: "dateRange"; start: string; end: string },
+			) =>
+				binding.filter({
+					outputId,
+					expectedRevision,
+					filter: {
+						row: -1,
+						endRow: 5,
+						columns: [],
+						criteria: {},
+						conditions: { 0: rule },
+					},
+				});
+			const month = await apply(before.revision, {
+				kind: "dateMonth",
+				month: "2027-02",
+			});
+			let saved = await binding.read({ outputId });
+			expect(saved.content.rows).toEqual(content.rows);
+			expect(filteredRows(saved.content.workbook.sheets[0]!)).toEqual(
+				new Set([0, 3]),
+			);
+			expect(month.reviewRows).toEqual([5, 6]);
+			expect(month.reviewNote).toContain("stay visible");
+			const range = await apply(month.revision, {
+				kind: "dateRange",
+				start: "2027-02-28",
+				end: "2027-03-01",
+			});
+			saved = await binding.read({ outputId });
+			expect(filteredRows(saved.content.workbook.sheets[0]!)).toEqual(
+				new Set([0, 1]),
+			);
+			expect(range.reviewRows).toEqual([5, 6]);
+			await expect(
+				apply(range.revision, {
+					kind: "dateRange",
+					start: "2027-03-01",
+					end: "2027-02-28",
+				}),
+			).rejects.toThrow();
+			expect(writes()).toBe(3);
+		},
+	);
+
 	test("filters and clears the first data row under column labels", async () => {
 		const { binding } = fixture();
 		const outputId = "sheet";

@@ -39,6 +39,8 @@ export type SheetFilterRule =
 			more?: number;
 	  }
 	| { kind: "dateBefore"; column: string; day: string }
+	| { kind: "dateMonth"; column: string; month: string }
+	| { kind: "dateRange"; column: string; start: string; end: string }
 	| { kind: "openBalance"; column: string; paidColumn?: string };
 
 type SheetSetting =
@@ -379,15 +381,15 @@ function filterRules(
 		});
 	const conditions = Object.entries(filter.conditions ?? {}).map(
 		([key, rule]): SheetFilterRule =>
-			rule.kind === "dateBefore"
-				? { kind: rule.kind, column: name(Number(key)), day: rule.day }
-				: {
+			rule.kind === "openBalance"
+				? {
 						kind: rule.kind,
 						column: name(Number(key)),
 						...(rule.paidColumn === undefined
 							? {}
 							: { paidColumn: name(rule.paidColumn) }),
-					},
+					}
+				: { ...rule, column: name(Number(key)) },
 	);
 	return [...values, ...conditions];
 }

@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/utils/workbook-dates";
 import {
 	shownNumberFormat,
+	spreadsheetSerial,
 	workbookDateInputSerial,
 } from "@tedix/api-contract/utils/workbook-number-format";
 
@@ -86,6 +87,33 @@ function filterAmount(cell: Cell, blank: number): number {
 }
 
 type FilterSheet = Pick<OsWorkbookSheet, "rows"> & DateValidationSheet;
+type FilterCondition = NonNullable<SheetFilter["conditions"]>[string];
+
+function dateBounds(rule: FilterCondition): { from?: number; until?: number } {
+	const serial = (day: string) =>
+		workbookDateInputSerial(day, { numberFormat: "date" });
+	switch (rule.kind) {
+		case "dateBefore":
+			return { until: serial(rule.day) };
+		case "dateMonth": {
+			const year = Number(rule.month.slice(0, 4));
+			const month = Number(rule.month.slice(5));
+			return {
+				from: spreadsheetSerial(new Date(Date.UTC(year, month - 1, 1))),
+				until: spreadsheetSerial(new Date(Date.UTC(year, month, 1))),
+			};
+		}
+		case "dateRange": {
+			const end = serial(rule.end);
+			return {
+				from: serial(rule.start),
+				until: end === undefined ? end : end + 1,
+			};
+		}
+		case "openBalance":
+			return {};
+	}
+}
 
 export function rowIsFiltered(
 	sheet: FilterSheet,
@@ -100,10 +128,7 @@ export function rowIsFiltered(
 		([column, rule]) => ({
 			column: Number(column),
 			rule,
-			cutoff:
-				rule.kind === "dateBefore"
-					? workbookDateInputSerial(rule.day, { numberFormat: "date" })
-					: undefined,
+			...dateBounds(rule),
 		}),
 	);
 	return (row: number) => {
@@ -111,7 +136,7 @@ export function rowIsFiltered(
 		let hidden = values.some(
 			([column, tokens]) => !tokens.has(filterToken(cellAt(row, column))),
 		);
-		for (const { column, rule, cutoff } of conditions) {
+		for (const { column, rule, from, until } of conditions) {
 			const cell = cellAt(row, column);
 			if (rule.kind === "openBalance") {
 				const paid =
@@ -127,9 +152,9 @@ export function rowIsFiltered(
 					cell,
 					checkColumnDate(sheet, row, column, cell),
 				);
-				if (day !== undefined && cutoff !== undefined && day >= cutoff)
-					hidden = true;
 				if (day === undefined) onUnknown?.(row);
+				else if (day < (from ?? -Infinity) || day >= (until ?? Infinity))
+					hidden = true;
 			}
 		}
 		return hidden;

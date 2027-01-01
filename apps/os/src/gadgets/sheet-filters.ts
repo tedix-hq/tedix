@@ -15,6 +15,30 @@ import type { SheetState } from "./sheet-state";
 /** Most values one column's filter can choose. */
 const MAX_FILTER_CHOICES = 500;
 
+function dateInput(value = "") {
+	const input = document.createElement("input");
+	input.type = "date";
+	input.min = "1900-01-01";
+	input.max = "9999-12-31";
+	input.required = true;
+	input.value = value;
+	return input;
+}
+
+function labelledField(
+	name: string,
+	text: string,
+	control: HTMLInputElement | HTMLSelectElement,
+) {
+	const label = document.createElement("label");
+	const caption = document.createElement("span");
+	caption.id = `filter-${name}-label`;
+	caption.textContent = text;
+	control.setAttribute("aria-labelledby", caption.id);
+	label.append(caption, control);
+	return label;
+}
+
 interface FiltersContext {
 	state: Pick<
 		SheetState,
@@ -226,14 +250,20 @@ export function createSheetFilters(ctx: FiltersContext) {
 				mode.setAttribute("aria-label", "Filter by");
 				mode.add(new Option("Choose values", "values"));
 				mode.add(new Option("Date before", "dateBefore"));
+				mode.add(
+					new Option(
+						germanCopy("Calendar month", "Kalendermonat"),
+						"dateMonth",
+					),
+				);
+				mode.add(
+					new Option(germanCopy("Date range", "Datumsbereich"), "dateRange"),
+				);
 				mode.add(new Option("More than…", "openBalance"));
 				mode.value = condition?.kind ?? "values";
-				const day = document.createElement("input");
-				day.type = "date";
-				day.min = "1900-01-01";
-				day.max = "9999-12-31";
-				day.required = true;
-				day.value = condition?.kind === "dateBefore" ? condition.day : "";
+				const day = dateInput(
+					condition?.kind === "dateBefore" ? condition.day : "",
+				);
 				const dateField = document.createElement("label");
 				const dateLabel = document.createElement("span");
 				dateLabel.id = "filter-date-before-label";
@@ -253,6 +283,67 @@ export function createSheetFilters(ctx: FiltersContext) {
 					document.createElement("br"),
 					hint,
 				);
+				const month = document.createElement("select");
+				const months = germanCopy(
+					"January February March April May June July August September October November December",
+					"Januar Februar März April Mai Juni Juli August September Oktober November Dezember",
+				).split(" ");
+				for (const [index, name] of months.entries())
+					month.add(new Option(name, String(index + 1).padStart(2, "0")));
+				const year = document.createElement("input");
+				year.type = "number";
+				year.min = "1900";
+				year.max = "9999";
+				year.required = true;
+				const today = new Date();
+				month.value =
+					condition?.kind === "dateMonth"
+						? condition.month.slice(5)
+						: String(today.getMonth() + 1).padStart(2, "0");
+				year.value =
+					condition?.kind === "dateMonth"
+						? condition.month.slice(0, 4)
+						: String(today.getFullYear());
+				const monthFields = document.createElement("div");
+				monthFields.className = "filter-date-fields";
+				monthFields.append(
+					labelledField("month", germanCopy("Month", "Monat"), month),
+					labelledField("year", germanCopy("Year", "Jahr"), year),
+				);
+				const start = dateInput(
+					condition?.kind === "dateRange" ? condition.start : "",
+				);
+				const end = dateInput(
+					condition?.kind === "dateRange" ? condition.end : "",
+				);
+				const rangeFields = document.createElement("div");
+				rangeFields.className = "filter-date-fields";
+				rangeFields.append(
+					labelledField(
+						"range-start",
+						germanCopy("Start date", "Startdatum"),
+						start,
+					),
+					labelledField("range-end", germanCopy("End date", "Enddatum"), end),
+				);
+				const rangeHint = document.createElement("small");
+				rangeHint.id = "filter-date-range-hint";
+				rangeHint.textContent = germanCopy(
+					"Both ends are included. Blank or unrecognized dates stay visible for review.",
+					"Erstes und letztes Datum zählen mit. Fehlende oder unbekannte Daten bleiben zur Prüfung sichtbar.",
+				);
+				for (const input of [month, year, start, end])
+					input.setAttribute("aria-describedby", rangeHint.id);
+				const updateEndValidity = () =>
+					end.setCustomValidity(
+						end.value && start.value && end.value < start.value
+							? germanCopy(
+									"End date must be on or after the start date.",
+									"Das Enddatum darf nicht vor dem Startdatum liegen.",
+								)
+							: "",
+					);
+				start.oninput = end.oninput = updateEndValidity;
 				const paid = document.createElement("select");
 				paid.add(new Option("0", ""));
 				for (const index of filterColumns(s, filter)) {
@@ -272,10 +363,21 @@ export function createSheetFilters(ctx: FiltersContext) {
 				const balanceField = document.createElement("label");
 				balanceField.append("More than ", paid);
 				const values = document.createElement("div");
-				panel.append(mode, dateField, balanceField, values);
+				panel.append(
+					mode,
+					dateField,
+					monthFields,
+					rangeFields,
+					rangeHint,
+					balanceField,
+					values,
+				);
 				const showFields = () => {
 					values.hidden = mode.value !== "values";
 					dateField.hidden = mode.value !== "dateBefore";
+					monthFields.hidden = mode.value !== "dateMonth";
+					rangeFields.hidden = mode.value !== "dateRange";
+					rangeHint.hidden = monthFields.hidden && rangeFields.hidden;
 					balanceField.hidden = mode.value !== "openBalance";
 				};
 				mode.onchange = showFields;
@@ -349,6 +451,24 @@ export function createSheetFilters(ctx: FiltersContext) {
 					if (mode.value === "dateBefore") {
 						if (day.reportValidity())
 							saveColumn([], { kind: "dateBefore", day: day.value });
+						return;
+					}
+					if (mode.value === "dateMonth") {
+						if (year.reportValidity())
+							saveColumn([], {
+								kind: "dateMonth",
+								month: `${year.valueAsNumber}-${month.value}`,
+							});
+						return;
+					}
+					if (mode.value === "dateRange") {
+						updateEndValidity();
+						if (start.reportValidity() && end.reportValidity())
+							saveColumn([], {
+								kind: "dateRange",
+								start: start.value,
+								end: end.value,
+							});
 						return;
 					}
 					if (mode.value === "openBalance") {

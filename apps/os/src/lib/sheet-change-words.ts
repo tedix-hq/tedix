@@ -26,6 +26,22 @@ function ruleWords(rule: SheetFilterRule): string {
 			`${column} is before ${day(rule.day)}`,
 			`${column} vor dem ${day(rule.day)} liegt`,
 		);
+	if (rule.kind === "dateMonth") {
+		const month = formatDateTime(
+			Date.parse(`${rule.month}-01`),
+			{ timeZone: "UTC", month: "long", year: "numeric" },
+			isGermanOsLocale() ? "de-DE" : "en-GB",
+		);
+		return germanCopy(
+			`${column} is in ${month}`,
+			`${column} im ${month} liegt`,
+		);
+	}
+	if (rule.kind === "dateRange")
+		return germanCopy(
+			`${column} is from ${day(rule.start)} through ${day(rule.end)}`,
+			`${column} vom ${day(rule.start)} bis einschließlich ${day(rule.end)} liegt`,
+		);
 	if (rule.kind === "openBalance")
 		return germanCopy(
 			`${column} is more than ${rule.paidColumn ?? "0"}`,

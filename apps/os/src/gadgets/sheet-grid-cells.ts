@@ -113,8 +113,11 @@ export function createSheetGridCells(
 				left = col < s.frozenColumns ? columnLeft(s, col) : -1;
 			const link = workbookCellLink(cell);
 			const date = checkColumnDate(s, row, col, cell);
+			const condition = s.filter?.conditions?.[col];
 			const reviewDate =
-				s.filter?.conditions?.[col]?.kind === "dateBefore" &&
+				s.filter &&
+				condition &&
+				condition.kind !== "openBalance" &&
 				row > s.filter.row &&
 				row <= s.filter.endRow &&
 				filterDateDay(cell, date) === undefined;

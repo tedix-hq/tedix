@@ -553,6 +553,24 @@ export const OsWorkbookSheetSchema = z.object({
 								day: z.iso.date().refine((day) => day >= "1900-01-01"),
 							}),
 							z.object({
+								kind: z.literal("dateMonth"),
+								month: z
+									.string()
+									.regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+									.refine((month) => month >= "1900-01")
+									.describe("Calendar month in YYYY-MM format"),
+							}),
+							z
+								.object({
+									kind: z.literal("dateRange"),
+									start: z.iso.date().refine((day) => day >= "1900-01-01"),
+									end: z.iso.date(),
+								})
+								.refine(({ start, end }) => start <= end, {
+									path: ["end"],
+									message: "End date must be on or after the start date",
+								}),
+							z.object({
 								kind: z.literal("openBalance"),
 								paidColumn: z
 									.number()
@@ -565,7 +583,7 @@ export const OsWorkbookSheetSchema = z.object({
 					)
 					.optional()
 					.describe(
-						"Per column: dates before a day (unknown dates stay visible for review), or positive amount less payments (blank payments count as zero)",
+						"Per column: dates before a day, in a calendar month, or in an inclusive date range (unknown dates stay visible for review); or positive amount less payments (blank payments count as zero)",
 					),
 				rowOrder: z
 					.array(z.number().int().min(0))
