@@ -106,16 +106,22 @@ Old card;;;erledigt`,
 	it("keeps long IDs apart and gives equal titles a key each", async () => {
 		const asana = await file(
 			"a.csv",
-			"Task ID,Name,Completed At\n12098765432109871,A,\n12098765432109872,B,",
+			"Task ID,Name,Completed At,Comments\n12098765432109871,A,,Check the quote\n12098765432109872,B,,",
 		);
-		expect(importedTasks(asana, "day").tasks.map(({ key }) => key)).toEqual([
-			"asana:12098765432109871",
-			"asana:12098765432109872",
+		expect(importedTasks(asana, "day").tasks).toMatchObject([
+			{
+				key: "asana:12098765432109871",
+				description: expect.stringContaining("Comments: Check the quote"),
+			},
+			{ key: "asana:12098765432109872" },
 		]);
-		const list = readPastedTasks("Task\tID\nCall\t1\ncall\t2");
-		expect(importedTasks(list, "day").tasks.map(({ key }) => key)).toEqual([
-			"title:call",
-			"title:call#2",
+		const list = readPastedTasks("Task\tID\nCall\tOLD-01\ncall\tOLD-02");
+		expect(importedTasks(list, "day").tasks).toMatchObject([
+			{ key: "title:call", description: expect.stringContaining("ID: OLD-01") },
+			{
+				key: "title:call#2",
+				description: expect.stringContaining("ID: OLD-02"),
+			},
 		]);
 	});
 

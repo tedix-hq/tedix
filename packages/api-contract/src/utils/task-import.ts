@@ -119,6 +119,7 @@ const KNOWN: Partial<Record<ImportColumn, readonly string[]>> = {
 		"link",
 		"labels",
 		"tags",
+		"comments",
 		"projects",
 		"project",
 		"parent task",
@@ -456,18 +457,17 @@ export function importedTasks(
 		const status = cell(row, "status");
 		if (at("status") >= 0) note(headers[at("status")]!, status);
 		if (everyone.length) note("Assigned to", everyone.join(", "));
+		const id = cell(row, "id");
+		if (at("id") >= 0) note(headers[at("id")]!, id);
 		columns.forEach((column, position) => {
 			if (column === "note")
 				note(headers[position]!, (row[position] ?? "").trim());
 		});
-		// Only these tools give a task an ID that no other file repeats.
-		const id =
-			tool === "trello" || tool === "asana" || tool === "linear"
-				? cell(row, "id")
-				: "";
-		const same = id
-			? `${tool}:${id}`
-			: `title:${name.toLowerCase().slice(0, 600)}`;
+		// Only these tools' IDs are used to check for repeat imports.
+		const same =
+			id && (tool === "trello" || tool === "asana" || tool === "linear")
+				? `${tool}:${id}`
+				: `title:${name.toLowerCase().slice(0, 600)}`;
 		const times = (seen.get(same) ?? 0) + 1;
 		seen.set(same, times);
 		const origin = notes.length

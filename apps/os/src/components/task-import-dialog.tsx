@@ -740,6 +740,23 @@ function CheckStep({
 											.filter(Boolean)
 											.join(" · ")}
 									</Text>
+									{task.description ? (
+										<Collapsible>
+											<CollapsibleDefaultTrigger>
+												Task details
+												<span className="sr-only"> for {task.title}</span>
+											</CollapsibleDefaultTrigger>
+											<CollapsibleDefaultContent>
+												<Text
+													as="p"
+													role="body"
+													className="m-0 whitespace-pre-wrap wrap-anywhere"
+												>
+													{task.description}
+												</Text>
+											</CollapsibleDefaultContent>
+										</Collapsible>
+									) : null}
 								</li>
 							);
 						})}
