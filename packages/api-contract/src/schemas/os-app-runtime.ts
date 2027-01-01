@@ -447,6 +447,7 @@ export const APP_RUNTIME_OPERATIONS = [
 	"skills.read",
 	"skills.run",
 	"work.read",
+	"work.setDueDate",
 ] as const;
 export const AppRuntimeOperationSchema = z.enum(APP_RUNTIME_OPERATIONS);
 export type AppRuntimeOperation = z.infer<typeof AppRuntimeOperationSchema>;
@@ -507,8 +508,19 @@ const AppRuntimeWorkPageSchema = z.strictObject({
 	projectId: z.string().min(1).max(200).optional(),
 });
 
+export const AppRuntimeWorkDueDateSchema = z.strictObject({
+	projectId: z.uuid(),
+	id: z.uuid(),
+	expectedWorkItemVersion: z.number().int().positive(),
+	dueDate: z.iso.date(),
+});
+
 export const AppRuntimeWorkReadSchema = z.union([
 	AppRuntimeWorkPageSchema,
+	AppRuntimeWorkPageSchema.extend({
+		view: z.literal("prepTasks"),
+		ids: z.array(z.uuid()).min(1).max(20).optional(),
+	}),
 	AppRuntimeWorkPageSchema.extend({
 		view: z.literal("milestoneDates"),
 		ids: z.array(z.uuid()).min(1).max(20).optional(),

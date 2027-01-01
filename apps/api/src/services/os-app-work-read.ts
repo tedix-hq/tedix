@@ -145,6 +145,17 @@ async function readWorkData(
 	);
 	if (!project) throw workReadForbidden();
 	const projectSummary = { id: project.id, name: project.name };
+	if ("view" in args && args.view === "prepTasks") {
+		const { readAppPrepTasks } = await import("./os-app-prep-tasks");
+		const page = await readAppPrepTasks(context, resource, args);
+		return {
+			data: { project: projectSummary, ...page },
+			receipt: {
+				toolId: args.ids ? "get_work_items" : "list_work_items",
+				output: { rows: page.rows.length },
+			},
+		};
+	}
 	if ("view" in args && args.view === "milestoneDates") {
 		if (
 			resource.connectionScope !== "tenant" ||

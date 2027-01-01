@@ -2697,6 +2697,64 @@ describe("workspace app live Work board reads", () => {
 		);
 	}
 
+	it("fences event prep due-date writes to the granted project and reviewed version", async () => {
+		const f = await boardFixture(
+			[{ slot: "board", operations: ["work.read", "work.setDueDate"] }],
+			crypto.randomUUID(),
+		);
+		const { session } = await f.client.open(scope);
+		const { rows } = (await f.internal.capability(
+			request(session, {
+				view: "prepTasks",
+				ids: [boardItem, otherItem],
+			}),
+		)) as { rows: { id: string; version: number; dueDate: string | null }[] };
+		expect(rows).toEqual([
+			{ id: boardItem, title: "Board task", version: 1, dueDate: null },
+		]);
+		const write = {
+			session,
+			slot: "board",
+			operation: "work.setDueDate" as const,
+			args: {
+				projectId,
+				id: boardItem,
+				expectedWorkItemVersion: rows[0]!.version,
+				dueDate: "2027-01-27",
+			},
+		};
+		await expectErrorCode(
+			f.internal.capability({ ...write, session: f.session }),
+			"FORBIDDEN",
+		);
+		await expectErrorCode(
+			f.internal.capability({
+				...write,
+				args: { ...write.args, id: otherItem },
+			}),
+			"FORBIDDEN",
+		);
+		await expectErrorCode(f.internal.capability(write), "FORBIDDEN");
+		await f.db
+			.update(organizationMembers)
+			.set({ role: "owner" })
+			.where(eq(organizationMembers.id, "member-1"));
+		expect(await f.internal.capability(write)).toMatchObject({
+			dueDate: "2027-01-27",
+			version: 2,
+		});
+		await expectErrorCode(
+			f.internal.capability({
+				...write,
+				args: { ...write.args, dueDate: "2027-01-28" },
+			}),
+			"CONFLICT",
+		);
+		expect(await f.readBoard({ view: "prepTasks" })).toMatchObject({
+			rows: [{ id: boardItem, dueDate: "2027-01-27" }],
+		});
+	});
+
 	it("projects only dated milestones from the linked project, even for explicit IDs", async () => {
 		const f = await boardFixture(undefined, crypto.randomUUID());
 		await f.db.update(workItems).set({

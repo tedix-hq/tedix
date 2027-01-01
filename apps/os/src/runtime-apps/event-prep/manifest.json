@@ -1,0 +1,153 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Set event-relative Work dates and review the changes before saving.",
+	"capabilities": [],
+	"config": {
+		"version": 1,
+		"privateCallData": true,
+		"settings": {
+			"projectSlot": "project",
+			"locale": "en",
+			"copy": {
+				"title": "Event prep",
+				"event": "Event date",
+				"savedDate": "Saved event date",
+				"noDate": "No event date set",
+				"tasks": "Prep tasks",
+				"taskHelp": "Enter days before the event for tasks that should move with it. Leave the field blank to keep a fixed date.",
+				"offset": "Days before",
+				"noDue": "No due date",
+				"more": "More tasks",
+				"reload": "Reload",
+				"review": "Review dates",
+				"reviewTitle": "Review date changes",
+				"none": "No task due dates will move.",
+				"kept": "Keeping its current date",
+				"apply": "Apply dates",
+				"cancel": "Back to prep tasks",
+				"saved": "Dates saved.",
+				"changed": "The schedule or a task changed. Reload and review the dates again.",
+				"stopped": "Some dates may have been saved. Reload to see the current dates and review again.",
+				"error": "Could not load or save the dates. Check your access and try again.",
+				"loading": "Reading prep tasks…",
+				"readOnly": "An organizer with edit access can change this schedule.",
+				"empty": "No open tasks on this page."
+			}
+		}
+	},
+	"resourceGrants": [
+		{
+			"slot": "project",
+			"operations": ["work.read", "work.setDueDate"]
+		}
+	],
+	"operations": [
+		{
+			"name": "read",
+			"description": "Read the saved event day and a page of tasks with their due dates and offsets.",
+			"input": {
+				"type": "object",
+				"properties": {
+					"offset": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 10000
+					}
+				},
+				"required": [],
+				"additionalProperties": false
+			},
+			"effect": "read"
+		},
+		{
+			"name": "previewDates",
+			"description": "Preview the event day and Work due-date changes. To change one rule, supply its Work ID and daysBefore. Null keeps its current due date.",
+			"input": {
+				"type": "object",
+				"properties": {
+					"day": {
+						"type": "string",
+						"format": "date"
+					},
+					"edits": {
+						"type": "array",
+						"maxItems": 20,
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"format": "uuid"
+								},
+								"daysBefore": {
+									"anyOf": [
+										{
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 3650
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["id", "daysBefore"],
+							"additionalProperties": false
+						}
+					}
+				},
+				"required": ["day"],
+				"additionalProperties": false
+			},
+			"effect": "read"
+		},
+		{
+			"name": "applyDates",
+			"description": "Apply exactly the reviewed event day and edits. Pass the reviewToken from previewDates with the same day and edits.",
+			"input": {
+				"type": "object",
+				"properties": {
+					"day": {
+						"type": "string",
+						"format": "date"
+					},
+					"edits": {
+						"type": "array",
+						"maxItems": 20,
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"format": "uuid"
+								},
+								"daysBefore": {
+									"anyOf": [
+										{
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 3650
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["id", "daysBefore"],
+							"additionalProperties": false
+						}
+					},
+					"reviewToken": {
+						"type": "string",
+						"maxLength": 6000
+					}
+				},
+				"required": ["day", "reviewToken"],
+				"additionalProperties": false
+			},
+			"effect": "write"
+		}
+	]
+}

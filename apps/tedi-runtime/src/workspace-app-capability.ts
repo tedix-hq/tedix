@@ -20,6 +20,7 @@ export const CAPABILITY_METHODS = new Set([
 	"outputVersions",
 	"skillsRead",
 	"workRead",
+	"workSetDueDate",
 	"outputsPatch",
 	"outputsWrite",
 	"outputsNotice",
@@ -102,6 +103,10 @@ export class AppBuildCapability extends AppReadCapability {
 		this.assertActive();
 		return this.#endpoint.outputsWrite(slot, args);
 	}
+	workSetDueDate(slot: string, args: unknown) {
+		this.assertActive();
+		return this.#endpoint.workSetDueDate(slot, args);
+	}
 	outputsNotice(slot: string, args: unknown) {
 		this.assertActive();
 		return this.#endpoint.outputsNotice(slot, args);
@@ -137,6 +142,9 @@ export class WorkspaceAppCapability extends WorkerEntrypoint<
 	}
 	async outputsWrite(slot: string, args: unknown) {
 		return this.#invoke("outputs.write", slot, args);
+	}
+	async workSetDueDate(slot: string, args: unknown) {
+		return this.#invoke("work.setDueDate", slot, args);
 	}
 	async outputsNotice(slot: string, args: unknown) {
 		return this.#invoke("outputs.notice", slot, args);

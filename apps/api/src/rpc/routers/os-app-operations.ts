@@ -294,6 +294,20 @@ export const capability = internal.capability.handler(
 				await import("../../services/os-app-skill-read");
 			return readWorkspaceAppSkill(acting, resource, input.args);
 		}
+		if (input.operation === "work.setDueDate") {
+			if (
+				member?.status !== "active" ||
+				session.principal.kind !== "user" ||
+				session.principal.id !== actorUserId
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Work dates require a signed-in organizer",
+				);
+			const { setAppWorkDueDate } =
+				await import("../../services/os-app-prep-tasks");
+			return setAppWorkDueDate(acting, resource, input.args);
+		}
 		if (input.operation === "work.read") {
 			const { readWorkspaceAppWork } =
 				await import("../../services/os-app-work-read");
