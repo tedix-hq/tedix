@@ -632,8 +632,9 @@ export function macInput(root: string) {
 		mode: string,
 		signal: AbortSignal,
 		receive: (event: string) => void,
+		args: string[] = [],
 	) {
-		const child = spawn(helper, [mode], {
+		const child = spawn(helper, [mode, ...args], {
 			stdio: ["ignore", "pipe", "ignore"],
 			signal,
 		});
@@ -651,8 +652,12 @@ export function macInput(root: string) {
 				"dismissed"
 			);
 		},
-		watch(signal: AbortSignal, receive: (event: string) => void) {
-			observe("monitor", signal, receive);
+		watch(
+			signal: AbortSignal,
+			receive: (event: string) => void,
+			reviseKey?: string,
+		) {
+			observe("monitor", signal, receive, reviseKey ? [reviseKey] : []);
 		},
 		watchFront(signal: AbortSignal, receive: (pid: number) => void) {
 			observe("front-monitor", signal, (event) => receive(Number(event) || 0));

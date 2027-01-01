@@ -31,6 +31,10 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		resume: (text: string) => ipcRenderer.invoke("mac-assist:resume", text),
 		compact: (typed = false) => ipcRenderer.invoke("mac-assist:compact", typed),
 		focusPrompt: () => ipcRenderer.invoke("mac-assist:focus-prompt"),
+		focusCorrection: (open: boolean) =>
+			ipcRenderer.invoke("mac-assist:focus-correction", open),
+		revise: (callback: () => void) =>
+			ipcRenderer.on("mac-assist:revise", callback),
 		height: (pixels: number) =>
 			void ipcRenderer.invoke("mac-assist:height", pixels).catch(() => {}),
 		planStep: (input: unknown, revision: number) =>

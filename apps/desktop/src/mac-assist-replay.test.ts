@@ -23,6 +23,7 @@ const appEvents = new EventEmitter();
 const powerEvents = new EventEmitter();
 let panel: FakeWindow;
 let shortcutAvailable = false;
+const shortcuts = new Map<string, () => void>();
 let coveredClick = false;
 
 function toolbarCovers(x: number, y: number) {
@@ -41,6 +42,7 @@ class FakeWindow extends EventEmitter {
 	static getFocusedWindow = () => null;
 	private url = "";
 	private destroyed = false;
+	private focused = false;
 	webContents = Object.assign(new EventEmitter(), {
 		ipc: new EventEmitter(),
 		mainFrame: {},
@@ -59,6 +61,13 @@ class FakeWindow extends EventEmitter {
 	setVisibleOnAllWorkspaces = noop;
 	setAlwaysOnTop = noop;
 	show = mock(noop);
+	focus = () => {
+		this.focused = true;
+	};
+	blur = () => {
+		this.focused = false;
+	};
+	isFocused = () => this.focused;
 	setFocusable = noop;
 	setIgnoreMouseEvents = noop;
 	getBounds = () => this.area;
@@ -100,7 +109,12 @@ mock.module("electron", () => ({
 			{ id: "window:31:0", name: "Fixture B" },
 		],
 	},
-	globalShortcut: { register: () => shortcutAvailable },
+	globalShortcut: {
+		register: (key: string, callback: () => void) => {
+			if (shortcutAvailable) shortcuts.set(key, callback);
+			return shortcutAvailable;
+		},
+	},
 	powerMonitor: powerEvents,
 	ipcMain: Object.assign(mainEvents, {
 		handle: (name: string, fn: (event: object, value: unknown) => unknown) =>
@@ -364,6 +378,7 @@ async function replay(
 		| "screenAlert"
 		| "captureRetry"
 		| "voiceDraft"
+		| "typedCorrection"
 		| "noTarget"
 		| "timeout"
 		| "stop"
@@ -536,7 +551,10 @@ async function replay(
 	}, 16);
 	let captureAttempts = 0;
 	const track = Object.assign(new EventTarget(), { stop: mock(noop) });
-	const microphone = Object.assign(new EventTarget(), { stop: mock(noop) });
+	const microphone = Object.assign(new EventTarget(), {
+		enabled: true,
+		stop: mock(noop),
+	});
 	Object.defineProperty(browser.navigator, "mediaDevices", {
 		value: {
 			getDisplayMedia: async () => {
@@ -748,8 +766,30 @@ async function replay(
 		if (delayed || request === pear) await oldPlan.promise;
 		if (request === peach) await stoppedPlan.promise;
 		const selected = previousSteps.filter(
-			(entry) => typeof entry === "string" && entry.includes("\nSelected."),
+			(entry) =>
+				entry.includes("\nSelected.") &&
+				(mode !== "typedCorrection" ||
+					request !== lime ||
+					entry.startsWith("click at 30%")),
 		).length;
+		if (mode === "typedCorrection" && request === apple && selected)
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								action: "click",
+								x: 400,
+								y: 600,
+								x2: 0,
+								y2: 0,
+								text: "",
+								routineEdit: true,
+							}),
+						},
+					},
+				],
+			});
 		if (request === fig && selected) await figNext.promise;
 		const step = selected
 			? {
@@ -795,7 +835,7 @@ async function replay(
 			undefined,
 			acts ? "log" : "ask",
 		);
-		shortcutAvailable = mode === "voice";
+		shortcutAvailable = mode === "voice" || mode === "typedCorrection";
 		controller.install();
 		controller.open();
 		const run =
@@ -864,7 +904,11 @@ async function replay(
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		activateFixture(process.pid);
-		if (mode !== "voice" && mode !== "voiceDraft") {
+		if (
+			mode !== "voice" &&
+			mode !== "voiceDraft" &&
+			mode !== "typedCorrection"
+		) {
 			const schedule = globalThis.setTimeout;
 			let expireReview: (() => void) | undefined;
 			let expirePause: (() => void) | undefined;
@@ -1197,6 +1241,76 @@ async function replay(
 		expect(restored).toEqual([30]);
 		audio();
 
+		if (mode === "typedCorrection") {
+			await say(started(1), words("final", 1, apple));
+			await until(
+				() => !element("review").hidden,
+				"first step ready for review",
+			);
+			element("allow").click();
+			await until(
+				() => inputs.length === 1 && !element("review").hidden,
+				"second step ready for review",
+			);
+			const field =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLInputElement>
+				>("#correction")!;
+			const key = (type: "keydown" | "keyup", key: string) =>
+				field.dispatchEvent(
+					new browser.KeyboardEvent(type, { key, bubbles: true }),
+				);
+			const open = async () => {
+				shortcuts.get("Alt+Shift+Return")!();
+				await until(() => !field.hidden, "keyboard opens correction");
+				expect(browser.document.activeElement).toBe(field);
+			};
+			const approved = calls("approve");
+			const cancelled = calls("cancel-actions");
+			await open();
+			field.value = "Draft to discard";
+			inputMonitor.write("escape\n");
+			await Bun.sleep(0);
+			key("keydown", "Escape");
+			key("keyup", "Escape");
+			await until(() => !panel.isFocused(), "Escape returns focus");
+			expect(calls("cancel-actions")).toBe(cancelled);
+			expect(element("review").hidden).toBe(false);
+			await open();
+			expect(field.value).toBe("");
+			field.value = lime;
+			key("keydown", "Enter");
+			expect(calls("cancel-actions")).toBe(cancelled + 1);
+			expect(panel.isFocused()).toBe(true);
+			key("keyup", "Enter");
+			await until(
+				() =>
+					!element("review").hidden && element("intent").textContent === lime,
+				"correction review",
+			);
+			expect(plans.at(-1)?.task).toBe(lime);
+			expect(plans.at(-1)?.steps.join("\n")).toContain("Selected.");
+			expect(calls("approve")).toBe(approved);
+			expect(inputs).toMatchObject([{ action: "click", x: 750 }]);
+			element("allow").click();
+			await until(
+				() => element("caption").textContent === "The lime is selected.",
+				"correction completes",
+			);
+			expect(inputs).toMatchObject([{ x: 750 }, { x: 300 }]);
+			expect(microphone.enabled).toBe(true);
+			element("mute").click();
+			await open();
+			field.value = plum;
+			key("keydown", "Enter");
+			key("keyup", "Enter");
+			await until(() => plans.at(-1)?.task === plum, "typed plan while muted");
+			expect(microphone.enabled).toBe(false);
+			expect(track.stop).not.toHaveBeenCalled();
+			expect(microphone.stop).not.toHaveBeenCalled();
+			return;
+		}
+
 		if (mode === "voiceDraft") {
 			await say(started(1), words("partial", 1, draft));
 			await Bun.sleep(150);
@@ -1374,6 +1488,7 @@ async function replay(
 		clearInterval(tick);
 		mainEvents.removeAllListeners();
 		rendererEvents.removeAllListeners();
+		shortcuts.clear();
 		appEvents.removeAllListeners();
 		powerEvents.removeAllListeners();
 		await browser.close();
@@ -1392,6 +1507,8 @@ test(
 	() => replay("voice"),
 	10000,
 );
+test("a typed correction keeps completed steps and drops the action awaiting review", () =>
+	replay("typedCorrection"));
 test(
 	"Nightly opens and scrolls on partial speech, cancels a revision, and holds typing for the final sentence",
 	() => replay("voiceDraft", undefined, "runs"),

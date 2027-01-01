@@ -38,6 +38,7 @@ const keys = {
 export const controlMacKeys = {
 	/** Opens Control Mac, and stops a running session. */
 	open: `${keys.modifiers}+Space`,
+	revise: `${keys.modifiers}+Return`,
 	/** As on the keys: ⌥⇧. */
 	symbols: keys.symbols,
 };

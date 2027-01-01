@@ -335,14 +335,32 @@ func frontWindow(_ pid: Int32) -> UInt32? {
     return matches.count == 1 ? matches[0][kCGWindowNumber as String] as? UInt32 : nil
 }
 // Listen-only takeover adapted from Freefall. Never transmit key values.
-if CommandLine.arguments.last == "monitor" {
+if CommandLine.arguments.dropFirst().first == "monitor" {
+    let modifiers: [String: CGEventFlags] = [
+        "Control": .maskControl, "Alt": .maskAlternate,
+        "Shift": .maskShift, "Command": .maskCommand,
+    ]
+    let modifierMask = modifiers.values.reduce(CGEventFlags()) { $0.union($1) }
+    let revise = (CommandLine.arguments.dropFirst(2).first ?? "").split(separator: "+")
+        .compactMap { modifiers[String($0)] }.reduce(CGEventFlags()) { $0.union($1) }
     let events: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved, .leftMouseDragged]
     let mask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
     guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, kind, event, _ in
         if kind == .tapDisabledByTimeout || kind == .tapDisabledByUserInput { exit(2) }
         if event.getIntegerValueField(.eventSourceUserData) != 0x5445444958 {
-            let stop = kind == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == 53
-            print(stop ? "escape" : kind == .mouseMoved ? "move" : "input")
+            if kind == .keyDown {
+                let key = event.getIntegerValueField(.keyboardEventKeycode)
+                // Electron handles this accelerator. It navigates the panel, not the task.
+                if key == 36 && !revise.isEmpty && event.flags.intersection(modifierMask) == revise {
+                    return Unmanaged.passUnretained(event)
+                }
+                print(key == 53 ? "escape" : "input")
+            } else if kind == .leftMouseDown {
+                let point = event.location
+                print("click \(Int(point.x)) \(Int(point.y))")
+            } else {
+                print(kind == .mouseMoved ? "move" : "input")
+            }
             fflush(stdout)
         }
         return Unmanaged.passUnretained(event)

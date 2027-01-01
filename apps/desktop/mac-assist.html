@@ -450,9 +450,13 @@
 				filter: drop-shadow(0 1px 3px #44256844);
 				-webkit-app-region: drag;
 			}
-			body[data-state="listening"] #revise,
-			body:has(#mute[aria-pressed="true"]) #revise {
+			body:has(#correction:not([hidden]))
+				:is(section, #caption, #watch, #open-job, #continue) {
 				display: none;
+			}
+			#correction {
+				margin: 8px auto 0;
+				-webkit-app-region: no-drag;
 			}
 			body[data-state] #label {
 				flex: 0 1 auto;
@@ -624,8 +628,8 @@
 			<button
 				id="revise"
 				hidden
-				title="Interrupt actions"
-				aria-label="Interrupt actions"
+				aria-expanded="false"
+				aria-controls="correction"
 				disabled
 			>
 				<svg
@@ -637,7 +641,7 @@
 					stroke-width="2"
 					stroke-linecap="round"
 				>
-					<path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12" />
+					<path d="M4 7h16v10H4zM7 11h2m2 0h2m2 0h2m-9 3h8" />
 				</svg>
 			</button>
 			<button
@@ -665,6 +669,7 @@
 			<button id="minimize" title="Minimize" aria-label="Minimize">−</button>
 			<button id="stop" title="Stop sharing" aria-label="Stop sharing"></button>
 		</header>
+		<input id="correction" type="text" maxlength="2000" dir="auto" hidden />
 		<div id="watch" hidden>
 			<span role="status" dir="auto"></span>
 			<button>Stop watching</button>

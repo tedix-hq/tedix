@@ -191,6 +191,7 @@ export function createMacAssist(
 	);
 	let tour: ReturnType<typeof import("./mac-tour").macTour> | undefined;
 	let hasShortcut = false;
+	let hasReviseShortcut = false;
 	function install(guide?: typeof tour) {
 		tour = guide;
 		if (process.platform !== "darwin") return;
@@ -201,6 +202,10 @@ export function createMacAssist(
 		hasShortcut = globalShortcut.register(shortcut, () => {
 			if (stopFromShortcut) stopFromShortcut();
 			else open();
+		});
+		hasReviseShortcut = globalShortcut.register(controlMacKeys.revise, () => {
+			if (stopFromShortcut && panel)
+				panel.webContents.send("mac-assist:revise");
 		});
 		listenForMacTasks(async (job) => {
 			if (panel || powerMonitor.getSystemIdleState(300) === "locked")
@@ -213,6 +218,7 @@ export function createMacAssist(
 		});
 		app.once("will-quit", () => {
 			if (hasShortcut) globalShortcut.unregister(shortcut);
+			if (hasReviseShortcut) globalShortcut.unregister(controlMacKeys.revise);
 			close("app quit");
 		});
 		powerMonitor.on("lock-screen", () => close("screen locked"));
@@ -447,6 +453,12 @@ export function createMacAssist(
 		let windowOnly = false;
 		let connecting = false;
 		let connected = false;
+		let correctionFocus:
+			| ReturnType<typeof Promise.withResolvers<void>>
+			| undefined;
+		let correctionFront: Front | undefined;
+		let approvalInFlight: Promise<unknown> | undefined;
+		let waitingToDeliver = false;
 		const active = () => panel === window && !controller.signal.aborted;
 		function end(reason: string) {
 			if (controller.signal.aborted) return;
@@ -682,44 +694,61 @@ export function createMacAssist(
 					: s.display_id === String(display.id),
 			);
 			if (source && !teach)
-				input.watch(controller.signal, (event) => {
-					if (!active()) return;
-					if (event === "ready") {
-						watching = true;
-						return;
-					}
-					if (event === "unavailable") {
-						watching = false;
-						if (acts && !job && (acting || pause.active())) {
-							cancel();
-							contents.send("mac-assist:takeover", revision, "unavailable");
+				input.watch(
+					controller.signal,
+					(event) => {
+						if (!active()) return;
+						if (event === "ready") {
+							watching = true;
 							return;
 						}
-						grant = undefined;
-						initial = undefined;
-						contents.send(
-							"mac-assist:notice",
-							"Manual review · Input Monitoring unavailable",
-						);
-					}
-					if (event === "escape") {
+						if (event === "unavailable") {
+							watching = false;
+							if (acts && !job && (acting || pause.active())) {
+								cancel();
+								contents.send("mac-assist:takeover", revision, "unavailable");
+								return;
+							}
+							grant = undefined;
+							initial = undefined;
+							contents.send(
+								"mac-assist:notice",
+								"Manual review · Input Monitoring unavailable",
+							);
+						}
+						if (correctionFocus) return;
+						if (event.startsWith("click ")) {
+							const [, x, y] = event.split(" ").map(Number);
+							const bar = window.getBounds();
+							if (
+								x! >= bar.x &&
+								x! < bar.x + bar.width &&
+								y! >= bar.y &&
+								y! < bar.y + bar.height
+							)
+								return;
+							event = "input";
+						}
+						if (event === "escape") {
+							cancel();
+							contents.send("mac-assist:takeover", revision, "stop");
+							return;
+						}
+						if (guiding && event === "input") contents.send("mac-assist:acted");
+						if (pause.active()) {
+							pause.input(event === "move");
+							return;
+						}
+						if (!acting) return;
+						const target = pending ?? reviewing;
 						cancel();
-						contents.send("mac-assist:takeover", revision, "stop");
-						return;
-					}
-					if (guiding && event === "input") contents.send("mac-assist:acted");
-					if (pause.active()) {
-						pause.input(event === "move");
-						return;
-					}
-					if (!acting) return;
-					const target = pending ?? reviewing;
-					cancel();
-					if (acts && !job && !background && watching) {
-						pausedTarget = target;
-						pause.input(event === "move" && !delivering);
-					} else contents.send("mac-assist:takeover", revision);
-				});
+						if (acts && !job && !background && watching) {
+							pausedTarget = target;
+							pause.input(event === "move" && !delivering);
+						} else contents.send("mac-assist:takeover", revision);
+					},
+					hasReviseShortcut ? controlMacKeys.revise : undefined,
+				);
 			if (!source || selected || !hiding.size) return Boolean(source);
 			pictures.stream(
 				display.id,
@@ -792,9 +821,48 @@ export function createMacAssist(
 			window.show();
 			contents.focus();
 		});
+		handle("focus-correction", async (open) => {
+			if (job || !connected || !compacted) return false;
+			const signal = controller.signal;
+			if (open === true) {
+				// An input already being delivered must release the keyboard first.
+				if (approvalInFlight && !waitingToDeliver) await approvalInFlight;
+				if (!active()) return false;
+				correctionFocus = Promise.withResolvers<void>();
+				const front = await input
+					.snapshot(signal, 0, false)
+					.catch(() => undefined);
+				if (!active()) return false;
+				correctionFront = front?.pid === process.pid ? lastOutside : front;
+				window.setFocusable(true);
+				window.show();
+				window.focus();
+				contents.focus();
+				return window.isFocused();
+			}
+			if (correctionFocus) {
+				const target = correctionFront;
+				const focus = focusRevision;
+				if (target && window.isFocused())
+					await input.restore(
+						target,
+						signal,
+						() => focusRevision === focus && noOtherTedixWindowFocused(),
+					);
+				if (!active()) return false;
+				window.blur();
+				window.setFocusable(false);
+				correctionFocus.resolve();
+				correctionFocus = undefined;
+				correctionFront = undefined;
+				resize(pending && !acting ? REVIEW_HEIGHT : 68);
+			}
+			return true;
+		});
 		handle("height", (pixels) => {
 			if (typeof pixels !== "number" || !Number.isFinite(pixels)) return;
-			if (compacted && (pending || teach || guiding)) return;
+			if (compacted && !correctionFocus && (pending || teach || guiding))
+				return;
 			const most = compacted ? 264 : Math.min(600, area.height - 16);
 			resize(Math.min(most, Math.max(60, Math.ceil(pixels))));
 		});
@@ -1169,10 +1237,15 @@ export function createMacAssist(
 			clearMarkers();
 			actionController.abort();
 			actionController = new AbortController();
-			if (active() && connected) resize(68);
+			if (active() && connected && !correctionFocus) resize(68);
 			return ++revision;
 		};
 		controller.signal.addEventListener("abort", cancel, { once: true });
+		controller.signal.addEventListener(
+			"abort",
+			() => correctionFocus?.resolve(),
+			{ once: true },
+		);
 		handle("cancel-actions", cancel);
 		handle("done", () => {
 			if (resumedWindow) return;
@@ -2604,9 +2677,15 @@ export function createMacAssist(
 			if (expired === true) log("Control Mac review timed out");
 		});
 		handle("approve", async (value) => {
+			if (correctionFocus) return { outcome: "The correction field is open." };
 			let delivery: MacDelivery | undefined;
-			const outcome = await approve(value, (sent) => (delivery = sent));
-			return { outcome, delivery };
+			const operation = approve(value, (sent) => (delivery = sent));
+			approvalInFlight = operation;
+			try {
+				return { outcome: await operation, delivery };
+			} finally {
+				if (approvalInFlight === operation) approvalInFlight = undefined;
+			}
 		});
 		async function approve(
 			value: unknown,
@@ -2722,7 +2801,11 @@ export function createMacAssist(
 				if (request.delivery) {
 					if (place || !request.bounds)
 						return "Target changed. Check the window and ask again.";
-					if (!(await waitForDelivery(request.delivery, operation)))
+					waitingToDeliver = true;
+					const ready = await waitForDelivery(request.delivery, operation);
+					if (correctionFocus) await correctionFocus.promise;
+					waitingToDeliver = false;
+					if (!ready)
 						return operation.aborted
 							? "Cancelled. Ask again."
 							: "The action’s scheduled time passed.";
@@ -3020,6 +3103,7 @@ export function createMacAssist(
 				return "Could not confirm the action. Check what happened before trying again.";
 			} finally {
 				delivering = false;
+				waitingToDeliver = false;
 				reviewing = undefined;
 			}
 		}
@@ -3214,6 +3298,7 @@ export function createMacAssist(
 				previousWindow: next?.selection?.id,
 				cloud: !!cloud,
 				hasShortcut,
+				hasReviseShortcut,
 				deviceControl: Number.parseInt(process.getSystemVersion()) >= 27,
 				needsSignIn: cloud?.ready === false,
 				resource: cloud ? "" : resourceName,

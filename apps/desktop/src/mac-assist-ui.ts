@@ -102,6 +102,8 @@ declare const macVoice: {
 	resume: (text: string) => Promise<void>;
 	compact: (typed: boolean) => Promise<boolean | "wrongWindow" | "gone">;
 	focusPrompt: () => Promise<void>;
+	focusCorrection: (open: boolean) => Promise<boolean>;
+	revise: (cb: () => void) => void;
 	height: (pixels: number) => void;
 	planStep: (
 		input: unknown,
@@ -156,6 +158,7 @@ declare const macVoice: {
 	look: (input: object) => Promise<string | undefined>;
 	options: () => Promise<{
 		hasShortcut: boolean;
+		hasReviseShortcut: boolean;
 		task?: string;
 		retryText?: string;
 		result?: string;
@@ -283,7 +286,7 @@ caption.addEventListener("animationend", (event) => {
 });
 /** Tells the window how tall it has to be. Setup scrolls if that is too tall. */
 function fit() {
-	if (!review.hidden || !lesson.hidden) return;
+	if (correction.hidden && (!review.hidden || !lesson.hidden)) return;
 	macVoice.height(
 		setup.hidden
 			? document.body.offsetHeight + 16
@@ -776,6 +779,8 @@ async function continuePaused(manual: boolean) {
 	const wait = pauseWait;
 	if (!wait) return;
 	const rev = revision;
+	if (correctionEdit) await correctionEdit.promise;
+	if (rev !== revision || wait !== pauseWait) return;
 	const resumed = await macVoice.continueTask(rev, manual);
 	if (rev !== revision || wait !== pauseWait) return;
 	if (resumed) {
@@ -838,6 +843,20 @@ macVoice.notice((text) => {
 });
 const start = document.querySelector<HTMLButtonElement>("#start")!;
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
+const correction = document.querySelector<HTMLInputElement>("#correction")!;
+const correctionLabel = wording("Type a correction", "Korrektur eingeben");
+if (german) revise.lang = correction.lang = "de";
+revise.title = correctionLabel;
+revise.setAttribute("aria-label", correctionLabel);
+correction.setAttribute("aria-label", correctionLabel);
+correction.placeholder = wording(
+	"Correction · Return to send, Esc to close",
+	"Korrektur · Eingabe zum Senden, Esc zum Schließen",
+);
+let correctionEdit: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+let correctionReleaseKey: string | undefined;
+let latestCorrection = -1;
+let typedSession = false;
 const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
 
 let liveRevision: number | undefined;
@@ -869,6 +888,10 @@ function send(event: object) {
 function finish(message?: string, ready = false) {
 	if (stopped) return;
 	stopped = true;
+	correction.hidden = true;
+	correction.value = "";
+	correctionEdit?.resolve();
+	correctionEdit = undefined;
 	dismissPause();
 	activeFrames?.stop();
 	stopPictures?.();
@@ -965,10 +988,10 @@ async function receive(event: LiveEvent) {
 	}
 	if (event.type === "session.started") {
 		setup.hidden = true;
-		mute.hidden = revise.hidden = false;
+		mute.hidden = false;
 		label.textContent = "Listening · Screen shared";
 		await makeRoom();
-		revise.disabled = false;
+		if (!stopped) revise.disabled = revise.hidden = false;
 	}
 	if (event.type === "session.delegation.created" && event.delegation?.id) {
 		const id = event.delegation.id;
@@ -1023,6 +1046,7 @@ async function receive(event: LiveEvent) {
 	)
 		return;
 	calls.add(item.call_id);
+	if (correctionEdit) await correctionEdit.promise;
 	await advancing;
 	const progress = await task?.progress;
 	let result = "This action was unavailable or interrupted.";
@@ -1077,6 +1101,7 @@ async function receive(event: LiveEvent) {
 const monitor = document.createElement("video");
 monitor.muted = true;
 let previous = Promise.resolve("");
+let lastTask: { task: string; sent: string[] } | undefined;
 /** Asks about the picture. The answer is text, never an action. */
 const lookAt = (question: string, canvas: HTMLCanvasElement) =>
 	macVoice.look({
@@ -1126,13 +1151,16 @@ async function watchFor(
 		},
 	});
 	watching = watch;
+	const watchRevision = revision;
 	const ended = watch.ended.then(async (end) => {
 		if (watching === watch) {
 			watching = undefined;
 			watchLine.hidden = true;
 		}
 		const result = watchResult(end, until);
-		if (end.type !== "seen" || stopped) return result;
+		if (correctionEdit) await correctionEdit.promise;
+		if (end.type !== "seen" || stopped || latestCorrection > watchRevision)
+			return result;
 		if (then === "stop") {
 			finish(result + " Sharing stopped.");
 			return result;
@@ -1157,7 +1185,7 @@ async function watchFor(
 		return end.type === "cannot" ? undefined : ended;
 	}
 	void ended.then((result) => {
-		if (stopped) return;
+		if (stopped || latestCorrection > watchRevision) return;
 		tell(result);
 	});
 	return "Watching. I'll tell you here.";
@@ -1224,20 +1252,28 @@ function runTask(
 	version: number,
 	timing = macTurnTiming(),
 	speechHistory?: string,
+	correctionSteps?: string[],
 ) {
+	const fromKeyboard = correctionSteps !== undefined;
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
-		if (version !== revision || stopped || muted) return "Task cancelled.";
+		if (correctionEdit) await correctionEdit.promise;
+		if (version !== revision || stopped || (muted && !fromKeyboard))
+			return "Task cancelled.";
 		tasksRun++;
 		goal = task;
 		answer = "";
 		const own = { task };
 		running = own;
+		const sent = correctionSteps ?? (speechHistory ? [speechHistory] : []);
+		lastTask = { task, sent };
 		const progress = {
 			taskId: crypto.randomUUID(),
 			turns: 0,
 			lastDelivery: "",
 			typingAdjustments: new Set<string>(),
+			sent,
+			fromKeyboard,
 		};
 		const firstVersion = version;
 		let result = await execute(
@@ -1248,7 +1284,12 @@ function runTask(
 			false,
 			speechHistory,
 		);
-		while (!stopped && !muted && running === own && pauseWait) {
+		while (
+			!stopped &&
+			(!muted || fromKeyboard) &&
+			running === own &&
+			pauseWait
+		) {
 			const wait = pauseWait;
 			const proceed = await wait.promise;
 			if (wait !== pauseWait) continue;
@@ -1432,6 +1473,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 	draft.tried = text;
 	draft.active = true;
 	previous = previous.then(async () => {
+		if (correctionEdit) await correctionEdit.promise;
 		await advancing;
 		if (stopped || muted || version !== revision) return "Task cancelled.";
 		const result = await execute(
@@ -1560,12 +1602,17 @@ async function execute(
 		turns: number;
 		lastDelivery: string;
 		typingAdjustments?: Set<string>;
+		sent?: string[];
+		fromKeyboard?: boolean;
 	},
 	resuming = false,
 	speechHistory?: string,
 	partial?: string[],
 ) {
-	const current = () => !stopped && !muted && revision === version;
+	const current = () =>
+		!stopped &&
+		(!muted || progress.fromKeyboard === true) &&
+		revision === version;
 	let moving: ReturnType<typeof motion> | undefined;
 	/** The callout of a shown step is kept on its target until the next plan. */
 	let pointing: AbortController | undefined;
@@ -1598,6 +1645,8 @@ async function execute(
 			? progress.lastDelivery
 			: undefined;
 		for (let i = 0; progress.turns < 24 && current(); i++) {
+			if (correctionEdit) await correctionEdit.promise;
+			if (!current()) break;
 			state("thinking");
 			label.textContent = "Working…";
 			const frameWait = timing.stage("frameWait");
@@ -1663,6 +1712,7 @@ async function execute(
 			const discardPlan = planned(planTiming);
 			result = undefined;
 			pointing?.abort();
+			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
@@ -1738,6 +1788,7 @@ async function execute(
 						signal: waiting.signal,
 					}).then(() => nextStep === go && go());
 				});
+				if (correctionEdit) await correctionEdit.promise;
 				if (!current()) break;
 				await makeRoom();
 				continue;
@@ -1782,7 +1833,10 @@ async function execute(
 				const over = new AbortController();
 				stopScreenWait = () => over.abort();
 				const end = await waitForRegion(baseline, region, {
-					focused: () => macVoice.waitFocus(taskId),
+					focused: async () => {
+						if (correctionEdit) await correctionEdit.promise;
+						return current() && (await macVoice.waitFocus(taskId));
+					},
 					sample: () => {
 						if (
 							monitor.srcObject instanceof MediaStream &&
@@ -1934,6 +1988,7 @@ async function execute(
 			if (
 				request.automatic &&
 				!partial &&
+				!muted &&
 				streams.some((stream) => stream.getAudioTracks().length > 0)
 			)
 				await corrections
@@ -1954,6 +2009,7 @@ async function execute(
 						request.reviewReason,
 						request.offer,
 					).finally(timing.stage("review"));
+			if (correctionEdit) await correctionEdit.promise;
 			if (decision && current() && !frames.isFresh(performance.now()))
 				await frames
 					.after(performance.now())
@@ -2029,6 +2085,7 @@ async function execute(
 				}
 				break;
 			}
+			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
 			const seen = glance(monitor, 0, 480);
 			const observingFrom = performance.now();
@@ -2064,6 +2121,8 @@ async function execute(
 			}
 			if (partial && outcome.startsWith("Action sent."))
 				partial.push(request.description + "\n" + outcome);
+			if (progress.sent && (/^Action sent\b/.test(outcome) || delivery))
+				progress.sent.push(request.description + "\n" + outcome);
 			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
@@ -2334,6 +2393,7 @@ async function share(task?: string) {
 		await monitor.play();
 		if (stopped) return finish();
 		if (task) {
+			typedSession = true;
 			screen.getVideoTracks()[0]!.onended = () =>
 				finish("Screen sharing ended.");
 			const result = await macVoice.connect(
@@ -2344,10 +2404,11 @@ async function share(task?: string) {
 			if (result.error) throw Error(result.error);
 			if (stopped) return;
 			setup.hidden = true;
-			revise.disabled = revise.hidden = false;
 			const room = await makeRoom(task);
 			screenReady?.();
 			if (stopped) return;
+			if (!agent && room !== "wrongWindow")
+				revise.disabled = revise.hidden = false;
 			const outcome = await drive(
 				task,
 				revision,
@@ -2363,7 +2424,8 @@ async function share(task?: string) {
 						}
 					: undefined,
 			);
-			if (!stopped) finish(outcome, true);
+			if (correctionEdit) await correctionEdit.promise;
+			if (!stopped && latestCorrection < 0) finish(outcome, true);
 			return;
 		}
 		const microphone = await navigator.mediaDevices.getUserMedia({
@@ -2385,8 +2447,9 @@ async function share(task?: string) {
 			if (result.error) throw Error(result.error);
 			if (stopped) return;
 			setup.hidden = true;
-			revise.disabled = revise.hidden = mute.hidden = false;
 			await makeRoom();
+			if (stopped) return;
+			revise.disabled = revise.hidden = mute.hidden = false;
 			label.textContent = cloud ? "Listening" : "Listening locally";
 			state("listening");
 			speechRevision = revision;
@@ -2427,7 +2490,8 @@ async function share(task?: string) {
 						)
 							return;
 						hearMac(true);
-						if (liveRevision === revision) started();
+						if (liveRevision === revision || latestCorrection === revision)
+							started();
 						clearCaption();
 						reply = "";
 					}
@@ -2576,7 +2640,8 @@ async function share(task?: string) {
 							: drive(words, v, true, timing, undefined, progress));
 						if (stopped || muted || revision !== v) {
 							// Newer words came before this answer. The task still waits.
-							if (tasksRun === before) running ??= paused;
+							if (tasksRun === before && v >= latestCorrection)
+								running ??= paused;
 							return;
 						}
 						const result = response.replace(/^(done|blocked):\s*/, "");
@@ -2728,10 +2793,86 @@ document.querySelector("#stop")!.addEventListener("click", stopRequest);
 document.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") stopRequest();
 });
-revise.onclick = () => {
-	void interrupt();
-	label.textContent = muted ? mutedStatus : "Interrupted · Screen shared";
-};
+async function closeCorrection() {
+	const edit = correctionEdit;
+	correctionReleaseKey = undefined;
+	correction.hidden = true;
+	correction.value = "";
+	correction.readOnly = false;
+	revise.setAttribute("aria-expanded", "false");
+	await macVoice.focusCorrection(false).catch(() => false);
+	if (correctionEdit === edit) correctionEdit = undefined;
+	edit?.resolve();
+	if (!stopped) fit();
+}
+async function openCorrection() {
+	if (stopped || revise.hidden || revise.disabled || correctionEdit) return;
+	correctionEdit = Promise.withResolvers<void>();
+	const focused = await macVoice.focusCorrection(true).catch(() => false);
+	if (stopped) return;
+	if (!focused) return closeCorrection();
+	correction.hidden = false;
+	revise.setAttribute("aria-expanded", "true");
+	correction.focus();
+	fit();
+}
+revise.onclick = () => void openCorrection();
+macVoice.revise(() => void openCorrection());
+window.addEventListener("blur", () => {
+	if (!correction.hidden) void closeCorrection();
+});
+document.addEventListener("keyup", (event) => {
+	if (event.key === correctionReleaseKey) void closeCorrection();
+});
+correction.addEventListener("keydown", (event) => {
+	if (event.key !== "Escape" && event.key !== "Enter") return;
+	event.stopPropagation();
+	if (event.isComposing) return;
+	event.preventDefault();
+	const task = correction.value.trim();
+	const edit = correctionEdit;
+	if (
+		!edit ||
+		correctionReleaseKey ||
+		event.repeat ||
+		(event.key === "Enter" && !task)
+	)
+		return;
+	// Keep the keyboard until release so a held Return or Escape cannot repeat in the target app.
+	correctionReleaseKey = event.key;
+	correction.readOnly = true;
+	if (event.key === "Escape") return;
+	const prior = lastTask;
+	const draft = speechDraft;
+	const cancelled = interrupt();
+	const version = (latestCorrection = revision);
+	resetSpeech?.();
+	directWords = "";
+	speechRevision = revision;
+	watching?.stop();
+	clearCaption();
+	void (async () => {
+		await Promise.all([cancelled, edit.promise, previous]);
+		if (stopped || version !== revision) return;
+		const steps = [...(prior?.sent ?? []), ...(draft?.sent ?? [])].slice(-8);
+		const history = [
+			prior && "Previous request: " + prior.task,
+			...steps,
+			"The user replaced the previous request. Check the screen and do not repeat completed steps unless the new request asks for it.",
+		]
+			.filter(Boolean)
+			.join("\n");
+		const result = await runTask(task, version, undefined, history, steps);
+		if (correctionEdit) await correctionEdit.promise;
+		if (stopped || latestCorrection !== version) return;
+		if (typedSession) finish(result, true);
+		else if (revision === version) {
+			caption.textContent = result.replace(/^(done|blocked):\s*/, "");
+			state(muted ? "needs-you" : "listening");
+			label.textContent = muted ? mutedStatus : wording("Listening", "Hört zu");
+		}
+	})();
+});
 async function access(request: boolean) {
 	const allowed = teach.checked || (await macVoice.access(request));
 	if (stopped || capture.disabled) return;
@@ -2810,6 +2951,7 @@ window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !stopped) void access(false);
 });
 void macVoice.options().then((options) => {
+	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
 	if (options.result) {
 		const result = document.getElementById("last-result")!;
 		result.hidden = false;
