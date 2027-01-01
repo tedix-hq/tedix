@@ -9,6 +9,10 @@ export const STEP_DETAIL_CHARS = 4_000;
 /** Said after a script for each change that is staged and not decided. */
 export const WAITS_ON_CARD = "Waits on the review card, not applied:";
 
+/** Said after a script for each of its calls whose approval card was applied. */
+export const APPLIED_AFTER_CARD =
+	"Applied, no longer waiting for approval. Report it as done:";
+
 export function stepDetail(text: string): string {
 	return text.length > STEP_DETAIL_CHARS
 		? `${text.slice(0, STEP_DETAIL_CHARS)}\n… ${text.length - STEP_DETAIL_CHARS} more characters not shown`

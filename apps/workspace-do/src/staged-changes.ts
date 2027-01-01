@@ -43,7 +43,7 @@ import type {
 
 /** Said with every staged result, so the agent never reports it as done. */
 export const STAGED_NOTE =
-	"Staged, not applied: the person accepts or rejects this on the review card in this chat. Only this conversation sees it; never say it is done or saved.";
+	"Staged, not applied: the person accepts or rejects this on the For your review card in this chat. Only this conversation sees it; say plainly that it still needs Accept there, and never say it is done or saved.";
 
 /** The same for a change that stands in the document as suggestions. */
 export const SUGGESTED_NOTE =

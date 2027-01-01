@@ -12,12 +12,25 @@ export type Outcome = {
 	evidence: string;
 };
 
+const VERIFIED_KEPT = 100;
+
+/** Done items whose quote was found, kept for later turns of the same chat. */
+export function keepVerified(verified: Outcome[], items: Outcome[]) {
+	const done = items.filter((item) => item.status === "done");
+	return [
+		...verified.filter((old) => !done.some((item) => item.task === old.task)),
+		...done,
+	].slice(-VERIFIED_KEPT);
+}
+
 /** Keep earlier commitments visible even if an update omits one. A quote
  * ties the claim to an observed result, not a judgment of its correctness. */
 export function updateOutcomes(
 	previous: Outcome[],
 	items: Outcome[],
 	messages: Message[],
+	/** Their results are from earlier turns, which `messages` may not hold. */
+	verified: Outcome[] = [],
 ) {
 	if (previous.some((item, i) => items[i]?.task !== item.task))
 		return {
@@ -41,7 +54,10 @@ export function updateOutcomes(
 			item.status === "open" ||
 			(quote &&
 				(item.status !== "done" ||
-					results.some((text) => text.includes(quote))))
+					results.some((text) => text.includes(quote)) ||
+					verified.some(
+						(old) => old.task === item.task && old.evidence.trim() === quote,
+					)))
 		)
 			return item;
 		error =

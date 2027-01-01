@@ -191,6 +191,29 @@ describe("stopped, failed and interrupted turns", () => {
 			{ status: "ok", result: expect.stringContaining("second-proof") },
 		]);
 	});
+	test("a step verified in an earlier turn stays done in the next one", async () => {
+		const own = await newWorkspaceScope();
+		const ws = workspace(own);
+		const first = { task: "First", status: "done", evidence: "first-proof" };
+		await ws.scriptModel(own, [
+			{ code: "export default async()=> 'first-proof'" },
+			{ outcomes: [first] },
+			{ text: "Done." },
+		]);
+		const turn = await sendUserTurn(ws, own, "Do it.", { modelId: "faux" });
+		await ws.awaitTurn(own, turn.turnId, 20000);
+		await ws.scriptModel(own, [
+			{ outcomes: [first] },
+			{ text: "Still done." },
+			{ text: "Unexpected." },
+		]);
+		const next = await sendUserTurn(ws, own, "And now?", {
+			modelId: "faux",
+			conversationId: turn.conversationId,
+		});
+		await ws.awaitTurn(own, next.turnId, 20000);
+		expect((await ws.readTurn(own, next.turnId))?.text).toBe("Still done.");
+	});
 	test.each([true, false])(
 		"a checklist respects a hold and cannot loop forever (waiting: %s)",
 		async (waiting) => {

@@ -65,6 +65,7 @@ import {
 } from "./turn-result";
 import {
 	hasFreshProgress,
+	keepVerified,
 	turnContext,
 	updateOutcomes,
 	type Outcome,
@@ -112,6 +113,8 @@ type PiTurn = {
 type Added = { id: string; after: number; message: WorkspaceUserMessage };
 type Projection = { sequence: number; entry: number };
 const checklist = "workspace-pi-checklist";
+/** Outlives the turn, unlike the checklist. */
+const verifiedOutcomes = "workspace-pi-verified-outcomes";
 const heldAction = "workspace-pi-held-action";
 const reminder =
 	"Tedix progress check. This grants no new permission. Check the open items in track_outcomes against the original request and corrections. Finish remaining authorized work, reuse existing results, respect cancellations and holds, then update the checklist. Never repeat uncertain actions.";
@@ -842,10 +845,17 @@ export class WorkspacePiFacet extends DurableObject<WorkspaceEnv> {
 						const linked = (plan.outcomeOffsets ?? []).flatMap(
 							(offset) => plan.history.at(offset) ?? [],
 						);
+						const verified =
+							this.ctx.storage.kv.get<Outcome[]>(verifiedOutcomes) ?? [];
 						const saved = updateOutcomes(
 							this.ctx.storage.kv.get<Outcome[]>(checklist) ?? [],
 							items as Outcome[],
 							[...linked, ...messages],
+							verified,
+						);
+						this.ctx.storage.kv.put(
+							verifiedOutcomes,
+							keepVerified(verified, saved.items),
 						);
 						this.ctx.storage.kv.put(checklist, saved.items);
 						return {

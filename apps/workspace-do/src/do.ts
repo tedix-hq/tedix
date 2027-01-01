@@ -1,4 +1,4 @@
-import { WAITS_ON_CARD } from "./turn-tool-results";
+import { APPLIED_AFTER_CARD, WAITS_ON_CARD } from "./turn-tool-results";
 import type { BillingReadPosition } from "@tedix/api-contract/utils/billing-read-counts";
 import type { ActivityPageInput } from "./workspace-rpc";
 import { countWorkspaceBillingReads } from "./workspace-billing-reads";
@@ -316,6 +316,17 @@ export class WorkspaceDO extends WorkspaceDoChatRpc {
 									2_000,
 								),
 							),
+						// A replayed call returns like any other, so say its card is done.
+						applied:
+							operationId === undefined
+								? []
+								: journal
+										.approvalCalls(turnId, operationId)
+										.filter(
+											({ approval_id }) =>
+												this.svc.approvals.status(approval_id) === "applied",
+										)
+										.map(({ tool }) => `${APPLIED_AFTER_CARD} ${tool}`),
 					}),
 			files: await Promise.all(run.files.map((read) => read())),
 			imageAttachments: run.imageAttachments,

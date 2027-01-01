@@ -196,6 +196,15 @@ export function createBindingJournal(host: Host) {
 		};
 	}
 
+	/** Every call of a script that had to wait for an approval. */
+	function approvalCalls(turnId: string, operationId: string) {
+		return host.store.exec<{ approval_id: string; tool: string }>(
+			"SELECT approval_id, tool FROM binding_calls WHERE turn_id = ? AND instr(call_key, ?) = 1 AND approval_id IS NOT NULL ORDER BY rowid",
+			turnId,
+			scriptPrefix(turnId, operationId),
+		);
+	}
+
 	/** Approvals a script has asked for and not yet read the answer of. */
 	function openApprovals(turnId: string, operationId: string) {
 		return host.store.exec<{
@@ -282,6 +291,7 @@ export function createBindingJournal(host: Host) {
 		dispatch,
 		markUnknown,
 		unknownCalls,
+		approvalCalls,
 		openApprovals,
 		answerHeld,
 		releaseHeld,

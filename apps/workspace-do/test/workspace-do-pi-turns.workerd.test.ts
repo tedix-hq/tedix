@@ -502,6 +502,12 @@ test("a script pauses at a call that needs approval and goes on there after an e
 		status: "ok",
 		result: expect.stringContaining('"revision": 2'),
 	});
+	// Without this the model reads a plain return value and can say it still waits.
+	expect(
+		ofType(events, "step.finished").findLast(({ stepId }) =>
+			stepId.startsWith("tool:"),
+		)?.result,
+	).toContain("Report it as done: documents.edit");
 });
 
 test("a script with several held calls gets each answer, whatever order they are decided in", async () => {
@@ -537,7 +543,7 @@ test("a script with several held calls gets each answer, whatever order they are
 	const [applied, denied] = JSON.parse(
 		ofType(events, "step.finished")
 			.findLast(({ stepId }) => stepId.startsWith("tool:"))!
-			.result!.replace("return value:\n", ""),
+			.result!.split("return value:\n")[1]!,
 	) as string[];
 	expect(applied).toBe("applied");
 	expect(denied).toContain("The person denied this");

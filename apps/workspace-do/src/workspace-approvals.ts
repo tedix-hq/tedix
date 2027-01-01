@@ -1135,6 +1135,7 @@ export function createWorkspaceApprovals(host: Host) {
 		};
 	}
 	return {
+		status: approvals.status,
 		recoverInterrupted,
 		decideApproval,
 		approveAllLike,

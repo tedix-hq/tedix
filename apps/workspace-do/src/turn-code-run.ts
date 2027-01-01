@@ -33,6 +33,8 @@ export interface CodeRunEffects {
 	waitsOnCard?: string[];
 	/** Decisions that its result may not show. */
 	unread?: string[];
+	/** Calls whose approval card is done, which their results do not show. */
+	applied?: string[];
 	files: string[];
 	imageAttachments: WorkspaceImageAttachment[];
 }
@@ -88,6 +90,7 @@ export async function runTurnCode(
 		files: [
 			...((smallModel && effects?.waitsOnCard) || []),
 			...(effects?.unread ?? []),
+			...(effects?.applied ?? []),
 			...(effects?.files ?? []),
 		],
 		imageAttachments: effects?.imageAttachments ?? [],
