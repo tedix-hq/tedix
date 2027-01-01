@@ -447,6 +447,18 @@ export const OsWorkbookPictureSchema = z.object({
 });
 export type OsWorkbookPicture = z.infer<typeof OsWorkbookPictureSchema>;
 
+/**
+ * A short pattern keeps the published save operation under its size limit;
+ * the spelled-out calendar pattern would appear once per date.
+ */
+const WorkbookFilterDaySchema = z
+	.string()
+	.regex(/^\d{4}-\d\d-\d\d$/)
+	.refine(
+		(day) => day >= "1900-01-01" && z.iso.date().safeParse(day).success,
+		"Use a real date from 1900-01-01 on, as YYYY-MM-DD",
+	);
+
 export const OsWorkbookSheetSchema = z.object({
 	id: z.string().min(1).max(80),
 	name: z.string().min(1).max(120),
@@ -550,7 +562,7 @@ export const OsWorkbookSheetSchema = z.object({
 						z.discriminatedUnion("kind", [
 							z.object({
 								kind: z.literal("dateBefore"),
-								day: z.iso.date().refine((day) => day >= "1900-01-01"),
+								day: WorkbookFilterDaySchema,
 							}),
 							z.object({
 								kind: z.literal("dateMonth"),
@@ -563,8 +575,8 @@ export const OsWorkbookSheetSchema = z.object({
 							z
 								.object({
 									kind: z.literal("dateRange"),
-									start: z.iso.date().refine((day) => day >= "1900-01-01"),
-									end: z.iso.date(),
+									start: WorkbookFilterDaySchema,
+									end: WorkbookFilterDaySchema,
 								})
 								.refine(({ start, end }) => start <= end, {
 									path: ["end"],
