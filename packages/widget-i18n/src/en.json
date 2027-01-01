@@ -270,5 +270,17 @@
 	"share_password_open": "Open",
 	"share_password_wrong": "That password didn't work. Check it and try again.",
 	"share_password_limited": "Too many tries. Wait 15 minutes, then try again.",
-	"share_password_failed": "Couldn't check the password. Try again."
+	"share_password_failed": "Couldn't check the password. Try again.",
+	"share_client_title": "Your feedback and approval",
+	"share_client_intro": "You can send feedback on this draft or approve it.",
+	"share_client_approved": "You approved this version on {{when}}.",
+	"share_client_sent": "You sent feedback on {{when}}. This version is not approved.",
+	"share_client_preview": "This is a preview. The client can send feedback and approve here.",
+	"share_client_feedback": "Feedback for the team",
+	"share_client_send": "Send feedback",
+	"share_client_send_withdraw": "Send feedback and withdraw approval",
+	"share_client_approve": "Approve this version",
+	"share_client_note": "Your approval covers only the version shown here. The team sees your email address, your feedback and when you approved. You can’t change the file.",
+	"share_client_conflict": "This draft or your answer changed. Copy your text, then reload the page.",
+	"share_client_failed": "Couldn't save. Check that the link still works and try again."
 }

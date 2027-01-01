@@ -4,6 +4,7 @@ import { LoadingArea } from "@/components/loading-area";
 import { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { ConnectedData } from "./workspace-access-connected-data";
 import { WorkspaceClientShare } from "./workspace-client-share";
+import { germanCopy } from "@/shared/os-copy-de";
 import { InviteSection } from "./workspace-access-invite-section";
 import { LinkSection } from "./workspace-access-link-section";
 import { PeopleSection } from "./workspace-access-people-section";
@@ -26,8 +27,10 @@ export function WorkspaceAccess(props: WorkspaceAccessProps) {
 	return (
 		<>
 			<Text role="body" tone="secondary" className="m-0">
-				Workspace access can include files and apps you add later. To share just
-				one file, open it and use that file’s Share button.
+				{germanCopy(
+					"Workspace access can include files and apps you add later. To share just one file, open it and use that file’s Share button.",
+					"Zugriff auf den Arbeitsbereich gilt auch für später hinzugefügte Dateien und Apps. Um nur eine Datei zu teilen, öffne sie und nutze ihren Teilen-Knopf.",
+				)}
 			</Text>
 			{linkSection.canManage ? (
 				<WorkspaceClientShare

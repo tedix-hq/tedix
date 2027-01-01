@@ -5,6 +5,7 @@ import {
 	type OsClientShareResponse,
 } from "@tedix/api-contract/schemas/os-share-reviews";
 import { z } from "zod";
+import { useShareCopy } from "@/components/guest-app-copy";
 import { Button } from "@/components/kumo/button";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -27,6 +28,7 @@ export function ClientDraftReview({
 	outputId: string;
 	revisionId: string;
 }) {
+	const { t } = useShareCopy();
 	const [state, setState] = useState<
 		"loading" | "ready" | "preview" | "unavailable"
 	>("loading");
@@ -73,8 +75,8 @@ export function ClientDraftReview({
 		} catch (error) {
 			setMessage(
 				error instanceof ShareRequestError && error.status === 409
-					? "This draft or your answer changed. Copy your text, then reload the page."
-					: "Couldn't save. Check that the link still works and try again.",
+					? t("share_client_conflict")
+					: t("share_client_failed"),
 			);
 		} finally {
 			setBusy(false);
@@ -87,19 +89,19 @@ export function ClientDraftReview({
 	return (
 		<Surface
 			className="grid min-w-0 gap-2 p-3"
-			render={<section aria-label="Your feedback and approval" />}
+			render={<section aria-label={t("share_client_title")} />}
 			data-client-review
 		>
 			<Text as="p" role="body" className="m-0" aria-live="polite">
-				{saved?.approved
-					? `You approved this version on ${absoluteTime(saved.updatedAt)}.`
-					: saved
-						? `You sent feedback on ${absoluteTime(saved.updatedAt)}. This version is not approved.`
-						: "You can send feedback on this draft or approve it."}
+				{saved
+					? t(saved.approved ? "share_client_approved" : "share_client_sent", {
+							when: absoluteTime(saved.updatedAt),
+						})
+					: t("share_client_intro")}
 			</Text>
 			{state === "preview" ? (
 				<Text as="p" role="label" tone="secondary" className="m-0">
-					This is a preview. The client can send feedback and approve here.
+					{t("share_client_preview")}
 				</Text>
 			) : (
 				<form
@@ -110,7 +112,7 @@ export function ClientDraftReview({
 					}}
 				>
 					<label htmlFor={fieldId} className="type-tedix-label">
-						Feedback for the team
+						{t("share_client_feedback")}
 					</label>
 					<Textarea
 						id={fieldId}
@@ -123,14 +125,14 @@ export function ClientDraftReview({
 						<Button
 							type="submit"
 							variant="secondary"
-							className="min-h-11"
+							className="h-auto min-h-11 whitespace-normal py-2 text-start"
 							disabled={
 								busy || !text || (!saved?.approved && text === saved?.comment)
 							}
 						>
 							{saved?.approved
-								? "Send feedback and withdraw approval"
-								: "Send feedback"}
+								? t("share_client_send_withdraw")
+								: t("share_client_send")}
 						</Button>
 						<Button
 							className="min-h-11"
@@ -139,13 +141,11 @@ export function ClientDraftReview({
 							}
 							onClick={() => void send(true)}
 						>
-							Approve this version
+							{t("share_client_approve")}
 						</Button>
 					</div>
 					<Text as="p" role="label" tone="secondary" className="m-0">
-						Your approval covers only the version shown here. The team sees your
-						email address, your feedback and when you approved. You can’t change
-						the file.
+						{t("share_client_note")}
 					</Text>
 					{message ? (
 						<Text

@@ -8,6 +8,7 @@ import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { germanCopy } from "@/shared/os-copy-de";
 import { ClientShareAnswer } from "./client-share-answer";
 import { PermanentUrl } from "./share-link-form";
 import { sharedOutputContent } from "./share-payload-checks";
@@ -73,14 +74,16 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 	return (
 		<section
 			className="grid min-w-0 gap-2 border-kumo-line border-t pt-4"
-			aria-label="Client shares"
+			aria-label={germanCopy("Client shares", "Kundenfreigaben")}
 		>
-			<SectionHeading>Client shares</SectionHeading>
+			<SectionHeading>
+				{germanCopy("Client shares", "Kundenfreigaben")}
+			</SectionHeading>
 			<Text role="body" tone="secondary" className="m-0">
-				Share selected Tedix documents, sheets and slides with one client. They
-				can read the versions you preview, send feedback and approve each one,
-				but not edit. New or changed files stay out, and internal comments
-				aren’t shared.
+				{germanCopy(
+					"Share selected Tedix documents, sheets and slides with one client. They can read the versions you preview, send feedback and approve each one, but not edit. New or changed files stay out, and internal comments aren’t shared.",
+					"Teile ausgewählte Tedix-Dokumente, Tabellen und Folien mit einem Kunden. Er kann die Versionen lesen, die du in der Vorschau siehst, Rückmeldung geben und jede freigeben, aber nichts ändern. Neue oder geänderte Dateien bleiben außen vor, interne Kommentare werden nicht geteilt.",
+				)}
 			</Text>
 			<div>
 				<Button
@@ -89,13 +92,20 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 					aria-expanded={expanded}
 					onClick={() => setExpanded(!expanded)}
 				>
-					{expanded ? "Hide client shares" : "Share selected files"}
+					{expanded
+						? germanCopy("Hide client shares", "Kundenfreigaben ausblenden")
+						: germanCopy("Share selected files", "Ausgewählte Dateien teilen")}
 				</Button>
 			</div>
 			{expanded ? (
 				<>
 					{shares.isPending ? (
-						<Text role="body">Loading client shares…</Text>
+						<Text role="body">
+							{germanCopy(
+								"Loading client shares…",
+								"Kundenfreigaben werden geladen …",
+							)}
+						</Text>
 					) : null}
 					{shares.data?.shares.map(({ share, plan: saved, responses }) => (
 						<div
@@ -104,17 +114,24 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 						>
 							<Text role="label" className="wrap-anywhere">
 								{saved.title} · {saved.recipientEmail}
-								{share.revokedAt ? " · Access revoked" : ""}
+								{share.revokedAt
+									? germanCopy(" · Access revoked", " · Zugriff entzogen")
+									: ""}
 							</Text>
 							{success === share.id ? (
 								<Text role="body" aria-live="polite">
-									Share ready. Send this link to the client; they verify their
-									email to open it.
+									{germanCopy(
+										"Share ready. Send this link to the client; they verify their email to open it.",
+										"Die Freigabe ist bereit. Schick dem Kunden diesen Link; vor dem Öffnen bestätigt er seine E-Mail-Adresse.",
+									)}
 								</Text>
 							) : null}
 							<ul
 								className="m-0 grid list-none gap-1 p-0"
-								aria-label={`Client answers for ${saved.title}`}
+								aria-label={germanCopy(
+									`Client answers for ${saved.title}`,
+									`Antworten des Kunden zu ${saved.title}`,
+								)}
 							>
 								{saved.files.map((file) => {
 									const answer = responses.findLast(
@@ -138,12 +155,15 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 												/>
 											) : (
 												<Text role="body" tone="secondary">
-													No answer yet
+													{germanCopy("No answer yet", "Noch keine Antwort")}
 												</Text>
 											)}
 											{current && !sameVersion ? (
 												<Text role="caption" tone="secondary">
-													The current version is not approved by this share.
+													{germanCopy(
+														"The current version is not approved by this share.",
+														"Die aktuelle Version ist über diese Freigabe nicht freigegeben.",
+													)}
 												</Text>
 											) : null}
 										</li>
@@ -165,7 +185,10 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 											disabled={busy}
 											onClick={() => revoke.mutate({ shareId: share.id })}
 										>
-											Revoke client access
+											{germanCopy(
+												"Revoke client access",
+												"Kundenzugriff entziehen",
+											)}
 										</Button>
 									</div>
 								</>
@@ -175,10 +198,15 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 					{review ? (
 						<div className="grid min-w-0 gap-2">
 							<Text as="h3" role="section" className="m-0 wrap-anywhere">
-								Preview for {review.plan.recipientEmail}
+								{germanCopy("Preview for", "Vorschau für")}{" "}
+								{review.plan.recipientEmail}
 							</Text>
 							<Text role="body" className="wrap-anywhere">
-								{review.plan.title} · Read only. No access granted yet.
+								{review.plan.title} ·{" "}
+								{germanCopy(
+									"Read only. No access granted yet.",
+									"Nur Lesen. Noch kein Zugriff erteilt.",
+								)}
 							</Text>
 							<SharedWorkspaceContents
 								files={review.plan.files}
@@ -197,14 +225,14 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 										setReview(null);
 									}}
 								>
-									Edit selection
+									{germanCopy("Edit selection", "Auswahl ändern")}
 								</Button>
 								<Button
 									disabled={busy}
 									loading={create.isPending}
 									onClick={() => create.mutate({ workspaceId, review })}
 								>
-									Grant client access
+									{germanCopy("Grant client access", "Kundenzugriff erteilen")}
 								</Button>
 							</div>
 						</div>
@@ -222,20 +250,23 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 							}}
 						>
 							<label className="grid gap-1 type-tedix-label">
-								Share title
+								{germanCopy("Share title", "Titel der Freigabe")}
 								<Input
-									aria-label="Share title"
+									aria-label={germanCopy("Share title", "Titel der Freigabe")}
 									required
 									maxLength={120}
 									value={title}
 									onChange={(event) => setTitle(event.target.value)}
-									placeholder="Client project plan"
+									placeholder={germanCopy(
+										"Client project plan",
+										"Projektplan für den Kunden",
+									)}
 								/>
 							</label>
 							<label className="grid gap-1 type-tedix-label">
-								Client email
+								{germanCopy("Client email", "E-Mail des Kunden")}
 								<Input
-									aria-label="Client email"
+									aria-label={germanCopy("Client email", "E-Mail des Kunden")}
 									required
 									type="email"
 									maxLength={254}
@@ -245,7 +276,10 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 							</label>
 							<fieldset className="grid min-w-0 gap-1">
 								<legend className="type-tedix-label">
-									Choose files for this client
+									{germanCopy(
+										"Choose files for this client",
+										"Dateien für diesen Kunden wählen",
+									)}
 								</legend>
 								<div className="grid max-h-48 gap-1 overflow-y-auto">
 									{shares.data.files.map((file) => (
@@ -269,7 +303,10 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 									))}
 									{shares.data.files.length === 0 ? (
 										<Text role="body">
-											No eligible files in this workspace.
+											{germanCopy(
+												"No eligible files yet. Add a document, sheet or slides to this workspace first.",
+												"Noch keine passenden Dateien. Lege zuerst ein Dokument, eine Tabelle oder Folien in diesem Arbeitsbereich an.",
+											)}
 										</Text>
 									) : null}
 								</div>
@@ -280,14 +317,23 @@ export function WorkspaceClientShare({ workspaceId }: { workspaceId: string }) {
 									disabled={busy || !title.trim() || !selected.length}
 									loading={preview.isPending}
 								>
-									Preview client view
+									{germanCopy(
+										"Preview client view",
+										"Ansicht des Kunden prüfen",
+									)}
 								</Button>
 							</div>
 						</form>
 					) : null}
 					{error ? (
 						<Text role="body" tone="error" aria-live="polite">
-							{errorText(error, "Couldn't change client sharing.")}
+							{errorText(
+								error,
+								germanCopy(
+									"Couldn't change client sharing.",
+									"Die Kundenfreigabe konnte nicht geändert werden.",
+								),
+							)}
 						</Text>
 					) : null}
 				</>

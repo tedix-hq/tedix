@@ -270,5 +270,17 @@
 	"share_password_open": "Abrir",
 	"share_password_wrong": "La contraseña no es correcta. Revísala e inténtalo de nuevo.",
 	"share_password_limited": "Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.",
-	"share_password_failed": "No se pudo comprobar la contraseña. Inténtalo de nuevo."
+	"share_password_failed": "No se pudo comprobar la contraseña. Inténtalo de nuevo.",
+	"share_client_title": "Tus comentarios y tu aprobación",
+	"share_client_intro": "Puedes comentar este borrador o aprobarlo.",
+	"share_client_approved": "Aprobaste esta versión el {{when}}.",
+	"share_client_sent": "Enviaste comentarios el {{when}}. Esta versión no está aprobada.",
+	"share_client_preview": "Esto es una vista previa. El cliente puede comentar y aprobar aquí.",
+	"share_client_feedback": "Comentarios para el equipo",
+	"share_client_send": "Enviar comentarios",
+	"share_client_send_withdraw": "Enviar comentarios y retirar la aprobación",
+	"share_client_approve": "Aprobar esta versión",
+	"share_client_note": "Tu aprobación solo vale para la versión que ves aquí. El equipo ve tu dirección de correo, tus comentarios y cuándo aprobaste. No puedes cambiar el archivo.",
+	"share_client_conflict": "El borrador o tu respuesta han cambiado. Copia tu texto y recarga la página.",
+	"share_client_failed": "No se pudo guardar. Comprueba que el enlace sigue funcionando e inténtalo de nuevo."
 }

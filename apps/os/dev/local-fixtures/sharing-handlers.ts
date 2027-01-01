@@ -4,6 +4,11 @@ import type {
 	OsShareInvitee,
 	OsShareLink,
 } from "@tedix/api-contract/schemas/os-share-links";
+import type {
+	OsClientShareFileSchema,
+	OsClientSharePlanSchema,
+} from "@tedix/api-contract/schemas/os-share-links";
+import type { z } from "zod";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { now, ORG_ID, RpcError } from "./core";
 import { findOutput, findWorkspace } from "./lookups";
@@ -23,7 +28,95 @@ import {
 } from "./sharing";
 import { state } from "./state";
 
+type OsClientShareFile = z.infer<typeof OsClientShareFileSchema>;
+type OsClientSharePlan = z.infer<typeof OsClientSharePlanSchema>;
+
+/** Client shares made in this sample session. */
+const localClientShares = new Map<
+	string,
+	{ share: OsShareLink; plan: OsClientSharePlan; responses: [] }
+>();
+
+function clientShareFiles(workspaceId: string): OsClientShareFile[] {
+	return state.outputs.flatMap((output) => {
+		const revision = state.outputRevisions.findLast(
+			(row) => row.outputId === output.id,
+		);
+		return output.workspaceId === workspaceId && revision
+			? [
+					{
+						id: output.id,
+						revisionId: revision.id,
+						title: output.title,
+						kind: output.kind,
+					},
+				]
+			: [];
+	});
+}
+
 export const sharingHandlers = {
+	"osShares/shares/client/list": (input: { workspaceId: string }) => ({
+		files: clientShareFiles(findWorkspace(input.workspaceId).id),
+		shares: [...localClientShares.values()].filter(
+			({ share }) => share.resourceId === input.workspaceId,
+		),
+	}),
+	"osShares/shares/client/preview": (input: {
+		workspaceId: string;
+		title: string;
+		recipientEmail: string;
+		outputIds: string[];
+	}) => ({
+		id: crypto.randomUUID(),
+		proof: "sample".padEnd(43, "x"),
+		plan: {
+			title: input.title,
+			recipientEmail: input.recipientEmail,
+			files: clientShareFiles(input.workspaceId).filter((file) =>
+				input.outputIds.includes(file.id),
+			),
+		},
+	}),
+	"osShares/shares/client/previewFile": (input: { outputId: string }) => ({
+		content: state.outputRevisions.findLast(
+			(row) => row.outputId === input.outputId,
+		)?.content,
+	}),
+	"osShares/shares/client/create": (
+		input: { workspaceId: string; review: { plan: OsClientSharePlan } },
+		origin: string,
+	) => {
+		const publicId = crypto.randomUUID().replaceAll("-", "").slice(0, 22);
+		const share: OsShareLink = {
+			id: crypto.randomUUID(),
+			publicId,
+			url: `${origin}/s/${publicId}`,
+			organizationId: ORG_ID,
+			resourceType: "selection",
+			resourceId: input.workspaceId,
+			access: "invited",
+			role: "viewer",
+			revisionMode: "pinned",
+			pinnedRevisionId: null,
+			note: null,
+			policyMaxRole: null,
+			policyReason: null,
+			policyRestrictedAt: null,
+			createdByKind: "user",
+			createdById: "local-you",
+			createdAt: now(),
+			expiresAt: null,
+			revokedAt: null,
+			disabledAt: null,
+		};
+		localClientShares.set(share.id, {
+			share,
+			plan: input.review.plan,
+			responses: [],
+		});
+		return { share };
+	},
 	"osCollaborators/access": (input: { workspaceId: string }) => {
 		findWorkspace(input.workspaceId);
 		return { role: "build", leave: "owner" } as const;
@@ -502,6 +595,11 @@ export const sharingHandlers = {
 		activeSessionCount: 0,
 	}),
 	"osShares/shares/revoke": (input: { shareId: string }) => {
+		const client = localClientShares.get(input.shareId);
+		if (client) {
+			client.share.revokedAt = now();
+			return { share: client.share, revokedSessionCount: 0 };
+		}
 		const share = findLocalShareLink(input.shareId);
 		share.revokedAt ??= now();
 		return { share, revokedSessionCount: 0 };
