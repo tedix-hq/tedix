@@ -1728,7 +1728,7 @@ export function createMacAssist(
 			const signal = actionController.signal;
 			const decided: { step?: MacTurnStep } = {};
 			const request = await planStep(value, timing, decided).catch((error) => {
-				ledger.step("planFailed");
+				ledger.step("planFailed", signal);
 				throw error;
 			});
 			const step =
@@ -1747,7 +1747,7 @@ export function createMacAssist(
 				(("stale" in request && request.stale) || step === "plannerInvalid")
 			)
 				ledger.discard(step);
-			else ledger.step(step);
+			else ledger.step(step, signal);
 			return { request, timing };
 		});
 		async function planStep(

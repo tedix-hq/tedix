@@ -141,6 +141,23 @@ test("a turn that sends nothing says why with codes only", () => {
 	});
 	// Taken: the next turn starts empty, and a new task drops the last one.
 	expect(report()?.noInputReason).toBe("notPlanned");
+	// Stop aborts the plan being asked for; without it the plan really failed.
+	const plan = new AbortController();
+	ledger.step("planFailed", plan.signal);
+	expect(report()?.noInputReason).toBe("planFailed");
+	plan.abort();
+	ledger.step("planFailed", plan.signal);
+	expect(report()).toMatchObject({
+		noInputReason: "planAborted",
+		lastStep: "planAborted",
+	});
+	const sent = macTurnTiming(() => now);
+	sent.sent(now, 0);
+	ledger.step("planFailed", plan.signal);
+	expect(
+		safeMacTurnTiming({ ...sent.report("stopped"), ...ledger.take() })
+			?.noInputReason,
+	).toBeNull();
 	ledger.plan("second", now);
 	ledger.discard("cursorMoved");
 	ledger.plan("third", now);

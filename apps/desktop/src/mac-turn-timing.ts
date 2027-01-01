@@ -183,8 +183,10 @@ export function macTurnLedger(
 			capturedAt = typeof captured === "number" ? captured : undefined;
 			turn.captureAgeMs = null;
 		},
-		step(step: MacTurnStep) {
-			turn.lastStep = step;
+		/** A plan that fails because it was aborted, as by Stop, did not fail. */
+		step(step: MacTurnStep, signal?: AbortSignal) {
+			turn.lastStep =
+				step === "planFailed" && signal?.aborted ? "planAborted" : step;
 			age();
 		},
 		/** This plan is thrown away and another is asked for. */
