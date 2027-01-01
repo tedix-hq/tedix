@@ -1,6 +1,6 @@
 {
 	"entry": "tedix:runtime/v1",
-	"description": "Review contract notice reminders and reassign their recipients.",
+	"description": "Calculate contract notice dates, review upcoming deadlines and reassign reminder recipients.",
 	"capabilities": ["members.activePeople"],
 	"resourceGrants": [
 		{ "slot": "register", "operations": ["outputs.read", "outputs.write"] }
@@ -14,12 +14,28 @@
 				"contract": "Contract",
 				"notice": "Notice date",
 				"recipient": "Recipient ID",
-				"muted": "Muted"
+				"muted": "Muted",
+				"start": "Start date",
+				"term": "Term (months)",
+				"noticeDays": "Notice period (days)"
 			},
 			"copy": {
 				"title": "Contract reminders",
-				"intro": "Check who is set to receive each reminder, two calendar months before the notice date. Dates are checked in UTC. This app does not send reminders or change access.",
-				"notice": "Notice date",
+				"intro": "Enter contract terms to calculate the last day to give notice. Reminders are set two calendar months earlier. Dates are checked in UTC. This app does not send reminders or change access.",
+				"notice": "Last notice day",
+				"explicitNotice": "Last notice day (entered)",
+				"calculated": "Calculated last notice day",
+				"upcoming": "Notice due in the next 60 days",
+				"noneUpcoming": "No notice deadlines in this period.",
+				"editTerms": "Edit contract terms",
+				"start": "Start date",
+				"term": "Term (months)",
+				"noticeDays": "Notice period (days)",
+				"needsTerms": "Enter contract terms or check the saved values.",
+				"invalidTerms": "Enter a valid start date, a positive whole number of months and a non-negative whole number of days. Notice cannot be before the start date.",
+				"keepsExplicit": "The entered notice date stays in use for this contract.",
+				"saveTerms": "Save terms",
+				"termsSaved": "Contract terms saved.",
 				"reminder": "Reminder date",
 				"recipient": "Active recipient",
 				"delivery": "Reminder setup",
@@ -35,7 +51,7 @@
 				"choose": "Choose an active teammate",
 				"save": "Reassign",
 				"saved": "Recipient updated. Nothing was sent.",
-				"stale": "The register changed. Reload it before reassigning.",
+				"stale": "The register changed. Reload it before saving.",
 				"left": "That teammate is no longer active. Reload to see available recipients.",
 				"saveError": "Could not confirm the change. Reload the register before trying again.",
 				"loadError": "Could not read the reminder register. Check the app’s sheet connection, then reload.",

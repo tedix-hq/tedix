@@ -19,6 +19,7 @@ try {
 				hasTouch: phone,
 				colorScheme: phone ? "dark" : "light",
 			});
+			await page.clock.setFixedTime(new Date("2028-01-01T12:00:00Z"));
 			const outgoing: string[] = [];
 			const effects: string[] = [];
 			await page.route(/^https?:/, (route) => {
@@ -140,6 +141,116 @@ try {
 					"PASS: concurrent register edit preserved and stale reassignment refused.",
 				);
 			}
+
+			const upcoming = app.getByRole("region", {
+				name: "Notice due in the next 60 days",
+			});
+			const deadlines = upcoming.getByRole("listitem");
+			const boundaryDates = [
+				"2028-01-01 · Sample today",
+				"2028-03-01 · Sample day 60",
+			];
+			assert.deepEqual(
+				await deadlines.allTextContents(),
+				phone
+					? [
+							boundaryDates[0],
+							"2028-02-29 · Sample copier lease",
+							boundaryDates[1],
+						]
+					: boundaryDates,
+			);
+			const copier = card("Sample copier lease");
+			const termsBefore = await getRegister();
+			await copier.getByText("Edit contract terms", { exact: true }).click();
+			await copier
+				.getByLabel("Start date")
+				.fill(phone ? "2028-02-29" : "2028-01-31");
+			const term = copier.getByLabel("Term (months)");
+			await term.fill("1.5");
+			await copier.getByLabel("Notice period (days)").fill(phone ? "30" : "0");
+			await copier.getByText(/positive whole number of months/).waitFor();
+			const saveTerms = copier.getByRole("button", { name: "Save terms" });
+			assert(await saveTerms.isDisabled());
+			assert.equal((await getRegister()).id, termsBefore.id);
+			await term.fill(phone ? "12" : "1");
+			const expectedDate = phone ? "2029-01-29" : "2028-02-29";
+			const preview = copier.getByText(
+				`Calculated last notice day: ${expectedDate}`,
+				{ exact: true },
+			);
+			await preview.waitFor();
+			assert(
+				await app
+					.locator("body")
+					.evaluate(
+						() => document.documentElement.scrollWidth <= window.innerWidth,
+					),
+			);
+			if (phone && process.env.CONTRACT_REMINDERS_PROOF_DIR) {
+				await preview.scrollIntoViewIfNeeded();
+				await page.screenshot({
+					path: `${process.env.CONTRACT_REMINDERS_PROOF_DIR}/renewal-375.png`,
+				});
+			}
+			const effectsBefore = effects.length;
+			await saveTerms.click();
+			await app.getByText("Contract terms saved.", { exact: true }).waitFor();
+			await page.reload();
+			await copier
+				.getByRole("definition")
+				.filter({ hasText: expectedDate })
+				.waitFor();
+			assert.deepEqual(
+				await deadlines.allTextContents(),
+				phone
+					? boundaryDates
+					: [
+							boundaryDates[0],
+							"2028-02-29 · Sample copier lease",
+							boundaryDates[1],
+						],
+			);
+			if (!phone && process.env.CONTRACT_REMINDERS_PROOF_DIR) {
+				await upcoming.scrollIntoViewIfNeeded();
+				await page.screenshot({
+					path: `${process.env.CONTRACT_REMINDERS_PROOF_DIR}/deadlines-1280.png`,
+				});
+			}
+			const termsAfter = await getRegister();
+			const oldSheet = termsBefore.content.workbook.sheets[0];
+			const newSheet = termsAfter.content.workbook.sheets[0];
+			assert.equal(termsAfter.revision, termsBefore.revision + 1);
+			assert.deepEqual(
+				newSheet.columns.slice(0, 4),
+				oldSheet.columns.slice(0, 4),
+			);
+			assert.deepEqual(
+				newSheet.columns.slice(4).map(({ label }: { label: string }) => label),
+				["Start date", "Term (months)", "Notice period (days)"],
+			);
+			const [start, months] = phone ? ["2028-02-29", 12] : ["2028-01-31", 1];
+			assert.deepEqual(
+				newSheet.rows,
+				oldSheet.rows.map((cells: unknown[], index: number) =>
+					index === 4
+						? [
+								...cells.slice(0, 4),
+								...[start, months, phone ? 30 : 0].map((value) => ({
+									input: String(value),
+									value,
+								})),
+							]
+						: cells,
+				),
+			);
+			assert.deepEqual(effects.slice(effectsBefore), [
+				"/api/rpc/osWorkspaces/outputs/revise",
+			]);
+			assert.deepEqual(outgoing, []);
+			console.log(
+				`PASS at ${width} px: invalid term rejected, ${expectedDate} calculated and saved, inclusive day 0–60 list updated, exactly one contract row changed.`,
+			);
 			await page.close();
 		}
 	} finally {

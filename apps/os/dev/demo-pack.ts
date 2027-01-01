@@ -1813,12 +1813,17 @@ export function applyDemoPack(
 	const registerRevisionId = uid(65, 44);
 	const register = canonicalizeOutputContent({
 		kind: "sheet",
-		columns: Object.values(contractRemindersManifest.config.settings.columns),
+		columns: ["Contract", "Notice date", "Recipient ID", "Muted"],
 		rows: [
 			["Sample equipment lease", "2020-10-31", "demo-former-teammate", "Yes"],
 			["Sample support agreement", "2099-03-31", "demo-alex", "No"],
 			["Sample office rental", "2099-06-15", null, "No"],
 			["Sample invalid date", "2099-02-30", "demo-alex", "No"],
+			["Sample copier lease", null, "demo-alex", "Yes"],
+			["Sample today", "2028-01-01", "demo-alex", "No"],
+			["Sample day 60", "2028-03-01", "demo-alex", "No"],
+			["Sample yesterday", "2027-12-31", "demo-alex", "No"],
+			["Sample day 61", "2028-03-02", "demo-alex", "No"],
 		],
 	});
 	if (register.kind === "sheet")

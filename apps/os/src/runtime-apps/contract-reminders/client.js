@@ -1,5 +1,11 @@
 import { ui } from "tedix:ui";
-import { reassign, registerRows } from "./reminder.ts";
+import {
+	calculateNotice,
+	noticeWindowEnd,
+	reassign,
+	registerRows,
+	renew,
+} from "./reminder.ts";
 
 const { el } = ui;
 const { role, settings } = await tedix.call("context");
@@ -10,6 +16,10 @@ const status = ui.status("");
 const rows = el("section", {
 	class: "reminder-rows",
 	attrs: { "aria-label": copy.title },
+});
+const upcoming = el("section", {
+	class: "reminder-card",
+	attrs: { hidden: true, "aria-labelledby": "upcoming-title" },
 });
 const reload = ui.button(copy.reload, load, { variant: "quiet" });
 
@@ -23,7 +33,11 @@ document.head.append(
 	.reminder-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
 	.reminder-card dt { color: var(--tedix-muted-fg, GrayText); }
 	.reminder-form { display: grid; gap: .5rem; min-width: 0; }
-	.reminder-form select { min-width: 0; width: 100%; min-height: 44px; font: inherit; background: var(--tedix-surface, Canvas); color: var(--tedix-fg, CanvasText); border: 1px solid var(--tedix-border, GrayText); border-radius: var(--tedix-radius, .5rem); }
+	.reminder-form :is(select, input) { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; font: inherit; background: var(--tedix-surface, Canvas); color: var(--tedix-fg, CanvasText); border: 1px solid var(--tedix-border, GrayText); border-radius: var(--tedix-radius, .5rem); }
+	.reminder-form label { display: grid; gap: .25rem; }
+	.reminder-card summary { cursor: pointer; align-content: center; min-height: 44px; }
+	.reminder-card[hidden] { display: none; }
+	.reminder-card ul { margin: 0; padding-inline-start: 1.25rem; }
 	.reminders button { min-height: 44px; justify-self: start; }
 `,
 	}),
@@ -38,6 +52,7 @@ document
 			el("p", { text: copy.intro }),
 			reload,
 			status,
+			upcoming,
 			rows,
 		),
 	);
@@ -51,16 +66,126 @@ function detail(label, text, translate = true) {
 	);
 }
 
-function disableForms(disabled) {
-	for (const control of rows.querySelectorAll("select, button"))
-		control.disabled = disabled;
+async function saveChanges(revision, change, message) {
+	reload.disabled = true;
+	const controls = [...rows.querySelectorAll("input, select, button")];
+	const previous = controls.map((control) => control.disabled);
+	for (const control of controls) control.disabled = true;
+	try {
+		const content = await change();
+		if (!content) return;
+		await tedix.call("outputs.replace", {
+			slot,
+			expectedRevision: revision.revision,
+			expectedRevisionId: revision.id,
+			content,
+		});
+		await load(message);
+		reload.focus();
+	} catch (error) {
+		status.textContent =
+			error.code === "revision_conflict" ? copy.stale : copy.saveError;
+	} finally {
+		reload.disabled = false;
+		controls.forEach((control, index) => {
+			control.disabled = previous[index];
+		});
+	}
+}
+
+function renewalEditor(record, data, revision) {
+	const { terms, explicit, rowIndex } = record;
+	const controls = {
+		start: el("input", { attrs: { type: "date", required: true } }),
+		term: el("input", {
+			attrs: { type: "number", min: 1, step: 1, required: true },
+		}),
+		noticeDays: el("input", {
+			attrs: { type: "number", min: 0, step: 1, required: true },
+		}),
+	};
+	for (const [key, input] of Object.entries(controls)) input.value = terms[key];
+	const values = () => ({
+		start: controls.start.value,
+		term: controls.term.value,
+		noticeDays: controls.noticeDays.value,
+	});
+	const previewDate = el("span", { attrs: { translate: "no" } });
+	const error = el("p", { attrs: { role: "status" } });
+	const save = ui.button(copy.saveTerms, null, { variant: "primary" });
+	save.type = "submit";
+	const form = el(
+		"form",
+		{ class: "reminder-form" },
+		...Object.entries(controls).map(([key, input]) =>
+			el("label", {}, copy[key], input),
+		),
+		el(
+			"p",
+			{ attrs: { "aria-live": "polite" } },
+			`${copy.calculated}: `,
+			previewDate,
+		),
+		explicit ? el("p", { text: copy.keepsExplicit }) : null,
+		error,
+		save,
+	);
+	const refresh = () => {
+		const terms = values();
+		const notice = calculateNotice(terms);
+		previewDate.textContent = notice ?? "—";
+		save.disabled = !notice;
+		error.textContent =
+			!notice && Object.values(terms).some(Boolean) ? copy.invalidTerms : "";
+	};
+	form.addEventListener("input", refresh);
+	form.addEventListener("submit", (event) => {
+		event.preventDefault();
+		const terms = values();
+		if (!calculateNotice(terms)) return;
+		void saveChanges(
+			revision,
+			() => renew(revision.content, data, settings.columns, rowIndex, terms),
+			copy.termsSaved,
+		);
+	});
+	refresh();
+	return el("details", {}, el("summary", { text: copy.editTerms }), form);
+}
+
+function showUpcoming(records, today) {
+	const end = noticeWindowEnd(today);
+	const due = records
+		.filter(
+			({ notice, reminder }) => reminder && notice >= today && notice <= end,
+		)
+		.sort((a, b) => a.notice.localeCompare(b.notice));
+	upcoming.replaceChildren(
+		el("h2", { text: copy.upcoming, attrs: { id: "upcoming-title" } }),
+		el("p", { text: `${today} – ${end}`, attrs: { translate: "no" } }),
+		due.length
+			? el(
+					"ul",
+					{},
+					...due.map(({ contract, notice }) =>
+						el("li", {
+							attrs: { translate: "no" },
+							text: `${notice} · ${contract}`,
+						}),
+					),
+				)
+			: el("p", { text: copy.noneUpcoming }),
+	);
+	upcoming.hidden = false;
 }
 
 function card(record, people, data, revision, today) {
 	const { contract, notice, reminder, recipient, muteState, rowIndex } = record;
 	const person = people?.find(({ value }) => value === recipient);
 	const timing = !reminder
-		? copy.invalidDate
+		? record.explicit
+			? copy.invalidDate
+			: copy.needsTerms
 		: notice < today
 			? copy.noticeOverdue
 			: reminder < today
@@ -75,7 +200,11 @@ function card(record, people, data, revision, today) {
 		el(
 			"dl",
 			{},
-			detail(copy.notice, notice || "—", false),
+			detail(
+				record.explicit ? copy.explicitNotice : copy.notice,
+				notice || "—",
+				false,
+			),
 			detail(copy.reminder, reminder ?? "—", false),
 			detail(
 				copy.recipient,
@@ -86,6 +215,7 @@ function card(record, people, data, revision, today) {
 		),
 		timing ? ui.tag(timing, "warning") : null,
 	);
+	if (canEdit) article.append(renewalEditor(record, data, revision));
 	if (!canEdit || !people?.some(({ value }) => value !== recipient))
 		return article;
 	const select = el(
@@ -101,32 +231,22 @@ function card(record, people, data, revision, today) {
 	const save = ui.button(copy.save, null, { variant: "primary" });
 	save.type = "submit";
 	const form = el("form", { class: "reminder-form" }, select, save);
-	form.addEventListener("submit", async (event) => {
+	form.addEventListener("submit", (event) => {
 		event.preventDefault();
 		const value = select.value;
 		if (!value) return;
-		reload.disabled = true;
-		disableForms(true);
-		try {
-			const active = await tedix.call("members.activePeople");
-			if (!active.some((person) => person.value === value)) {
-				status.textContent = copy.left;
-				return;
-			}
-			await tedix.call("outputs.replace", {
-				slot,
-				expectedRevision: revision.revision,
-				expectedRevisionId: revision.id,
-				content: reassign(revision.content, data, rowIndex, value),
-			});
-			await load(copy.saved);
-		} catch (error) {
-			status.textContent =
-				error.code === "revision_conflict" ? copy.stale : copy.saveError;
-		} finally {
-			reload.disabled = false;
-			reload.focus();
-		}
+		void saveChanges(
+			revision,
+			async () => {
+				const active = await tedix.call("members.activePeople");
+				if (!active.some((person) => person.value === value)) {
+					status.textContent = copy.left;
+					return;
+				}
+				return reassign(revision.content, data, rowIndex, value);
+			},
+			copy.saved,
+		);
 	});
 	article.append(form);
 	return article;
@@ -135,6 +255,7 @@ function card(record, people, data, revision, today) {
 async function load(message) {
 	reload.disabled = true;
 	rows.replaceChildren();
+	upcoming.hidden = true;
 	status.textContent = copy.loading;
 	try {
 		const [{ revision }, people] = await Promise.all([
@@ -147,6 +268,7 @@ async function load(message) {
 			return;
 		}
 		const today = new Date().toISOString().slice(0, 10);
+		showUpcoming(data.rows, today);
 		rows.replaceChildren(
 			...data.rows.map((row) => card(row, people, data, revision, today)),
 		);
