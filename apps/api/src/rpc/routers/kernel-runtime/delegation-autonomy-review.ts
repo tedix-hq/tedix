@@ -1,12 +1,8 @@
 import type { BaseContext } from "../../orpc";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import {
-	decideAutonomousAction,
-	delegationBriefStartsInAutoMode,
-} from "@tedix/api-contract/utils/delegation-autonomy-policy";
+import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { KernelRouteDecisionSchema } from "../kernel/route-schema";
 import { buildDelegationWorkOrder } from "../kernel/delegation-work-order";
-import { homeDelegationWordingIsHighRisk } from "../kernel/delegation-approval-routing";
 import { decideDelegationDispatch } from "../kernel/delegation-dispatch";
 import { resolveEarnedDelegationEnforcement } from "../kernel/dispatch-policy";
 import { getTediCapabilityCards } from "../kernel/tedi-capabilities";
@@ -105,20 +101,10 @@ export async function reviewDelegationAutonomy(
 		targetCapacity: card ? delegationCapacity(card, load) : undefined,
 	});
 	const classId = `delegation:${route.data.effortClass ?? "unknown"}`;
-	// Outside auto mode a policy release approves no high-risk Work, and Work
-	// rated high risk by its wording cannot start without an approval; the
-	// operator card or approval tedi decides.
-	const releasable = decision.canAutoDispatch && decision.mode === "auto";
-	const needsApprover =
-		releasable &&
-		!delegationBriefStartsInAutoMode(policy.autonomy, classId) &&
-		homeDelegationWordingIsHighRisk(source);
 	return {
-		allowed: releasable && !needsApprover,
+		allowed: decision.canAutoDispatch && decision.mode === "auto",
 		policyPack: policy.autonomy.policyPack,
-		reason: needsApprover
-			? "the request's wording makes its Work high risk, which a policy release cannot approve"
-			: decision.reason,
+		reason: decision.reason,
 		executionBlocked:
 			decision.mode === "blocked" &&
 			decideAutonomousAction({

@@ -89,7 +89,7 @@ function routineAcceptanceContract(
 			"NOT_ELIGIBLE",
 			"Routine acceptance requires proposed low/medium-risk Work, an independent tedi and a non-empty acceptance contract",
 		);
-	if (acceptedWorkRiskLevel(item, parsed.data.doneLooksLike) === "high")
+	if (acceptedWorkRiskLevel(item) === "high")
 		throw new WorkControlError(
 			"NOT_ELIGIBLE",
 			"This proposal needs high-risk Work acceptance",

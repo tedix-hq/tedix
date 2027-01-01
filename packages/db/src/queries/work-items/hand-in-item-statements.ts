@@ -140,6 +140,16 @@ export async function buildHandInItemStatements(
 			.update(items)
 			.set({
 				reviewPolicy: policy,
+				...(!check &&
+				!reviewOf &&
+				params.review?.appliedHighRiskWrite &&
+				item.riskLevel !== "critical" &&
+				item.riskLevel !== "high"
+					? {
+							riskLevel: "high" as const,
+							admissionSpecRevision: crypto.randomUUID(),
+						}
+					: {}),
 				handedInAt: ownerCloseout ? null : at,
 				handedInAttemptId: ownerCloseout ? null : attempt.id,
 				reviewWorkItemId: completes ? null : stepId,

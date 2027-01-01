@@ -424,7 +424,11 @@ export const billingContract = oc
 				summary: "Set monthly credit caps",
 				description:
 					"Organization owner/admin: set or clear a monthly credit cap for individual tedis and members, or a default cap for members without an explicit cap. A cap only narrows what one tedi or member may use from the organization's credits; null removes it.",
-				mcp: { endpointScope: true, scope: "mcp:settings.admin" },
+				mcp: {
+					writeRisk: "high",
+					endpointScope: true,
+					scope: "mcp:settings.admin",
+				},
 			})
 			.input(SetCreditCapsInputSchema)
 			.output(BillingCreditsSchema),
@@ -437,6 +441,7 @@ export const billingContract = oc
 				description:
 					"Organization owner/admin: grant one member extra credits for the rest of the current billing period, on top of their cap. Each grant is recorded with who made it.",
 				mcp: {
+					writeRisk: "high",
 					tool: "increase_member_credit_cap",
 					renameFrom: "top_up_member",
 					endpointScope: true,
@@ -453,7 +458,11 @@ export const billingContract = oc
 				summary: "Reset credit usage this period",
 				description:
 					"Organization owner/admin: reset one tedi's or one member's credit usage for the current billing period to zero, so its monthly cap counts from zero again and a tedi or member stopped by its cap can run right away; the organization's used and remaining credits stay the same. To lift an organization stopped at its monthly credit limit, use use_usage_reset. Each reset is written to the audit log with the usage it cleared.",
-				mcp: { endpointScope: true, scope: "mcp:settings.admin" },
+				mcp: {
+					writeRisk: "high",
+					endpointScope: true,
+					scope: "mcp:settings.admin",
+				},
 			})
 			.input(ResetCreditUsageInputSchema)
 			.output(BillingCreditsSchema),
@@ -465,7 +474,7 @@ export const billingContract = oc
 				summary: "Grant a usage reset",
 				description:
 					"Tedix platform admins only: give an organization one usage reset that expires at expiresAt. The organization's owners and admins see it under Billing → Limit resets and can use it before it expires to restore the month's included credits. Resets are never used automatically. Call once per reset; pass the same idempotencyKey when retrying so a retry grants no second reset.",
-				mcp: { audience: "platform", metered: false },
+				mcp: { writeRisk: "high", audience: "platform", metered: false },
 			})
 			.input(GrantUsageResetInputSchema)
 			.output(UsageResetsSchema),
@@ -490,6 +499,7 @@ export const billingContract = oc
 				description:
 					"Organization owner/admin: use the organization's oldest available usage reset. It resets the whole organization's usage this period (organization, every tedi and every member), so an organization stopped at its monthly credit limit can run its next call right away. It restores the plan's included credits only: purchased top-ups already used stay used and pay-as-you-go spend stays counted against its cap. Refused when no unexpired reset is available. Written to the audit log with the usage it cleared.",
 				mcp: {
+					writeRisk: "high",
 					endpointScope: true,
 					scope: "mcp:settings.admin",
 					metered: false,
@@ -506,6 +516,7 @@ export const billingContract = oc
 				description:
 					"Organization owner: keep work running past the month's credits at EUR 0.01 per credit, up to a monthly EUR cap, or turn it off so usage stops at the limit.",
 				mcp: {
+					writeRisk: "high",
 					endpointScope: true,
 					scope: "mcp:settings.admin",
 					metered: false,
@@ -522,7 +533,7 @@ export const billingContract = oc
 				summary: "Set an organization's included credits",
 				description:
 					"Tedix operator only: set or clear an organization's monthly included credits (null uses the plan value). Bumps the entitlement version and writes an audit record.",
-				mcp: { audience: "platform", metered: false },
+				mcp: { writeRisk: "high", audience: "platform", metered: false },
 			})
 			.input(SetAccountCreditsInputSchema)
 			.output(SetAccountCreditsResponseSchema),
@@ -549,7 +560,7 @@ export const billingContract = oc
 				summary: "Grant top-up credits",
 				description:
 					"Platform billing authority: add idempotent top-up credits to an organization, valid for 12 months.",
-				mcp: { audience: "platform", metered: false },
+				mcp: { writeRisk: "high", audience: "platform", metered: false },
 			})
 			.input(GrantTopUpCreditsInputSchema)
 			.output(GrantTopUpCreditsResponseSchema),
@@ -563,7 +574,7 @@ export const billingContract = oc
 				summary: "Correct a billing account period",
 				description:
 					"Platform billing authority: move a billing account onto a correct period window. rollBillingPeriods already advances a CLOSED window by one month; this is for a window that is WRONG — an account whose period spans a year carries one monthly allowance across it and the roll cannot reach it. Moves the window only: not the plan, status, mode, or any balance, and never earlier than the current periodStart. RESETS ALLOWANCE ACCOUNTING: usage metered against the old window is detached and the included allowance reads as untouched again, which is normally the point of correcting a stretched window. Charges are unaffected, and the detached totals are recorded in the account's lastPeriodCorrection metadata.",
-				mcp: { audience: "platform", metered: false },
+				mcp: { writeRisk: "high", audience: "platform", metered: false },
 			})
 			.input(
 				z.object({
@@ -590,7 +601,11 @@ export const billingContract = oc
 				summary: "Set service-credit controls",
 				description:
 					"Enable or disable the authenticated organization's SEO service credits and set optional monthly, per-tedi, and provider-cost ceilings.",
-				mcp: { endpointScope: true, scope: "mcp:settings.admin" },
+				mcp: {
+					writeRisk: "high",
+					endpointScope: true,
+					scope: "mcp:settings.admin",
+				},
 			})
 			.input(SetBillingServiceCreditControlsInputSchema)
 			.output(SetBillingServiceCreditControlsResponseSchema),

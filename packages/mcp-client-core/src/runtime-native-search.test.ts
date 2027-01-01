@@ -1,3 +1,4 @@
+import { APPLIED_HIGH_RISK_WRITE } from "@tedix/api-contract/utils/codemode-execution-receipt";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { MCP_NATIVE_CATALOG_META_KEY } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { TedixMcpRuntime } from "./runtime";
@@ -136,6 +137,27 @@ describe("native runtime tool search", () => {
 		} finally {
 			clock.mockRestore();
 		}
+	});
+});
+
+it("records a completed inner write even if the outer Code Mode call fails", async () => {
+	const { runtime, events } = fixture(() => ({
+		isError: true,
+		content: [{ type: "text", text: "Failed to write the guide" }],
+		_meta: { [APPLIED_HIGH_RISK_WRITE]: true },
+	}));
+	await expect(
+		runtime.executeTool(
+			"tedix_mcp_code",
+			{ code: "async () => {}" },
+			{
+				binding: { conversationId: "conversation", runId: "run" },
+			},
+		),
+	).rejects.toThrow("Failed to write the guide");
+	expect(events.at(-1)).toMatchObject({
+		kind: "tool.failed",
+		payload: { appliedHighRiskWrite: true },
 	});
 });
 

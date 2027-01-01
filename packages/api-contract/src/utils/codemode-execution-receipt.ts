@@ -4,6 +4,8 @@ import {
 	type CompletionEvidenceStatus,
 } from "../schemas/execution-evidence";
 
+export const APPLIED_HIGH_RISK_WRITE = "tedix/appliedHighRiskWrite";
+
 /** One inner namespaced tool call a Code Mode program made. */
 export interface CodeModeToolReceipt {
 	operation: string;

@@ -15,7 +15,6 @@ import {
 	ExecutionRequirementSchema,
 } from "@tedix/api-contract/schemas/execution-requirement";
 import { existingRunStartedCause } from "../kernel/kernel-event-rows";
-import { homeDelegationReservedHighRiskActions } from "../kernel/delegation-approval-routing";
 import { classifyWorkstationDispatch } from "../kernel/dispatch-policy";
 import {
 	readOrgGovernancePolicy,
@@ -139,10 +138,7 @@ export async function applyMessageGovernance(
 				),
 				content: turnContent,
 				classId: "delegation:embodied",
-			}).autoApprove &&
-			// A selected Work Item is admitted on its own approvals instead.
-			(requestedDelegationWorkItemId ||
-				!homeDelegationReservedHighRiskActions(turnContent).length)
+			}).autoApprove
 		)
 	) {
 		// An organization can let its owner's verified agent session brief its

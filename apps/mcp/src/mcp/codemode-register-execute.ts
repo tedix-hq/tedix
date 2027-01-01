@@ -1,7 +1,9 @@
 import {
+	type CallToolResult,
 	type McpServer,
 	type ServerContext as McpCtx,
 } from "@modelcontextprotocol/server";
+import { APPLIED_HIGH_RISK_WRITE } from "@tedix/api-contract/utils/codemode-execution-receipt";
 import { type ServerContext } from "./server-context";
 import { CODE_MODE_TOOL_ANNOTATIONS } from "@tedix/mcp-shared/codemode";
 import {
@@ -218,100 +220,117 @@ export function registerCodeModeExecute(
 				return executionFailure(enrichedError);
 			};
 
-			try {
+			const execute = async (): Promise<CallToolResult> => {
 				try {
-					executionRefs.ownerHostSession =
-						await resolveCodeModeOwnerHostSession({
-							agentSessionId,
-							caller: serverCtx.callerIdentity,
-							bearerToken: serverCtx.bearerToken,
-							env: serverCtx.env,
-							appOrganizationId: organizationId,
-						});
-				} catch (error) {
-					const message =
-						error instanceof OwnerHostSessionError
-							? error.message
-							: "agentSessionId could not be verified";
-					emitExecTelemetry(false, message);
-					return {
-						content: [
-							{ type: "text" as const, text: `Execution error: ${message}` },
-						],
-						isError: true,
-						structuredContent: { executionId, error: message },
-					};
-				}
-				executionRefs.executionId = executionId;
-				executionRefs.approvalExtra = extra;
-				executionRefs.approvalSource = code;
-				executionRefs.paymentExtra = buildPaymentExtra(extra, payment);
-				const result = await runRegisteredCodeMode({
-					serverCtx,
-					executionRefs,
-					executionId,
-					organizationId,
-					code,
-					invocation,
-					builtins,
-					builtinNames,
-					getExecutionProviders,
-					loader,
-					timeout,
-					modules,
-					namespaceOverrides,
-					platformOwners,
-				});
-				if (executionRefs.approvalResult) return executionRefs.approvalResult;
-				const scopeFailure = authorizationFailure();
-				if (scopeFailure) {
-					emitExecTelemetry(false, executionRefs.authorizationDenial!.message);
-					return scopeFailure;
-				}
-				const secretFailure = secretEgressFailure();
-				if (secretFailure) {
-					emitExecTelemetry(false, executionRefs.secretEgressError!.message);
-					return secretFailure;
-				}
-				const paymentRequired = findPaymentRequiredMeta(result.result);
-				if (paymentRequired) {
-					emitExecTelemetry(
-						false,
-						`Payment required for inner tool "${paymentRequired.toolId}"`,
-					);
-					return attachCodeModeReadObservations(
-						buildPaymentRequiredResult(paymentRequired),
-						executionRefs.readObservations,
-						executionRefs.collectionReads,
-					);
-				}
+					try {
+						executionRefs.ownerHostSession =
+							await resolveCodeModeOwnerHostSession({
+								agentSessionId,
+								caller: serverCtx.callerIdentity,
+								bearerToken: serverCtx.bearerToken,
+								env: serverCtx.env,
+								appOrganizationId: organizationId,
+							});
+					} catch (error) {
+						const message =
+							error instanceof OwnerHostSessionError
+								? error.message
+								: "agentSessionId could not be verified";
+						emitExecTelemetry(false, message);
+						return {
+							content: [
+								{ type: "text" as const, text: `Execution error: ${message}` },
+							],
+							isError: true,
+							structuredContent: { executionId, error: message },
+						};
+					}
+					executionRefs.executionId = executionId;
+					executionRefs.approvalExtra = extra;
+					executionRefs.approvalSource = code;
+					executionRefs.paymentExtra = buildPaymentExtra(extra, payment);
+					const result = await runRegisteredCodeMode({
+						serverCtx,
+						executionRefs,
+						executionId,
+						organizationId,
+						code,
+						invocation,
+						builtins,
+						builtinNames,
+						getExecutionProviders,
+						loader,
+						timeout,
+						modules,
+						namespaceOverrides,
+						platformOwners,
+					});
+					if (executionRefs.approvalResult) return executionRefs.approvalResult;
+					const scopeFailure = authorizationFailure();
+					if (scopeFailure) {
+						emitExecTelemetry(
+							false,
+							executionRefs.authorizationDenial!.message,
+						);
+						return scopeFailure;
+					}
+					const secretFailure = secretEgressFailure();
+					if (secretFailure) {
+						emitExecTelemetry(false, executionRefs.secretEgressError!.message);
+						return secretFailure;
+					}
+					const paymentRequired = findPaymentRequiredMeta(result.result);
+					if (paymentRequired) {
+						emitExecTelemetry(
+							false,
+							`Payment required for inner tool "${paymentRequired.toolId}"`,
+						);
+						return attachCodeModeReadObservations(
+							buildPaymentRequiredResult(paymentRequired),
+							executionRefs.readObservations,
+							executionRefs.collectionReads,
+						);
+					}
 
-				// The SDK returns sandbox errors in `error` instead of throwing.
-				if (result.error) return reportExecutionFailure(result.error);
-				return await buildRegisteredCodeModeResult({
-					serverCtx,
-					executionRefs,
-					executionId,
-					result,
-					resultTruncationOptions,
-					emitExecTelemetry,
-				});
-			} catch (error) {
-				if (executionRefs.approvalResult) return executionRefs.approvalResult;
-				const scopeFailure = authorizationFailure();
-				if (scopeFailure) {
-					emitExecTelemetry(false, executionRefs.authorizationDenial!.message);
-					return scopeFailure;
+					// The SDK returns sandbox errors in `error` instead of throwing.
+					if (result.error) return reportExecutionFailure(result.error);
+					return await buildRegisteredCodeModeResult({
+						serverCtx,
+						executionRefs,
+						executionId,
+						result,
+						resultTruncationOptions,
+						emitExecTelemetry,
+					});
+				} catch (error) {
+					if (executionRefs.approvalResult) return executionRefs.approvalResult;
+					const scopeFailure = authorizationFailure();
+					if (scopeFailure) {
+						emitExecTelemetry(
+							false,
+							executionRefs.authorizationDenial!.message,
+						);
+						return scopeFailure;
+					}
+					const secretFailure = secretEgressFailure();
+					if (secretFailure) {
+						emitExecTelemetry(false, executionRefs.secretEgressError!.message);
+						return secretFailure;
+					}
+					return reportExecutionFailure(
+						error instanceof Error ? error.message : String(error),
+					);
 				}
-				const secretFailure = secretEgressFailure();
-				if (secretFailure) {
-					emitExecTelemetry(false, executionRefs.secretEgressError!.message);
-					return secretFailure;
-				}
-				return reportExecutionFailure(
-					error instanceof Error ? error.message : String(error),
-				);
-			}
+			};
+			const result = await execute();
+			return {
+				...result,
+				_meta: {
+					...result._meta,
+					[APPLIED_HIGH_RISK_WRITE]:
+						executionRefs.appliedHighRiskWrite === true,
+				},
+			};
 		},
 	);
 }

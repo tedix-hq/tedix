@@ -81,6 +81,7 @@ export interface CodeModeExecutionRefs {
 	/** Inner calls that stopped because no credential was on file. */
 	credentialMissingCalls: number;
 	rpcNamespaces: Set<string>;
+	appliedHighRiskWrite?: true;
 	/**
 	 * Opaque strings (product refs, cursors, IDs) each tool namespace returned in
 	 * this execution; the same namespace may be handed them back past the

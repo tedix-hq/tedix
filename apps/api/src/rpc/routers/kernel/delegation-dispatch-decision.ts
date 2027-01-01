@@ -1,7 +1,4 @@
-import {
-	homeDelegationWordingIsHighRisk,
-	resolveDelegationHandoffApproval,
-} from "./delegation-approval-routing";
+import { resolveDelegationHandoffApproval } from "./delegation-approval-routing";
 import type {
 	DelegationDispatchContext,
 	DispatchDecision,
@@ -166,22 +163,6 @@ export function computeDispatchVerdict(
 		};
 	}
 
-	// An authorized person approves high-risk Work by asking. An agent relying
-	// on standing policy still needs someone to approve the Work, unless the
-	// organization's auto mode already lets high-risk Work start.
-	if (
-		!startsInAutoMode &&
-		!speaker?.approvalAuthority &&
-		homeDelegationWordingIsHighRisk(input.workOrderContent)
-	) {
-		return {
-			canAutoDispatch: false,
-			mode: "needs_approval",
-			approvalRoute: "agent",
-			reason:
-				"the request mentions billing, payments, sign-in, permissions, outbound messages or similar, so its Work is high risk and needs approval before the tedi starts",
-		};
-	}
 	return {
 		canAutoDispatch: true,
 		mode: "auto",

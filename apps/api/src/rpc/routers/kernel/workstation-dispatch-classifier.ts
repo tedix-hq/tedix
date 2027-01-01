@@ -20,10 +20,8 @@
 import {
 	type DelegationAutonomyPolicy,
 	decideAutonomousAction,
-	delegationBriefStartsInAutoMode,
 	humanReservedActionClasses,
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
-import { homeDelegationReservedHighRiskActions } from "./delegation-approval-routing";
 
 export type WorkstationDispatchRisk = "low" | "high";
 
@@ -59,13 +57,8 @@ export function classifyWorkstationDispatch(args: {
 	workItemRisk?: "low" | "medium" | "high" | "critical" | null;
 }): WorkstationDispatchDecision {
 	const reasons: string[] = [];
-	if (
-		args.content &&
-		(delegationBriefStartsInAutoMode(args.autonomy, "delegation:embodied")
-			? homeDelegationReservedHighRiskActions(args.content)
-			: humanReservedActionClasses(args.content)
-		).length
-	)
+	const risk = args.routeRisk ?? args.workItemRisk ?? "unknown";
+	if (args.content && humanReservedActionClasses(args.content).length)
 		return {
 			risk: "high",
 			autoDispatch: false,
@@ -74,9 +67,7 @@ export function classifyWorkstationDispatch(args: {
 	if (args.autonomy) {
 		const decision = decideAutonomousAction({
 			policy: args.autonomy,
-			risk: args.content
-				? (args.routeRisk ?? args.workItemRisk ?? "unknown")
-				: "unknown",
+			risk: args.content ? risk : "unknown",
 			content: args.content ?? "",
 			classId: "delegation:embodied",
 		});

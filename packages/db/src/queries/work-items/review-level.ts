@@ -4,6 +4,7 @@ import {
 	workAttempts,
 	workEvidence,
 } from "../../schema-pg/tables/work";
+import { tediRuntimeEvents } from "../../schema-pg/tables/tedis";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
@@ -32,6 +33,7 @@ export type HandInReview = {
 	evidence: boolean;
 	/** Earlier and current hand-ins that did not pass self-verification. */
 	unverifiedRounds: number;
+	appliedHighRiskWrite?: true;
 	/** Only the unreviewed publication asks for this Check. */
 	publishedOnly?: true;
 };
@@ -60,7 +62,7 @@ export async function chooseHandInReview(
 	const evidenceRows = workEvidence;
 	const attempts = workAttempts;
 	const projectRows = projects;
-	const [evidence, prior, area] = await Promise.all([
+	const [evidence, prior, area, riskyWrite] = await Promise.all([
 		db
 			.select({ id: evidenceRows.id })
 			.from(evidenceRows)
@@ -102,6 +104,28 @@ export async function chooseHandInReview(
 					)
 					.limit(1)
 			: Promise.resolve([]),
+		// Tool events exist for instrumented tedi runs. Missing evidence
+		// leaves the declared risk in force.
+		item.workKind !== "coding" &&
+		attempt.executorType === "tedi" &&
+		attempt.runId
+			? db
+					.select({ id: tediRuntimeEvents.id })
+					.from(tediRuntimeEvents)
+					.where(
+						and(
+							eq(tediRuntimeEvents.organizationId, item.orgId),
+							eq(tediRuntimeEvents.tediId, attempt.executorId),
+							eq(tediRuntimeEvents.runId, attempt.runId),
+							inArray(tediRuntimeEvents.kind, [
+								"tool.completed",
+								"tool.failed",
+							]),
+							sql`${jsonRead(tediRuntimeEvents.payload, ["appliedHighRiskWrite"], "json")} = 'true'::jsonb`,
+						),
+					)
+					.limit(1)
+			: [],
 	]);
 	const verified = params.outcome === "succeeded" && evidence.length > 0;
 	const unverifiedRounds = Number(prior[0]?.count ?? 0) + (verified ? 0 : 1);
@@ -119,6 +143,7 @@ export async function chooseHandInReview(
 				: undefined,
 		verified,
 		unverifiedRounds,
+		appliedHighRiskWrite: riskyWrite.length > 0 ? true : undefined,
 		required: workCheckRequirement(
 			item,
 			params.checks,
@@ -168,6 +193,7 @@ function decideHandInReview(input: {
 	unverified?: unknown;
 	verified: boolean;
 	unverifiedRounds: number;
+	appliedHighRiskWrite?: true;
 	/** Why policy keeps this Work for a check before completion. */
 	required?: string;
 }): HandInReview {
@@ -179,6 +205,9 @@ function decideHandInReview(input: {
 		reason,
 		evidence: verified,
 		unverifiedRounds,
+		...(input.appliedHighRiskWrite
+			? { appliedHighRiskWrite: true as const }
+			: {}),
 	});
 	if (item.riskLevel === "critical")
 		return result("approval", "Critical-risk Work needs a person's approval.");
@@ -191,6 +220,8 @@ function decideHandInReview(input: {
 		return result("approval", "A person asked to approve this Work.");
 	if (requested === "approval")
 		return result("approval", "The maker asked for a person's approval.");
+	if (input.appliedHighRiskWrite)
+		return result("check", "The run applied a high-risk write.");
 	if (asked === "check")
 		return result("check", "This Work asks for an independent check.");
 	if (requested === "check")

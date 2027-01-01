@@ -207,7 +207,7 @@ export async function acceptWorkItem(
 		? buildInboxProjectStatements(db, prior.orgId, acceptedAt)
 		: undefined;
 	const doneLooksLike = params.acceptanceContract.doneLooksLike;
-	const riskLevel = acceptedWorkRiskLevel(prior, doneLooksLike);
+	const riskLevel = acceptedWorkRiskLevel(prior);
 	const riskChanged = riskLevel !== prior.riskLevel;
 	const ciDecision =
 		params.actor.type === "user" &&

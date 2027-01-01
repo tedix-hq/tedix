@@ -235,7 +235,7 @@ export const osCollaboratorsContract = oc
 				summary: "Add a person or tedi",
 				description:
 					"Grants a person by email or a tedi by its own id access at a role no higher than your own. A tedi must belong to the workspace's organization.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { writeRisk: "high", scope: "mcp:apps.write" },
 			})
 			.input(
 				z
@@ -349,7 +349,7 @@ export const osCollaboratorsContract = oc
 				summary: "Remove a person or revoke a share link",
 				description:
 					"The owner removes every grant to a person; anyone else removes only their own, or themselves. Revoking a link flags it. keepUserIds re-adds listed dependents from you at their previous role.",
-				mcp: { scope: "mcp:apps.write" },
+				mcp: { scope: "mcp:apps.write", writeRisk: "high" },
 			})
 			.input(
 				z

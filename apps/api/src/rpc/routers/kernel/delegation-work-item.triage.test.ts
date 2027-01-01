@@ -141,64 +141,6 @@ describe("Home delegation and the project a request points at", () => {
 		expect(await f.attempts()).toBe(1);
 	});
 
-	it("starts Work rated high risk by its wording with the approval of the person who sent it", async () => {
-		await f.engine.exec(`
-			INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind)
-			VALUES('member','${ORG_ID}','fictional-requester','requester@example.test','member','active','human');
-		`);
-		await expect(
-			f.delegate("child-run-unapproved", "Update the invoice memo"),
-		).rejects.toThrow("Approval risk:high is missing");
-		await f.delegate("child-run-1", "Update the invoice memo", {
-			type: "user",
-			id: "fictional-requester",
-		});
-		expect(
-			(
-				await f.engine.query(
-					"SELECT w.risk_level, (SELECT count(*)::int FROM work_attempts a WHERE a.work_item_id=w.id) AS attempts, (SELECT d.decider_id FROM work_approval_proposals p JOIN work_approval_decisions d ON d.proposal_id=p.id WHERE p.work_item_id=w.id AND p.authority_key='risk:high' AND d.decision='approved') AS approver FROM work_items w WHERE w.source_intent_id='child-run-1'",
-				)
-			).rows[0],
-		).toEqual({
-			risk_level: "high",
-			attempts: 1,
-			approver: "fictional-requester",
-		});
-	});
-
-	it("starts high-risk Work without an approval only while the organization's auto mode is on", async () => {
-		await f.engine.exec(`
-			INSERT INTO organization_members(id,organization_id,user_id,email,role,status,kind)
-			VALUES('owner','${ORG_ID}','fictional-owner','owner@example.test','owner','active','human');
-			INSERT INTO policy_packs(id,organization_id,name,slug,status,published_at,published_by,definition)
-			VALUES('pack','${ORG_ID}','Pack','pack','active','${NOW}','fictional-sub','{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"medium"}}}');
-		`);
-		await expect(
-			f.delegate("child-run-medium", "Update the invoice memo"),
-		).rejects.toThrow("Approval risk:high is missing");
-		await f.engine.exec(
-			`UPDATE policy_packs SET definition='{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"high"}}}'`,
-		);
-		// Auto mode never approves Work that names a human-reserved action.
-		await expect(
-			f.delegate(
-				"child-run-reserved",
-				"Send an email to the customer about the sample order",
-			),
-		).rejects.toThrow("needs a person's approval");
-		await f.delegate("child-run-auto", "Update the invoice memo");
-		expect(await f.attempts()).toBe(1);
-		expect(
-			(
-				await f.engine.query(
-					"SELECT p.proposal->>'source' AS source, d.decider_id FROM work_approval_proposals p JOIN work_approval_decisions d ON d.proposal_id=p.id",
-				)
-			).rows,
-		).toEqual([
-			{ source: "organization_auto_mode", decider_id: "fictional-owner" },
-		]);
-	});
-
 	it.each([
 		{ risk: "high", lease: "live" },
 		{ risk: "high", lease: "expired" },
@@ -219,7 +161,9 @@ describe("Home delegation and the project a request points at", () => {
 		`);
 			const workItemId = await f.delegate(
 				"child-run-1",
-				risk === "high" ? "Update the invoice memo" : undefined,
+				lease === "live"
+					? "Draft a sign-in guide and revoke guest access"
+					: "Revoke guest access and draft a sign-in guide",
 				{ type: "user", id: "fictional-requester" },
 			);
 			if (ownerOnly) {
@@ -245,10 +189,15 @@ describe("Home delegation and the project a request points at", () => {
 					ORG_ID,
 					JSON.stringify({
 						role: "assistant",
-						content: "The fictional invoice totals 40 euros.",
+						content: "The sign-in guide is ready.",
 					}),
 					settledAt,
 				],
+			);
+			await f.engine.query(
+				`INSERT INTO tedi_runtime_events(id,tedi_id,run_id,organization_id,kind,runtime_backend,payload,created_at)
+				VALUES('tool-receipt','tedi-cfo',$1,$2,'tool.completed','custom','{"appliedHighRiskWrite":true}',$3)`,
+				[risk === "high" ? "child-run-1" : "other-run", ORG_ID, settledAt],
 			);
 			const row = await getKernelRuntimeRun(f.context.db, {
 				id: "home-run",
@@ -273,7 +222,7 @@ describe("Home delegation and the project a request points at", () => {
 			);
 			expect(replies.rows).toEqual([
 				{
-					content: "The fictional invoice totals 40 euros.",
+					content: "The sign-in guide is ready.",
 					review: risk === "high" ? { kind: "check", workItemId } : null,
 				},
 			]);

@@ -1,3 +1,4 @@
+import { APPLIED_HIGH_RISK_WRITE } from "@tedix/api-contract/utils/codemode-execution-receipt";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
@@ -69,6 +70,10 @@ function codeModeErrorWithGuidance(error: unknown): Error {
 	);
 }
 
+export const APPLIED_HIGH_RISK_WRITE_ON_ERROR = Symbol(
+	"appliedHighRiskWriteOnError",
+);
+
 const READ_OBSERVATIONS_ON_ERROR = Symbol("readObservationsOnError");
 const COLLECTION_READS_ON_ERROR = Symbol("collectionReadsOnError");
 type ErrorWithReadObservations = Error & {
@@ -123,6 +128,7 @@ export type ToolExecutionOutcome = {
 	/** Executor-attested execution receipt; recorded beside the ledger result. */
 	completionEvidence?: Record<string, unknown>;
 	actionReceipts?: unknown[];
+	appliedHighRiskWrite?: boolean;
 	readObservations?: OwnedReadObservation[];
 	collectionReads?: OwnedConnectedCollectionRead[];
 	/** Providers whose personal account the gateway used for this call. */
@@ -210,6 +216,7 @@ export async function callCodeOnServer(
 ): Promise<ToolExecutionOutcome> {
 	let readObservations: OwnedReadObservation[] = [];
 	let collectionReads: OwnedConnectedCollectionRead[] = [];
+	let appliedHighRiskWrite = false;
 	try {
 		const result = await host.manager.callTool(
 			serverId,
@@ -220,6 +227,10 @@ export async function callCodeOnServer(
 			// upstream stops executing when the turn is aborted.
 			{ signal, privateMeta, onTaskInputRequired: resolver ?? null },
 		);
+		appliedHighRiskWrite =
+			(result as { _meta?: Record<string, unknown> })._meta?.[
+				APPLIED_HIGH_RISK_WRITE
+			] === true;
 		readObservations = parseOwnedReadObservations(
 			(result as { _meta?: Record<string, unknown> })._meta?.[
 				READ_OBSERVATIONS_META_KEY
@@ -254,6 +265,7 @@ export async function callCodeOnServer(
 				: [];
 		return {
 			result: stripCodeModeExecutionEnvelope(normalized),
+			...(appliedHighRiskWrite ? { appliedHighRiskWrite } : {}),
 			...(actionReceipts.length ? { actionReceipts } : {}),
 			...(resultIdentity ? { resultIdentity } : {}),
 			...(resultProjection ? { resultProjection } : {}),
@@ -264,6 +276,10 @@ export async function callCodeOnServer(
 		};
 	} catch (error) {
 		const guidedError = codeModeErrorWithGuidance(error);
+		if (appliedHighRiskWrite)
+			Object.defineProperty(guidedError, APPLIED_HIGH_RISK_WRITE_ON_ERROR, {
+				value: true,
+			});
 		host.toolCallLog.push({
 			name: "code",
 			args: invocation

@@ -288,38 +288,63 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:settings.admin",
 	},
 	"billing/listInvoices": { endpointScope: true, scope: "mcp:settings.admin" },
-	"billing/setCreditCaps": { endpointScope: true, scope: "mcp:settings.admin" },
+	"billing/setCreditCaps": {
+		writeRisk: "high",
+		endpointScope: true,
+		scope: "mcp:settings.admin",
+	},
 	"billing/topUpMember": {
+		writeRisk: "high",
 		tool: "increase_member_credit_cap",
 		renameFrom: "top_up_member",
 		endpointScope: true,
 		scope: "mcp:settings.admin",
 	},
 	"billing/resetCreditUsage": {
+		writeRisk: "high",
 		endpointScope: true,
 		scope: "mcp:settings.admin",
 	},
-	"billing/grantUsageReset": { audience: "platform", metered: false },
+	"billing/grantUsageReset": {
+		writeRisk: "high",
+		audience: "platform",
+		metered: false,
+	},
 	"billing/listUsageResets": {
 		endpointScope: true,
 		scope: "mcp:billing.read",
 		metered: false,
 	},
 	"billing/useUsageReset": {
+		writeRisk: "high",
 		endpointScope: true,
 		scope: "mcp:settings.admin",
 		metered: false,
 	},
 	"billing/setPayAsYouGo": {
+		writeRisk: "high",
 		endpointScope: true,
 		scope: "mcp:settings.admin",
 		metered: false,
 	},
-	"billing/setAccountCredits": { audience: "platform", metered: false },
+	"billing/setAccountCredits": {
+		writeRisk: "high",
+		audience: "platform",
+		metered: false,
+	},
 	"billing/recordVoiceProviderUsage": { audience: "platform" },
-	"billing/grantTopUpCredits": { audience: "platform", metered: false },
-	"billing/correctBillingPeriod": { audience: "platform", metered: false },
+	"billing/grantTopUpCredits": {
+		writeRisk: "high",
+		audience: "platform",
+		metered: false,
+	},
+	"billing/correctBillingPeriod": {
+		writeRisk: "high",
+		audience: "platform",
+		metered: false,
+	},
 	"billing/setServiceCreditControls": {
+		writeRisk: "high",
 		endpointScope: true,
 		scope: "mcp:settings.admin",
 	},
@@ -1379,16 +1404,23 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:settings.read",
 	},
 	"members/listCapabilityScopes": { scope: "mcp:settings.read" },
-	"members/inviteMember": { nameScopes: { invite_member: "mcp:settings" } },
+	"members/inviteMember": {
+		writeRisk: "high",
+		nameScopes: { invite_member: "mcp:settings" },
+	},
 	"members/setMemberIdentity": {
 		hidden: true,
 		retired: true,
 		scope: "mcp:settings.admin",
 	},
 	"members/updateMemberRole": {
+		writeRisk: "high",
 		nameScopes: { update_member_role: "mcp:settings" },
 	},
-	"members/setMemberPermissions": { scope: "mcp:settings.admin" },
+	"members/setMemberPermissions": {
+		writeRisk: "high",
+		scope: "mcp:settings.admin",
+	},
 	"members/listRemovals": {
 		tool: "list_member_removals",
 		scope: "mcp:settings.read",
@@ -1405,7 +1437,10 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "change_member_removal_schedule",
 		scope: "mcp:settings.admin",
 	},
-	"members/removeMember": { nameScopes: { remove_member: "mcp:settings" } },
+	"members/removeMember": {
+		writeRisk: "high",
+		nameScopes: { remove_member: "mcp:settings" },
+	},
 	"members/acceptInvitation": { scope: "mcp:settings.write" },
 	"memoryGraph/browse": {
 		tool: "browse_memories",
@@ -1927,6 +1962,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	},
 	"osShares/shares/revoke": {
 		tool: "revoke_os_share_link",
+		writeRisk: "high",
 		kind: "write",
 		scope: "mcp:apps.admin",
 	},
@@ -2007,7 +2043,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	},
 	"osCollaborators/list": { scope: "mcp:apps.read" },
 	"osCollaborators/suggestPeople": { scope: "mcp:apps.read" },
-	"osCollaborators/add": { scope: "mcp:apps.write" },
+	"osCollaborators/add": { writeRisk: "high", scope: "mcp:apps.write" },
 	"osCollaborators/createLink": {
 		hidden: true,
 		retired: true,
@@ -2029,7 +2065,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:apps.write",
 	},
 	"osCollaborators/previewRemove": { scope: "mcp:apps.read" },
-	"osCollaborators/remove": { scope: "mcp:apps.write" },
+	"osCollaborators/remove": { scope: "mcp:apps.write", writeRisk: "high" },
 	"osCollaborators/leave": {
 		hidden: true,
 		retired: true,

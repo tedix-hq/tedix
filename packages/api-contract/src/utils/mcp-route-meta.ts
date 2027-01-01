@@ -24,6 +24,8 @@ export interface McpRouteMeta {
 	description?: string;
 	/** Operator kind for projection and destructive confirmation. */
 	kind?: "read" | "write" | "destructive";
+	/** Impact recorded after the operation applies. Approval still uses the tool kind and policy. */
+	writeRisk?: "high";
 	/** Exact previously stored id to rename in place to `tool`. */
 	renameFrom?: string;
 	/** True when no MCP tool may ever be projected from this route. */

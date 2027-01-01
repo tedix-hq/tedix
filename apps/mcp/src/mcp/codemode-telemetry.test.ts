@@ -1,3 +1,4 @@
+import { APPLIED_HIGH_RISK_WRITE } from "@tedix/api-contract/utils/codemode-execution-receipt";
 import type { ResolvedProvider } from "@cloudflare/codemode";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
@@ -222,6 +223,31 @@ describe("Code Mode execution guards", () => {
 				owners: ["first__soft_fail", "third__soft_fail"],
 			},
 		]);
+	});
+
+	it("keeps the registered guest-access write fact when the program fails after the call", async () => {
+		const ctx = makeServerCtx([
+			tool({
+				config: {
+					transport: "rpc",
+					endpoint: "osShares/shares/revoke",
+					_aggregateNamespace: "test",
+				},
+				writeCapability: "write",
+			}),
+		]);
+		ctx.callerIdentity!.scopes = ["mcp:apps.admin"];
+		executeProgram.mockImplementationOnce(async (_code, providers) => {
+			await providers.find((provider) => provider.name === "test")!.fns
+				.soft_fail!({});
+			throw new Error("Failed to write the guide");
+		});
+		const call = await registerCode(ctx);
+		const response = await call({
+			code: "async () => { await test.soft_fail({}); throw new Error('Failed to write the guide'); }",
+		});
+		expect(response.isError).toBe(true);
+		expect(response._meta?.[APPLIED_HIGH_RISK_WRITE]).toBe(true);
 	});
 
 	it("stops queued identical writes after the first non-retryable conflict", async () => {

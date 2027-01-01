@@ -5,7 +5,6 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 const mocks = vi.hoisted(() => ({
 	policy: vi.fn(),
 	dispatch: vi.fn(),
-	wordingIsHighRisk: vi.fn(() => false),
 }));
 vi.mock("../kernel/tedi-capabilities", () => ({
 	getTediCapabilityCards: async () => [],
@@ -22,9 +21,6 @@ vi.mock("../kernel/delegation-work-order", () => ({
 }));
 vi.mock("../kernel/delegation-dispatch", () => ({
 	decideDelegationDispatch: mocks.dispatch,
-}));
-vi.mock("../kernel/delegation-approval-routing", () => ({
-	homeDelegationWordingIsHighRisk: mocks.wordingIsHighRisk,
 }));
 vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	countActiveDelegatedRunsByTedi: async () => new Map(),
@@ -133,30 +129,6 @@ describe("execution blockers under autonomy", () => {
 			).executionBlocked,
 		).toBe(false);
 	});
-	it.each([
-		["medium", false],
-		["high", true],
-	])(
-		"releases a request whose wording makes its Work high risk only in auto mode: maxRisk %s",
-		async (maxRisk, allowed) => {
-			mocks.policy.mockResolvedValueOnce({ autonomy: { version: 1, maxRisk } });
-			mocks.dispatch.mockReturnValueOnce({
-				canAutoDispatch: true,
-				mode: "auto",
-				reason: "authorized",
-			});
-			mocks.wordingIsHighRisk.mockReturnValueOnce(true);
-			expect(
-				(
-					await reviewDelegationAutonomy(
-						context,
-						run("Draft the fictional invoice", "high"),
-					)
-				).allowed,
-			).toBe(allowed);
-			mocks.wordingIsHighRisk.mockReset().mockReturnValue(false);
-		},
-	);
 	it("does not close a hold without an active autonomy policy", async () => {
 		mocks.policy.mockResolvedValueOnce(null);
 		expect(

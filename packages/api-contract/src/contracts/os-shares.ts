@@ -665,6 +665,7 @@ export const osSharesContract = oc
 						"Stamps revokedAt so the link never redeems again. Idempotent: revoking an already-revoked link keeps the original timestamp.",
 					mcp: {
 						tool: "revoke_os_share_link",
+						writeRisk: "high",
 						kind: "write",
 						scope: "mcp:apps.admin",
 					},

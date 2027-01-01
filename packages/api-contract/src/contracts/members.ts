@@ -211,7 +211,10 @@ export const membersContract = oc
 		 */
 		inviteMember: oc
 			.route({
-				mcp: { nameScopes: { invite_member: "mcp:settings" } },
+				mcp: {
+					writeRisk: "high",
+					nameScopes: { invite_member: "mcp:settings" },
+				},
 				tags: ["REST"],
 				method: "POST",
 				path: "/{organizationId}/members/invite",
@@ -266,7 +269,10 @@ export const membersContract = oc
 
 		updateMemberRole: oc
 			.route({
-				mcp: { nameScopes: { update_member_role: "mcp:settings" } },
+				mcp: {
+					writeRisk: "high",
+					nameScopes: { update_member_role: "mcp:settings" },
+				},
 				tags: ["REST"],
 				method: "PATCH",
 				path: "/{organizationId}/members/{memberId}/role",
@@ -298,7 +304,7 @@ export const membersContract = oc
 				summary: "Set a member's permission overrides",
 				description:
 					"Replace the additive permission grants layered on a member's role. Send the complete desired list; an empty array clears every override. Only permissions the owner role itself holds may be granted, so platform authority can never be delegated here.",
-				mcp: { scope: "mcp:settings.admin" },
+				mcp: { writeRisk: "high", scope: "mcp:settings.admin" },
 			})
 			.input(
 				OrgIdParamSchema.extend({
@@ -387,7 +393,10 @@ export const membersContract = oc
 		 */
 		removeMember: oc
 			.route({
-				mcp: { nameScopes: { remove_member: "mcp:settings" } },
+				mcp: {
+					writeRisk: "high",
+					nameScopes: { remove_member: "mcp:settings" },
+				},
 				tags: ["REST"],
 				method: "DELETE",
 				path: "/{organizationId}/members/{memberId}",

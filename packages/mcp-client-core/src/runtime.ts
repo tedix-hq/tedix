@@ -12,6 +12,7 @@ import {
 import { LedgerSequence } from "./ledger-sequence.js";
 import {
 	callUnifiedTool,
+	APPLIED_HIGH_RISK_WRITE_ON_ERROR,
 	collectionReadsFromError,
 	executeCode,
 	listNamespaces,
@@ -602,6 +603,9 @@ export class TedixMcpRuntime {
 					...(outcome.completionEvidence
 						? { completionEvidence: outcome.completionEvidence }
 						: {}),
+					...(outcome.appliedHighRiskWrite
+						? { appliedHighRiskWrite: true }
+						: {}),
 					...(outcome.actionReceipts?.length
 						? { actionReceipts: outcome.actionReceipts }
 						: {}),
@@ -639,6 +643,9 @@ export class TedixMcpRuntime {
 				payload: {
 					name,
 					error,
+					...(err instanceof Error && APPLIED_HIGH_RISK_WRITE_ON_ERROR in err
+						? { appliedHighRiskWrite: true }
+						: {}),
 					...(readObservations.length > 0 ? { readObservations } : {}),
 					...(collectionReads.length > 0 ? { collectionReads } : {}),
 					latencyMs,

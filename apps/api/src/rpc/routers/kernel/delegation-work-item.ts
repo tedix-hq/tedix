@@ -376,7 +376,7 @@ function delegationAdmissionError(
 	const reason = error.message.replace(/\.$/, "");
 	const riskHint =
 		reason === `Approval risk:${riskLevel} is missing`
-			? ` Its wording rates the Work ${riskLevel} risk, which needs a person's approval when an agent sends the request. Send it from Home as a person, or reword it.`
+			? ` This ${riskLevel}-risk Work needs a person's approval when an agent sends the request.`
 			: "";
 	return baseErrorConstructors.CONFLICT({
 		message: `Home did not start this delegation: ${reason}.${riskHint}`,

@@ -1,3 +1,4 @@
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import { gateDecisionMetadata } from "./gate-decision";
 import { homeCallMetadata } from "./home-connection-binding";
 import { reviewedConnectedEffect } from "@tedix/api-contract/utils/delegation-autonomy-policy";
@@ -41,6 +42,36 @@ export function resolveToolRiskPolicy(
 					: {}),
 			}
 		: null;
+}
+
+/** Impact of an applied write, using the registered tool and route declarations. */
+export function isHighRiskWrite(
+	tool: Pick<AppTool, "meta" | "config" | "writeCapability" | "publicEgress">,
+	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean },
+): boolean {
+	const policy = parseToolPolicyMetadata(tool.meta as Record<string, unknown>);
+	const tier = policy?.riskTier;
+	if (
+		tool.writeCapability === "read" ||
+		tier === "read" ||
+		annotations?.readOnlyHint === true
+	)
+		return false;
+	const endpoint =
+		tool.config?.transport === "rpc" ? tool.config.endpoint : undefined;
+	return (
+		tool.writeCapability === "destructive" ||
+		annotations?.destructiveHint === true ||
+		tier === "high_impact_write" ||
+		tier === "external_side_effect" ||
+		((tool.writeCapability === "write" ||
+			annotations?.readOnlyHint === false) &&
+			(tool.publicEgress ||
+				policy?.risk === "high" ||
+				policy?.risk === "critical" ||
+				(typeof endpoint === "string" &&
+					CONTRACT_MCP_ROUTES.get(endpoint)?.writeRisk === "high")))
+	);
 }
 
 type ClassifiedTool = Pick<AppTool, "toolId" | "config" | "meta"> &

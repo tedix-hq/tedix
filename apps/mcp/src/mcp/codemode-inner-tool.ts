@@ -29,6 +29,7 @@ import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { checkToolPayment, attachPaymentResponseMeta } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
 import { executeTool } from "./tool-execution";
+import { isHighRiskWrite } from "./tool-risk-policy";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-returned-values";
 import {
 	CONNECTED_CREDENTIAL_META_KEY,
@@ -372,6 +373,11 @@ export async function executeCodeModeInnerTool(
 				attempts: retryState.attempts,
 				limit: retryState.limit,
 			});
+			if (
+				evidence.status === "succeeded" &&
+				isHighRiskWrite(tool, declaredAnnotations)
+			)
+				executionRefs.appliedHighRiskWrite = true;
 			const updatedRetryState =
 				evidence.status === "failed" || evidence.status === "partial"
 					? executionRefs.failureBudget.recordFailure(retryKey)
