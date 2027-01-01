@@ -218,6 +218,8 @@
 	"share_sheet_empty_hint": "Todavía no hay nada escrito en esta hoja.",
 	"share_row": "Fila",
 	"share_sort_by": "Ordenar por {{name}}",
+	"share_cell_read": "Leer el texto completo de {{address}}: {{value}}",
+	"share_cell_text": "Celda {{address}}",
 	"share_changed_cell": "Celda modificada:",
 	"share_no_match": "Ninguna fila coincide con «{{query}}».",
 	"share_workbook_sheets": "Hojas del libro",

@@ -973,6 +973,26 @@
 	vertical-align: top;
 }
 
+.sheet-cell .sheet-cell-read {
+	display: block;
+	width: 100%;
+	min-height: 0;
+	padding: 0;
+	overflow: hidden;
+	border-radius: 0;
+	color: inherit;
+	font: inherit;
+	text-overflow: ellipsis;
+	text-align: inherit;
+	white-space: inherit;
+	text-decoration: underline dotted;
+	text-underline-offset: 2px;
+}
+
+.sheet-cell .sheet-cell-read:focus-visible {
+	outline-offset: -2px;
+}
+
 [data-kind="number"] {
 	font-variant-numeric: tabular-nums;
 }

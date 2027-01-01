@@ -218,6 +218,8 @@
 	"share_sheet_empty_hint": "Nothing has been entered on this sheet yet.",
 	"share_row": "Row",
 	"share_sort_by": "Sort by {{name}}",
+	"share_cell_read": "Read full text of {{address}}: {{value}}",
+	"share_cell_text": "Cell {{address}}",
 	"share_changed_cell": "Changed cell:",
 	"share_no_match": "No rows match “{{query}}”.",
 	"share_workbook_sheets": "Workbook sheets",

@@ -6,6 +6,12 @@ import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-cont
 import type { OsWorkbookSheet } from "@tedix/api-contract/schemas/os-output-workbook";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { Empty } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
@@ -14,7 +20,7 @@ import {
 } from "@tedix/api-contract/utils/os-workbook-charts";
 import { activeWorkbookSheet } from "@tedix/api-contract/utils/workbook-literals";
 import { checkColumnDate } from "@tedix/api-contract/utils/workbook-dates";
-import { type ViewSort, viewRowOrder } from "@/lib/sheet-grid";
+import { columnLabel, type ViewSort, viewRowOrder } from "@/lib/sheet-grid";
 import { frozenCellStyle } from "@/lib/workbook-rows-columns";
 import { sortHasHeaders } from "@/lib/workbook-sort-fill";
 import {
@@ -100,6 +106,12 @@ export function WorkbookView({
 		matchedSheet?.id ?? workbook.activeSheetId,
 	);
 	const matchedCell = useRef<HTMLTableCellElement>(null);
+	const grid = useRef<HTMLDivElement>(null);
+	const [clippedValues, setClippedValues] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
+	const [reading, setReading] = useState<{ address: string; value: string }>();
+	const [readerOpen, setReaderOpen] = useState(false);
 	useEffect(() => {
 		matchedCell.current?.focus();
 	}, [cellLocation, jump, activeSheetId]);
@@ -163,6 +175,39 @@ export function WorkbookView({
 		drawnOrder.length < order.length ||
 		drawnColumns.length < visibleColumns.length;
 	const empty = !marks?.size && isEmptySheet(sheet);
+	// Measure the displayed text after layout, including the workbook's fonts
+	// and formatting, so fitting cells keep their ordinary table semantics.
+	useEffect(() => {
+		const region = grid.current;
+		if (!region) return;
+		const measure = () => {
+			const next = new Set<string>();
+			for (const cell of region.querySelectorAll<HTMLElement>(
+				"[data-cell-value]",
+			)) {
+				const value =
+					cell.querySelector<HTMLElement>(".sheet-cell-read") ?? cell;
+				const key = cell.dataset.cellValue;
+				if (key && value.scrollWidth > value.clientWidth) next.add(key);
+			}
+			setClippedValues((current) =>
+				current.size === next.size && [...next].every((key) => current.has(key))
+					? current
+					: next,
+			);
+		};
+		measure();
+		const observer =
+			typeof ResizeObserver === "undefined"
+				? null
+				: new ResizeObserver(measure);
+		observer?.observe(region);
+		document.fonts?.addEventListener("loadingdone", measure);
+		return () => {
+			observer?.disconnect();
+			document.fonts?.removeEventListener("loadingdone", measure);
+		};
+	}, [activeSheet, sort, query, rowStart, columnStart, rowLimit, columnLimit]);
 	const filterable = sheet.rows.length > FILTER_FROM_ROWS;
 	const filtered = query.trim() !== "";
 	const bodyRows =
@@ -246,6 +291,7 @@ export function WorkbookView({
 					) : null}
 					<div
 						className="sheet-read-grid"
+						ref={grid}
 						// The grid scrolls on its own; a keyboard user reaches it as one stop.
 						tabIndex={0}
 						role="region"
@@ -379,10 +425,15 @@ export function WorkbookView({
 													const changed = marks?.has(
 														`${rowIndex}:${columnIndex}`,
 													);
+													const address = `${columnLabel(columnIndex)}${rowIndex + 1}`;
+													const valueKey = `${sheet.id}:${address}`;
 													return (
 														<td
 															key={column.id}
 															className="sheet-cell"
+															data-cell-value={
+																value && !target ? valueKey : undefined
+															}
 															ref={matched ? matchedCell : undefined}
 															tabIndex={matched ? -1 : undefined}
 															aria-current={matched || undefined}
@@ -469,6 +520,23 @@ export function WorkbookView({
 																>
 																	{value}
 																</a>
+															) : value && clippedValues.has(valueKey) ? (
+																<Button
+																	variant="ghost"
+																	multiline
+																	className="sheet-cell-read"
+																	aria-haspopup="dialog"
+																	aria-label={t("share_cell_read", {
+																		address,
+																		value,
+																	})}
+																	onClick={() => {
+																		setReading({ address, value });
+																		setReaderOpen(true);
+																	}}
+																>
+																	{value}
+																</Button>
 															) : (
 																value
 															)}
@@ -593,6 +661,18 @@ export function WorkbookView({
 					</div>
 				) : null}
 			</div>
+			<Dialog open={readerOpen} onOpenChange={setReaderOpen}>
+				<DialogContent size="sm">
+					<DialogHeader>
+						<DialogTitle>
+							{t("share_cell_text", { address: reading?.address ?? "" })}
+						</DialogTitle>
+					</DialogHeader>
+					<p className="m-0 whitespace-pre-wrap wrap-anywhere select-text type-tedix-body">
+						{reading?.value}
+					</p>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }

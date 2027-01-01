@@ -164,11 +164,14 @@ async function walkNamedEditor(owner: Page, recipient: Page, width: number) {
 	);
 }
 
+const why =
+	"May's delivery budget includes the refundable crate deposit for the fictional Oak Street workshop. Keep the receipt until the last crate is returned on May 30.";
+
 const server = await startFixtureServer("/", { shared: false });
 try {
 	const browser = await chromium.launch();
 	try {
-		for (const width of [1280, 375]) {
+		for (const width of [1440, 375]) {
 			const title = `Guest walk ${width}`;
 			const ownerEmail = "sample-one@example.test";
 			const guestEmail = "sample-two@example.test";
@@ -196,6 +199,20 @@ try {
 				await creation.getByRole("combobox", { name: "Workspace" }).click();
 				await owner.getByRole("option").first().click();
 				await creation.getByRole("button", { name: "Create sheet" }).click();
+				const sheet = owner
+					.frameLocator("iframe")
+					.first()
+					.frameLocator("iframe");
+				const formula = sheet.getByRole("textbox", { name: "Formula bar" });
+				await sheet.getByRole("gridcell", { name: /^A1: blank$/ }).click();
+				const saved = owner.waitForResponse(
+					(response) =>
+						response.url().endsWith("/osWorkspaces/outputs/patch") &&
+						response.ok(),
+				);
+				await formula.fill(why);
+				await formula.press("Enter");
+				await saved;
 				await owner
 					.getByRole("button", { name: "Share this file", exact: true })
 					.click();
@@ -268,6 +285,59 @@ try {
 				await guestView.getByRole("heading", { name: title }).waitFor();
 				await guestView.locator("[data-shared-output]").waitFor();
 				assert.match(await guestView.innerText(), /View only/);
+				const readCell = guestView.getByRole("button", {
+					name: /^Read full text of A1:/,
+				});
+				await readCell.waitFor();
+				assert(
+					await readCell.evaluate(
+						(cell) => cell.scrollWidth > cell.clientWidth,
+					),
+				);
+				const reader = guest.getByRole("dialog", { name: "Cell A1" });
+				const assertWholeText = async () => {
+					const text = reader.getByText(why, { exact: true });
+					await text.waitFor();
+					assert(
+						await text.evaluate((note) => note.scrollWidth <= note.clientWidth),
+					);
+					const box = await text.boundingBox();
+					assert(box && box.x >= 0 && box.x + box.width <= width);
+				};
+
+				await readCell.click();
+				await assertWholeText();
+				await reader
+					.getByRole("button", { name: "Close", exact: true })
+					.click();
+				await reader.waitFor({ state: "hidden" });
+
+				// Tab from the column header into the first clipped cell.
+				await guestView.locator(".sheet-column-sort").last().focus();
+				await guest.keyboard.press("Tab");
+				await readCell.and(guest.locator(":focus")).waitFor();
+				await guest.keyboard.press("Enter");
+				await assertWholeText();
+				await guest.keyboard.press("Escape");
+				await reader.waitFor({ state: "hidden" });
+				await readCell.and(guest.locator(":focus")).waitFor();
+
+				if (settings.hasTouch) {
+					await readCell.tap();
+					await assertWholeText();
+					await reader
+						.getByRole("button", { name: "Close", exact: true })
+						.tap();
+					await reader.waitFor({ state: "hidden" });
+				}
+				assert.match(await guestView.innerText(), /View only/);
+				assert.equal(
+					await guestView.locator("iframe, [contenteditable=true]").count(),
+					0,
+				);
+				console.log(
+					`PASS ${width}px: full clipped cell text by click and keyboard${settings.hasTouch ? " and tap" : ""}, with view-only access`,
+				);
 				const fits = await guest.evaluate(
 					() => document.documentElement.scrollWidth <= innerWidth,
 				);

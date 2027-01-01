@@ -218,6 +218,8 @@
 	"share_sheet_empty_hint": "In diese Tabelle wurde noch nichts eingetragen.",
 	"share_row": "Zeile",
 	"share_sort_by": "Nach {{name}} sortieren",
+	"share_cell_read": "Vollständigen Text von {{address}} lesen: {{value}}",
+	"share_cell_text": "Zelle {{address}}",
 	"share_changed_cell": "Geänderte Zelle:",
 	"share_no_match": "Keine Zeile passt zu „{{query}}“.",
 	"share_workbook_sheets": "Tabellenblätter",
