@@ -24,3 +24,25 @@ export const SHEET_SOURCE_MAX_LINE = 1_000_000;
 
 export const SHEET_SOURCE_PREVIEW_ROWS = 500;
 export const SHEET_SOURCE_PREVIEW_COLUMNS = 52;
+
+export function photoAreaFits({
+	x,
+	y,
+	width,
+	height,
+}: {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}) {
+	return (
+		[x, y, width, height].every(Number.isInteger) &&
+		x >= 0 &&
+		y >= 0 &&
+		width > 0 &&
+		height > 0 &&
+		x + width <= 100 &&
+		y + height <= 100
+	);
+}

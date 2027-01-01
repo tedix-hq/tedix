@@ -109,7 +109,11 @@ export function CanvasOutputView({
 						</Button>
 					)}
 				</div>
-				<FileOutputView {...content.file} page={page} />
+				<FileOutputView
+					{...content.file}
+					page={page}
+					fileVersion={{ outputId, revision: currentRevision.revision }}
+				/>
 			</section>
 		);
 	}

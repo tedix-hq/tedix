@@ -31,7 +31,11 @@ import {
 	WORKSPACE_FILE_EXTRACT_MAX_BYTES,
 	workspaceFileTextFormat,
 } from "@tedix/api-contract/utils/workspace-file-text";
-import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
+import type {
+	SheetCellSource,
+	SheetSourceLocator,
+} from "@tedix/api-contract/schemas/os-sheet-source";
+import { SheetSourcePhoto } from "@/components/sheet-source-photo";
 import {
 	TEXT_PREVIEW_MAX_BYTES,
 	TextFilePreview,
@@ -65,6 +69,7 @@ export function WorkspaceFilePreview({
 	embedded = false,
 	page,
 	sourceLocator,
+	fileVersion,
 }: {
 	workspaceId: string;
 	resourceId: string;
@@ -73,6 +78,7 @@ export function WorkspaceFilePreview({
 	/** The page a PDF opens at. */
 	page?: number;
 	sourceLocator?: SheetSourceLocator;
+	fileVersion?: Pick<SheetCellSource, "outputId" | "revision">;
 }) {
 	const query = useQuery({
 		...osQuery.osWorkspaces.resources.getFile.queryOptions({
@@ -111,6 +117,7 @@ export function WorkspaceFilePreview({
 			file={query.data}
 			page={sourceLocator?.kind === "pdf" ? sourceLocator.page : page}
 			sourceLocator={sourceLocator}
+			fileVersion={fileVersion}
 			allowEditableCopy={!chat && !embedded && !sourceLocator}
 			getCopyUrl={async () => {
 				if (!query.isStale) return query.data.url;
@@ -174,6 +181,7 @@ export function FilePreviewContent({
 	file,
 	page,
 	sourceLocator,
+	fileVersion,
 	allowEditableCopy,
 	getCopyUrl,
 	onUse,
@@ -189,6 +197,7 @@ export function FilePreviewContent({
 	};
 	page?: number;
 	sourceLocator?: SheetSourceLocator;
+	fileVersion?: Pick<SheetCellSource, "outputId" | "revision">;
 	allowEditableCopy: boolean;
 	getCopyUrl?: () => Promise<string>;
 	/** The person points at the file, focuses it, or it needs more data. */
@@ -239,13 +248,24 @@ export function FilePreviewContent({
 			: null;
 	const textFile =
 		workspaceFileTextFormat(file.filename, file.mimeType) === "text";
+	const isImage = IMAGE_MIME_TYPES.includes(file.mimeType);
 	const wrongSourceFormat =
 		sourceLocator &&
 		(sourceLocator.kind === "pdf"
 			? file.mimeType !== "application/pdf"
-			: sourceLocator.kind === "workbook"
-				? officeFormat !== "xlsx" && officeFormat !== "csv"
-				: !textFile && officeFormat !== "docx" && officeFormat !== "pptx");
+			: sourceLocator.kind === "image"
+				? !isImage
+				: sourceLocator.kind === "workbook"
+					? officeFormat !== "xlsx" && officeFormat !== "csv"
+					: !textFile && officeFormat !== "docx" && officeFormat !== "pptx");
+	const photo = isImage ? (
+		<ZoomableImage
+			src={imageRenditionUrl(src, 1280)}
+			srcSet={`${imageRenditionUrl(src, 640)} 640w, ${imageRenditionUrl(src, 1280)} 1280w`}
+			sizes="(max-width: 1280px) 100vw, 1280px"
+			alt={file.filename}
+		/>
+	) : null;
 	return (
 		<figure
 			className="m-0 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] gap-3"
@@ -273,13 +293,22 @@ export function FilePreviewContent({
 				>
 					<PdfPagePreview key={`${src}#${page}`} url={src} page={page} />
 				</Suspense>
-			) : IMAGE_MIME_TYPES.includes(file.mimeType) ? (
-				<ZoomableImage
-					src={imageRenditionUrl(src, 1280)}
-					srcSet={`${imageRenditionUrl(src, 640)} 640w, ${imageRenditionUrl(src, 1280)} 1280w`}
-					sizes="(max-width: 1280px) 100vw, 1280px"
-					alt={file.filename}
-				/>
+			) : photo ? (
+				fileVersion || sourceLocator?.kind === "image" ? (
+					<SheetSourcePhoto
+						key={fileKey}
+						src={src}
+						alt={file.filename}
+						fileVersion={fileVersion}
+						locator={
+							sourceLocator?.kind === "image" ? sourceLocator : undefined
+						}
+					>
+						{photo}
+					</SheetSourcePhoto>
+				) : (
+					photo
+				)
 			) : officeFormat ? (
 				<Suspense
 					fallback={
@@ -297,7 +326,10 @@ export function FilePreviewContent({
 						format={officeFormat}
 						allowEditableCopy={allowEditableCopy}
 						sourceLocator={
-							sourceLocator?.kind !== "pdf" ? sourceLocator : undefined
+							sourceLocator?.kind === "text" ||
+							sourceLocator?.kind === "workbook"
+								? sourceLocator
+								: undefined
 						}
 					/>
 				</Suspense>

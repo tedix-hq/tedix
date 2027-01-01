@@ -1,5 +1,9 @@
-import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
+import type {
+	SheetPhotoLocator,
+	SheetSourceLocator,
+} from "@tedix/api-contract/schemas/os-sheet-source";
 import {
+	photoAreaFits,
 	SHEET_SOURCE_MAX_LINE,
 	SHEET_SOURCE_MAX_PAGE,
 	workbookSourceRange,
@@ -12,6 +16,19 @@ function inputLocator(
 	kind: string,
 	value: string,
 ): SheetSourceLocator | undefined {
+	if (kind === "image") {
+		if (!/^\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+$/.test(value)) return;
+		const [x, y, width, height] = value.split(",").map(Number);
+		const locator = {
+			kind,
+			x: x!,
+			y: y!,
+			width: width!,
+			height: height!,
+		} as const;
+		if (photoAreaFits(locator)) return locator;
+		return;
+	}
 	if (kind === "pdf") {
 		const page = Number(value);
 		if (Number.isInteger(page) && page >= 1 && page <= SHEET_SOURCE_MAX_PAGE)
@@ -39,6 +56,16 @@ function inputLocator(
 		lastLine <= SHEET_SOURCE_MAX_LINE
 	)
 		return { kind: "text", firstLine, lastLine };
+}
+
+function linkedPhotoArea(value: string | null): SheetPhotoLocator | undefined {
+	if (!value || value.length > 512) return;
+	try {
+		const locator = JSON.parse(value) as SheetPhotoLocator | null;
+		if (locator?.kind === "image" && photoAreaFits(locator)) return locator;
+	} catch {
+		// The editable file link may be incomplete while it is being typed.
+	}
 }
 
 function outputIdFromFileLink(value: string) {
@@ -118,7 +145,7 @@ export function sheetSourceMenu(
 						form.innerHTML = `
 					<label>File link<input name="file" required maxlength="2048" placeholder="Paste the copied version link"></label>
 					<label>File version<input name="version" type="number" min="1" step="1" required></label>
-					<label>Format<select name="kind"><option value="pdf">PDF</option><option value="workbook">Excel workbook</option><option value="text">Text</option></select></label>
+					<label>Format<select name="kind"><option value="pdf">PDF</option><option value="workbook">Excel workbook</option><option value="text">Text</option><option value="image">Photo</option></select></label>
 					<label><span></span><input name="location" required maxlength="80"></label>
 					<p role="alert" hidden></p>
 					<div><button type="button">Cancel</button><button type="submit" class="primary">Save source</button></div>`;
@@ -132,19 +159,14 @@ export function sheetSourceMenu(
 						const locator = source?.locator;
 						file.value = source ? `/outputs/${source.outputId}` : "";
 						version.value = source ? String(source.revision) : "";
-						file.addEventListener("input", () => {
-							const url = URL.parse(file.value.trim(), "https://os.invalid");
-							const pinned = Number(url?.searchParams.get("sourceVersion"));
-							version.value =
-								Number.isSafeInteger(pinned) && pinned > 0
-									? String(pinned)
-									: "";
-						});
-						kind.value = locator?.kind ?? "pdf";
 						const options = {
 							pdf: ["PDF page", "2"],
 							workbook: ["Sheet and cell or range", "Prices!B12:C12"],
 							text: ["Text lines", "5-8"],
+							image: [
+								"Photo area (left, top, width, height in %)",
+								"20, 30, 50, 25",
+							],
 						} as const;
 						const updateLabel = () => {
 							const [label, example] =
@@ -153,18 +175,47 @@ export function sheetSourceMenu(
 							location.placeholder = example;
 							location.inputMode = kind.value === "pdf" ? "numeric" : "text";
 						};
-						updateLabel();
+						const showLocator = (locator?: SheetSourceLocator) => {
+							kind.value = locator?.kind ?? "pdf";
+							updateLabel();
+							switch (locator?.kind) {
+								case "pdf":
+									location.value = String(locator.page);
+									break;
+								case "workbook":
+									location.value = `${locator.sheet}!${locator.range}`;
+									break;
+								case "text":
+									location.value = `${locator.firstLine}-${locator.lastLine}`;
+									break;
+								case "image":
+									location.value = [
+										locator.x,
+										locator.y,
+										locator.width,
+										locator.height,
+									].join(", ");
+									break;
+							}
+						};
+						showLocator(locator);
+						file.addEventListener("input", () => {
+							const url = URL.parse(file.value.trim(), "https://os.invalid");
+							const pinned = Number(url?.searchParams.get("sourceVersion"));
+							version.value =
+								Number.isSafeInteger(pinned) && pinned > 0
+									? String(pinned)
+									: "";
+							const photo = linkedPhotoArea(
+								url?.searchParams.get("sourceLocation") ?? null,
+							);
+							if (version.value && photo) showLocator(photo);
+							else location.value = "";
+						});
 						kind.onchange = () => {
 							location.value = "";
 							updateLabel();
 						};
-						if (locator)
-							location.value =
-								locator.kind === "pdf"
-									? String(locator.page)
-									: locator.kind === "workbook"
-										? `${locator.sheet}!${locator.range}`
-										: `${locator.firstLine}-${locator.lastLine}`;
 						const finish = () => {
 							close();
 							ctx.table.focus({ preventScroll: true });

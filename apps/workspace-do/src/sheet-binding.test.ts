@@ -158,6 +158,41 @@ function fixture(ask = false, stage?: StagedCapture) {
 	return { binding, edit, adapters, writes: () => writes };
 }
 describe("Sheet binding", () => {
+	test("a tedi links a photo area and keeps it on a numeric correction", async () => {
+		const { binding, writes } = fixture();
+		const cell = { outputId: "sheet", startRow: 0, startColumn: 0 };
+		const source = {
+			outputId: "00000040-0000-4000-8000-000000000001",
+			revision: 1,
+			locator: { kind: "image", x: 43, y: 42, width: 52, height: 39 },
+		} as const;
+		await expect(
+			binding.edit({
+				...cell,
+				expectedRevision: 1,
+				cells: [],
+				source: { ...source, locator: { ...source.locator, width: 58 } },
+			}),
+		).rejects.toThrow();
+		expect(writes()).toBe(0);
+		await binding.edit({ ...cell, expectedRevision: 1, cells: [], source });
+		const linked = await binding.read({ outputId: "sheet" });
+		expect(linked.content.workbook.sheets[0]?.rows[0]?.[0]?.source).toEqual(
+			source,
+		);
+		await binding.edit({
+			...cell,
+			expectedRevision: linked.revision,
+			cells: [[99]],
+		});
+		const corrected = await binding.read({ outputId: "sheet" });
+		expect(corrected.content.workbook.sheets[0]?.rows[0]?.[0]).toMatchObject({
+			input: "99",
+			value: 99,
+			source,
+		});
+	});
+
 	test("an agent can save and read a repeated-value color rule", async () => {
 		const { binding } = fixture();
 		const { content, revision } = await binding.read({ outputId: "sheet" });

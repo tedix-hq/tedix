@@ -10,12 +10,16 @@ import {
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { OsSheetChartSourceSchema } from "@tedix/api-contract/schemas/os-output-presentation";
 import { setSheetRangeInput } from "@tedix/api-contract/schemas/os-output-patch-procedures";
+import type { SheetCellSource } from "@tedix/api-contract/schemas/os-sheet-source";
 import {
 	applySheetColumnConversion,
 	SheetConversionError,
 	type ConversionFormat,
 } from "@tedix/api-contract/utils/sheet-column-conversion";
-import { applySheetRange } from "@tedix/api-contract/utils/sheet-range";
+import {
+	applySheetRange,
+	SheetSourceEditError,
+} from "@tedix/api-contract/utils/sheet-range";
 import {
 	OsWorkbookSheetSchema,
 	type OsWorkbookSheet,
@@ -236,6 +240,7 @@ export function buildSheetBinding(deps: BindingDeps) {
 				startRow: number;
 				startColumn: number;
 				cells: Extract<OsOutputContent, { kind: "sheet" }>["rows"];
+				source?: SheetCellSource | null;
 			}) => {
 				const output = await read(input);
 				const patch = parseInput(OsOutputPatchSchema, {
@@ -253,7 +258,13 @@ export function buildSheetBinding(deps: BindingDeps) {
 					throw new CallNotApplied(
 						"Expected sheet edits with a start row and column",
 					);
-				const width = Math.max(...patch.cells.map((row) => row.length));
+				const source = parseInput(
+					setSheetRangeInput.shape.source,
+					input.source,
+				);
+				const width = Math.max(0, ...patch.cells.map((row) => row.length));
+				if (source !== undefined && (patch.cells.length > 1 || width > 1))
+					throw new CallNotApplied("A source edit targets one cell.");
 				if (patch.startColumn + width > output.content.columns.length)
 					throw new CallNotApplied(
 						"The edited range exceeds the sheet columns; replace content to add columns first",
@@ -262,14 +273,23 @@ export function buildSheetBinding(deps: BindingDeps) {
 					throw new CallNotApplied(
 						`The edited range exceeds the ${OS_SHEET_MAX_ROWS}-row sheet limit`,
 					);
-				const content = OsOutputContentSchema.parse(
-					applySheetRange(
-						output.content,
-						patch.startRow,
-						patch.startColumn,
-						patch.cells,
-					),
-				);
+				let content: OsOutputContent;
+				try {
+					content = OsOutputContentSchema.parse(
+						applySheetRange(
+							output.content,
+							patch.startRow,
+							patch.startColumn,
+							patch.cells,
+							undefined,
+							source,
+						),
+					);
+				} catch (error) {
+					if (error instanceof SheetSourceEditError)
+						throw new CallNotApplied(error.message);
+					throw error;
+				}
 				return deps.data.reviseOutput({
 					outputId: input.outputId,
 					expectedRevision: patch.expectedRevision,

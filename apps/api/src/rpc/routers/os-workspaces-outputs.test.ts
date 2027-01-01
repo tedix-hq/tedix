@@ -715,17 +715,18 @@ describe("outputs", () => {
 				workspaceId: crypto.randomUUID(),
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const photoSource = {
+			outputId: "feed1000-0000-4000-8000-000000000001",
+			revision: 2,
+			locator: { kind: "image", x: 43, y: 42, width: 52, height: 39 },
+		} as const;
 		const write = () =>
 			workflow("set_os_sheet_range").outputs.setSheetRange({
 				outputId: output.id,
 				startRow: 0,
 				startColumn: 0,
 				cells: [],
-				source: {
-					outputId: "feed1000-0000-4000-8000-000000000001",
-					revision: 2,
-					locator: { kind: "pdf", page: 3 },
-				},
+				source: photoSource,
 				expectedRevision: 1,
 			});
 		const setRun = (values: Partial<typeof skillRuns.$inferInsert>) =>
@@ -753,9 +754,7 @@ describe("outputs", () => {
 			workbook: {
 				sheets: [
 					{
-						rows: [
-							[{ source: { revision: 2, locator: { kind: "pdf", page: 3 } } }],
-						],
+						rows: [[{ source: photoSource }]],
 					},
 				],
 			},
@@ -772,9 +771,7 @@ describe("outputs", () => {
 			workbook: {
 				sheets: [
 					{
-						rows: [
-							[{ source: { revision: 2, locator: { kind: "pdf", page: 3 } } }],
-						],
+						rows: [[{ source: photoSource }]],
 					},
 				],
 			},

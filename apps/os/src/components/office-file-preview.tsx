@@ -46,7 +46,7 @@ export function OfficeFilePreview({
 	filename: string;
 	format: OfficeFileFormat;
 	allowEditableCopy: boolean;
-	sourceLocator?: Exclude<SheetSourceLocator, { kind: "pdf" }>;
+	sourceLocator?: Extract<SheetSourceLocator, { kind: "text" | "workbook" }>;
 }) {
 	const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
 	// The signed link rotates while the file stays the same; read it once.

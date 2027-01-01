@@ -1,7 +1,10 @@
 import "./output-views.css";
 import { lazy, Suspense } from "react";
 import { LoadingArea } from "@/components/loading-area";
-import type { SheetSourceLocator } from "@tedix/api-contract/schemas/os-sheet-source";
+import type {
+	SheetCellSource,
+	SheetSourceLocator,
+} from "@tedix/api-contract/schemas/os-sheet-source";
 
 const FilePreview = lazy(() =>
 	import("./workspace-file-preview").then((module) => ({
@@ -14,6 +17,7 @@ export function FileOutputView(props: {
 	embedded?: boolean;
 	page?: number;
 	sourceLocator?: SheetSourceLocator;
+	fileVersion?: Pick<SheetCellSource, "outputId" | "revision">;
 }) {
 	return (
 		<Suspense fallback={<LoadingArea label="Loading file" />}>

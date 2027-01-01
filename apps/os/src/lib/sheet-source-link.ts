@@ -42,6 +42,8 @@ export function sheetSourceLocation(locator: SheetSourceLocator): string {
 	switch (locator.kind) {
 		case "pdf":
 			return `Page ${locator.page}`;
+		case "image":
+			return "Selected photo area";
 		case "workbook":
 			return `${locator.sheet}!${locator.range.toUpperCase()}`;
 		case "text":

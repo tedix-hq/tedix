@@ -43,6 +43,7 @@ export async function startEditorTabs(options: {
 	ready?: string;
 	readyState?: "attached" | "visible";
 	reducedMotion?: "reduce" | "no-preference";
+	desktopWidth?: number;
 	/** A phone: its size, with touch and the mobile viewport. */
 	phone?: { width: number; height: number };
 }) {
@@ -58,7 +59,10 @@ export async function startEditorTabs(options: {
 	try {
 		browser = await chromium.launch({ headless: true });
 		const context = await browser.newContext({
-			viewport: options.phone ?? { width: 1280, height: 800 },
+			viewport: options.phone ?? {
+				width: options.desktopWidth ?? 1280,
+				height: 800,
+			},
 			...(options.phone ? { isMobile: true, hasTouch: true } : {}),
 			reducedMotion: options.reducedMotion ?? "reduce",
 		});

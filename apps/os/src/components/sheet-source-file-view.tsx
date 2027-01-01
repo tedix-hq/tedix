@@ -85,6 +85,11 @@ export function SheetSourceFileView({
 							key={`${file.workspaceId}:${file.resourceId}`}
 							{...file}
 							sourceLocator={source.locator}
+							fileVersion={
+								source.locator
+									? undefined
+									: { outputId, revision: source.revision }
+							}
 							embedded
 						/>
 					) : (
