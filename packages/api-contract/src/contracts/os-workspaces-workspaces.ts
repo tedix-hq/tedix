@@ -9,7 +9,10 @@ import {
 	LocalTaskReadInputSchema,
 	LocalTaskResultSchema,
 } from "../schemas/local-folder";
-import { WorkspaceFileUndoInputSchema } from "../schemas/workspace-file-action";
+import {
+	WorkspaceFileUndoInputSchema,
+	WorkspaceUndoneChangesInputSchema,
+} from "../schemas/workspace-file-action";
 import { ApprovalModeSchema } from "../schemas/workspace-agent-access";
 import {
 	WorkspaceActivityItemSchema,
@@ -48,6 +51,16 @@ export const workspacesContract = oc.router({
 		})
 		.input(WorkspaceFileUndoInputSchema)
 		.output(z.object({ undone: z.literal(true) })),
+	recordUndoneChanges: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/undone-changes",
+			summary: "Keep that changes of a chat reply were undone",
+			// The chat's Undo records its own result.
+			mcp: { hidden: true },
+		})
+		.input(WorkspaceUndoneChangesInputSchema)
+		.output(z.object({ recorded: z.boolean() })),
 	localFolder: oc
 		.route({
 			method: "GET",

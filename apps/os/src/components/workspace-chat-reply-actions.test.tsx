@@ -59,12 +59,14 @@ function applied(
 	} as ChatApproval;
 }
 
-function render(approvals: ChatApproval[]) {
+function render(approvals: ChatApproval[], undoneChanges?: string[]) {
 	act(() =>
 		root.render(
 			<QueryClientProvider client={new QueryClient()}>
 				<ReplyApprovalActions
 					approvals={approvals}
+					turnId="t1"
+					undoneChanges={undoneChanges}
 					approvingAll={false}
 					onApproveAll={() => {}}
 				/>
@@ -103,6 +105,13 @@ describe("Undo all from this reply", () => {
 		expect(host.textContent).toContain(
 			"Undid 0 of 1 changes. Plan was not undone: it changed again since this reply (saved version 5; current version 7).",
 		);
+	});
+
+	it("offers no second undo for a change the chat keeps as undone", () => {
+		render([applied("a1", "Notes", "notes", 1)], ["a1"]);
+		act(() => button("Changes from this reply")!.click());
+		expect(host.textContent).toContain("Undone");
+		expect(host.querySelector('button[aria-label="Undo Notes"]')).toBeNull();
 	});
 
 	it("restores adjacent selected versions together without touching another file", async () => {

@@ -483,8 +483,9 @@ comparison says so.
 Choose **Undo** beside one change, or select several and choose **Undo
 selected**. Undo restores an earlier version as a new save, or archives a
 file the reply created. It skips a file or app with a newer version and
-tells you what was skipped. To see the newer edit, open the item and view its
-version history. Changes without a safe undo, such as a sent email, are
+tells you what was skipped. A change you undid stays marked **Undone**, also
+after a reload, and is not offered again. To see the newer edit, open the item
+and view its version history. Changes without a safe undo, such as a sent email, are
 marked in the list. For task changes, follow the link to the task's activity.
 
 To try it without a model call or real data, open the **Checkout comparison**

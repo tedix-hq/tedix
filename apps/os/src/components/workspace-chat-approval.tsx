@@ -70,6 +70,7 @@ export function ApprovalCard({
 	onDecide,
 	approving,
 	canAlwaysAllow,
+	undone,
 }: {
 	approval: ChatApproval;
 	workspaceId: string;
@@ -77,6 +78,7 @@ export function ApprovalCard({
 	/** Approved together with the rest of its reply; the decision is on its way. */
 	approving: boolean;
 	canAlwaysAllow: boolean;
+	undone?: boolean;
 }) {
 	const [own, setSent] = useState<"approve" | "deny" | null>(null);
 	const sent = own ?? (approving ? "approve" : null);
@@ -228,7 +230,9 @@ export function ApprovalCard({
 				) : applied && approval.execution?.folderChange ? (
 					<FolderChangeActions
 						workspaceId={workspaceId}
+						approvalId={approval.approvalId}
 						change={approval.execution.folderChange}
+						undone={undone}
 					/>
 				) : applied && approval.execution?.app ? (
 					<OpenCreatedApp

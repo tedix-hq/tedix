@@ -233,6 +233,12 @@ export const WorkspaceFileRequestSchema = z.discriminatedUnion("phase", [
 
 export type WorkspaceFileRequest = z.infer<typeof WorkspaceFileRequestSchema>;
 
+export const WorkspaceUndoneChangesInputSchema = z.object({
+	workspaceId: id,
+	turnId: z.string().min(1).max(200).optional(),
+	changeIds: z.array(z.string().min(1).max(200)).min(1).max(100),
+});
+
 export const WorkspaceFileUndoInputSchema = z.object({
 	workspaceId: id,
 	approvalId: id,

@@ -12,6 +12,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { formatCount } from "@/lib/format";
 import { isLocalWorkersAi } from "@/lib/local-inference";
 import { errorMessage } from "@/lib/orpc-error";
+import { keepUndone } from "@/lib/workspace-reply-changes";
 import { computer } from "@/lib/this-computer";
 
 const ChangedLines = lazy(async () => ({
@@ -75,12 +76,18 @@ export function FolderChangeLines({ change }: { change: FolderChangePreview }) {
 /** After the change: look at the file, or put back what was there. */
 export function FolderChangeActions({
 	workspaceId,
+	approvalId,
 	change,
+	undone: saved,
 }: {
 	workspaceId: string;
+	approvalId: string;
 	change: FolderChange;
+	/** The chat already keeps this change as undone. */
+	undone?: boolean;
 }) {
-	const [undone, setUndone] = useState(false);
+	const [undoneHere, setUndone] = useState(false);
+	const undone = saved || undoneHere;
 	const act = useMutation({
 		mutationFn: (action: "open" | "show" | "undo") =>
 			osApi.osWorkspaces.workspaces.useLocalFolder(
@@ -89,7 +96,9 @@ export function FolderChangeActions({
 					: { workspaceId, action, path: change.path },
 			),
 		onSuccess: (_, action) => {
-			if (action === "undo") setUndone(true);
+			if (action !== "undo") return;
+			setUndone(true);
+			void keepUndone(workspaceId, [approvalId]);
 		},
 	});
 	const button = (action: "open" | "show" | "undo", label: string) => (

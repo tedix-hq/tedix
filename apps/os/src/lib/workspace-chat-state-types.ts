@@ -281,6 +281,8 @@ export type ChatTurn = {
 		reason: string;
 	}>;
 	appDrafts?: StagedAppDraft[];
+	/** Changes of this reply a person took back. */
+	undoneChanges?: string[];
 	/** A tedi's tool calls this turn sent to Tedix's approvals. */
 	tediApprovals?: ChatTediApproval[];
 	/** Before this turn, earlier messages were summarised to fit the model. */

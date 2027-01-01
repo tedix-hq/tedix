@@ -581,6 +581,12 @@ export class InternalEntrypoint
 	readFileActionUndo(scope: WorkspaceScope, approvalId: string) {
 		return workspaceStub(this.env, scope).readFileActionUndo(scope, approvalId);
 	}
+	recordUndoneChanges(
+		scope: WorkspaceScope,
+		input: { changeIds: string[]; turnId?: string },
+	) {
+		return workspaceStub(this.env, scope).recordUndoneChanges(scope, input);
+	}
 
 	readMessages(scope: WorkspaceScope, conversationId: string, limit?: number) {
 		return workspaceStub(this.env, scope).readMessages(

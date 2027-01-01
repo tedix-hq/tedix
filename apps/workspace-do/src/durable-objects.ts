@@ -74,6 +74,7 @@ export class WorkspaceDO extends deferredObject<Workspace>(
 		readChangeRecords: true,
 		readEvents: true,
 		readFileActionUndo: true,
+		recordUndoneChanges: true,
 		readGadgetExecutionOutput: true,
 		readLedger: true,
 		readParentChat: true,

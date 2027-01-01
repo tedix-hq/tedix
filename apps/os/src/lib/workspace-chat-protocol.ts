@@ -599,6 +599,12 @@ export type WorkspaceChatLedgerEvent =
 			change?: WorkspaceChatChange;
 	  })
 	| (Stamped & {
+			/** A person took back changes of one reply. */
+			type: "changes.undone";
+			turnId: string;
+			changeIds: string[];
+	  })
+	| (Stamped & {
 			type: "schedule.registered";
 			turnId: string;
 			gadgetId: string;

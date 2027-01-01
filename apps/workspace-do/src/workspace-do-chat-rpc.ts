@@ -317,6 +317,32 @@ export abstract class WorkspaceDoChatRpc extends WorkspaceDoApiBindings {
 		);
 	}
 
+	/** Keeps that changes of one reply were taken back, so each is offered once. */
+	recordUndoneChanges(
+		scope: WorkspaceScope,
+		input: { changeIds: string[]; turnId?: string },
+	): { recorded: boolean } {
+		this.bindScope(scope);
+		const [turn] = this.svc.store.exec<{
+			turn_id: string;
+			conversation_id: string;
+		}>(
+			`SELECT turn_id, conversation_id FROM turns WHERE turn_id =
+			 coalesce(?, (SELECT turn_id FROM approvals WHERE approval_id = ?))`,
+			input.turnId ?? null,
+			input.changeIds[0],
+		);
+		if (!turn) return { recorded: false };
+		for (const id of input.changeIds)
+			this.svc.store.delete(`file-action-undo:${id}`);
+		this.svc.events.append(turn.conversation_id, {
+			type: "changes.undone",
+			turnId: turn.turn_id,
+			changeIds: input.changeIds,
+		});
+		return { recorded: true };
+	}
+
 	readMessages(
 		scope: WorkspaceScope,
 		conversationId: string,

@@ -329,6 +329,12 @@ export type WireEventBody =
 			change?: WorkspaceChatChange;
 	  }
 	| {
+			/** A person took back changes of one reply. */
+			type: "changes.undone";
+			turnId: string;
+			changeIds: string[];
+	  }
+	| {
 			type: "schedule.registered";
 			turnId: string;
 			gadgetId: string;

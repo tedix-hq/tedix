@@ -363,6 +363,7 @@ export function TurnView({
 			approval={approval}
 			workspaceId={workspaceId}
 			key={approval.approvalId}
+			undone={turn.undoneChanges?.includes(approval.approvalId)}
 			onDecide={onDecide}
 			approving={approvingAll.includes(approval.approvalId)}
 			canAlwaysAllow={
@@ -481,6 +482,8 @@ export function TurnView({
 					workspaceId={workspaceId}
 					approvals={turn.approvals}
 					appDrafts={turn.appDrafts}
+					turnId={turn.turnId}
+					undoneChanges={turn.undoneChanges}
 					approvingAll={held.some(
 						(approval) =>
 							approval.decision === null &&

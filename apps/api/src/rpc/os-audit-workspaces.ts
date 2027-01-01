@@ -212,6 +212,12 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: inputWorkspaceId,
 		metadata: ({ input }) => ({ approvalId: optionalString(input.approvalId) }),
 	},
+	"workspaces.recordUndoneChanges": {
+		action: "os.workspace.changes_undone_recorded",
+		resourceType: "os_workspace",
+		resourceId: inputWorkspaceId,
+		metadata: ({ input }) => ({ turnId: optionalString(input.turnId) }),
+	},
 	"workspaces.useLocalFolder": {
 		action: "os.workspace.local_folder_used",
 		resourceType: "os_workspace",

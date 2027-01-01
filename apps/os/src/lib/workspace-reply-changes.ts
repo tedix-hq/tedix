@@ -254,6 +254,27 @@ export async function undoReplyChanges(
 	}
 }
 
+/** Saves in the chat that changes were undone, so a reload still says so. */
+export async function keepUndone(
+	workspaceId: string | undefined,
+	changeIds: string[],
+	/** Needed for an app draft, which has no approval to find the reply by. */
+	turnId?: string,
+): Promise<boolean> {
+	if (!workspaceId) return false;
+	try {
+		const { recorded } =
+			await osApi.osWorkspaces.workspaces.recordUndoneChanges({
+				workspaceId,
+				turnId,
+				changeIds,
+			});
+		return recorded;
+	} catch {
+		return false;
+	}
+}
+
 function newerVersion(saved: number, current: number | undefined) {
 	return current === undefined
 		? "its current version is unavailable"

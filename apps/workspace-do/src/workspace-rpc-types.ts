@@ -487,6 +487,10 @@ export interface WorkspaceRpc
 		scope: WorkspaceScope,
 		query?: ChangeRecordQuery,
 	): Promise<ChangeRecord[]>;
+	recordUndoneChanges(
+		scope: WorkspaceScope,
+		input: { changeIds: string[]; turnId?: string },
+	): Promise<{ recorded: boolean }>;
 	readFileActionUndo(
 		scope: WorkspaceScope,
 		approvalId: string,

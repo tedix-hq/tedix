@@ -22,6 +22,7 @@ type TurnCardEvent = Extract<
 			| "other_chat_move.proposed"
 			| "connections.proposed"
 			| "app_draft.staged"
+			| "changes.undone"
 			| "connection.requested"
 			| "conversation.forked"
 			| "conversation.summarized"
@@ -247,6 +248,13 @@ export function reduceTurnCardEvent(
 						connections: event.connections,
 						reason: event.reason,
 					},
+				],
+			}));
+		case "changes.undone":
+			return place(event.turnId)((turn) => ({
+				...turn,
+				undoneChanges: [
+					...new Set([...(turn.undoneChanges ?? []), ...event.changeIds]),
 				],
 			}));
 		case "app_draft.staged": {

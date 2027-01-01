@@ -126,6 +126,7 @@ function reduceSelectedConversationEvent(
 		case "other_chat_move.proposed":
 		case "connections.proposed":
 		case "app_draft.staged":
+		case "changes.undone":
 		case "connection.requested":
 		case "conversation.forked":
 		case "conversation.summarized":

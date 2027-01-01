@@ -157,7 +157,7 @@ const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 		if (!undo)
 			throw createError(
 				ErrorCodes.NOT_FOUND,
-				"This action has no change to undo",
+				"This action has no change to undo, or it was already undone",
 			);
 		const { workspaceFileAction } =
 			await import("../../services/workspace-file-action");
@@ -168,7 +168,24 @@ const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 			undo,
 			acknowledgeDependents: input.acknowledgeDependents,
 		});
+		// Run again, the inverse could revert what a person changed afterwards.
+		await runtime.recordUndoneChanges(scope, {
+			changeIds: [input.approvalId],
+		});
 		return { undone: true as const };
+	},
+);
+
+const recordUndoneChanges = authorOs.workspaces.recordUndoneChanges.handler(
+	async ({ input, context }) => {
+		const { scope } = await requireFileActionUndoAccess(
+			context,
+			input.workspaceId,
+		);
+		return requireWorkspaceRuntime(env).recordUndoneChanges(scope, {
+			turnId: input.turnId,
+			changeIds: input.changeIds,
+		});
 	},
 );
 
@@ -340,6 +357,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...osWorkspaceMemoryPolicyProcedures,
 		reviewBriefMemory,
 		undoFileAction,
+		recordUndoneChanges,
 		localFolder,
 		useLocalFolder,
 		localTask,

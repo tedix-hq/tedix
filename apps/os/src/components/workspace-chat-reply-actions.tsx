@@ -15,6 +15,7 @@ import type { ChatApproval } from "@/lib/workspace-chat-state";
 import {
 	appliedChanges,
 	canUndoReplyChange,
+	keepUndone,
 	publishedAppChange,
 	type ReplyChange,
 	undoGroups,
@@ -48,12 +49,17 @@ function undoSummary(results: UndoResult[]): string {
 export function ReplyApprovalActions({
 	approvals,
 	appDrafts = [],
+	turnId,
+	undoneChanges,
 	workspaceId,
 	approvingAll,
 	onApproveAll,
 }: {
 	approvals: ChatApproval[];
 	appDrafts?: StagedAppDraft[];
+	turnId: string;
+	/** Changes the chat already keeps as undone. */
+	undoneChanges?: readonly string[];
 	workspaceId?: string;
 	approvingAll: boolean;
 	onApproveAll: (approvalIds: string[]) => void;
@@ -79,7 +85,8 @@ export function ReplyApprovalActions({
 		),
 	];
 	const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
-	const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
+	const [undoneHere, setUndoneHere] = useState<ReadonlySet<string>>(new Set());
+	const undone = new Set([...(undoneChanges ?? []), ...undoneHere]);
 	const [undoing, setUndoing] = useState(false);
 	const [summary, setSummary] = useState<string | null>(null);
 	const canUndo = (change: ReplyChange) =>
@@ -93,7 +100,8 @@ export function ReplyApprovalActions({
 		if (undoing) return;
 		setUndoing(true);
 		const results: UndoResult[] = [];
-		const restored = new Set(undone);
+		const restored = new Set(undoneHere);
+		let unsaved = false;
 		try {
 			for (const group of undoGroups(requested)) {
 				const reason = await undoReplyChanges(
@@ -105,9 +113,20 @@ export function ReplyApprovalActions({
 					if (!reason) restored.add(id);
 					results.push({ title, reason });
 				}
+				// The server keeps a file action's own undo.
+				if (!reason && group[0]!.kind !== "file_action")
+					unsaved ||= !(await keepUndone(
+						workspaceId,
+						group.map(({ id }) => id),
+						turnId,
+					));
 			}
-			setUndone(restored);
-			setSummary(undoSummary(results));
+			setUndoneHere(restored);
+			setSummary(
+				unsaved
+					? `${undoSummary(results)} The chat could not save this, so a reload may offer Undo again.`
+					: undoSummary(results),
+			);
 			await Promise.all([
 				refreshWorkspaceItems(queryClient),
 				requested.some((change) => change.kind === "app_revision") &&

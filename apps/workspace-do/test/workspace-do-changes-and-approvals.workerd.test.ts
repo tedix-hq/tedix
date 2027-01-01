@@ -717,6 +717,18 @@ test.each([
 		expect(await ws.readFileActionUndo(own, approvalIds.at(-1)!)).toMatchObject(
 			{ action: { method: "restore" } },
 		);
+		// An undone action keeps no inverse to run again over a later change.
+		expect(
+			await ws.recordUndoneChanges(own, {
+				changeIds: [approvalIds.at(-1)!],
+			}),
+		).toEqual({ recorded: true });
+		expect(
+			await ws.readFileActionUndo(own, approvalIds.at(-1)!),
+		).toBeUndefined();
+		expect(ofType(await events(), "changes.undone")).toEqual([
+			expect.objectContaining({ changeIds: [approvalIds.at(-1)!] }),
+		]);
 		expect(
 			(await ws.readChangeRecords(own, { resource: "output" })).filter(
 				(record) => record.undo?.kind === "compensating_call",

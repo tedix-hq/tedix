@@ -336,6 +336,10 @@ interface WorkspaceRecordRuntime {
 		scope: WorkspaceScope,
 		query: OsWorkspaceChangeRecordsQuery,
 	): Promise<OsWorkspaceChangeRecordsExport>;
+	recordUndoneChanges(
+		scope: WorkspaceScope,
+		input: { changeIds: string[]; turnId?: string },
+	): Promise<{ recorded: boolean }>;
 	readFileActionUndo(
 		scope: WorkspaceScope,
 		approvalId: string,

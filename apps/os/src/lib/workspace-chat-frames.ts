@@ -38,6 +38,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"approval.restaged",
 	"approval.decided",
 	"approval.executed",
+	"changes.undone",
 	"view.shown",
 	"image.shown",
 	"schedule.registered",
