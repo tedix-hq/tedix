@@ -32,6 +32,18 @@ export async function mayDecideWorkspaceConnection(
 	);
 }
 
+/**
+ * A write that was sent to the gateway and not confirmed. It is not a refusal:
+ * the provider may have applied it.
+ */
+export class WorkspaceConnectionWriteUnconfirmed extends Error {
+	constructor() {
+		super(
+			"The connected account change was not confirmed and may have happened. Check the account before trying again; do not retry automatically.",
+		);
+	}
+}
+
 export function refuseConnectionCall(): never {
 	throw createError(
 		ErrorCodes.FORBIDDEN,

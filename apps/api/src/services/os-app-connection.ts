@@ -15,6 +15,7 @@ import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	CREDENTIAL_MISSING_META_KEY,
+	NOT_DISPATCHED_META_KEY,
 	readConnectionRecovery,
 } from "@tedix/mcp-shared/tool-result";
 import { uncallableAddress } from "@tedix/mcp-shared/tool-address";
@@ -32,6 +33,7 @@ import {
 	checkResourceBindingPath,
 	refuseConnectionCall,
 	WorkspaceConnectionNotConnected,
+	WorkspaceConnectionWriteUnconfirmed,
 } from "./os-app-connection-guards";
 import {
 	observationReceipt,
@@ -392,16 +394,28 @@ export async function callWorkspaceResourceConnection(
 				status: "failed",
 				error: "Connection read failed",
 			});
+			// The request may have reached the provider before the reply was lost.
+			if (writing) throw new WorkspaceConnectionWriteUnconfirmed();
 			throw error;
 		});
 	const failed =
 		typeof result === "object" &&
 		result !== null &&
 		(result as { isError?: unknown }).isError === true;
+	const notDispatched =
+		failed &&
+		isRecord(result._meta) &&
+		result._meta[NOT_DISPATCHED_META_KEY] === true;
 	await settleOsAppCallExecution(db, {
 		...receiptScope,
 		status: failed ? "failed" : "completed",
-		...(failed ? { error: "Provider reported an error" } : {}),
+		...(failed
+			? {
+					error: notDispatched
+						? "Refused before the provider was called"
+						: "Provider reported an error",
+				}
+			: {}),
 	});
 	if (failed && isRecord(result._meta)) {
 		// The gateway emits recovery for pre-dispatch 404 and 422 only. Its
@@ -421,11 +435,22 @@ export async function callWorkspaceResourceConnection(
 				account.id,
 			);
 	}
-	if (writing && failed)
+	if (writing && notDispatched)
 		throw createError(
 			ErrorCodes.FORBIDDEN,
-			"The connected account change was not confirmed. Review the execution result before trying again.",
+			`Tedix refused this change before it reached the account, so nothing was written. ${refusalText(result.content)}`.trim(),
 		);
+	if (writing && failed) throw new WorkspaceConnectionWriteUnconfirmed();
 	// Retain human-required protocol results; never answer elicitation or open consent.
 	return JsonValueSchema.parse(result);
+}
+
+/** The gateway's own words for a refused call. */
+function refusalText(content: unknown): string {
+	return (Array.isArray(content) ? content : [])
+		.map((block) =>
+			isRecord(block) && typeof block.text === "string" ? block.text : "",
+		)
+		.join(" ")
+		.slice(0, 500);
 }

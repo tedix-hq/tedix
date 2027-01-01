@@ -27,6 +27,7 @@ import { callWorkspaceResourceConnection } from "./os-app-connection";
 import {
 	mayDecideWorkspaceConnection,
 	WorkspaceConnectionNotConnected,
+	WorkspaceConnectionWriteUnconfirmed,
 } from "./os-app-connection-guards";
 import { workspaceDocumentRuntime } from "./workspace-document-owner";
 import { hasWorkspaceStandingAccess } from "./workspace-standing-access";
@@ -246,6 +247,8 @@ export async function readLinkedWorkspaceAccount(
 			throw error;
 		}
 	} catch (error) {
+		// `refused` tells chat nothing changed, so an unconfirmed write throws.
+		if (error instanceof WorkspaceConnectionWriteUnconfirmed) throw error;
 		// Only expected client refusals expose their original message.
 		if (
 			error &&

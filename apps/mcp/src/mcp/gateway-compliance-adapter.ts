@@ -13,6 +13,7 @@ import type {
 } from "@tedix/agent-governance/types";
 import { verifiedPersonalAgent } from "@tedix/api-contract/utils/personal-agent-attribution";
 import { uncallableAddress } from "@tedix/mcp-shared/tool-address";
+import { NOT_DISPATCHED_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { enforceExpectedAnnotations } from "./annotation-enforcement";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import { approvalFailure as refusedCall } from "./governance";
@@ -102,11 +103,20 @@ export class GatewayComplianceAdapter implements ComplianceAdapter {
 
 	async check(call: CallDescription): Promise<ComplianceDecision> {
 		const context = this.gates.agent.ctx;
-		return context
+		const decision = await (context
 			? requestPhaseTimings(context).measure("policy", () =>
 					this.checkCurrent(call),
 				)
-			: this.checkCurrent(call);
+			: this.checkCurrent(call));
+		// Every refusal here comes before the tool runs. Say so, so a caller can
+		// tell it from a write whose outcome is unknown.
+		const refused = this.failure as CallToolResult | null;
+		if (refused)
+			this.failure = {
+				...refused,
+				_meta: { ...refused._meta, [NOT_DISPATCHED_META_KEY]: true },
+			};
+		return decision;
 	}
 	private async checkCurrent(
 		call: CallDescription,

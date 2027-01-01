@@ -180,6 +180,11 @@ const session = {
 	actorUserId: "user-1",
 	principal: { kind: "user", id: "user-1" },
 } as WorkspaceAppSession;
+const refusedByGateway = {
+	isError: true,
+	content: [{ type: "text", text: "This write needs its own approval." }],
+	_meta: { "tedix/notDispatched": true },
+};
 const input = {
 	appId: "app-1",
 	toolId: "list_events",
@@ -781,7 +786,7 @@ describe("workspace agent linked account reads", () => {
 					},
 				},
 			);
-			if (!result.grantId) return { isError: true };
+			if (!result.grantId) return refusedByGateway;
 			providerWrites++;
 			return { content: [{ type: "text", text: "saved" }] };
 		});
@@ -798,6 +803,12 @@ describe("workspace agent linked account reads", () => {
 			status: "refused",
 		});
 		expect(providerWrites).toBe(2);
+		// A failure without the gateway's mark may have reached the provider, so
+		// chat must not be told that nothing changed.
+		mocks.gateway.mockResolvedValueOnce({ isError: true });
+		await expect(read(write)).rejects.toThrow("may have happened");
+		mocks.gateway.mockRejectedValueOnce(new Error("Gateway timeout"));
+		await expect(read(write)).rejects.toThrow("may have happened");
 		// A person is present, so the uncovered change is asked of them.
 		await read({ ...write, actor: tedi, sender: "user-2" });
 		const asked = mocks.gateway.mock.lastCall![0].headers;
@@ -1052,10 +1063,11 @@ describe("workspace agent linked account reads", () => {
 						headers: new Headers({ "X-Service-Binding": "true" }),
 					},
 				},
-			);
+				// The gateway answers a failed approval check with its refusal.
+			).catch(() => ({ approved: false }));
 			return approval.approved
 				? { content: [{ type: "text", text: "saved" }] }
-				: { isError: true };
+				: refusedByGateway;
 		});
 		expect(
 			await write({
@@ -1065,7 +1077,7 @@ describe("workspace agent linked account reads", () => {
 		).toMatchObject({ status: "refused" });
 		expect(mocks.consume).not.toHaveBeenCalled();
 		mocks.gateway.mockRejectedValueOnce(new Error("Gateway timeout"));
-		await expect(write(replay)).rejects.toThrow("could not be confirmed");
+		await expect(write(replay)).rejects.toThrow("may have happened");
 		expect(await write(replay)).toMatchObject({ status: "ok" });
 		expect(mocks.consume).toHaveBeenCalledTimes(1);
 		expect(

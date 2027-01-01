@@ -185,6 +185,13 @@ export class McpToolError extends Error {
 }
 
 /**
+ * Set by the gateway on a call its own checks refused: the tool was never
+ * dispatched, so a refused write changed nothing. A failed result without it
+ * may still have reached the provider.
+ */
+export const NOT_DISPATCHED_META_KEY = "tedix/notDispatched";
+
+/**
  * Tool errors the gateway answers before the tool is dispatched, because a
  * check it needs could not run right now. Nothing executed, so a client may
  * send the same call again after `retryAfterSeconds`.

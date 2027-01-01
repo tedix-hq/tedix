@@ -192,6 +192,8 @@ describe.each([
 
 			expect(resolveAgentTransportPolicy).toHaveBeenCalled();
 			expect(result.failure?._meta?.["com.tedix/approval"]).toEqual(pending);
+			// The API reads this to say a refused write changed nothing.
+			expect(result.failure?._meta?.["tedix/notDispatched"]).toBe(true);
 			expect(requestOwnerToolApproval).toHaveBeenCalledExactlyOnceWith(
 				expect.objectContaining({
 					...requester,
