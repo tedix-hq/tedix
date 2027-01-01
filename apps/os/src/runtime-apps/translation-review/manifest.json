@@ -1,0 +1,50 @@
+{
+	"entry": "tedix:runtime/v1",
+	"description": "Review source edits and update a linked translation one passage at a time.",
+	"capabilities": [],
+	"resourceGrants": [
+		{ "slot": "translation_source", "operations": ["outputs.read"] },
+		{
+			"slot": "translation_copy",
+			"operations": ["outputs.read", "outputs.write"]
+		}
+	],
+	"config": {
+		"version": 1,
+		"settings": {
+			"locale": "en",
+			"sourceLanguage": "de",
+			"copyLanguage": "en",
+			"copy": {
+				"title": "Translation review",
+				"intro": "See what changed in the original and review each update to the translated copy.",
+				"documents": "{source} → {target}",
+				"version": "Linked to source version {baseline} · Latest source version {latest}",
+				"reload": "Refresh",
+				"loading": "Reading both documents…",
+				"loadFailed": "Could not read both documents or their linked versions. Check the bindings and Version history, then refresh.",
+				"wrongPair": "Bind two different Tedix documents. If the copy is already linked, bind its original as the source.",
+				"layout": "The passages could not be safely matched. Check for moved, added, removed or unsupported passages in the documents.",
+				"noLink": "Enter the source version your copy was translated from. You can find it in the original’s Version history.",
+				"baseline": "Source version",
+				"link": "Link this copy",
+				"readOnly": "You need edit access to link a copy or save a passage.",
+				"one": "1 passage needs review",
+				"many": "{count} passages need review",
+				"current": "Translation is current",
+				"passage": "Passage {position}",
+				"before": "Source before",
+				"after": "Source now",
+				"existing": "Current translation",
+				"draft": "Reviewed translation",
+				"save": "Save this passage",
+				"saved": "Passage reviewed and saved.",
+				"linked": "Copy linked.",
+				"stale": "A document changed since you opened this review. Your draft is still here. Copy it before refreshing.",
+				"saveFailed": "Could not save. Your draft is still here.",
+				"suggestions": "Resolve open suggestions in the translated copy before saving a passage.",
+				"invalid": "Enter a single passage without line breaks."
+			}
+		}
+	}
+}

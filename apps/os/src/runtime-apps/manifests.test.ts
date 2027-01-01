@@ -10,6 +10,7 @@ import receiptReconciliation from "./receipt-reconciliation/manifest.json";
 import receiptReview from "./receipt-review/manifest.json";
 import replyCollection from "./reply-collection/manifest.json";
 import teamAbsences from "./team-absences/manifest.json";
+import translationReview from "./translation-review/manifest.json";
 import weeklyTasks from "./weekly-tasks/manifest.json";
 import workOutcomes from "./work-outcomes/manifest.json";
 import workProgress from "./work-progress/manifest.json";
@@ -28,6 +29,7 @@ describe("bundled runtime app manifests", () => {
 		["receipt-review", receiptReview],
 		["reply-collection", replyCollection],
 		["team-absences", teamAbsences],
+		["translation-review", translationReview],
 		["weekly-tasks", weeklyTasks],
 		["work-outcomes", workOutcomes],
 		["work-progress", workProgress],

@@ -208,6 +208,25 @@ export const OsOutputContentSchema = z.discriminatedUnion("kind", [
 			.describe(
 				"Sheet ranges and revisions last compared by the author. Contains no sheet values.",
 			),
+		translationReview: z
+			.strictObject({
+				sourceOutputId: z.uuid(),
+				sourceRevision: z.number().int().positive(),
+				targetOutputId: z.uuid(),
+				targetRevision: z.number().int().positive(),
+				reviewed: z
+					.array(
+						z.strictObject({
+							index: z.number().int().nonnegative(),
+							sourceRevision: z.number().int().positive(),
+						}),
+					)
+					.max(OS_DOCUMENT_MAX_BLOCKS),
+			})
+			.optional()
+			.describe(
+				"Source and copy revisions linked by Translation Review, with the source revision last reviewed for each updated passage.",
+			),
 		appearance: OsDocumentAppearanceSchema.optional().describe(
 			"Shared document typeface and measure; omitted for the default sans, 700px presentation",
 		),
