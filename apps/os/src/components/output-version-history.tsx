@@ -33,6 +33,7 @@ import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { isConflictError } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, normalizeD1Timestamp, relativeTime } from "@/lib/time";
+import { germanCopy } from "@/shared/os-copy-de";
 
 interface VersionRow {
 	revision: number;
@@ -300,6 +301,17 @@ export function OutputVersionHistoryDialog({
 					</Text>
 				) : (
 					<>
+						{currentRevision &&
+							versions.some(
+								(version) => version.revision < currentRevision.revision,
+							) && (
+								<Text as="p" role="body" tone="secondary">
+									{germanCopy(
+										"Open an older version to review it. If a comparison is available, it appears above the saved file. Viewing a version does not change the file.",
+										"Öffne eine ältere Version, um sie zu prüfen. Wenn ein Vergleich verfügbar ist, erscheint er über der gespeicherten Datei. Beim Ansehen bleibt die Datei unverändert.",
+									)}
+								</Text>
+							)}
 						<ol
 							className="m-0 list-none divide-y divide-kumo-hairline p-0"
 							aria-label="Versions"
