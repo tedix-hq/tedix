@@ -3,7 +3,7 @@ import { same } from "./workbook-function-matching";
 
 // The underlying grammar eagerly throws on errors. Resolve only these calls
 // before parsing their parent so unused branches and error predicates work.
-const WORKBOOK_LAZY_FUNCTIONS = [
+export const WORKBOOK_LAZY_FUNCTIONS = [
 	"IFERROR",
 	"IFNA",
 	"ISERROR",

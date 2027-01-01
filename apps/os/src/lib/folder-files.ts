@@ -15,7 +15,8 @@ function placed(file: File, path: string): FolderFile[] {
 		parts
 			.slice(0, -1)
 			.filter((part) => part !== "..")
-			.join("/"),
+			.join("/")
+			.normalize("NFC"),
 	);
 	return [{ file, ...(folder ? { folderPath: folder } : {}) }];
 }

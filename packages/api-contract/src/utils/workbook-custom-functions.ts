@@ -226,6 +226,10 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 	...WORKBOOK_DATE_FUNCTIONS,
 };
 
+export const WORKBOOK_CUSTOM_FUNCTION_NAMES = Object.keys(
+	WORKBOOK_CUSTOM_FUNCTIONS,
+);
+
 const CALCULATES = new Set(["+", "-", "*", "/", "^"]);
 const COMPARES = new Set(["=", "<>", "<", "<=", ">", ">="]);
 

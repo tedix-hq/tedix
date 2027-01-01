@@ -106,6 +106,7 @@ export function TextFilePreview({
 				<TextFileCopy
 					key={`${workspaceId}/${resourceId}`}
 					workspaceId={workspaceId}
+					resourceId={resourceId}
 					source={copy}
 				/>
 			)}
@@ -163,9 +164,11 @@ export function TextFilePreview({
 
 function TextFileCopy({
 	workspaceId,
+	resourceId,
 	source,
 }: {
 	workspaceId: string;
+	resourceId: string;
 	source: TextCopySource;
 }) {
 	const extension = /\.(md|markdown|txt)$/i.exec(source.filename);
@@ -187,6 +190,7 @@ function TextFileCopy({
 	return (
 		<EditableFileCopy
 			workspaceId={workspaceId}
+			resourceId={resourceId}
 			title={title || "Untitled"}
 			kind="document"
 			changes={

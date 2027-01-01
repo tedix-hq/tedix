@@ -27,6 +27,7 @@ import { filteredRows } from "@tedix/api-contract/utils/workbook-filter";
 import { editSheetVisibility } from "@tedix/api-contract/utils/workbook-visibility";
 import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
 import { evaluateWorkbook } from "@tedix/api-contract/utils/workbook-formulas";
+import { keepUncalculatedValues } from "@tedix/api-contract/utils/workbook-uncalculated";
 import { XMLParser } from "fast-xml-parser";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vite-plus/test";
@@ -818,6 +819,61 @@ describe("xlsx export", () => {
 			"SUM(Data!$B$2:$B$4)*0.19",
 			`IF("Sales"="Sales",'Year''s Budget'!$G$1+Data!$B$2+0.25,0)`,
 		]);
+	});
+
+	it("keeps filled-down and newer formulas live, and the saved value of others", async () => {
+		const source = await createZip([
+			xmlPart(
+				"xl/workbook.xml",
+				'<workbook><sheets><sheet name="Stock" r:id="rId1"/></sheets></workbook>',
+			),
+			xmlPart(
+				"xl/_rels/workbook.xml.rels",
+				'<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+			),
+			xmlPart(
+				"xl/worksheets/sheet1.xml",
+				`<worksheet><sheetData>
+				<row r="1"><c r="A1"><v>2</v></c><c r="B1"><f t="shared" si="0" ref="B1:B2">A1*2</f><v>4</v></c><c r="C1" t="str"><f>_xlfn.IFS(A1=2,"_xlfn.two",TRUE,"other")</f><v>_xlfn.two</v></c></row>
+				<row r="2"><c r="A2"><v>3</v></c><c r="B2"><f t="shared" si="0"/><v>6</v></c><c r="C2"><f>_xlfn.XLOOKUP(3,A1:A2,B1:B2)</f><v>6</v></c></row>
+				<row r="3"><c r="A3"><f>SUM(A:A)</f><v>5</v></c><c r="B3"><f>IFERROR(__xludf.DUMMYFUNCTION("IMPORTRANGE(""x"",""A1"")"),7)</f><v>7</v></c><c r="C3"><f>C2+B3</f><v>13</v></c></row>
+				</sheetData></worksheet>`,
+			),
+		]);
+		const uploaded = keepUncalculatedValues(
+			await readOfficeFile(source, "xlsx", { forEditableCopy: true }),
+		);
+		expect(uploaded).toMatchObject({
+			copyLosses: { uncalculated: 3 },
+			uncalculatedParts: [
+				"XLOOKUP",
+				"whole columns or rows such as A:A",
+				"IMPORTRANGE",
+			],
+		});
+		const copy = normalizeOsOutputInput(editableCopyContent(uploaded));
+		if (copy.kind !== "sheet" || !copy.workbook)
+			throw new Error("Expected a workbook");
+		copy.workbook.sheets[0]!.rows[1]![0]!.input = "10";
+		const workbook = evaluateWorkbook(copy.workbook);
+		expect(
+			workbook.sheets[0]!.rows.map((row) => row.map((cell) => cell?.value)),
+		).toEqual([
+			[2, 4, "_xlfn.two"],
+			[10, 20, 6],
+			[5, 7, 13],
+		]);
+		// Excel shows #NAME? for a newer function without its prefix.
+		const exported = unzipSync(
+			await buildOsOutputOfficeExport(
+				"xlsx",
+				projectWorkbook(workbook),
+				"Stock",
+			),
+		);
+		expect(strFromU8(exported["xl/worksheets/sheet1.xml"]!)).toContain(
+			"<f>_xlfn.IFS(A1=2,",
+		);
 	});
 
 	it("recalculates imported TEXT year fields and writes fresh string caches", async () => {

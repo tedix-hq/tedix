@@ -1,5 +1,9 @@
 import { useContext, useId, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { OsOutputContentInput } from "@tedix/api-contract/schemas/os-output-content";
 import type {
 	ImportedExcelComment,
@@ -8,10 +12,14 @@ import type {
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ChatOutputLinkContext } from "@/components/chat-markdown-links";
+import { osApi } from "@/lib/api";
 import { sendKeys } from "@/lib/send-key";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
+import {
+	canvasOutputsQueryOptions,
+	workspaceResourcesQueryOptions,
+} from "@/lib/query-options/workspaces";
 
 const KIND_LABEL = {
 	sheet: "sheet",
@@ -25,8 +33,30 @@ type PreparedCopy = {
 	excelComments?: ImportedExcelComment[];
 };
 
+/** Put a copy in the folder of the upload it was made from. */
+async function placeBesideUpload(
+	queryClient: QueryClient,
+	workspaceId: string,
+	resourceId: string,
+	outputId: string,
+) {
+	const [resources, outputs] = await Promise.all([
+		queryClient.fetchQuery(workspaceResourcesQueryOptions(workspaceId)),
+		queryClient.fetchQuery(canvasOutputsQueryOptions(workspaceId)),
+	]);
+	const uploadId = resources.items.find(
+		({ id }) => id === resourceId,
+	)?.providerResourceId;
+	const folderPath = outputs.items.find(
+		({ id }) => id === uploadId,
+	)?.folderPath;
+	if (folderPath)
+		await osApi.osWorkspaces.outputs.setFolder({ outputId, folderPath });
+}
+
 export function EditableFileCopy({
 	workspaceId,
+	resourceId,
 	title,
 	kind,
 	changes = [],
@@ -34,6 +64,8 @@ export function EditableFileCopy({
 	prepare,
 }: {
 	workspaceId: string;
+	/** The uploaded file the copy is made from. */
+	resourceId: string;
 	title: string;
 	kind: keyof typeof KIND_LABEL;
 	/** What the copy leaves out or changes, one sentence each. */
@@ -74,6 +106,13 @@ export function EditableFileCopy({
 				);
 				outputId = output.id;
 				createdId.current = outputId;
+				// The copy is saved either way; without its folder it stands first.
+				await placeBesideUpload(
+					queryClient,
+					workspaceId,
+					resourceId,
+					outputId,
+				).catch(() => {});
 				void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
 			}
 			const { gadget } = await install.mutateAsync({

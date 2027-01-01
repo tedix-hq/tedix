@@ -15,6 +15,7 @@ import {
 	workbookLinkLocation,
 } from "@tedix/api-contract/utils/workbook-links";
 import { choicesAt } from "@tedix/api-contract/utils/sheet-choice-lists";
+import { excelFunctionNames } from "@tedix/api-contract/utils/excel-function-names";
 import { MAIN_NS, REL_NS } from "./xlsx-namespaces";
 import {
 	columnName,
@@ -88,7 +89,7 @@ function cellXml(
 			(cell.link !== undefined || !externalWorkbookLink(cell.formulaLink))
 		)
 			return literalCellXml(reference, style, cell.value);
-		const formula = xmlEscape(shiftFormula(input.slice(1)));
+		const formula = xmlEscape(excelFunctionNames(shiftFormula(input.slice(1))));
 		// The cached value is what a reader shows before it recalculates; a
 		// string result needs `t="str"` or Excel reads it as a number.
 		const cached = cachedValueXml(cell.value);

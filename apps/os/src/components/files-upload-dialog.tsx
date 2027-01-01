@@ -11,6 +11,7 @@ import {
 import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { useWorkspaceFileUploads } from "@/components/workspace-file-upload";
+import { googleShortcutProblem } from "@/lib/cloud-shortcut-file";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 import { germanCopy } from "@/shared/os-copy-de";
@@ -23,6 +24,8 @@ import { workspaceUploadKind } from "@tedix/api-contract/utils/workspace-file-te
 import { useEffect, useRef, useState } from "react";
 
 function fileProblem(file: File) {
+	const shortcut = googleShortcutProblem(file.name);
+	if (shortcut) return shortcut;
 	if (file.size > WORKSPACE_FILE_MAX_BYTES)
 		return germanCopy(
 			"This file is too large. Choose a file up to 200 MiB.",

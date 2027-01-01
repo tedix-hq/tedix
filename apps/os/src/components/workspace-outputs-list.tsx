@@ -249,7 +249,7 @@ export function WorkspaceOutputsList({
 	}, []);
 	const searchable = !railed && items.length > SEARCHABLE_FILES;
 	const words = searchable
-		? query.toLocaleLowerCase().split(/\s+/).filter(Boolean)
+		? query.normalize("NFC").toLocaleLowerCase().split(/\s+/).filter(Boolean)
 		: [];
 	const search = words.join(" ");
 	const tree = useMemo(() => {
@@ -259,8 +259,9 @@ export function WorkspaceOutputsList({
 		// Found files stand together, whatever folder is closed.
 		return {
 			items: items.filter((item) => {
-				const text =
-					`${item.title} ${item.kindLabel} ${item.folderPath ?? ""}`.toLocaleLowerCase();
+				const text = `${item.title} ${item.kindLabel} ${item.folderPath ?? ""}`
+					.normalize("NFC")
+					.toLocaleLowerCase();
 				return search.split(" ").every((word) => text.includes(word));
 			}),
 			folders: [],

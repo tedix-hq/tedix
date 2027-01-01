@@ -14,7 +14,12 @@ import {
 	vi,
 } from "vite-plus/test";
 
-const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toasts = vi.hoisted(() => ({
+	success: vi.fn(),
+	error: vi.fn(),
+	message: vi.fn(),
+	dismiss: vi.fn(),
+}));
 vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
 
 const resources = vi.hoisted(() => ({
@@ -22,7 +27,11 @@ const resources = vi.hoisted(() => ({
 	confirmFileUpload: vi.fn(),
 	list: vi.fn(),
 }));
-const outputs = vi.hoisted(() => ({ list: vi.fn(), library: vi.fn() }));
+const outputs = vi.hoisted(() => ({
+	list: vi.fn(),
+	library: vi.fn(),
+	archive: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({
 	OS_API_URL: `${window.location.origin}/api`,
 	osApi: {
@@ -164,8 +173,15 @@ describe("WorkspaceFileUpload", () => {
 				.click(),
 		);
 		await flush();
-		expect(toasts.success).toHaveBeenCalledWith("Uploaded sample.txt");
+		const [message, { actions }] = toasts.success.mock.calls[0]!;
+		expect(message).toBe("Uploaded sample.txt");
 		expect(empty()).toBeNull();
+
+		// Undo archives what this upload added, by ID, and nothing else.
+		outputs.archive.mockResolvedValue({ output: { id: "output-1" } });
+		act(() => actions[0].onClick());
+		await flush();
+		expect(outputs.archive.mock.calls).toEqual([[{ outputId: "output-1" }]]);
 
 		refreshedFiles.resolve({
 			items: [

@@ -71,7 +71,7 @@ const GROUPS: readonly {
 	{
 		id: "ready",
 		title: "Ready to start",
-		description: "Ready to start and waiting for an agent.",
+		description: "Nobody has started these yet.",
 		badge: "info",
 	},
 	{

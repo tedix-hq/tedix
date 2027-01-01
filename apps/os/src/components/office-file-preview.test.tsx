@@ -12,12 +12,26 @@ import { OfficeFilePreview } from "./office-file-preview";
 vi.mock("@tedix/api-contract/utils/office-file-read", () => ({
 	readOfficeFile: vi.fn(),
 }));
-const { createCopy } = vi.hoisted(() => ({ createCopy: vi.fn() }));
+const { createCopy, setFolder } = vi.hoisted(() => ({
+	createCopy: vi.fn(),
+	setFolder: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: { osWorkspaces: { outputs: { setFolder }, resources: {} } },
+}));
 vi.mock("@/lib/os-query-options", () => ({
 	osQuery: {
 		osWorkspaces: {
 			outputs: {
 				create: { mutationOptions: () => ({ mutationFn: createCopy }) },
+				list: {
+					queryOptions: () => ({
+						queryKey: ["files"],
+						queryFn: async () => ({
+							items: [{ id: "upload-output", folderPath: "Finance/2027" }],
+						}),
+					}),
+				},
 			},
 			gadgets: {
 				installOutputEditor: {
@@ -27,7 +41,14 @@ vi.mock("@/lib/os-query-options", () => ({
 				},
 			},
 			resources: {
-				list: { queryOptions: () => ({ queryKey: ["resources"] }) },
+				list: {
+					queryOptions: () => ({
+						queryKey: ["resources"],
+						queryFn: async () => ({
+							items: [{ id: "upload", providerResourceId: "upload-output" }],
+						}),
+					}),
+				},
 			},
 		},
 	},
@@ -287,6 +308,12 @@ it("shows both versions of tracked changes and copies them as open suggestions",
 				text: "$9000",
 			},
 		]);
+		await vi.waitFor(() =>
+			expect(setFolder).toHaveBeenCalledWith({
+				outputId: "copy",
+				folderPath: "Finance/2027",
+			}),
+		);
 		await render(false);
 		expect(vi.mocked(readOfficeFile)).toHaveBeenLastCalledWith(
 			expect.any(Uint8Array),

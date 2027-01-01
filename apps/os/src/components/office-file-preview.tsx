@@ -204,6 +204,14 @@ function copyNotice(
 		changes.push(
 			`Tedix can’t recalculate ${count(loss.textFormats, "TEXT formula")} with unsupported date or time formats.`,
 		);
+	if (loss.uncalculated) {
+		const parts = (content.kind === "sheet" && content.uncalculatedParts) || [];
+		const shown =
+			parts.length > 5 ? [...parts.slice(0, 5), "other functions"] : parts;
+		changes.push(
+			`Tedix can’t calculate ${parts.length ? `formulas with ${formatNameList(shown)}` : "some formulas"}. ${loss.uncalculated === 1 ? "1 cell keeps its last saved value and no longer updates" : `${formatCount(loss.uncalculated)} cells keep their last saved values and no longer update`}.`,
+		);
+	}
 	if (loss.namedFormulas)
 		changes.push(
 			`The copy keeps any saved values for ${count(loss.namedFormulas, "formula")} using Excel names that can’t be copied, such as links to another file.`,
@@ -337,7 +345,7 @@ export function OfficeFilePreview({
 			try {
 				const response = await fetch(latestUrl.current);
 				if (!response.ok) throw new Error("The file could not be downloaded.");
-				const content = await readOfficeFile(
+				const read = await readOfficeFile(
 					new Uint8Array(await response.arrayBuffer()),
 					format,
 					{
@@ -347,6 +355,14 @@ export function OfficeFilePreview({
 						includeSheetPictures: true,
 					},
 				);
+				const content =
+					allowEditableCopy &&
+					read.kind === "sheet" &&
+					read.sheets.some((sheet) => sheet.formulas.length > 0)
+						? (
+								await import("@tedix/api-contract/utils/workbook-uncalculated")
+							).keepUncalculatedValues(read)
+						: read;
 				const tracked =
 					allowEditableCopy &&
 					content.kind === "document" &&
@@ -430,6 +446,7 @@ export function OfficeFilePreview({
 			{allowEditableCopy && (
 				<EditableCopy
 					workspaceId={workspaceId}
+					resourceId={resourceId}
 					filename={filename}
 					content={content}
 					tracked={tracked}
@@ -460,11 +477,13 @@ export function OfficeFilePreview({
 
 function EditableCopy({
 	workspaceId,
+	resourceId,
 	filename,
 	content,
 	tracked,
 }: {
 	workspaceId: string;
+	resourceId: string;
 	filename: string;
 	content: OfficeFileContent;
 	tracked: TrackedCopy | undefined;
@@ -483,6 +502,7 @@ function EditableCopy({
 	return (
 		<EditableFileCopy
 			workspaceId={workspaceId}
+			resourceId={resourceId}
 			title={editableCopyTitle(filename)}
 			kind={editableCopyKind(content)}
 			{...notice}

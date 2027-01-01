@@ -147,6 +147,8 @@ export const WorkspaceFileMetadataSchema = z.object({
 		.overwrite(
 			(name) =>
 				name
+					// A Mac can store "ü" as two characters, which no typed "ü" finds.
+					.normalize("NFC")
 					.replace(/[\x00-\x1f\x7f-\x9f/\\]/g, "")
 					.trim()
 					.slice(0, 255)

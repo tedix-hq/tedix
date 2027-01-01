@@ -21,13 +21,11 @@ import type {
 import { chartAttribute, chartSeriesName, officeChart } from "./office-charts";
 import { OS_SHEET_CELL_MAX_LENGTH } from "./os-output-limits";
 import { offsetFormula, parseWorkbookRange } from "./os-workbook-pivot";
+import { plainFunctionNames } from "./excel-function-names";
 import { CURRENCY_SYMBOLS } from "./typed-amount";
 import { validWorkbookLink } from "./workbook-links";
 import { filterToken, hiddenFilterRows } from "./workbook-filter";
-import {
-	TEXT_FORMULA,
-	unsupportedDateTextFormat,
-} from "./workbook-date-text-functions";
+import { unsupportedDateTextFormat } from "./workbook-date-text-functions";
 import {
 	attr,
 	childElements,
@@ -1463,14 +1461,10 @@ function readWorksheet(
 						rowIndex - master.row,
 						current.column - master.column,
 					).slice(1)
-				: current.formula;
+				: plainFunctionNames(current.formula);
 			const formula =
 				rewriteNames && original ? rewriteNames(original) : original;
-			if (
-				id !== undefined &&
-				current.formula &&
-				(formula !== original || TEXT_FORMULA.test(original))
-			)
+			if (id !== undefined && current.formula)
 				sharedFormulas.set(id, {
 					row: rowIndex,
 					column: current.column,

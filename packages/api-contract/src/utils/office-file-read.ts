@@ -225,6 +225,8 @@ export type OfficeFileContent = {
 			| "charts"
 			| "textFormats"
 			| "namedFormulas"
+			/** Formulas Tedix cannot calculate; their cells keep the saved value. */
+			| "uncalculated"
 			| "filters"
 			| "conditionalFormats"
 			| "validationRules"
@@ -261,6 +263,8 @@ export type OfficeFileContent = {
 			sheets: OfficeSheet[];
 			unsupportedFilters?: string[];
 			cellPicturesOmitted?: boolean;
+			/** Functions and references behind `uncalculated`, to name to people. */
+			uncalculatedParts?: string[];
 	  }
 	| {
 			kind: "document";

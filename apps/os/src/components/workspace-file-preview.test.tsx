@@ -36,10 +36,21 @@ vi.mock("@/lib/os-query-options", () => ({
 		osWorkspaces: {
 			resources: {
 				getFile: { queryOptions: () => ({}) },
-				list: { queryOptions: () => ({ queryKey: ["resources"] }) },
+				list: {
+					queryOptions: () => ({
+						queryKey: ["resources"],
+						queryFn: async () => ({ items: [] }),
+					}),
+				},
 			},
 			outputs: {
 				create: { mutationOptions: () => ({ mutationFn: createCopy }) },
+				list: {
+					queryOptions: () => ({
+						queryKey: ["files"],
+						queryFn: async () => ({ items: [] }),
+					}),
+				},
 			},
 			gadgets: {
 				installOutputEditor: {

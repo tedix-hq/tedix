@@ -19,6 +19,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import {
 	holdPageForUpload,
 	resumeOnReconnect,
+	uploadProblem,
 	uploadUnanswered,
 	uploadWorkspaceFile,
 	WAITING_FOR_CONNECTION,
@@ -38,6 +39,7 @@ import {
 import { workspaceUploadedFiles } from "@/lib/workspace-output-editors";
 import { canEditOutputs } from "@/lib/output-navigation";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { useArchiveWorkspaceItems } from "@/lib/workspace-item-archive";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 
 const RECONCILIATION_RETRY_MS = 1_000;
@@ -78,6 +80,12 @@ type FileUpload = UploadChoice & {
 const uploadPath = ({ file, folderPath }: FolderFile) =>
 	folderPath ? `${folderPath}/${file.name}` : file.name;
 
+/** A finished upload; a new version has no Undo, its file was there before. */
+type Uploaded = { name: string; outputId?: string; newVersion: boolean };
+
+/** As long as an archive can be undone. */
+const UNDO_MS = 10_000;
+
 type UploadChoice = FolderFile & {
 	versionOfOutputId?: string;
 };
@@ -95,7 +103,10 @@ async function findUploadVersions(
 	const byFolderAndName = new Map<string, (typeof outputs.items)[number]>();
 	for (const output of outputs.items) {
 		if (output.status !== "active" || !uploads.has(output.id)) continue;
-		const key = JSON.stringify([output.folderPath ?? null, output.title]);
+		const key = JSON.stringify([
+			output.folderPath?.normalize("NFC") ?? null,
+			output.title.normalize("NFC"),
+		]);
 		const match = byFolderAndName.get(key);
 		if (!match || output.updatedAt > match.updatedAt)
 			byFolderAndName.set(key, output);
@@ -175,9 +186,10 @@ export function useWorkspaceFileUploads(
 	const queue = useRef<(() => Promise<void>)[]>([]);
 	const running = useRef(0);
 	const finished = useRef({
-		uploaded: [] as string[],
+		uploaded: [] as Uploaded[],
 		failed: [] as { name: string; reason: string }[],
 	});
+	const takeBack = useArchiveWorkspaceItems(() => {});
 	const [uploads, setUploads] = useState<FileUpload[]>([]);
 	const [batches, setBatches] = useState<
 		{ workspaceId: string; files: UploadChoice[] }[]
@@ -197,12 +209,11 @@ export function useWorkspaceFileUploads(
 	const report = () => {
 		const { uploaded, failed } = finished.current;
 		finished.current = { uploaded: [], failed: [] };
-		if (uploaded.length > 0)
-			toast.success(
-				uploaded.length === 1
-					? `Uploaded ${uploaded[0]}`
-					: `Uploaded ${uploaded.length} files`,
-			);
+		const added = uploaded.flatMap(({ name, outputId, newVersion }) =>
+			outputId && workspaceId && !newVersion
+				? [{ title: name, outputId, workspaceId }]
+				: [],
+		);
 		if (failed.length > 0)
 			toast.error(
 				failed.length === 1
@@ -212,9 +223,35 @@ export function useWorkspaceFileUploads(
 					description:
 						failed.length === 1
 							? failed[0]!.reason
-							: "They stay listed, so you can try them again.",
+							: "They stay listed with the reason.",
 				},
 			);
+		// Last, so it lies on top and its Undo can be reached.
+		if (uploaded.length > 0) {
+			const id = toast.success(
+				uploaded.length === 1
+					? `Uploaded ${uploaded[0]!.name}`
+					: `Uploaded ${uploaded.length} files`,
+				added.length
+					? {
+							duration: UNDO_MS,
+							description:
+								added.length < uploaded.length
+									? "Undo takes back the new files, not the new versions."
+									: undefined,
+							actions: [
+								{
+									children: "Undo",
+									onClick: () => {
+										toast.dismiss(id);
+										takeBack.mutate(added);
+									},
+								},
+							],
+						}
+					: undefined,
+			);
+		}
 	};
 	const startNext = () => {
 		while (running.current < PARALLEL_UPLOADS) {
@@ -289,7 +326,11 @@ export function useWorkspaceFileUploads(
 								}),
 						},
 					);
-					finished.current.uploaded.push(result.resource.name);
+					finished.current.uploaded.push({
+						name: result.resource.name,
+						outputId: result.outputId,
+						newVersion: Boolean(versionOfOutputId),
+					});
 					if (options?.keepCompleted)
 						update({ status: "Uploaded", saving: false });
 					const refresh = () =>
@@ -390,6 +431,9 @@ export function useWorkspaceFileUploads(
 		(item) => item.workspaceId === workspaceId,
 	);
 	const failedUploads = activeUploads.filter((item) => item.failure);
+	const retryableUploads = failedUploads.filter(
+		(item) => !uploadProblem(item.file),
+	);
 	const completedUploads = activeUploads.filter(
 		(item) => item.status === "Uploaded",
 	).length;
@@ -477,11 +521,11 @@ export function useWorkspaceFileUploads(
 							>
 								Cancel all
 							</Button>
-						) : failedUploads.length > 0 ? (
+						) : retryableUploads.length > 0 ? (
 							<Button
 								size="sm"
 								variant="ghost"
-								onClick={() => retry(failedUploads)}
+								onClick={() => retry(retryableUploads)}
 							>
 								Try failed uploads again
 							</Button>
@@ -517,14 +561,16 @@ export function useWorkspaceFileUploads(
 								</div>
 								{item.failure ? (
 									<div className="flex shrink-0">
-										<Button
-											size="sm"
-											variant="ghost"
-											aria-label={`Upload ${item.file.name} again`}
-											onClick={() => retry([item])}
-										>
-											Retry
-										</Button>
+										{uploadProblem(item.file) ? null : (
+											<Button
+												size="sm"
+												variant="ghost"
+												aria-label={`Upload ${item.file.name} again`}
+												onClick={() => retry([item])}
+											>
+												Retry
+											</Button>
+										)}
 										<Button
 											size="icon-sm"
 											variant="ghost"

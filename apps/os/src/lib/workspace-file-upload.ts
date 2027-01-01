@@ -2,6 +2,7 @@ import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { WORKSPACE_FILE_MAX_BYTES } from "@tedix/api-contract/schemas/workspace-files";
 import { OS_API_URL, osApi } from "./api";
 import { holdReload } from "./background-reload";
+import { googleShortcutProblem } from "./cloud-shortcut-file";
 import { isConnectionError } from "./orpc-error";
 
 /**
@@ -206,6 +207,16 @@ type UploadOptions = UploadConnection & {
 	versionOfOutputId?: string;
 };
 
+/** Why this file can never be uploaded, however often someone tries. */
+export function uploadProblem(file: File): string | undefined {
+	const shortcut = googleShortcutProblem(file.name);
+	if (shortcut) return shortcut;
+	if (file.size < 1) return "This file is empty.";
+	if (file.size > WORKSPACE_FILE_MAX_BYTES)
+		return "This file is too large. Choose a file up to 200 MiB.";
+	return undefined;
+}
+
 /**
  * Upload the bytes and save them. A lost connection waits and goes on with the
  * same upload, so the file is saved once.
@@ -220,9 +231,8 @@ async function sendFile<T>(
 ): Promise<T> {
 	const { signal, onProgress, chatOnly, versionOfOutputId } = options;
 	signal?.throwIfAborted();
-	if (file.size < 1) throw new Error("This file is empty.");
-	if (file.size > WORKSPACE_FILE_MAX_BYTES)
-		throw new Error("This file is too large. Choose a file up to 200 MiB.");
+	const problem = uploadProblem(file);
+	if (problem) throw new Error(problem);
 	let interrupted = false;
 	const connection: UploadConnection = {
 		signal,
