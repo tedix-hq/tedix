@@ -100,9 +100,63 @@ export function firstVisibleChange(
 	};
 }
 
+/** What a plan is about, as the Mac reports it next to the picture. */
+export type FrameTarget = {
+	display: number;
+	pid: number;
+	/** The window in front. A window that replaces it has another number. */
+	window: number;
+	bounds?: string;
+};
+
+/** What the person or Tedix last asked for, and what it was aimed at. */
+export type FrameAim = { revision: number; target?: FrameTarget };
+
+/** The newest picture when a plan started. Holds that one picture only. */
+export type PlannedFrame = FrameAim & {
+	capturedAt: number;
+	/** Of the stream: another one after a new stream or picture size. */
+	generation: number;
+	picture: Glance;
+	/** Points that kept moving by themselves then. */
+	restless: Uint8Array;
+};
+
+export type StaleFrame =
+	| "newInput"
+	| "otherDisplay"
+	| "unknownTarget"
+	| "otherTarget"
+	| "windowMoved"
+	| "screenChanged";
+
+let generations = 0;
+
+/** Animation counts after all where what the plan depends on is. */
+function unrelated(restless: Uint8Array, picture: Glance, needs: Area[]) {
+	const mask = restless.slice();
+	const { width, height } = picture;
+	for (const area of needs) {
+		const left = Math.max(0, Math.floor((area.x * width) / 1000));
+		const right = Math.min(
+			width,
+			Math.ceil(((area.x + area.width) * width) / 1000),
+		);
+		const top = Math.max(0, Math.floor((area.y * height) / 1000));
+		const bottom = Math.min(
+			height,
+			Math.ceil(((area.y + area.height) * height) / 1000),
+		);
+		for (let y = top; y < bottom; y++)
+			mask.fill(0, y * width + left, y * width + Math.max(left, right));
+	}
+	return mask;
+}
+
 /** One consumer of the same stream used to track moving targets. */
 export function screenFrames() {
 	let newest = -Infinity;
+	let generation = ++generations;
 	let notify: ((picture: Glance, at: number) => void) | undefined;
 	let cancel: (() => void) | undefined;
 	// Which points changed from one picture to the next, per half second:
@@ -111,6 +165,42 @@ export function screenFrames() {
 	let spans: Uint8Array[] = [];
 	let spanStart = -Infinity;
 	return {
+		/** Undefined before the first picture. */
+		planned({ revision, target }: FrameAim): PlannedFrame | undefined {
+			if (!previous) return undefined;
+			return {
+				revision,
+				target: target && { ...target },
+				capturedAt: newest,
+				generation,
+				picture: previous,
+				restless: this.restless(),
+			};
+		},
+		/**
+		 * Why a plan no longer fits, or nothing if it may be kept. `needs` are
+		 * the areas it depends on, in thousandths; without any, every change
+		 * counts. A kept plan still needs its approval and its check of the
+		 * full picture before it is sent.
+		 */
+		stale(
+			planned: PlannedFrame,
+			{ revision, target }: FrameAim,
+			needs: Area[],
+		): StaleFrame | undefined {
+			if (revision !== planned.revision) return "newInput";
+			if (planned.generation !== generation || !previous) return "otherDisplay";
+			const then = planned.target;
+			if (!then?.window || !target?.window) return "unknownTarget";
+			if (target.display !== then.display) return "otherDisplay";
+			if (target.pid !== then.pid || target.window !== then.window)
+				return "otherTarget";
+			if (target.bounds !== then.bounds) return "windowMoved";
+			const ignore = needs.length
+				? unrelated(planned.restless, previous, needs)
+				: undefined;
+			if (moved(planned.picture, previous, ignore) >= 2) return "screenChanged";
+		},
 		observe(picture: Glance, at: number) {
 			newest = at;
 			const size = picture.light.length;
@@ -118,6 +208,7 @@ export function screenFrames() {
 				previous?.width !== picture.width ||
 				previous.height !== picture.height
 			) {
+				if (previous) generation = ++generations;
 				spans = Array.from({ length: 4 }, () => new Uint8Array(size));
 				spanStart = at;
 			} else {
