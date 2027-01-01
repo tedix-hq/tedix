@@ -77,6 +77,11 @@ export function createSheetMenus(ctx: MenusContext) {
 			more,
 			germanCopy("More actions", "Weitere Aktionen"),
 			items.more(formatting, () => shortcuts(more)),
+			{
+				groupJumpLabel: matchMedia("(max-width:480px),(pointer:coarse)").matches
+					? germanCopy("Jump to group", "Zur Gruppe springen")
+					: undefined,
+			},
 		);
 	q("#help").onclick = (event) => shortcuts(event.currentTarget as HTMLElement);
 	q("#download").onclick = (event) =>

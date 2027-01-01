@@ -206,8 +206,28 @@ try {
 	await range.tap();
 	await range.fill("A1:B1");
 	await range.press("Enter");
-	await more.tap();
-	await menu.getByRole("menuitem", { name: "Column width", exact: true }).tap();
+	const jumpToCommand = async (group: string, name: string) => {
+		await more.tap();
+		const jump = menu
+			.getByRole("group", { name: "Jump to group" })
+			.getByRole("menuitem", { name: group, exact: true });
+		await assertTarget(jump);
+		await jump.tap();
+		const command = menu
+			.getByRole("group", { name: group, exact: true })
+			.getByRole("menuitem", { name, exact: true });
+		const list = await menu.locator(".menu-commands").boundingBox();
+		const box = await command.boundingBox();
+		assert(
+			list &&
+				box &&
+				box.y >= list.y &&
+				box.y + box.height <= list.y + list.height,
+			`${name} should be visible before Playwright scrolls to tap it`,
+		);
+		await command.tap();
+	};
+	await jumpToCommand("Rows and columns", "Column width");
 	await frame.getByRole("textbox", { name: /^Column width/ }).fill("76");
 	const resized = tabs.waitForSave(page, () => true);
 	await frame.getByRole("button", { name: "Apply", exact: true }).tap();
@@ -218,8 +238,13 @@ try {
 			.map((column: { width: number }) => column.width),
 		[76, 76, originalColumns[2].width],
 	);
+	await jumpToCommand("History and sources", "Range history");
+	const history = page.getByRole("dialog", { name: "Range history for A1:B1" });
+	await history.getByRole("button", { name: "Close", exact: true }).tap();
+	await jumpToCommand("Data", "Gather monthly sheets…");
+	await frame.getByRole("dialog", { name: "Gather monthly sheets" }).waitFor();
 	console.log(
-		"PASS 375 × 844 phone: 44 px touch handles, range formatting and resizing, sheet scrolling, touch edit and CSV download",
+		"PASS 375 × 844 phone: touch group jumps to width, range history and monthly sheets, range formatting and resizing, sheet scrolling, touch edit and CSV download",
 	);
 } finally {
 	await tabs.stop();

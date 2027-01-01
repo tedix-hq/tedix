@@ -106,9 +106,21 @@ export function createSheetMenuPopover({
 		at: HTMLElement | { x: number; y: number },
 		label: string,
 		items: MenuItem[],
+		{ groupJumpLabel }: { groupJumpLabel?: string } = {},
 	) {
 		popover(at, label, "menu", (panel, close) => {
-			let group = panel;
+			const commands = groupJumpLabel ? document.createElement("div") : panel;
+			const jumps = groupJumpLabel ? document.createElement("div") : null;
+			if (jumps && groupJumpLabel) {
+				panel.classList.add("menu-with-jumps");
+				commands.className = "menu-commands";
+				jumps.className = "menu-jumps";
+				jumps.setAttribute("role", "group");
+				jumps.setAttribute("aria-label", groupJumpLabel);
+				// Keep the first command as the initial keyboard focus.
+				panel.append(commands, jumps);
+			}
+			let group = commands;
 			for (const item of items) {
 				if (item === "-") {
 					if (group.lastElementChild?.tagName === "BUTTON")
@@ -124,7 +136,21 @@ export function createSheetMenuPopover({
 					heading.setAttribute("aria-hidden", "true");
 					heading.textContent = item.heading;
 					group.append(heading);
-					panel.append(group);
+					commands.append(group);
+					if (jumps) {
+						const destination = group;
+						const jump = document.createElement("button");
+						jump.type = "button";
+						jump.setAttribute("role", "menuitem");
+						jump.textContent = item.heading;
+						jump.onclick = () => {
+							destination
+								.querySelector<HTMLElement>("button:not(:disabled)")
+								?.focus({ preventScroll: true });
+							commands.scrollTop = destination.offsetTop;
+						};
+						jumps.append(jump);
+					}
 					continue;
 				}
 				const button = document.createElement("button");
