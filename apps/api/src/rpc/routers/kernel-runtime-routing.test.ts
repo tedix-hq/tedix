@@ -549,7 +549,12 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 
 	it("retryRun creates a fresh run with the full request and canonical Work Item", async () => {
 		const db = await createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
+		const client = createKernelRuntimeClient({
+			...createContext(db, { userSub: "retry-operator" }),
+			authType: "user",
+			apiKey: undefined,
+			userRole: "owner",
+		});
 		const failedRunId = "retry-test-failed-1";
 		const childRunId = "child-failed-1";
 		const conversationId = "home:retry-test";
@@ -614,6 +619,10 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		const dispatch = delegateRunner.mock.calls[0]?.[0];
 		expect(dispatch?.content).toContain(originalRequest);
 		expect(dispatch).toMatchObject({
+			context: {
+				authType: "service-binding",
+				descopeUserId: "retry-operator",
+			},
 			delegateToTediId: delegatedTediId,
 			metadata: {
 				workItemId,

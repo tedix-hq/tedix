@@ -38,7 +38,7 @@ import {
 	WORK_ATTEMPT_LEASE_TTL_MS,
 } from "../work-items/attempt-admission";
 import { readKernelUserMessageContent } from "./run-reads-streams";
-import { internalDelegationContext } from "./delegation-context";
+import { internalDelegationRetryContext } from "./delegation-context";
 import {
 	delegationRetryState,
 	recoverableDelegationWorkOrder,
@@ -418,7 +418,10 @@ async function retryDelegationWorkItem(
 
 	// (6) REDISPATCH via the kernelDelegateRunner seam (mints a runnable child run
 	// on the target tedi; same shape as retryKernelRunCore / respondApproval).
-	const internalContext = internalDelegationContext(context, organizationId);
+	const internalContext = internalDelegationRetryContext(
+		context,
+		organizationId,
+	);
 	const childResult = await withTimeout(
 		kernelDelegateRunner({
 			context: internalContext,

@@ -27,7 +27,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { withTimeout } from "@tedix/worker-kit/with-timeout";
 import { kernelDelegateRunner } from "./delegation-runners";
 import { readKernelUserMessageContent } from "./run-reads-streams";
-import { internalDelegationContext } from "./delegation-context";
+import { internalDelegationRetryContext } from "./delegation-context";
 import {
 	buildRetryMetadata,
 	requireRetryableDelegation,
@@ -167,7 +167,10 @@ export async function retryKernelRunCore(
 
 	// Dispatch to the target tedi using the SAME work order content the original
 	// run used. Mirrors respondKernelDelegationRecommendationApprovalCore exactly.
-	const internalContext = internalDelegationContext(context, organizationId);
+	const internalContext = internalDelegationRetryContext(
+		context,
+		organizationId,
+	);
 	const childResult = await withTimeout(
 		kernelDelegateRunner({
 			context: internalContext,

@@ -1116,8 +1116,10 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 	}
 
 	type RecoveryFixture = Awaited<ReturnType<typeof reusedWorkRecoveryFixture>>;
-	it("restarts an accepted task after its run was stopped", async () => {
-		const f = await reusedWorkRecoveryFixture();
+	it("restarts a stopped task under the credit cap of the operator who restarts it", async () => {
+		const f = await reusedWorkRecoveryFixture(({ home }) => {
+			home.metadata = { ...home.metadata, pickedByPerson: true };
+		});
 		await f.db.pg
 			.update(workAttempts)
 			.set({ runtimeState: "cancelled", outcome: "cancelled" })
@@ -1127,9 +1129,19 @@ describe("kernel runtime router: canonical delegation retry recovery", () => {
 			payload: { status: "canceled" },
 		});
 
-		const result = await f.retry();
+		const result = await f.retry(await personContext(f.db));
 		expect(result.childRunId).not.toBe("original-child");
-		expect(f.runner).toHaveBeenCalledTimes(1);
+		expect(result.run.id).toBe(f.home.id);
+		expect(f.runner).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				content: "Recover existing Work",
+				context: expect.objectContaining({
+					authType: "service-binding",
+					descopeUserId: "operator-1",
+				}),
+				metadata: expect.objectContaining({ workItemId: f.work.id }),
+			}),
+		);
 	});
 
 	it.each([true, false])(
