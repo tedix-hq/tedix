@@ -60,11 +60,10 @@ right away. The CLI has no nightly, candidate, or long-term-support channel.
 Tedix for Mac also ships a separate Tedix Nightly build, which updates from its
 own nightly releases; the regular app follows stable releases only.
 
-When `main` passes the deploy gate with changes under `apps/desktop/`, the
-[Desktop release request workflow](https://github.com/tedix-hq/tedix/actions/workflows/desktop-release-request.yml)
-saves a `desktop-release-request-<commit SHA>` artifact on its run. The JSON
-request gives private operations the commit range, comparison link, and
-successful gate run. Private operations signs and publishes the app separately.
+When `main` passes the deploy gate with changes to the Mac app, the CLI it
+bundles, or the Tedix OS screens it bundles, private operations builds, signs
+and publishes a new Tedix Nightly from that commit. One build runs at a time;
+commits that land while it runs are covered by the next build.
 
 Tedix Cloud builds from product `main` plus private operational configuration:
 credentials, live account settings, and runbooks. Public source does not
