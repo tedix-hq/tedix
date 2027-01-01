@@ -39,6 +39,7 @@ import {
 	type CarriedAnswer,
 	saveCarriedAnswerDraft,
 } from "@/lib/carried-answer";
+import { readHandoffDraft } from "@/lib/chat-handoff";
 import { errorMessage } from "@/lib/orpc-error";
 import type { ChatSearch } from "@/lib/canvas-search";
 import {
@@ -247,6 +248,7 @@ export function ChatConversations() {
 				workspace: workspaceId,
 				draftSkill: search.draftSkill,
 				prompt: search.prompt,
+				handoff: search.handoff,
 			},
 			replace: true,
 			resetScroll: false,
@@ -499,7 +501,11 @@ export function ChatConversations() {
 									}
 									carried={carried}
 									draftSkill={search.draftSkill}
-									prompt={search.prompt}
+									prompt={
+										search.handoff
+											? readHandoffDraft(search.handoff)
+											: search.prompt
+									}
 									briefRecipient={
 										search.tedi
 											? { tediId: search.tedi, fromProfile: true }

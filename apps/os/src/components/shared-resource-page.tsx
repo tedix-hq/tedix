@@ -4,6 +4,7 @@ import {
 	sharedOn,
 } from "@/components/guest-app-copy";
 import type { GuestShare } from "@/components/guest-app-state";
+import { ContinueInChat } from "@/components/continue-in-chat";
 import { subtitle } from "@/components/share-link-open";
 import { sharePayloadRequest } from "@/components/share-payload-checks";
 import { OrganizationMark } from "@/shared/organization-mark";
@@ -497,6 +498,18 @@ function StandardSharedResourceView({
 									switchToLight: t("share_switch_to_light"),
 									switchToDark: t("share_switch_to_dark"),
 								}}
+							/>
+						) : null}
+						{payload.fileRole &&
+						!embedded &&
+						payload.share.publicId &&
+						resource.type === "output" &&
+						resource.revision.content.kind === "document" &&
+						!resource.revision.content.file ? (
+							<ContinueInChat
+								id={payload.share.publicId}
+								title={resource.output.title}
+								content={resource.revision.content}
 							/>
 						) : null}
 						{payload.mayAskForMore && !embedded && payload.share.publicId ? (

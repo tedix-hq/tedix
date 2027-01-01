@@ -636,6 +636,26 @@ that only you can open, you can ask the agent to do all of this for you.
 After you settle, snooze, archive or unpin a chat, **Undo** is offered for five
 seconds.
 
+## Hand part of a chat to a teammate
+
+Open **Chat actions** (the three dots) in a private chat and choose **Share
+with teammate…**. Tick the messages to share, give the name or email of one
+person in your organization, and choose **Share**.
+
+Only the ticked messages are shared. They are saved as a document in your
+private workspace and shared with that one person. Attached files, tool results
+and images are left out, and links to things in Tedix lose their address. Text
+you quoted from a source is shared as written, so read it first. A chat that has
+read one of your personal accounts cannot be shared.
+
+Your teammate finds the handoff under **Shared with you** and in their Inbox.
+**Continue in my chat** starts a new chat of their own with the handoff quoted
+and not yet sent.
+
+To take it back, choose **Take it back** right after sharing, or later open the
+document and remove the person under **Share**. What they already copied into
+their own chat stays there.
+
 ## Share a chat with a guest
 
 Open **Chat actions** (the three dots) and choose **Share with guest…**, then

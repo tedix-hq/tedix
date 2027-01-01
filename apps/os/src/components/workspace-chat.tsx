@@ -107,6 +107,10 @@ const WorkspaceChatDetails = lazy(async () => ({
 	default: (await import("./workspace-chat-details")).WorkspaceChatDetails,
 }));
 
+const ChatHandoffDialog = lazy(async () => ({
+	default: (await import("./chat-handoff-dialog")).ChatHandoffDialog,
+}));
+
 const ChatMoveDialog = lazy(async () => ({
 	default: (await import("@/components/chat-move-dialog")).ChatMoveDialog,
 }));
@@ -480,6 +484,7 @@ export function WorkspaceChat({
 	) : null;
 	const [movingChat, setMovingChat] = useState(false);
 	const [sharingChat, setSharingChat] = useState(false);
+	const [handingOff, setHandingOff] = useState(false);
 	const [detailsFor, setDetailsFor] = useState<string | null>(null);
 	const poppedChat = conversationId
 		? tediChatConversationId(workspaceId, conversationId)
@@ -788,6 +793,7 @@ export function WorkspaceChat({
 						onMove={() => setMovingChat(true)}
 						running={running !== null}
 						onShare={viewOnly ? undefined : () => setSharingChat(true)}
+						onHandOff={viewOnly ? undefined : () => setHandingOff(true)}
 						onOpenDetails={
 							embedded || viewOnly
 								? undefined
@@ -823,6 +829,17 @@ export function WorkspaceChat({
 					conversationId={conversationId}
 					onClose={() => setSharingChat(false)}
 				/>
+			) : null}
+			{handingOff && conversationId ? (
+				<Suspense fallback={null}>
+					<ChatHandoffDialog
+						key={`handoff:${conversationId}`}
+						workspaceId={workspaceId}
+						conversationId={conversationId}
+						title={title}
+						onClose={() => setHandingOff(false)}
+					/>
+				</Suspense>
 			) : null}
 			{movingChat && conversationId ? (
 				<Suspense fallback={null}>

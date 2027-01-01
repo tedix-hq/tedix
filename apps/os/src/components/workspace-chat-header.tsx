@@ -7,6 +7,7 @@ import {
 	DownloadSimple,
 	Info,
 	ShareNetwork,
+	UserPlus,
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect } from "react";
 import { germanCopy } from "@/shared/os-copy-de";
@@ -58,6 +59,7 @@ export function WorkspaceChatHeader({
 	onMove,
 	running,
 	onShare,
+	onHandOff,
 	onOpenDetails,
 }: {
 	workspaceId: string;
@@ -76,6 +78,8 @@ export function WorkspaceChatHeader({
 	running: boolean;
 	/** Absent where this chat cannot be shared with a guest. */
 	onShare?: () => void;
+	/** Absent where this chat cannot be handed to a teammate. */
+	onHandOff?: () => void;
 	/** Absent where the chat page's own menu opens the details. */
 	onOpenDetails?: () => void;
 }) {
@@ -122,6 +126,15 @@ export function WorkspaceChatHeader({
 								label: germanCopy("Side chat", "Nebenchat"),
 								icon: <ChatCircleDots aria-hidden />,
 								onSelect: onOpenSideChat,
+							},
+						]
+					: []),
+				...(onHandOff
+					? [
+							{
+								label: "Share with teammate…",
+								icon: <UserPlus aria-hidden />,
+								onSelect: onHandOff,
 							},
 						]
 					: []),

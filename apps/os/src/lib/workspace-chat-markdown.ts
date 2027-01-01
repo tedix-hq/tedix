@@ -74,13 +74,12 @@ function turnMessages(
 	});
 }
 
-/** Saves a whole workspace chat, also the messages no tab has loaded. */
-export async function downloadWorkspaceChatMarkdown(
+/** Every message of a workspace chat, also the ones no tab has loaded. */
+export async function readWorkspaceChatMessages(
 	{
 		workspaceId,
 		conversationId,
 	}: { workspaceId: string; conversationId: string },
-	title: string,
 	nameOf: AuthorName,
 ) {
 	const pages: Page["events"][] = [];
@@ -103,8 +102,20 @@ export async function downloadWorkspaceChatMarkdown(
 		initialWorkspaceChatState(conversationId),
 		pages.flat(),
 	);
+	return turnMessages(turns, viewerId, nameOf);
+}
+
+/** Saves a whole workspace chat. */
+export async function downloadWorkspaceChatMarkdown(
+	chat: { workspaceId: string; conversationId: string },
+	title: string,
+	nameOf: AuthorName,
+) {
 	downloadMarkdownFile(
 		conversationMarkdownFilename(title),
-		conversationToMarkdown(title, turnMessages(turns, viewerId, nameOf)),
+		conversationToMarkdown(
+			title,
+			await readWorkspaceChatMessages(chat, nameOf),
+		),
 	);
 }
