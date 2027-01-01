@@ -76,9 +76,9 @@ try {
 	const headers = dialog.getByRole("checkbox", {
 		name: "First row contains headers",
 	});
-	const row = dialog.getByLabel("Row field");
-	const column = dialog.getByLabel("Column field (optional)");
-	const value = dialog.getByLabel("Value field");
+	const row = dialog.getByLabel("Group rows by");
+	const column = dialog.getByLabel("Split into columns by (optional)");
+	const value = dialog.getByLabel("Values to summarize");
 	const aggregate = dialog.getByLabel("Summarize by");
 	const create = () =>
 		dialog.getByRole("button", { name: "Create pivot" }).click();

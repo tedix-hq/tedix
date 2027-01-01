@@ -256,9 +256,9 @@ const SHEET_CHROME_DE = {
 	"Previous rows": "Vorherige Zeilen",
 	"Next rows": "Nächste Zeilen",
 	"First row contains headers": "Erste Zeile enthält Überschriften",
-	"Row field": "Zeilenfeld",
-	"Column field (optional)": "Spaltenfeld (optional)",
-	"Value field": "Wertfeld",
+	"Group rows by": "Zeilen gruppieren nach",
+	"Split into columns by (optional)": "In Spalten aufteilen nach (optional)",
+	"Values to summarize": "Werte zum Zusammenfassen",
 	"Summarize by": "Zusammenfassen nach",
 	Sum: "Summe",
 	"Count non-empty cells": "Nicht leere Zellen zählen",
@@ -363,9 +363,9 @@ export async function mountSheetClient(
 		<h2 id="pivot-title">Create pivot table</h2>
 		<p id="pivot-source"></p>
 		<label><input id="pivot-headers" type="checkbox"> First row contains headers</label>
-		<label>Row field <select id="pivot-row" required></select></label>
-		<label>Column field (optional) <select id="pivot-column"></select></label>
-		<label>Value field <select id="pivot-value" required></select></label>
+		<label>Group rows by <select id="pivot-row" required></select></label>
+		<label>Split into columns by (optional) <select id="pivot-column"></select></label>
+		<label>Values to summarize <select id="pivot-value" required></select></label>
 		<label>Summarize by <select id="pivot-aggregate">
 			<option value="sum">Sum</option>
 			<option value="count">Count non-empty cells</option>

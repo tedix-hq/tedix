@@ -69,9 +69,11 @@ try {
 		const creation = sheet.frame.getByRole("dialog", {
 			name: "Create pivot table",
 		});
-		await creation.getByLabel("Row field").selectOption({ label: "Group · A" });
 		await creation
-			.getByLabel("Value field")
+			.getByLabel("Group rows by")
+			.selectOption({ label: "Group · A" });
+		await creation
+			.getByLabel("Values to summarize")
 			.selectOption({ label: "Answer · B" });
 		await creation.getByLabel("Summarize by").selectOption("count");
 		const created = saving(sheet.page, output.id);
