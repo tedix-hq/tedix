@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { TaskRepeatSchema } from "@tedix/api-contract/utils/task-repeat";
 import { CallNotApplied, parseInput, WHICH_PROJECT } from "./call-failure";
 import { z } from "zod";
@@ -442,7 +443,7 @@ export async function openWorkFile(
 				resourceId: fileId,
 				mimeType,
 				size: bytes.length,
-				data: bytes.toBase64(),
+				data: Buffer.from(bytes.buffer).toString("base64"),
 			},
 		};
 	const content = decodeTextFile(bytes);

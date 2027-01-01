@@ -80,7 +80,7 @@ it("raises the accepted risk for sensitive Work and leaves routine deployment an
 		[
 			"sign-in",
 			"coding",
-			"Poppy issuer: Device sign-in, refresh, revocation",
+			"Require sign-in for workspace access",
 			"",
 			"Works live",
 			"high",
@@ -93,14 +93,7 @@ it("raises the accepted risk for sensitive Work and leaves routine deployment an
 			"Works live",
 			"high",
 		],
-		[
-			"billing",
-			"coding",
-			"Billing: private admin cost screen and monthly cost report",
-			"",
-			"Works live",
-			"high",
-		],
+		["billing", "coding", "Update the billing plan", "", "Works live", "high"],
 		[
 			"finance",
 			"finance",

@@ -39,7 +39,12 @@ import {
 	upsertRoutingModeSetting,
 } from "@tedix/db/queries/routing-mode/settings";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import { AUTHZ, withBillingFiguresPerReader } from "../orpc-authorization";
+import { withoutBillingFigureText } from "@tedix/api-contract/utils/work-billing-figures";
+import {
+	AUTHZ,
+	callerReceivesBillingFigures,
+	withBillingFiguresPerReader,
+} from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
@@ -164,6 +169,7 @@ const history = authed.history
 			!(await getWorkItemById(context.db, input.workItemId, organizationId))
 		)
 			throw baseErrorConstructors.NOT_FOUND({ message: "Work Item not found" });
+		const includesFigures = callerReceivesBillingFigures(context);
 		const { explain, ...filters } = input;
 		const page = await listRoutingHistory(context.db, {
 			...filters,
@@ -199,6 +205,13 @@ const history = authed.history
 					workVersion: row.workVersion,
 					detail: detail && {
 						...detail,
+						...(!includesFigures &&
+							detail.scoring && {
+								scoring: {
+									...detail.scoring,
+									summary: withoutBillingFigureText(detail.scoring.summary),
+								},
+							}),
 						selectedRank: menuIndex < 0 ? null : menuIndex,
 					},
 					...(explain && {

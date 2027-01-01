@@ -365,8 +365,9 @@ export function publicWorkMetadata(
 ): Record<string, unknown> {
 	return Object.fromEntries(
 		Object.entries(input).flatMap(([key, value]) => {
-			if (METADATA_REQUEST_KEYS.has(key) || isStoredWorkResultText(key, value))
-				return [[key, value]];
+			if (METADATA_REQUEST_KEYS.has(key)) return [[key, value]];
+			if (typeof value === "string" && RESULT_TEXT_KEYS.has(key))
+				return [[key, withoutQuotedBillingText(value)]];
 			if (DECISION_KEYS.has(key)) return [];
 			// A yes or no, such as usageReported, is not a figure.
 			if (isFigureKey(key) && typeof value !== "boolean") return [];
@@ -392,8 +393,9 @@ export function publicWorkResponse(value: unknown): unknown {
 	if (!isPlainRecord(value)) return value;
 	return Object.fromEntries(
 		Object.entries(value).flatMap(([key, entry]) => {
-			if (RESPONSE_REQUEST_KEYS.has(key) || isStoredWorkResultText(key, entry))
-				return [[key, entry]];
+			if (RESPONSE_REQUEST_KEYS.has(key)) return [[key, entry]];
+			if (typeof entry === "string" && RESULT_TEXT_KEYS.has(key))
+				return [[key, withoutQuotedBillingText(entry)]];
 			if (OPEN_JSON_KEYS.has(key) && isPlainRecord(entry))
 				return [[key, publicWorkMetadata(entry)]];
 			const kept = withoutFigure(key, entry, () =>
@@ -552,9 +554,16 @@ export function withoutWorkFigures(value: unknown): unknown {
 	let changed = false;
 	const next: Record<string, unknown> = {};
 	for (const [key, entry] of Object.entries(value)) {
+		if (typeof entry === "string" && RESULT_TEXT_KEYS.has(key)) {
+			// Older reports can still contain a plan reading in their summary.
+			const projected = shares(entry) ? savedText(entry) : entry;
+			const kept = shares(projected) !== shares(entry) ? projected : entry;
+			next[key] = kept;
+			changed ||= kept !== entry;
+			continue;
+		}
 		const request =
 			METADATA_REQUEST_KEYS.has(key) ||
-			isStoredWorkResultText(key, entry) ||
 			key === "title" ||
 			key === "workItemTitle" ||
 			LIMIT_KEY.test(key);

@@ -38,6 +38,13 @@ it("keeps a customer's own amounts and the bytes of a clean file", () => {
 	expect(withoutRunFigures(shop)).toBe(shop);
 	const spaced = `{ "shop": ${JSON.stringify(shop)} }`;
 	expect(withoutRunFigures(spaced)).toBe(spaced);
+	const summary = {
+		workItemId: "work_a",
+		summary: "The run cost $52.88. The customer invoice was $64.",
+	};
+	expect(withoutRunFigures(summary).summary).toBe(
+		"The run cost $…. The customer invoice was $64.",
+	);
 });
 
 it("keeps chat text and approval receipts in a live run stream", () => {

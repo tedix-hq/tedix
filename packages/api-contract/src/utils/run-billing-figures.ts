@@ -4,10 +4,14 @@
  * note with a balance, a charge or what a model cost. The saved row stays as it
  * is; only the answer to this reader changes.
  */
+import { isCustomers } from "./billing-evidence";
 import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
 import { WORK_ANSWER_MARKERS } from "./withheld-billing";
 import { isPlainRecord, withoutHomeRunCosts } from "./work-billing-figures";
-import { withoutWorkFigures } from "./work-billing-notes";
+import {
+	isStoredWorkResultText,
+	withoutWorkFigures,
+} from "./work-billing-notes";
 
 const WITHHELD = `[see ${BILLING_FIGURES_PATH}]`;
 
@@ -29,17 +33,21 @@ const OWN_KEY =
 /** Encoded files hold no notes, and are too long to search for one. */
 const isEncoded = (text: string) => text.length > 5_000 && !/\s/.test(text);
 
-/** A line that quotes one figure loses every amount: the others explain it. */
-function withoutLineAmounts(before: string, after: string): string {
+const withoutAmounts = (text: string) => text.replace(AMOUNTS, WITHHELD);
+
+/** A line that quotes one figure loses other amounts that explain it. */
+function withoutLineAmounts(
+	before: string,
+	after: string,
+	redact = withoutAmounts,
+): string {
 	const saved = before.split("\n");
 	const kept = after.split("\n");
 	// Rewritten as a whole, so its lines cannot be compared.
-	if (saved.length !== kept.length) return after.replace(AMOUNTS, WITHHELD);
+	if (saved.length !== kept.length) return redact(after);
 	return kept
 		.map((line, at) =>
-			line !== saved[at] || MODEL_COST.test(line)
-				? line.replace(AMOUNTS, WITHHELD)
-				: line,
+			line !== saved[at] || MODEL_COST.test(line) ? redact(line) : line,
 		)
 		.join("\n");
 }
@@ -82,6 +90,22 @@ function withNotices(
 	if (!isPlainRecord(before)) return before === after ? before : WITHHELD;
 	const cleaned = isPlainRecord(after) ? after : before;
 	const entries = Object.entries(before).map(([key, item]) => {
+		if (
+			isWork &&
+			typeof item === "string" &&
+			isStoredWorkResultText(key, item)
+		) {
+			const summary = withoutLineAmounts(
+				item,
+				withoutWorkFigures(item),
+				(line) =>
+					line
+						.split(/((?<=[.!?;])\s+)/)
+						.map((part) => (isCustomers(part) ? part : withoutAmounts(part)))
+						.join(""),
+			);
+			return [key, summary] as const;
+		}
 		const kept = cleaned[key];
 		if (kept !== undefined && (kept !== null || item === null))
 			return [key, withNotices(item, kept, isWork)] as const;

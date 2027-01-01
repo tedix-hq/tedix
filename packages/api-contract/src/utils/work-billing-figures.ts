@@ -56,6 +56,8 @@ export const speaksOfRouting = (line: string): boolean =>
 	RUNNER_NOTE.test(line) || /\b(?:clef|jev) chose\b/i.test(line);
 
 const REMAINING = /\d% remaining/;
+const RUN_AMOUNT =
+	/(\bthe run cost\s*)\$\s?\d[\d.,]*(?<![.,])(?![\d,.]*\d)|(\bthe runner has\s*)\$\s?\d[\d.,]*(?<![.,])(?=\s+left\b)/gi;
 
 const NUMBER = String.raw`\d[\d.,]*`;
 const REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
@@ -120,7 +122,7 @@ function withoutNoteLines(
 	return text
 		.split("\n")
 		.map((line) => {
-			if (!isRunnerNote(line)) return line;
+			if (!isRunnerNote(line)) return line.replace(RUN_AMOUNT, "$1$2$…");
 			if (!line.startsWith(RUNNER_CHOICE)) return withoutNoteFigures(line);
 			// Runners parse this line again, so it stays valid JSON.
 			try {

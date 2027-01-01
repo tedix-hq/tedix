@@ -444,7 +444,7 @@ describe("workspace agent data storage on Postgres", () => {
 			image: {
 				resourceId: photo.fileId,
 				mimeType: "image/png",
-				data: image.toBase64(),
+				data: "iVBORw0KGgo=",
 			},
 		});
 		await expect(data.getWork(theirs!)).rejects.toThrow(/reachable/);

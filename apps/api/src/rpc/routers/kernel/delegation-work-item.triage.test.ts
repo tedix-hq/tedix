@@ -147,9 +147,9 @@ describe("Home delegation and the project a request points at", () => {
 			VALUES('member','${ORG_ID}','fictional-requester','requester@example.test','member','active','human');
 		`);
 		await expect(
-			f.delegate("child-run-unapproved", "Draft the fictional invoice"),
+			f.delegate("child-run-unapproved", "Update the invoice memo"),
 		).rejects.toThrow("Approval risk:high is missing");
-		await f.delegate("child-run-1", "Draft the fictional invoice", {
+		await f.delegate("child-run-1", "Update the invoice memo", {
 			type: "user",
 			id: "fictional-requester",
 		});
@@ -174,7 +174,7 @@ describe("Home delegation and the project a request points at", () => {
 			VALUES('pack','${ORG_ID}','Pack','pack','active','${NOW}','fictional-sub','{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"medium"}}}');
 		`);
 		await expect(
-			f.delegate("child-run-medium", "Draft the fictional invoice"),
+			f.delegate("child-run-medium", "Update the invoice memo"),
 		).rejects.toThrow("Approval risk:high is missing");
 		await f.engine.exec(
 			`UPDATE policy_packs SET definition='{"governancePolicy":{"autonomy":{"version":1,"maxRisk":"high"}}}'`,
@@ -186,7 +186,7 @@ describe("Home delegation and the project a request points at", () => {
 				"Send an email to the customer about the sample order",
 			),
 		).rejects.toThrow("needs a person's approval");
-		await f.delegate("child-run-auto", "Draft the fictional invoice");
+		await f.delegate("child-run-auto", "Update the invoice memo");
 		expect(await f.attempts()).toBe(1);
 		expect(
 			(
@@ -219,7 +219,7 @@ describe("Home delegation and the project a request points at", () => {
 		`);
 			const workItemId = await f.delegate(
 				"child-run-1",
-				risk === "high" ? "Draft the fictional invoice" : undefined,
+				risk === "high" ? "Update the invoice memo" : undefined,
 				{ type: "user", id: "fictional-requester" },
 			);
 			if (ownerOnly) {
