@@ -9,6 +9,7 @@ import { listWorkInteractionDeliveries } from "@tedix/db/queries/work-items/inte
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { listWorkQuestionRecipients } from "@tedix/db/queries/work-items/interaction-reads";
 import type { InteractionActor } from "@tedix/db/queries/work-items/interaction-creation";
+import { listQuestionWithdrawals } from "@tedix/db/queries/work-items/outdated-questions";
 import { outboundInteractionOverlays } from "@tedix/db/queries/work-items/outbound-overlays";
 import { getLatestReplyDraft } from "@tedix/db/queries/work-items/reply-draft-reads";
 import { listWorkOwnershipRecipients } from "@tedix/db/queries/work-items/route-ownership-request";
@@ -23,6 +24,7 @@ import {
 	requestOutput,
 	responseOutput,
 	storedGate,
+	withWithdrawal,
 } from "./work-interactions-shared";
 
 function stringOrNull(value: unknown): string | null {
@@ -165,41 +167,45 @@ export async function readWorkInteractionDetail(
 					stewardId: request.targetId,
 				})
 			: undefined;
-	const [[outbound], prompts] = await Promise.all([
+	const [[outbound], prompts, withdrawals] = await Promise.all([
 		outboundInteractionOverlays(db, orgId, [request.id]),
 		connectionAccessPrompts(context, [request]),
+		listQuestionWithdrawals(db, orgId, [request]),
 	]);
 	const displayRequest = {
 		...request,
 		prompt: prompts.get(request.id) ?? request.prompt,
 	};
 	return {
-		request: requestOutput(
-			outbound
-				? {
-						...displayRequest,
-						subject: outbound.subject,
-						metadata: {
-							...request.metadata,
-							schema: "tedix.outbound.v1",
-							outboundWorkItemId: outbound.workItemId,
-							outboundStatus: outbound.status,
-						},
-					}
-				: displayRequest,
-			attention,
-			resolving
-				? {
-						responderType: resolving.responderType,
-						source: stringOrNull(resolving.metadata.source),
-						sessionId: stringOrNull(resolving.metadata.sessionId),
-						deliveredAt: delivery?.deliveredAt ?? null,
-						deliveredVia: delivery?.deliveredVia ?? null,
-						acknowledgedAt: delivery?.acknowledgedAt ?? null,
-						handoffTo: delivery?.handoffTo ?? null,
-					}
-				: null,
-			presentations[0]?.presentation,
+		request: withWithdrawal(
+			requestOutput(
+				outbound
+					? {
+							...displayRequest,
+							subject: outbound.subject,
+							metadata: {
+								...request.metadata,
+								schema: "tedix.outbound.v1",
+								outboundWorkItemId: outbound.workItemId,
+								outboundStatus: outbound.status,
+							},
+						}
+					: displayRequest,
+				attention,
+				resolving
+					? {
+							responderType: resolving.responderType,
+							source: stringOrNull(resolving.metadata.source),
+							sessionId: stringOrNull(resolving.metadata.sessionId),
+							deliveredAt: delivery?.deliveredAt ?? null,
+							deliveredVia: delivery?.deliveredVia ?? null,
+							acknowledgedAt: delivery?.acknowledgedAt ?? null,
+							handoffTo: delivery?.handoffTo ?? null,
+						}
+					: null,
+				presentations[0]?.presentation,
+			),
+			withdrawals.get(request.id),
 		),
 		effectiveState: state,
 		...(groupRows.length && typeof groupId === "string"

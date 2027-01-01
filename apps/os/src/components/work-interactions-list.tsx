@@ -20,6 +20,7 @@ import {
 } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { Badge } from "@/components/kumo/badge";
+import { questionWithdrawal } from "@/lib/decision-outcome";
 import { sentenceCase } from "@/lib/format";
 import { germanCopy } from "@/shared/os-copy-de";
 import { LIVE_QUERY_META } from "@/lib/live-meta";
@@ -53,6 +54,9 @@ import {
 	PageControls,
 } from "./work-operations-shared";
 
+/** How long Open still tells the person who asked that a question closed. */
+const WITHDRAWN_SHOWN_MS = 7 * 86_400_000;
+
 export function WorkInteractionsList({
 	search,
 	paging,
@@ -72,6 +76,23 @@ export function WorkInteractionsList({
 		...workUrgentInteractionsQueryOptions(),
 		enabled: listView === "inbox",
 	});
+	// A question Tedix withdrew leaves Open at once; its sender still has to see why.
+	const showWithdrawn =
+		listView === "outbox" && search.state === "open" && !paging.hasPrevious;
+	const withdrawnQuery = useQuery({
+		...workInteractionsQueryOptions(undefined, "outbox", ["expired"]),
+		enabled: showWithdrawn,
+		meta: LIVE_QUERY_META,
+	});
+	const withdrawnRows = showWithdrawn
+		? (withdrawnQuery.data?.data ?? []).filter((row) => {
+				const withdrawal = questionWithdrawal(row.request.metadata);
+				return (
+					withdrawal &&
+					Date.now() - Date.parse(withdrawal.at) < WITHDRAWN_SHOWN_MS
+				);
+			})
+		: [];
 	const queueRows = query.data?.data ?? [];
 	const closedIds = new Set(
 		queueRows
@@ -88,7 +109,7 @@ export function WorkInteractionsList({
 	const urgentIds = new Set(urgentRows.map((row) => row.request.id));
 	const visibleRows = queueRows.filter((row) => !urgentIds.has(row.request.id));
 	const names = useWorkPrincipalNames(
-		(queueRows[0] ?? urgentRows[0])?.request.orgId,
+		(queueRows[0] ?? urgentRows[0] ?? withdrawnRows[0])?.request.orgId,
 	);
 	const epicOptions = useEpicOptions();
 	const projectOptions = useProjectOptions();
@@ -114,6 +135,7 @@ export function WorkInteractionsList({
 					listView === "outbox" &&
 					typeof request.metadata.questionGroupId === "string";
 				const sender = requestSender(row, names);
+				const withdrawal = questionWithdrawal(request.metadata);
 				const reply =
 					effectiveState === "open" && replyOnly(request)
 						? decisionCardPresentation(request, false)
@@ -130,6 +152,9 @@ export function WorkInteractionsList({
 							)?.label,
 						})}{" "}
 						· {sentenceCase(request.kind)}
+						{effectiveState === "expired" && withdrawal ? (
+							<span className="block">{withdrawal.line}</span>
+						) : null}
 						{reply?.version === 2 && reply.effectStatus === "unknown" ? (
 							<span className="block">{reply.body}</span>
 						) : null}
@@ -281,7 +306,7 @@ export function WorkInteractionsList({
 						onRetry={() => query.refetch()}
 						retrying={query.isFetching}
 					/>
-				) : visibleRows.length === 0 ? (
+				) : visibleRows.length === 0 && withdrawnRows.length === 0 ? (
 					<WorkEmpty
 						title={
 							listView === "inbox"
@@ -322,6 +347,17 @@ export function WorkInteractionsList({
 									Expired requests
 								</Text>
 								{requestTable(expiredRows, "Expired requests")}
+							</>
+						)}
+						{withdrawnRows.length > 0 && (
+							<>
+								<Text as="h3" role="section">
+									{germanCopy(
+										"Withdrawn in the last 7 days",
+										"In den letzten 7 Tagen zurückgezogen",
+									)}
+								</Text>
+								{requestTable(withdrawnRows, "Withdrawn requests")}
 							</>
 						)}
 					</>

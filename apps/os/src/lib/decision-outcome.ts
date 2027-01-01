@@ -4,7 +4,7 @@ import { osTimeZone } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
 import { germanCopy } from "@/shared/os-copy-de";
 import type { GetWorkInteractionResultSchema } from "@tedix/api-contract/schemas/work-interaction-queries";
-import type * as z from "zod";
+import * as z from "zod";
 
 type InteractionDetail = z.infer<typeof GetWorkInteractionResultSchema>;
 type ResolvingResponse = InteractionDetail["resolvingResponse"];
@@ -27,6 +27,38 @@ export function notUsefulAnswer(metadata: unknown): NotUseful | null {
 			? (metadata as Record<string, unknown>).curation
 			: undefined;
 	return DeckCurationStateSchema.safeParse(curation).data?.notUseful ?? null;
+}
+
+const WithdrawalSchema = z.object({
+	withdrawal: z.object({ cause: z.string(), at: z.string() }),
+});
+
+/** Why Tedix closed a question nobody answered, for the person who asked. */
+export function questionWithdrawal(
+	metadata: unknown,
+): { line: string; at: string } | null {
+	const withdrawal = WithdrawalSchema.safeParse(metadata).data?.withdrawal;
+	if (!withdrawal) return null;
+	switch (withdrawal.cause) {
+		case "changed_sources":
+			return {
+				at: withdrawal.at,
+				line: germanCopy(
+					"The task changed after this was asked, so it can no longer be answered. Ask again if you still need an answer.",
+					"Die Aufgabe wurde nach dieser Frage geändert. Sie kann nicht mehr beantwortet werden. Frage erneut, wenn du noch eine Antwort brauchst.",
+				),
+			};
+		case "work_closed":
+			return {
+				at: withdrawal.at,
+				line: germanCopy(
+					"The task was completed or cancelled before anyone answered.",
+					"Die Aufgabe wurde abgeschlossen oder abgebrochen, bevor jemand geantwortet hat.",
+				),
+			};
+		default:
+			return null;
+	}
 }
 
 /** "08:44" today, "4 Nov, 08:44" on another day. */
@@ -87,8 +119,11 @@ export function decisionOutcome(
 			)
 				return { label: copy.declined, line: copy.declined };
 			return { label: copy.answered, line: copy.answeredLine };
-		case "expired":
+		case "expired": {
+			const withdrawal = questionWithdrawal(request.metadata);
+			if (withdrawal) return { label: copy.withdrawn, line: withdrawal.line };
 			return { label: copy.expired, line: copy.expiredLine };
+		}
 		default:
 			return { label: copy.withdrawn, line: copy.withdrawnLine };
 	}

@@ -6,6 +6,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
+import { tryWithdrawOutdatedQuestions } from "@tedix/db/queries/work-items/outdated-questions";
 import { markLeadQuestionsRead } from "@tedix/db/queries/work-items/unread-lead-questions";
 import { routeWorkOwnershipRequest } from "@tedix/db/queries/work-items/route-ownership-request";
 import { reviewWorkInteraction } from "@tedix/db/queries/work-items/interaction-reviews";
@@ -100,10 +101,12 @@ const cancelProcedure = writeOs.cancel.handler(async ({ input, context }) => {
 export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 	const orgId = requireOrgId(context);
 	try {
-		const request = await getWorkInteraction(context.db, {
-			orgId,
-			interactionId: input.requestId,
-		});
+		const read = () =>
+			getWorkInteraction(context.db, {
+				orgId,
+				interactionId: input.requestId,
+			});
+		let request = await read();
 		if (!request)
 			throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 		const actor = await verifiedActiveWorkActor(
@@ -111,6 +114,17 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 			orgId,
 			"Reading a Work request",
 		);
+		if (
+			request.status === "open" &&
+			request.creatorType === actor.type &&
+			request.creatorId === actor.id &&
+			(await tryWithdrawOutdatedQuestions(context.db, {
+				orgId,
+				creator: actor,
+				interactionId: request.id,
+			}))
+		)
+			request = (await read()) ?? request;
 		const isTarget = await answersAsTarget(context.db, orgId, request, actor);
 		const isCreator =
 			request.creatorType === actor.type && request.creatorId === actor.id;

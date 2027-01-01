@@ -15,6 +15,7 @@ import { sourceInteractionDeadline } from "@tedix/api-contract/utils/deck-ask";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interaction-reads";
+import type { QuestionWithdrawal } from "@tedix/db/queries/work-items/outdated-questions";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -218,6 +219,15 @@ export function withDelivery(
 ): InteractionRow["metadata"] {
 	const delivery = deliveryOverlay(metadata.sessionId, resolution ?? null);
 	return delivery ? { ...metadata, delivery } : metadata;
+}
+
+/** Tell whoever asked why their question closed without an answer. */
+export function withWithdrawal<
+	T extends { metadata: InteractionRow["metadata"] },
+>(request: T, withdrawal: QuestionWithdrawal | undefined): T {
+	return withdrawal
+		? { ...request, metadata: { ...request.metadata, withdrawal } }
+		: request;
 }
 
 export function rowAttention(row: {

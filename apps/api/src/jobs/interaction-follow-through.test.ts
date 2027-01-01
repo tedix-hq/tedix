@@ -16,6 +16,8 @@ import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interacti
 import { deckCardHandled } from "@tedix/api-contract/utils/deck-ask";
 import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
 import type { BaseContext } from "../rpc/orpc";
+import { withdrawOutdatedQuestions } from "@tedix/db/queries/work-items/outdated-questions";
+import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { refreshDecisionSourceCards } from "../services/decision-sources";
 import { dispatchInteractionReviews } from "./interaction-follow-through";
 import { dispatchWorkDue } from "./work-due";
@@ -108,7 +110,7 @@ async function fixture({
 				if (kind === "interaction-review-dispatch") await run();
 			}),
 		);
-	return { engine, db, dispatch, tick, client, answer, wake };
+	return { engine, db, env, dispatch, tick, client, answer, wake };
 }
 
 const agent = {
@@ -396,4 +398,108 @@ it("keeps a captured session question's words off its Work when it is withdrawn"
 	);
 	expect(rows).toHaveLength(1);
 	expect(rows[0]?.body).not.toContain("private draft");
+});
+
+it.each(["an edit", "a change without an edit"])(
+	"shows the person who asked that %s ended their question, and why",
+	async (change) => {
+		const { db, engine, env } = await fixture({
+			seed: async (engine) => {
+				await engine.query(
+					"INSERT INTO organization_members(id,organization_id,user_id,email,role,status) VALUES ('asker',$1,'asker','asker@example.test','member','active')",
+					[ORG],
+				);
+			},
+			ask: {
+				creator: { type: "user", id: "asker" },
+				subject: "Refund the deposit?",
+				metadata: {
+					decisionSources: [
+						{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+					],
+				},
+			},
+		});
+		const asker = createRouterClient(workInteractionsContractRouter, {
+			context: {
+				authType: "user",
+				userId: "asker",
+				userRole: "member",
+				user: {
+					aud: "test",
+					dct: ORG,
+					exp: 2,
+					iat: 1,
+					iss: "https://auth.example.test",
+					permissions: [],
+					roles: [],
+					sub: "asker",
+				},
+				organizationId: ORG,
+				env,
+				db,
+				headers: new Headers(),
+				url: new URL("https://api.example.test/rpc"),
+			} as BaseContext,
+		});
+		const open = { states: ["open" as const], workItemId: WORK };
+		expect((await asker.listOutbox(open)).data).toHaveLength(1);
+
+		if (change === "an edit") {
+			await updateWorkItemSpecification(db, {
+				orgId: ORG,
+				workItemId: WORK,
+				actor: { type: "user", id: "person" },
+				description: "The customer already has the deposit back.",
+			});
+			// Nobody has opened a list yet: the edit itself withdrew it.
+			const { rows } = await engine.query(
+				"SELECT status FROM work_interactions WHERE id=$1",
+				[ASK],
+			);
+			expect(rows).toEqual([{ status: "expired" }]);
+		} else
+			await engine.query("UPDATE work_items SET version=2 WHERE id=$1", [WORK]);
+
+		expect((await asker.listOutbox(open)).data).toEqual([]);
+		const withdrawal = { cause: "changed_sources", at: expect.any(String) };
+		expect((await asker.listOutbox({ states: ["expired"] })).data).toEqual([
+			expect.objectContaining({
+				effectiveState: "expired",
+				request: expect.objectContaining({
+					metadata: expect.objectContaining({ withdrawal }),
+				}),
+			}),
+		]);
+		expect(
+			(await asker.get({ requestId: ASK })).request.metadata,
+		).toMatchObject({ withdrawal });
+		const notes = await engine.query<{ body: string }>(
+			"SELECT body FROM work_item_comments WHERE work_item_id=$1",
+			[WORK],
+		);
+		expect(notes.rows).toHaveLength(1);
+		expect(notes.rows[0]?.body).toContain("changed after it was asked");
+	},
+);
+
+it("keeps a question open when its task only gets a comment", async () => {
+	const { db, engine } = await fixture({
+		ask: {
+			creator: { type: "user", id: "person" },
+			subject: "Refund the deposit?",
+			metadata: {
+				decisionSources: [
+					{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+				],
+			},
+		},
+	});
+	await engine.query(
+		"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('late',$1,$2,'user','Any news?',$3)",
+		[ORG, WORK, now],
+	);
+	expect(
+		await withdrawOutdatedQuestions(db, { orgId: ORG, workItemId: WORK }),
+	).toBe(0);
 });

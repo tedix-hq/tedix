@@ -24,6 +24,7 @@ import type {
 } from "../../schema/work-item-enums";
 import { type WorkItem, workItemStoredColumns } from "../../schema/work-items";
 import { normalizeWorkItemRow } from "./normalization";
+import { tryWithdrawOutdatedQuestions } from "./outdated-questions";
 import { keepTaskText, withoutAnswersIn } from "./task-text-originals";
 import {
 	ownerWorkApprovalStatements,
@@ -671,6 +672,11 @@ export async function updateWorkItemSpecification(
 				action: "edited",
 			}),
 		);
+	// A question that cites the task before this edit can no longer be answered.
+	await tryWithdrawOutdatedQuestions(db, {
+		orgId: params.orgId,
+		citesWorkItemId: params.workItemId,
+	});
 	return normalizeWorkItemRow(item);
 }
 
