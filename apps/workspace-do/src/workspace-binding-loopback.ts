@@ -760,6 +760,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	runScheduleNow(...args: unknown[]) {
 		return this.#call("runScheduleNow", args);
 	}
+	starters(...args: unknown[]) {
+		return this.#call("starters", args);
+	}
 	template(...args: unknown[]) {
 		return this.#call("template", args);
 	}
