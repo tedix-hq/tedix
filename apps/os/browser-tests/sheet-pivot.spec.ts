@@ -56,7 +56,7 @@ try {
 		await frame.getByRole("button", { name: "More actions" }).click();
 		await frame
 			.getByRole("menuitem", {
-				name: "Summarize the selection in a pivot table",
+				name: "Add pivot table",
 			})
 			.click();
 	};

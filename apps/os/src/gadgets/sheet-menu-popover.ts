@@ -1,14 +1,14 @@
 import type { MenusContext } from "./sheet-menu-context";
 
-export type MenuItem =
-	| "-"
-	| {
-			label: string;
-			action: string;
-			run: () => void;
-			disabled?: boolean;
-			danger?: boolean;
-	  };
+export interface MenuAction {
+	label: string;
+	action: string;
+	run: () => void;
+	disabled?: boolean;
+	danger?: boolean;
+}
+
+export type MenuItem = "-" | MenuAction | { heading: string };
 
 export function createSheetMenuPopover({
 	state,
@@ -108,10 +108,23 @@ export function createSheetMenuPopover({
 		items: MenuItem[],
 	) {
 		popover(at, label, "menu", (panel, close) => {
+			let group = panel;
 			for (const item of items) {
 				if (item === "-") {
-					if (panel.lastElementChild?.tagName === "BUTTON")
-						panel.append(document.createElement("hr"));
+					if (group.lastElementChild?.tagName === "BUTTON")
+						group.append(document.createElement("hr"));
+					continue;
+				}
+				if ("heading" in item) {
+					group = document.createElement("div");
+					group.setAttribute("role", "group");
+					group.setAttribute("aria-label", item.heading);
+					const heading = document.createElement("div");
+					heading.className = "menu-heading";
+					heading.setAttribute("aria-hidden", "true");
+					heading.textContent = item.heading;
+					group.append(heading);
+					panel.append(group);
 					continue;
 				}
 				const button = document.createElement("button");
@@ -126,7 +139,7 @@ export function createSheetMenuPopover({
 					table.focus({ preventScroll: true });
 					item.run();
 				};
-				panel.append(button);
+				group.append(button);
 			}
 		});
 	}

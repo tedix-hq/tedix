@@ -360,7 +360,16 @@ try {
 					]);
 				}
 				const undone = save();
-				await frame.getByRole("button", { name: /^Undo/ }).click();
+				if (phone) {
+					await more.tap();
+					await frame
+						.getByRole("menuitem", { name: "Undo", exact: true })
+						.tap();
+				} else {
+					await frame
+						.getByRole("button", { name: "Undo", exact: true })
+						.click();
+				}
 				await undone;
 				const restored = await saved();
 				assert.equal(restored.revision, after.revision + 1);

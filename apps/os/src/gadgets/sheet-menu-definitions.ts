@@ -7,7 +7,7 @@ import { openSheetCleanup } from "./sheet-cleanup";
 import { openMonthlySheets } from "./sheet-monthly";
 import type { bindSheetClipboard } from "./sheet-menu-clipboard";
 import type { MenusContext } from "./sheet-menu-context";
-import type { MenuItem } from "./sheet-menu-popover";
+import type { MenuAction, MenuItem } from "./sheet-menu-popover";
 
 const SHORTCUTS: [string, string][] = [
 	["Arrows", "Move; hold Shift to select a range"],
@@ -43,7 +43,13 @@ const SHORTCUTS: [string, string][] = [
 	["Right-click", "More actions for cells, headings and tabs"],
 ];
 
-const FIRST = new Set(["sum", "sort-asc", "sort-desc", "add-chart"]);
+export const sharedFilterActionLabel = (active: boolean) =>
+	active
+		? germanCopy("Remove shared filter", "Gemeinsamen Filter entfernen")
+		: germanCopy("Create a shared filter", "Gemeinsamen Filter erstellen");
+
+const section = (heading: string, items: MenuItem[]): MenuItem[] =>
+	items.length ? [{ heading }, ...items] : [];
 
 export function renderSheetShortcuts(panel: HTMLElement) {
 	panel.classList.add("keys");
@@ -71,8 +77,8 @@ export function createSheetMenuDefinitions(
 	const act = (
 		label: string,
 		action: string,
-		extra: Partial<Exclude<MenuItem, "-">> = {},
-	): MenuItem => ({
+		extra: Partial<MenuAction> = {},
+	): MenuAction => ({
 		label,
 		action,
 		run: () => structure(action),
@@ -314,131 +320,140 @@ export function createSheetMenuDefinitions(
 			);
 		return items;
 	};
-	const sortItems = (): MenuItem[] =>
-		(
-			[
-				[
-					germanCopy("Sort A to Z", "Von A bis Z sortieren"),
-					"ascending",
-					"#sort-asc",
-				],
-				[
-					germanCopy("Sort Z to A", "Von Z bis A sortieren"),
-					"descending",
-					"#sort-desc",
-				],
-			] as const
-		).map(([label, direction, selector]) => ({
-			label,
-			action: "sort-" + direction,
-			disabled: !ctx.editable(),
-			run: () => ctx.q<HTMLButtonElement>(selector).click(),
-		}));
-	/** Tools the toolbar had no room for stay reachable from More actions. */
-	const overflowItems = (): MenuItem[] =>
+	const toolbarAction = (
+		button: HTMLButtonElement,
+		action: string,
+	): MenuAction => ({
+		label: button.getAttribute("aria-label") ?? button.title,
+		action,
+		disabled: button.disabled,
+		run: () => button.click(),
+	});
+	const sortItems = (): MenuItem[] => [
+		toolbarAction(ctx.q<HTMLButtonElement>("#sort-asc"), "sort-ascending"),
+		toolbarAction(ctx.q<HTMLButtonElement>("#sort-desc"), "sort-descending"),
+	];
+	// An overflow command uses the same name and handler as its toolbar button.
+	const overflowItems = (group: string): MenuItem[] =>
 		[...toolbar.querySelectorAll<HTMLButtonElement>("button[title]")]
 			.filter(
 				(button) =>
-					button.id !== "filter-toggle" && button.getClientRects().length === 0,
+					button.id !== "filter-toggle" &&
+					button.closest<HTMLElement>("[data-menu-group]")?.dataset
+						.menuGroup === group &&
+					button.getClientRects().length === 0,
 			)
-			// What people look for most comes before alignment and decimals.
-			.sort((a, b) => Number(FIRST.has(b.id)) - Number(FIRST.has(a.id)))
-			.map((button) => ({
-				label: button.title.replace(/ \(.*\)$/, ""),
-				action: "tool-" + (button.id || button.dataset.format || button.title),
-				disabled: button.disabled,
-				run: () => button.click(),
-			}));
+			.map((button) =>
+				toolbarAction(
+					button,
+					"tool-" + (button.id || button.dataset.format || button.title),
+				),
+			);
+	const rowHeight = () =>
+		act(germanCopy("Row height", "Zeilenhöhe"), "row-height");
+	const columnWidth = () =>
+		act(germanCopy("Column width", "Spaltenbreite"), "column-width");
+	const renameColumn = () =>
+		act(germanCopy("Rename column", "Spalte umbenennen"), "rename-column");
+	const freeze = () =>
+		act(
+			germanCopy("Freeze up to the selection", "Bis zur Auswahl fixieren"),
+			"freeze",
+		);
 
 	const more = (
 		openFormatting: () => void,
 		openShortcuts: () => void,
 	): MenuItem[] => [
-		...historyItems(),
-		{
-			label: germanCopy("Find", "Suchen"),
-			action: "find",
-			run: () => ctx.openFind(),
-		},
-		{
-			label: germanCopy("Clean up columns…", "Spalten bereinigen …"),
-			action: "clean-up-columns",
-			run: () => openSheetCleanup(ctx),
-			disabled: !ctx.editable(),
-		},
-		{
-			label: "Gather monthly sheets…",
-			action: "gather-monthly-sheets",
-			run: () => openMonthlySheets(ctx),
-			disabled: !ctx.editable(),
-		},
-		...(ctx.q("#font-size").getClientRects().length === 0
-			? [
-					{
-						label: germanCopy("Formatting options", "Formatoptionen"),
-						action: "format-options",
-						run: openFormatting,
-						disabled: !ctx.editable(),
-					},
-				]
-			: []),
-		{
-			label: germanCopy(
-				"Filter rows just for me…",
-				"Zeilen nur für mich filtern …",
-			),
-			action: "my-filter",
-			run: () => ctx.openMyFilter(),
-		},
-		sheet().filter
-			? act(
-					germanCopy("Remove shared filter", "Gemeinsamen Filter entfernen"),
-					"filter-remove",
-				)
-			: act(
-					germanCopy("Create a shared filter", "Gemeinsamen Filter erstellen"),
-					"filter-create",
+		...section(germanCopy("Edit", "Bearbeiten"), [
+			{
+				label: germanCopy("Find in sheet", "In Tabelle suchen"),
+				action: "find",
+				run: () => ctx.openFind(),
+			},
+			{
+				label: germanCopy("Find and replace", "Suchen und ersetzen"),
+				action: "find-and-replace",
+				run: () => ctx.openReplace(),
+				disabled: !ctx.editable(),
+			},
+			...overflowItems("edit"),
+			...clipboardItems(),
+			...linkItems(),
+			...commentItems(),
+		]),
+		...section(germanCopy("Format", "Format"), [
+			...(ctx.q("#font-size").getClientRects().length === 0 ||
+			ctx.q("#number-format").getClientRects().length === 0
+				? [
+						{
+							label: germanCopy("Formatting options", "Formatoptionen"),
+							action: "format-options",
+							run: openFormatting,
+							disabled: !ctx.editable(),
+						},
+					]
+				: []),
+			...overflowItems("format"),
+			colorRulesItem(),
+		]),
+		...section(germanCopy("Data", "Daten"), [
+			{
+				label: germanCopy(
+					"Filter rows just for me…",
+					"Zeilen nur für mich filtern …",
 				),
-		...overflowItems(),
-		...resolveDateItems(),
-		...dateColumnItems(),
-		...sourceItems(),
-		...linkItems(),
-		"-",
-		{
-			label: germanCopy("Find and replace", "Suchen und ersetzen"),
-			action: "find-and-replace",
-			run: () => ctx.openReplace(),
-			disabled: !ctx.editable(),
-		},
-		"-",
-		...rowItems(),
-		...columnItems(),
-		"-",
-		act(germanCopy("Rename column", "Spalte umbenennen"), "rename-column"),
-		act(germanCopy("Row height", "Zeilenhöhe"), "row-height"),
-		act(germanCopy("Column width", "Spaltenbreite"), "column-width"),
-		"-",
-		act(
-			germanCopy("Freeze up to the selection", "Bis zur Auswahl fixieren"),
-			"freeze",
-		),
-		act(germanCopy("Unfreeze", "Fixierung aufheben"), "unfreeze"),
-		"-",
-		colorRulesItem(),
-		...choiceItems(),
-		"-",
-		act(germanCopy("Add sheet", "Tabellenblatt hinzufügen"), "add-sheet"),
-		...sheetItems(),
+				action: "my-filter",
+				run: () => ctx.openMyFilter(),
+			},
+			act(
+				sharedFilterActionLabel(!!sheet().filter),
+				sheet().filter ? "filter-remove" : "filter-create",
+			),
+			...overflowItems("data"),
+			...resolveDateItems(),
+			...dateColumnItems(),
+			...choiceItems(),
+			{
+				label: germanCopy("Clean up columns…", "Spalten bereinigen …"),
+				action: "clean-up-columns",
+				run: () => openSheetCleanup(ctx),
+				disabled: !ctx.editable(),
+			},
+			{
+				label: "Gather monthly sheets…",
+				action: "gather-monthly-sheets",
+				run: () => openMonthlySheets(ctx),
+				disabled: !ctx.editable(),
+			},
+		]),
+		...section(germanCopy("History and sources", "Verlauf und Quellen"), [
+			...historyItems(),
+			...sourceItems(),
+		]),
+		...section(germanCopy("Rows and columns", "Zeilen und Spalten"), [
+			rowHeight(),
+			columnWidth(),
+			renameColumn(),
+			freeze(),
+			act(germanCopy("Unfreeze", "Fixierung aufheben"), "unfreeze"),
+			...overflowItems("rows"),
+			...rowItems(),
+			...overflowItems("columns"),
+			...columnItems(),
+		]),
+		...section(germanCopy("Sheet tabs", "Tabellenblätter"), [
+			act(germanCopy("Add sheet", "Tabellenblatt hinzufügen"), "add-sheet"),
+			...sheetItems(),
+		]),
 		...(ctx.q("#help").getClientRects().length === 0
-			? [
-					"-" as const,
+			? section(germanCopy("Help", "Hilfe"), [
 					{
 						label: germanCopy("Keyboard shortcuts", "Tastenkürzel"),
 						action: "shortcuts",
 						run: openShortcuts,
 					},
-				]
+				])
 			: []),
 	];
 	/** Excel and PDF come from the saved file: the shared filter, never a personal one. */
@@ -487,43 +502,43 @@ export function createSheetMenuDefinitions(
 				]),
 	];
 	const cell = (): MenuItem[] => [
-		...historyItems(),
-		...resolveDateItems(),
-		...sourceItems(),
 		...clipboardItems(),
+		clearItem(),
 		...linkItems(),
 		...commentItems(),
+		"-",
+		...historyItems(),
+		...sourceItems(),
+		...resolveDateItems(),
 		"-",
 		...rowItems(),
 		...columnItems(),
 		"-",
 		colorRulesItem(),
 		...choiceItems(),
-		clearItem(),
 	];
 	const row = (): MenuItem[] => [
 		...clipboardItems(),
 		...commentItems(),
 		"-",
+		rowHeight(),
+		freeze(),
 		...rowItems(),
-		act("Row height", "row-height"),
-		act("Freeze up to the selection", "freeze"),
 		"-",
 		...choiceItems(),
 		clearItem(),
 	];
 	const column = (): MenuItem[] => [
-		...dateColumnItems(),
 		...clipboardItems(),
 		...commentItems(),
 		"-",
+		columnWidth(),
+		renameColumn(),
+		freeze(),
 		...columnItems(),
-		act("Rename column", "rename-column"),
-		act("Column width", "column-width"),
-		act("Freeze up to the selection", "freeze"),
 		"-",
 		...sortItems(),
-		"-",
+		...dateColumnItems(),
 		...choiceItems(),
 		clearItem(),
 	];

@@ -52,6 +52,12 @@ try {
 		formula,
 	])
 		await assertTarget(target);
+	const boldBox = await bold.boundingBox();
+	const moreBox = await more.boundingBox();
+	const downloadBox = await download.boundingBox();
+	assert(boldBox && moreBox && downloadBox);
+	assert.equal(moreBox.y, boldBox.y, "More actions stays on the toolbar row");
+	assert.equal(downloadBox.y, boldBox.y, "Download stays on the toolbar row");
 	await assertPageFits();
 
 	const shareFile = page.getByRole("button", {

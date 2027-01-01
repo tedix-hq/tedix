@@ -16,6 +16,7 @@ import { createSheetChrome } from "./sheet-chrome";
 import { blankColumn, createSheetDraft, pad } from "./sheet-draft";
 import { createSheetFormulaEditor } from "./sheet-formula-editor";
 import { createSheetFilters } from "./sheet-filters";
+import { sharedFilterActionLabel } from "./sheet-menu-definitions";
 import { createSheetMenus } from "./sheet-menus";
 import { createSheetFind } from "./sheet-find";
 import { chartSettingsMarkup, createSheetCharts } from "./sheet-charts";
@@ -65,12 +66,12 @@ const css = [
 	`.sheet-app{height:100%;display:flex;flex-direction:column;min-height:0;background:var(--bg);overflow-wrap:normal}`,
 	`.sr,.hidden-field{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`,
 	`:focus-visible{outline:2px solid var(--primary);outline-offset:1px}`,
-	// Compact desktop toolbar, with a larger wrapping layout for touch.
+	// Keep the menu outside the groups that can overflow.
 	`.bar{flex:none;display:flex;align-items:center;gap:4px;height:36px;padding:0 6px;border-bottom:1px solid var(--line)}`,
 	`.toolbar{flex:1;min-width:0;display:flex;flex-wrap:nowrap;align-items:center;overflow-x:auto;scrollbar-width:none}.toolbar::-webkit-scrollbar{display:none}`,
 	`.group{flex:none;display:flex;align-items:center;gap:1px}.group+.group{margin-left:4px;padding-left:4px;border-left:1px solid var(--line)}`,
 	`.bar-end{flex:none;display:flex;align-items:center;gap:1px}`,
-	`.bar[data-view-only] .group:not(:has(#more)){display:none}`,
+	`.bar[data-view-only] .group{display:none}`,
 	`button.icon,label.icon{flex:none;display:inline-grid;place-items:center;position:relative;min-width:28px;height:28px;padding:0 5px;border:0;border-radius:6px;background:transparent;cursor:pointer;transition:background-color .12s var(--ease),transform .12s var(--ease),opacity .12s var(--ease)}`,
 	`button.icon:hover:not(:disabled),label.icon:hover{background:var(--hover)}button.icon:active:not(:disabled){transform:scale(.94)}`,
 	`button.icon:disabled{opacity:.4;cursor:default}button.icon[aria-pressed=true],button.icon[aria-expanded=true]{background:color-mix(in srgb,var(--primary) 18%,transparent)}`,
@@ -134,22 +135,25 @@ const css = [
 	// Menus and the shortcuts card.
 	`.menu{position:fixed;z-index:40;min-width:176px;max-width:min(320px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 32px color-mix(in srgb,#000 20%,transparent);transform-origin:top left;animation:menu .12s var(--ease);scrollbar-width:thin}`,
 	`@keyframes menu{from{opacity:0;transform:scale(.96)}}.menu button{display:block;width:100%;height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;transition:background-color .1s var(--ease)}`,
-	`.menu button:hover:not(:disabled),.menu button:focus-visible{background:var(--hover);outline:none}.menu button:disabled{opacity:.4;cursor:default}.menu button.danger{color:var(--danger)}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}`,
+	`.menu button:hover:not(:disabled),.menu button:focus-visible{background:var(--hover);outline:none}.menu button:disabled{opacity:.4;cursor:default}.menu button.danger{color:var(--danger)}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}.menu [role=group]+[role=group]{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}.menu-heading{padding:4px 10px;color:var(--muted-fg);font-size:12px;font-weight:600}.menu button[role=menuitem]{height:auto;min-height:28px;padding-block:4px;white-space:normal;overflow-wrap:anywhere}`,
 	`td.cell-sourced output::before{content:"◇";color:var(--primary);margin-inline-end:4px}.cell-source-form{width:310px;padding:12px}.cell-source-form form,.cell-source-form label{display:grid;gap:5px}.cell-source-form form{gap:10px}.cell-source-form label{font-size:13px}.cell-source-form :is(input,select){min-width:0;width:100%;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.cell-source-form form>div{display:flex;justify-content:flex-end;gap:6px}.cell-source-form button{width:auto;border:1px solid var(--line)}.cell-source-form button.primary{background:var(--primary);color:var(--on-primary)}.cell-source-form p{margin:0;color:var(--danger)}@media(pointer:coarse){.cell-source-form :is(input,select){min-height:44px;font-size:16px}}`,
 	`.menu.keys{padding:10px 12px;font-size:12px;line-height:1.5}.keys h2{margin:0 0 6px;font-size:12px;font-weight:600}.keys dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}.keys dt{color:var(--muted-fg);white-space:nowrap}.keys dd{margin:0}`,
 	`.color-rules{width:300px;padding:12px}.color-rules h2{margin:0 0 8px;font-size:13px;font-weight:600}.color-rules ul{display:grid;gap:4px;margin:0 0 10px;padding:0;list-style:none}.color-rules li{display:flex;gap:4px}.color-rules li button:first-child{flex:1;min-width:0}.menu.color-rules li .icon{flex:none;width:28px;padding:0;text-align:center}.menu.color-rules .filter-actions button{width:auto;border:1px solid var(--line)}.menu.color-rules .filter-actions .primary{border-color:transparent;background:var(--primary);color:var(--on-primary)}.color-rules form{display:grid;gap:8px}.color-rules label{display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:6px}.color-rules label[hidden]{display:none}.color-rules :is(input,select){min-width:0;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}.color-rules .sample{padding:3px 8px;border-radius:4px}.color-rules .problem{margin:0;color:var(--danger)}.color-rules .problem:empty{display:none}`,
-	`@media(pointer:coarse){
-		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:0 4px;height:auto;padding-block:2px}
-		.toolbar{flex-wrap:wrap;overflow:visible}
+	`@media(max-width:480px),(pointer:coarse){
+		.bar{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:0 2px;height:auto;padding-block:2px}
 		.bar-end{display:contents}
-		.bar-end .editor-save-status{grid-row:1;grid-column:2}
-		.sheet-comments-button{grid-row:1;grid-column:3}
-		#download{grid-row:1;grid-column:4}
+		.bar-end .editor-save-status{grid-row:1;grid-column:2;min-width:0;max-width:82px;white-space:normal}
+		#more{grid-row:1;grid-column:3}
+		.sheet-comments-button{grid-row:1;grid-column:4}
+		#download{grid-row:1;grid-column:5}
 		.bar-end .status{grid-column:1/-1;min-width:0;max-width:100%}
-		.bar[data-view-only]{grid-template-columns:auto minmax(0,1fr) auto auto}
-		.bar[data-view-only] .status{grid-row:1;grid-column:2}
 		.group+.group{margin-left:0;padding-left:0;border-left:0}
-		.toolbar .group:not([data-priority="1"]),.bar [data-secondary]{display:none}
+		.toolbar .group:not([data-priority="1"][data-menu-group="format"]),.bar [data-secondary]{display:none}
+	}
+	@media(max-width:360px){
+		.bar-end .editor-save-status{grid-row:2;grid-column:1/-1;max-width:none}
+	}
+	@media(max-width:480px),(pointer:coarse){
 		.bar button.icon,.strip button.icon,#tab-buttons button{min-width:44px;height:44px}
 		.formula,.strip{height:45px}
 		#filter-state,#my-filter-state{min-height:44px}
@@ -161,7 +165,7 @@ const css = [
 		.stage:has(.find:not([hidden]))>.overlay{position:static;order:-1;transform:none;width:auto;max-width:none;margin:6px 8px;align-items:stretch}
 		#range,#formula,td input.cell-edit{font-size:16px}
 		.menu[role=menu]{max-height:min(65vh,calc(100vh - 16px))}
-		.menu button,#updates button{min-height:44px}
+		.menu button,.menu button[role=menuitem],#updates button{min-height:44px}
 		.format-options :is(input,select){min-height:44px;font-size:16px}
 		.sheet-chart button,.sheet-chart header strong,#chart-settings :is(input:not([type=checkbox]),select,button){min-height:44px}
 		.sheet-chart header strong{line-height:44px}
@@ -225,19 +229,14 @@ const SHEET_CHROME_DE = {
 	"More decimals": "Mehr Dezimalstellen",
 	"Sum the selection": "Auswahl summieren",
 	"Insert function": "Funktion einfügen",
-	"Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)":
-		"Bezug ändern ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)",
 	"Lock reference": "Bezug fixieren",
 	"Fill down": "Nach unten ausfüllen",
 	"Fill right": "Nach rechts ausfüllen",
 	"Sort A to Z": "Von A bis Z sortieren",
 	"Sort Z to A": "Von Z bis A sortieren",
 	Sort: "Sortieren",
-	"Add a chart for the selection": "Diagramm für Auswahl erstellen",
 	"Add chart": "Diagramm hinzufügen",
 	Chart: "Diagramm",
-	"Summarize the selection in a pivot table":
-		"Auswahl in einer Pivot-Tabelle zusammenfassen",
 	"Add pivot table": "Pivot-Tabelle hinzufügen",
 	"Create pivot table": "Pivot-Tabelle erstellen",
 	"First row contains headers": "Erste Zeile enthält Überschriften",
@@ -293,13 +292,9 @@ export async function mountSheetClient(
 	document.head.append(style);
 	root.classList.add("sheet-app");
 	const formatButtons =
-		sheetButton('data-format="bold"', "Bold (Ctrl/⌘ B)", "bold") +
-		sheetButton('data-format="italic"', "Italic (Ctrl/⌘ I)", "italic") +
-		sheetButton(
-			'data-format="underline"',
-			"Underline (Ctrl/⌘ U)",
-			"underline",
-		) +
+		sheetButton('data-format="bold"', "Bold", "bold") +
+		sheetButton('data-format="italic"', "Italic", "italic") +
+		sheetButton('data-format="underline"', "Underline", "underline") +
 		sheetButton(
 			'data-format="strike" data-secondary',
 			"Strikethrough",
@@ -314,7 +309,7 @@ export async function mountSheetClient(
 		`<label class="icon" title="${label}">${glyph(name)}<i class="swatch" aria-hidden="true"></i><input id="${id}" aria-label="${label}" type="color" value="${value}"></label>`;
 	root.innerHTML = editorChrome(
 		`<h1 class="sr">Sheet</h1>
-<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1">${iconButton('id="undo"', "Undo (Ctrl/⌘ Z)", "undo")}${iconButton('id="redo"', "Redo (Ctrl/⌘ Shift Z)", "redo")}</span><span class="group" data-priority="1">${formatButtons}</span><span class="group" data-priority="3"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Change locked parts ($A$1 → A$1 → $A1 → A1) (Ctrl/⌘ Shift L)" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down (Ctrl/⌘ D)", "fillDown")}${iconButton('id="fill-right"', "Fill right (Ctrl/⌘ R)", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Shared filter (everyone sees it)" aria-label="Filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add a chart for the selection" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Summarize the selection in a pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6">${iconButton('id="add-row"', "Add row", "addRow")}${iconButton('id="add-column"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span><span class="group" data-priority="1">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}</span></div><div class="bar-end">${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
+<div class="bar"><div class="toolbar" role="toolbar" aria-label="Sheet tools"><span class="group" data-priority="1" data-menu-group="edit">${iconButton('id="undo"', "Undo", "undo")}${iconButton('id="redo"', "Redo", "redo")}</span><span class="group" data-priority="1" data-menu-group="format">${formatButtons}</span><span class="group" data-priority="3" data-menu-group="format"><select id="font-family" title="Font" aria-label="Font"><option value="">Default font</option><option>Arial</option><option>Aptos</option><option>Calibri</option><option>Courier New</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select id="borders" title="Borders" aria-label="Borders"><option value="">Borders</option><option value="all">All borders</option><option value="outside">Outside borders</option><option value="top">Top border</option><option value="bottom">Bottom border</option><option value="left">Left border</option><option value="right">Right border</option><option value="none">No borders</option></select><input id="font-size" title="Font size" aria-label="Font size" type="number" min="6" max="96" value="13">${colorButton("text-color", "Text color", "textColor", "#202020")}${colorButton("fill-color", "Fill color", "fillColor", "#ffffff")}</span><span class="group" data-priority="4" data-menu-group="format"><span class="hidden-field" inert><select id="align" aria-label="Alignment"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></span>${iconButton('data-align="left"', "Align left", "alignLeft")}${iconButton('data-align="center"', "Align center", "alignCenter")}${iconButton('data-align="right"', "Align right", "alignRight")}${iconButton('data-format="wrap"', "Wrap text", "wrap")}</span><span class="group" data-priority="2" data-menu-group="format"><select id="number-format" title="Number format" aria-label="Number format"><option value="automatic">Automatic</option><option value="number">Number</option><option value="integer">Integer</option><option value="currency">Currency</option><option value="currency:EUR">Euro (€)</option><option value="currency:USD">Dollar ($)</option><option value="currency:GBP">Pound (£)</option><option value="percent">Percent</option><option value="scientific">Scientific</option><option value="date">Date</option><option value="time">Time</option><option value="datetime">Date & time</option><option value="text">Text</option></select><span class="hidden-field" inert><input id="decimals" aria-label="Decimal places" type="number" min="0" max="15" value="2"></span><button type="button" id="dec-less" class="icon text" title="Fewer decimals" aria-label="Fewer decimals">.0</button><button type="button" id="dec-more" class="icon text" title="More decimals" aria-label="More decimals">.00</button></span><span class="group" data-priority="5" data-menu-group="data">${sheetButton('id="sum"', "Sum the selection", "sum")}<button type="button" id="fx" class="icon text" title="Insert function" aria-label="Insert function" aria-haspopup="dialog">ƒx</button><button type="button" id="lock-ref" class="icon text" title="Lock reference" aria-label="Lock reference">$</button>${iconButton('id="fill-down"', "Fill down", "fillDown")}${iconButton('id="fill-right"', "Fill right", "fillRight")}${iconButton('id="sort-asc"', "Sort A to Z", "sortUp")}${iconButton('id="sort-desc"', "Sort Z to A", "sortDown")}<button type="button" id="filter-toggle" class="icon text" title="Create a shared filter" aria-label="Create a shared filter" aria-pressed="false">Filter</button><button type="button" id="add-chart" class="icon text" title="Add chart" aria-label="Add chart">Chart</button><button type="button" id="add-pivot" class="icon text" title="Add pivot table" aria-label="Add pivot table">Pivot</button></span><span class="group" data-priority="6" data-menu-group="edit">${iconButton('id="add-row" data-menu-group="rows"', "Add row", "addRow")}${iconButton('id="add-column" data-menu-group="columns"', "Add column", "addColumn")}${iconButton('id="clear-format"', "Clear formatting", "eraser")}${iconButton('id="clear"', "Clear cells", "clear")}</span></div><div class="bar-end">${sheetButton('id="more" aria-haspopup="menu"', "More actions", "more")}${EDITOR_SAVE_STATUS}<div class="status" role="status" aria-live="polite" data-state="idle"><span></span></div>${sheetButton('id="help" data-secondary aria-haspopup="dialog"', "Keyboard shortcuts", "help")}${iconButton('id="download" aria-haspopup="menu"', "Download", "download")}</div></div>
 <div class="formula"><input id="range" aria-label="Cell or range" value="A1"><label for="formula">fx</label><input id="formula" aria-label="Formula bar" autocomplete="off" spellcheck="false"></div>
 <div id="cell-link" hidden><span></span><button type="button" id="open-cell-link">Open</button></div>
 <span class="sr" id="grid-keyboard-help">Use the arrow keys to move between cells. Press Tab or Shift+Tab to leave the grid.</span>
@@ -669,7 +664,11 @@ ${chartSettingsMarkup}
 		syncHeader();
 		const d = dimensions();
 		table.setAttribute("aria-rowcount", String(d.rows));
-		q("#filter-toggle").setAttribute("aria-pressed", String(!!s.filter));
+		const filterButton = q<HTMLButtonElement>("#filter-toggle");
+		const filterLabel = sharedFilterActionLabel(!!s.filter);
+		filterButton.setAttribute("aria-pressed", String(!!s.filter));
+		filterButton.setAttribute("aria-label", filterLabel);
+		filterButton.title = filterLabel;
 		layoutRows(s, d.rows);
 		updateWindow(true);
 		paintSelection(true);

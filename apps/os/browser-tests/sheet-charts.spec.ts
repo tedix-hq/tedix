@@ -41,7 +41,7 @@ async function checkCharts(phone?: { width: number; height: number }) {
 				tabs.waitForSave(page, (content) => !!chartOf(content)),
 				activate(
 					frame.getByRole("menuitem", {
-						name: "Add a chart for the selection",
+						name: "Add chart",
 					}),
 				),
 			]);
@@ -129,14 +129,21 @@ async function checkCharts(phone?: { width: number; height: number }) {
 			() => drag(card.locator(".chart-resize"), 8, 24),
 		);
 
-		const undo = frame.locator("#undo");
+		const undo = async () => {
+			if (phone) {
+				await frame.getByRole("button", { name: "More actions" }).tap();
+				await frame.getByRole("menuitem", { name: "Undo", exact: true }).tap();
+			} else {
+				await frame.getByRole("button", { name: "Undo", exact: true }).click();
+			}
+		};
 		for (const values of [
 			{ width: initial.width, height: initial.height },
 			{ x: initial.x, y: initial.y },
 			{ range: initial.range },
 			{ title: initial.title },
 		])
-			await expectSave(values, () => activate(undo));
+			await expectSave(values, undo);
 
 		const editByKeyboard = async (
 			label: string,

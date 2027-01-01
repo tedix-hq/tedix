@@ -623,7 +623,8 @@ export function createSheetFormulaEditor(ctx: FormulaEditorContext) {
 		const lock = root.querySelector<HTMLElement>("#lock-ref")!;
 		fx.addEventListener("mousedown", (event) => event.preventDefault());
 		lock.addEventListener("mousedown", (event) => event.preventDefault());
-		fx.onclick = () => openFunctionMenu(fx);
+		fx.onclick = () =>
+			openFunctionMenu(fx.getClientRects().length ? fx : formula);
 		lock.onclick = () => lockReference(formulaInput());
 		formula.oninput = () => {
 			if (!ctx.editable()) return;
