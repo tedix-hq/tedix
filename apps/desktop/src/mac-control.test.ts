@@ -919,8 +919,9 @@ test("a wait requires an ordered, in-frame rectangle from the action planner", a
 	}
 });
 
-test("the completion check shares the running task context and can recall an older frame", async () => {
+test("the completion check sends only the current picture and can recall both recent and archived pictures", async () => {
 	const past = "data:image/jpeg;base64,/9j/AA==";
+	const recent = "data:image/jpeg;base64,/9j/Ag==";
 	const current = "data:image/jpeg;base64,/9j/AQ==";
 	const directory = mkdtempSync(join(tmpdir(), "control-mac-context-"));
 	const memory = macTaskContext(directory);
@@ -940,6 +941,7 @@ test("the completion check shares the running task context and can recall an old
 	try {
 		memory.observe(past);
 		for (let i = 0; i < 20; i++) memory.record("result", `Opened panel ${i}.`);
+		memory.observe(recent);
 		const input = {
 			task: "Export this",
 			width: 240,
@@ -961,9 +963,16 @@ test("the completion check shares the running task context and can recall an old
 				}),
 			]),
 		});
-		const content = screenRequest(inputs[2]!).input[0]!.content;
-		expect(content.filter((c) => c.type === "input_image")).toEqual([
+		const images = (round: number) =>
+			screenRequest(inputs[round]!).input[0]!.content.filter(
+				(part) => part.type === "input_image",
+			);
+		expect(images(1)).toEqual([
+			{ type: "input_image", image_url: current, detail: "original" },
+		]);
+		expect(images(2)).toEqual([
 			{ type: "input_image", image_url: past, detail: "low" },
+			{ type: "input_image", image_url: recent, detail: "low" },
 			{ type: "input_image", image_url: current, detail: "original" },
 		]);
 	} finally {
@@ -971,6 +980,30 @@ test("the completion check shares the running task context and can recall an old
 	}
 	expect(existsSync(directory)).toBe(false);
 	expect(memory.recall(0, 10_000)).toEqual([]);
+});
+
+test("a completion proposal cannot finish a note with a missing body", async () => {
+	const memory = macTaskContext();
+	const draft = "data:image/jpeg;base64,/9j/Aw==";
+	const task = 'Make a note titled "Inventory" with the body "Three apples".';
+	memory.record("result", "Action sent. The title Inventory was inserted.");
+	const plan = screenPlanner({
+		cloud: async (input) => ({
+			step: input.timeline?.checking
+				? { action: "blocked", text: "The note body is still empty." }
+				: { action: "done", text: "The note has a title and body." },
+			then: Promise.resolve([]),
+		}),
+	});
+	expect(
+		await plan(
+			{ task, width: 240, height: 160, frame: draft },
+			new AbortController().signal,
+			false,
+			false,
+			memory,
+		),
+	).toEqual({ message: "blocked: The note body is still empty." });
 });
 
 const azureInput = {

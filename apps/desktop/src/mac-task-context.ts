@@ -90,18 +90,27 @@ export function macTaskContext(directory?: string) {
 			lastFrame = frame;
 			append({ kind: "frame", frame, at: time() });
 		},
-		snapshot(current: string) {
+		snapshot(current: string, checking = false) {
 			const oldest = archived[0];
+			const pictures = checking
+				? entries.filter(
+						(entry) => entry.kind === "frame" && entry.frame !== current,
+					)
+				: [];
+			const from = oldest?.at ?? pictures[0]?.at;
+			const to = pictures.at(-1)?.at ?? archived.at(-1)?.at;
 			return {
 				at: time(),
 				compacted,
-				entries: entries.filter((entry) => entry.frame !== current),
-				recallRange: oldest
-					? { from: oldest.at, to: archived.at(-1)!.at }
-					: undefined,
+				entries: entries.filter(
+					(entry) =>
+						entry.kind !== "frame" || (!checking && entry.frame !== current),
+				),
+				recallRange:
+					from === undefined || to === undefined ? undefined : { from, to },
 			};
 		},
-		recall(from: number, to: number) {
+		recall(from: number, to: number, checkingFrame?: string) {
 			if (
 				closed ||
 				!Number.isInteger(from) ||
@@ -111,17 +120,31 @@ export function macTaskContext(directory?: string) {
 			)
 				return [];
 			const matching = archived.filter(({ at }) => at >= from && at <= to);
+			const recent = checkingFrame
+				? entries
+						.filter(
+							(entry) =>
+								entry.kind === "frame" &&
+								entry.frame !== checkingFrame &&
+								entry.at >= from &&
+								entry.at <= to,
+						)
+						.slice(-2)
+				: [];
 			const pictures = matching
 				.filter(({ kind }) => kind === "frame")
+				// Hot frames are newer than the archive.
 				.slice(-2);
+			const recalledPictures = [...pictures, ...recent].slice(-2);
 			const events = matching
 				.filter(({ kind }) => kind !== "frame")
-				.slice(-(3 - pictures.length));
-			return [...pictures, ...events]
+				.slice(-(3 - recalledPictures.length));
+			return [...recalledPictures, ...events]
 				.sort((a, b) => a.at - b.at)
-				.flatMap(({ file }) => {
+				.flatMap((entry) => {
+					if (!("file" in entry)) return [entry];
 					try {
-						const body = readFileSync(file);
+						const body = readFileSync(entry.file);
 						const decipher = createDecipheriv(
 							"aes-256-gcm",
 							key,

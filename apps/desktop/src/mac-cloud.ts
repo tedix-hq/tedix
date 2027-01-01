@@ -32,8 +32,18 @@ export function macCloud(
 			throw Error("Reopen Control Mac after signing in to Tedix Cloud.");
 		return { session: next.session, origin: new URL(next.page).origin };
 	}
+	const ready = typeof initial !== "string" && isOsPage(initial.page);
+	if (ready) {
+		try {
+			const { session, origin } = current();
+			// Warm DNS/TLS while the panel is open, before sending any request or picture.
+			session.preconnect({ url: origin, numSockets: 1 });
+		} catch {
+			// Plan requests still check sign-in and can open their own connection.
+		}
+	}
 	return {
-		ready: typeof initial !== "string" && isOsPage(initial.page),
+		ready,
 		current,
 		/**
 		 * The first action as soon as Tedix Cloud has all of it, and the

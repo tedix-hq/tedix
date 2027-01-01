@@ -1195,7 +1195,11 @@ export function screenPlanner(
 				context.timeline = {
 					...context.timeline,
 					recallRange: undefined,
-					recalled: memory.recall(proposed.x, proposed.x2),
+					recalled: memory.recall(
+						proposed.x,
+						proposed.x2,
+						context.timeline.checking ? frame : undefined,
+					),
 				};
 				reply = await infer(context);
 				continue;
@@ -1206,7 +1210,12 @@ export function screenPlanner(
 				history.length
 			) {
 				memory.record("plan", "Proposed completion: " + String(proposed.text));
-				const snapshot = memory.snapshot(frame);
+				const snapshot = memory.snapshot(frame, true);
+				// A check needs one decision. If work remains, the next turn can
+				// plan a fresh sequence after this action's outcome is visible.
+				delete context.steps;
+				delete context.timedSteps;
+				delete context.verifiedCompletion;
 				context.timeline = {
 					...snapshot,
 					checking: true,
