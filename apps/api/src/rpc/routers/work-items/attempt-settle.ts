@@ -1,5 +1,6 @@
 import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { settleWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-settlement";
@@ -199,11 +200,13 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			}
 			const { summarizeFeedOutcome } =
 				await import("../../../services/feed-outcome-summary");
+			const summary =
+				input.summary === undefined ? undefined : publicWorkText(input.summary);
 			const feedSentence = await summarizeFeedOutcome(context, {
 				organizationId: workItem.orgId,
 				title: workItem.title,
 				outcome: input.outcome,
-				summary: input.summary,
+				summary,
 			});
 			const { attemptRunnerMetrics } =
 				await import("../../../services/attempt-runner-metrics");
@@ -261,7 +264,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				externalSessionKey: external?.externalSessionKey,
 				outcome: input.outcome,
 				reviewPolicy: input.reviewPolicy,
-				summary: input.summary,
+				summary,
 				metadata: external
 					? toJsonRecord(stampExternalAgentMetadata(external, metadata))
 					: toJsonRecord(metadata),

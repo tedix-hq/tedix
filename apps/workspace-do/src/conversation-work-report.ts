@@ -75,24 +75,26 @@ export function conversationWorkReport(
 		`Work Item: /work/items/${workItemId}`,
 		...(checkWorkItemId ? [`Check: /work/items/${checkWorkItemId}`] : []),
 		wrapUntrustedInput(
-			JSON.stringify({
-				events: events.map((event) => ({
-					name: WORK_STATE_CHANGED_EVENT,
-					...event,
-				})),
-				changes,
-				...(attemptSummary &&
-				(lessonAttemptId ||
-					(changes.attempt &&
-						attemptSummary !== previous.details?.attemptSummary))
-					? { attemptSummary }
-					: {}),
-				...(checkFindings &&
-				checked &&
-				checkFindings !== previous.details?.checkFindings
-					? { checkFindings }
-					: {}),
-			}),
+			JSON.stringify(
+				withoutWorkFigures({
+					events: events.map((event) => ({
+						name: WORK_STATE_CHANGED_EVENT,
+						...event,
+					})),
+					changes,
+					...(attemptSummary &&
+					(lessonAttemptId ||
+						(changes.attempt &&
+							attemptSummary !== previous.details?.attemptSummary))
+						? { attemptSummary }
+						: {}),
+					...(checkFindings &&
+					checked &&
+					checkFindings !== previous.details?.checkFindings
+						? { checkFindings }
+						: {}),
+				}),
+			),
 			"work_events",
 		),
 	].join("\n\n");

@@ -1,6 +1,15 @@
 import { expect, it } from "vite-plus/test";
 import { withoutQuotedAnswers } from "./quoted-billing-answers";
 
+it("keeps customer money in the clause next to a quoted billing read", () => {
+	const note =
+		"The picnic cost EUR 85, with EUR 35 left, and get_org_usage returned EUR 77.";
+	const expected =
+		"The picnic cost EUR 85, with EUR 35 left, and get_org_usage returned [see /usage].";
+	expect(withoutQuotedAnswers(note)).toBe(expected);
+	expect(withoutQuotedAnswers(expected)).toBe(expected);
+});
+
 it("takes a quoted answer out of a task, also below the line that names the read", () => {
 	const task = [
 		"Fix the Usage page for 3 teams.",

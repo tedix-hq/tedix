@@ -187,12 +187,9 @@ export const hasOwner = (text: string) =>
 /** Words that say an amount was charged, or what is left of one. */
 const CHARGE = String.raw`(?:costs?|costing|spen[dt]s?|spending|bill(?:s|ed|ing)?|charg(?:es?|ed|ing)|invoiced|balance|runway|usage|used)`;
 const CHARGES = new RegExp(String.raw`\b${CHARGE}\b`, "i");
-/** What people pay Tedix for, but not a page such as tedix.example. */
-const TEDIX = /\btedix\b(?!\.\w)/i;
-const TEDIX_CHARGE = new RegExp(
-	String.raw`\b(?:${CHARGE}|paid|pays?|plans?|subscriptions?|invoices?|fees?|prices?|owed?s?|due|left|remaining|renew(?:s|ed|al)?)\b`,
-	"i",
-);
+/** Tedix as the subject of a bill, plan or balance. */
+const TEDIX_BILLING =
+	/\b(?:tedix(?:'s)? (?:plans?|subscriptions?|invoices?|fees?|prices?|renewals?)|invoices? from tedix)\b/i;
 const AMOUNT = String.raw`(?:[$€£]\s?\d|(?:usd|eur)\s?\d|\d)`;
 /** Words that can stand between a name and what it charged. */
 const FILLER = String.raw`(?:(?:has|have|had|is|was|were|will|would|be|been|already|now|then|also|so far|only|just|total|own)\s+){0,3}`;
@@ -203,7 +200,7 @@ const OWNER_CHARGED = new RegExp(
 );
 /** "billed by OpenAI", "paid to Anthropic", "the cost of running the agent". */
 const CHARGED_BY = new RegExp(
-	String.raw`\b(?:${CHARGE}|paid|pays?)\s+(?:(?:by|to|from|of|for|on|with|running|using|the|this|that|our|your|its|an?)\s+){0,4}([a-z][\w-]*)`,
+	String.raw`\b(?!(?:usage|used)\b)(?:${CHARGE}|paid|pays?)\s+(?:(?:by|to|from|of|for|on|with|running|the|this|that|our|your|its|an?)\s+){0,4}([a-z][\w-]*)`,
 	"gi",
 );
 /** "this run", "run costs": not "we run a shop" or "the print run". */
@@ -260,7 +257,7 @@ function paysForAgents(text: string, word: string, at: number): boolean {
 export function isAgentCharge(label: string): boolean {
 	const text = plainLabel(label);
 	if (unowned(text, PLAN_READING)) return true;
-	if (TEDIX.test(text) && TEDIX_CHARGE.test(text)) return true;
+	if (TEDIX_BILLING.test(text)) return true;
 	if (
 		[...text.matchAll(OWNER_CHARGED)].some(({ 1: word, index }) =>
 			paysForAgents(text, word!, index),

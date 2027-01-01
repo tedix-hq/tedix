@@ -6,6 +6,7 @@
 import type { JsonValue } from "../schemas/common";
 import { BILLING_FIGURES_PATH } from "./billing-figure-tools";
 import { namesBillingRead, withoutReadsIn } from "./withheld-billing";
+import { amountClauses } from "./work-billing-notes";
 
 const WITHHELD = `[see ${BILLING_FIGURES_PATH}]`;
 
@@ -112,41 +113,57 @@ function answerParts(parts: readonly string[]): boolean[] {
 function withoutAnswers(text: string, goal: boolean): string {
 	const pieces = text.split(/(\n\s*\n)/);
 	const answers = answerParts(pieces);
+	const lineGivesAnswer = (line: string) =>
+		namesBillingRead(line)
+			? amountClauses(line).some(
+					(clause, index) =>
+						index % 2 === 0 &&
+						namesBillingRead(clause) &&
+						givesAnswer(clause, goal),
+				)
+			: givesAnswer(line, goal);
 	// A text that only names a read keeps all its numbers.
 	if (
 		!pieces.some(
-			(piece, at) =>
-				answers[at] &&
-				piece.split("\n").some((line) => givesAnswer(line, goal)),
+			(piece, at) => answers[at] && piece.split("\n").some(lineGivesAnswer),
 		)
 	)
 		return text;
 	/** Whether the last line gave numbers of the answer. */
 	let giving = false;
 	return pieces
-		.map((piece, at) => {
-			// Someone who quotes an answer goes on to discuss it.
-			const kept = withhold(piece, withoutGoals(piece, goal), FIGURES);
-			if (!answers[at]) return kept;
-			const lines = piece.split("\n");
-			return kept
+		.map((piece, at) =>
+			piece
 				.split("\n")
-				.map((line, row) => {
+				.map((line) => {
 					// Lists and tables go on with the answer that announced them.
 					giving =
-						givesAnswer(lines[row]!, goal) ||
-						(giving &&
-							(!line.trim() || LISTED.test(line) || /:\s*$/.test(line)));
-					return giving
-						? withhold(
-								line,
-								withoutPlaces(withoutGoals(line, goal)),
-								LOOSE_NUMBER,
-							)
-						: line;
+						answers[at] === true &&
+						(lineGivesAnswer(line) ||
+							(giving &&
+								(!line.trim() || LISTED.test(line) || /:\s*$/.test(line))));
+					const hide = (clause: string) => {
+						const kept = withhold(clause, withoutGoals(clause, goal), FIGURES);
+						return giving
+							? withhold(
+									kept,
+									withoutPlaces(withoutGoals(kept, goal)),
+									LOOSE_NUMBER,
+								)
+							: kept;
+					};
+					return namesBillingRead(line)
+						? amountClauses(line)
+								.map((clause, index) =>
+									index % 2 === 0 && namesBillingRead(clause)
+										? hide(clause)
+										: clause,
+								)
+								.join("")
+						: hide(line);
 				})
-				.join("\n");
-		})
+				.join("\n"),
+		)
 		.join("");
 }
 

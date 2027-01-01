@@ -2,6 +2,7 @@ import {
 	type OwnKeyFallback,
 	ownKeyFallbackOfRetry,
 } from "@tedix/api-contract/schemas/model-fallback";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import {
 	type DelegatedWidgetProjection,
@@ -59,7 +60,10 @@ export function childRunFinalAssistantResultFromEvents(
 			typeof payload?.content === "string" ? payload.content.trim() : "";
 		if (content) {
 			return {
-				content: content.slice(0, FINAL_ASSISTANT_MESSAGE_CHAR_CAP),
+				content: publicWorkText(content).slice(
+					0,
+					FINAL_ASSISTANT_MESSAGE_CHAR_CAP,
+				),
 				widgets,
 			};
 		}

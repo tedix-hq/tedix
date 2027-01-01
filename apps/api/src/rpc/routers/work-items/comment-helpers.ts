@@ -247,7 +247,7 @@ export async function recordWorkMentionOutcome(
 			authorId: reply ? tedi.id : "work-routing",
 			recordActivity: true,
 			body: reply
-				? String(body).slice(0, 10000)
+				? publicWorkText(String(body)).slice(0, 10000)
 				: `${name} couldn’t finish this because ${mentionFailureExplanation(event.payload)}`,
 			metadata: {
 				source: reply ? "work_steward_reply" : "work_steward_failure",
@@ -287,7 +287,7 @@ export async function recordWorkMentionOutcome(
 		authorId: reply ? tedi.id : "work-comment-mention",
 		recordActivity: true,
 		body: reply
-			? String(body).slice(0, 10000)
+			? publicWorkText(String(body)).slice(0, 10000)
 			: `${name} couldn’t answer because ${mentionFailureExplanation(event.payload)}`,
 		metadata: {
 			source: reply

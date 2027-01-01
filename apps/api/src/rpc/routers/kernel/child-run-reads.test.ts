@@ -988,6 +988,34 @@ describe("delegated child ledger reads", () => {
 		expect(result.transcript).not.toContain(artifact.id);
 	});
 
+	it("captures the customer answer and withholds billing tool evidence by source", async () => {
+		const { context } = await ledger([
+			finalAnswer(
+				"OpenAI billed this run EUR 77 for output tokens, but the picnic cost EUR 85.",
+				30,
+			),
+			ledgerEvent("tool.completed", 20, {
+				payload: {
+					name: "billing__get_org_usage",
+					result: { values: [77, 923] },
+				},
+			}),
+			ledgerEvent("tool.completed", 10, {
+				payload: { name: "receipts__add_up", result: { values: [45, 40, 85] } },
+			}),
+		]);
+		const result = await readChildRunResultAndLiveness(context, ref);
+		const answer =
+			"OpenAI billed this run [see /usage] for output tokens, but the picnic cost EUR 85.";
+		expect(result.answer).toBe(answer);
+		expect(result.transcript).toContain(answer);
+		expect(result.transcript).toContain(
+			"[tool:billing__get_org_usage]\n[see /usage]",
+		);
+		expect(result.transcript).toContain('{"values":[45,40,85]}');
+		expect(result.transcript).not.toContain("923");
+	});
+
 	it("keeps an early move to Tedix credits with the answer of a long run", async () => {
 		const moved = {
 			payload: {

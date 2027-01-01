@@ -3525,6 +3525,7 @@ it("shows task amounts and withholds provider cost in the attempt page used by O
 	const attempts = [
 		"Budget: **$50**\nTotal: **$47** ($30 sandwiches + $12 drinks + $5 plates)\nRemaining: **$3**",
 		"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.",
+		"I used Tedix to add up the picnic receipts: total spent EUR 85, with EUR 35 left.",
 		"The party costs 85 euros and 35 euros remain.",
 	];
 	for (const [index, summary] of attempts.entries()) {
@@ -3540,7 +3541,10 @@ it("shows task amounts and withholds provider cost in the attempt page used by O
 		);
 	}
 	for (const kind of ["owner", "api"] as const) {
-		const { data } = await client(kind).listAttempts({ id: ITEM, limit: 3 });
+		const { data } = await client(kind).listAttempts({
+			id: ITEM,
+			limit: attempts.length,
+		});
 		expect(data.map((row) => row.summary)).toEqual(
 			attempts.map((summary) => `${summary}\nProvider cost: [see /usage].`),
 		);

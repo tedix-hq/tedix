@@ -89,6 +89,7 @@ describe("billing figures in Work notes", () => {
 		"Q4 spend: €85. Travel allowance: €35.",
 		"Drink tokens cost €5 and the print run cost €85.",
 		"We run a shop and spent €85 on Google Ads.",
+		"I used Tedix to add up the picnic receipts: total spent EUR 85, with EUR 35 left.",
 	])(
 		"keeps customer amounts in Work responses and saved reports: %s",
 		(summary) => {
@@ -99,14 +100,42 @@ describe("billing figures in Work notes", () => {
 		},
 	);
 
+	it.each([
+		[
+			"The Tedix plan will cost EUR 77 per month, but the picnic cost EUR 85, with EUR 35 left.",
+			"The Tedix plan will cost [see /usage] per month, but the picnic cost EUR 85, with EUR 35 left.",
+		],
+		[
+			"The picnic cost €85 and OpenAI billed this run €77 for output tokens.",
+			"The picnic cost €85 and OpenAI billed this run [see /usage] for output tokens.",
+		],
+		[
+			"OpenAI billed this run 77 euros for output tokens and the picnic cost 77 euros.",
+			"OpenAI billed this run [see /usage] for output tokens and the picnic cost 77 euros.",
+		],
+		[
+			"get_org_usage returned EUR 77 but the picnic cost EUR 85, with EUR 35 left.",
+			"get_org_usage returned [see /usage] but the picnic cost EUR 85, with EUR 35 left.",
+		],
+	])(
+		"withholds just the billing clause in a mixed result: %s",
+		(summary, expected) => {
+			expect(publicWorkResponse({ summary })).toEqual({ summary: expected });
+			expect(withoutWorkFigures({ summary })).toEqual({ summary: expected });
+			expect(publicWorkText(expected)).toBe(expected);
+		},
+	);
+
 	it.each(["€12.34", "EUR 12.34", "12.34 euros"])(
 		"withholds the same currency formats when quoting a billing read: %s",
 		(amount) => {
-			const summary = `Total spent: EUR 85.\nget_org_usage returned ${amount}.`;
-			const expected =
-				"Total spent: EUR 85.\nget_org_usage returned [see /usage].";
-			expect(publicWorkText(summary)).toBe(expected);
-			expect(withoutWorkFigures(summary)).toBe(expected);
+			for (const separator of [" ", "\n"]) {
+				const prefix = `Total spent: EUR 85.${separator}get_org_usage returned`;
+				const summary = `${prefix} ${amount}.`;
+				const expected = `${prefix} [see /usage].`;
+				expect(publicWorkText(summary)).toBe(expected);
+				expect(withoutWorkFigures(summary)).toBe(expected);
+			}
 		},
 	);
 
@@ -115,6 +144,7 @@ describe("billing figures in Work notes", () => {
 		"The Tedix plan will cost EUR 98765 per month",
 		"## Tedix plan\n\nEUR 98765 per month",
 		"The bill from Tedix is 98765 euros.",
+		"The invoice from Tedix is EUR 98765.",
 		"Your organization has $98765 left on its Tedix plan.",
 		"The workspace plan renews at EUR 98765.",
 		"OpenAI billed this run EUR 98765 for output tokens.",

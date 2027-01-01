@@ -1,4 +1,9 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import {
+	BILLING_FIGURES_PATH,
+	toolReturnsBillingFigures,
+} from "@tedix/api-contract/utils/billing-figure-tools";
+import { publicWorkText } from "@tedix/api-contract/utils/work-billing-notes";
 import { requireOrgId } from "../../org-scope";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
@@ -154,7 +159,9 @@ export async function readChildRunResultAndLiveness(
 			const payload = nonNullRecord(row.payload);
 			if (payload?.role !== undefined && payload.role !== "assistant") continue;
 			const content =
-				typeof payload?.content === "string" ? payload.content.trim() : "";
+				typeof payload?.content === "string"
+					? publicWorkText(payload.content.trim())
+					: "";
 			if (content) {
 				const bounded =
 					content.length > FINAL_ASSISTANT_MESSAGE_CHAR_CAP
@@ -186,6 +193,12 @@ export async function readChildRunResultAndLiveness(
 				const name = typeof payload?.name === "string" ? payload.name : "tool";
 				const data = payload?.data ?? payload?.result;
 				if (data !== undefined && data !== null) {
+					// A stored billing tool result has its source on the event,
+					// even if the payload only holds unlabelled numbers.
+					if (toolReturnsBillingFigures(name)) {
+						toolParts.push(`[tool:${name}]\n[see ${BILLING_FIGURES_PATH}]`);
+						continue;
+					}
 					const dataStr =
 						typeof data === "string" ? data : JSON.stringify(data);
 					if (dataStr && !isToolErrorString(dataStr)) {
@@ -213,7 +226,7 @@ export async function readChildRunResultAndLiveness(
 		}
 		return {
 			transcript: selected.length > 0 ? selected.join("\n\n") : null,
-			answer: finalAssistantContent,
+			answer: finalAssistantContent && publicWorkText(finalAssistantContent),
 			liveness,
 			stopReason,
 			stop,

@@ -35,6 +35,7 @@ it.each([
 	picnic,
 	"Total spent: EUR 85 (45 + 28 + 12).\nMoney left from EUR 120: EUR 35.",
 	"The party costs 85 euros and 35 euros remain.",
+	"I used Tedix to add up the picnic receipts: total spent EUR 85, with EUR 35 left.",
 ])(
 	"delivers the picnic answer verbatim without disclosing billing in the same report: %s",
 	(summary) => {
@@ -44,6 +45,16 @@ it.each([
 		expect(message).not.toContain("$91");
 	},
 );
+
+it("keeps the actual answer in a report with a charge in the same sentence", () => {
+	const result =
+		"OpenAI billed this run EUR 77, but the picnic cost EUR 85, with EUR 35 left.";
+	const expected =
+		"OpenAI billed this run [see /usage], but the picnic cost EUR 85, with EUR 35 left.";
+	const queued = report(result);
+	expect(JSON.parse(queued.split("\n").at(-2)!).attemptSummary).toBe(expected);
+	expect(visibleWorkReport(queued.replace(expected, result))).toBe(queued);
+});
 
 it.each([
 	["Provider costs:\n$77", "$77"],

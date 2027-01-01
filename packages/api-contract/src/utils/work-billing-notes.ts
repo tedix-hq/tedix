@@ -46,6 +46,16 @@ const MONEY = new RegExp(
 	String.raw`[$€£]\s?${NUMBER}|\b(?:usd|eur)\s?${NUMBER}|${NUMBER}\s?(?:usd|eur|dollars?|euros?)\b`,
 	"gi",
 );
+const READ_FIGURE = new RegExp(
+	String.raw`${MONEY.source}|${NUMBER}\s?(?:%|credits?\b|tokens?\b)`,
+	"gi",
+);
+const FIGURE_OR_WITHHELD = new RegExp(
+	String.raw`${READ_FIGURE.source}|\[see /usage\]`,
+	"gi",
+);
+const AMOUNT_BOUNDARY =
+	/[,.!?;]\s+|\s+\((?=[a-z])|\s+(?:and|but|while|whereas|so|plus|versus|including|excluding)\s+/i;
 const PERCENT = /\d[\d.,]*\s?(?:%|percent\b|(?:percentage )?points\b)/gi;
 /** "balance: 12", "allowance 40 remaining": a reading without a unit. */
 const LABELLED =
@@ -153,6 +163,62 @@ function isLabelledNumber(said: string, labels: readonly string[]): boolean {
 const blank = (text: string) =>
 	text.replaceAll(WITHHELD, "~".repeat(WITHHELD.length));
 
+/** Two clauses can report separate costs. Keep each figure with its own subject. */
+function mapAmountClauses(
+	text: string,
+	map: (clause: string, start: number, end: number) => string,
+): string {
+	let start = 0;
+	return amountClauses(text)
+		.map((part, index) => {
+			const end = start + part.length;
+			const kept = index % 2 === 0 ? map(part, start, end) : part;
+			start = end;
+			return kept;
+		})
+		.join("");
+}
+
+/** Clause text at even positions, original separators at odd positions. */
+export function amountClauses(text: string): string[] {
+	const amounts = [...text.matchAll(FIGURE_OR_WITHHELD)];
+	let start = 0;
+	const parts: string[] = [];
+	for (const [index, amount] of amounts.slice(0, -1).entries()) {
+		const after = amount.index + amount[0].length;
+		const boundary = AMOUNT_BOUNDARY.exec(
+			text.slice(after, amounts[index + 1]!.index),
+		);
+		if (!boundary) continue;
+		const end = after + boundary.index;
+		parts.push(text.slice(start, end), boundary[0]);
+		start = end + boundary[0].length;
+	}
+	return [...parts, text.slice(start)];
+}
+
+function withoutMoneyFigures(
+	text: string,
+	labels: readonly string[],
+	before: string,
+	behind: string,
+): string {
+	const labelledCharge = labels.some(isAgentCharge);
+	return mapAmountClauses(text, (clause, start, end) => {
+		const subject =
+			(start === 0 ? before : "") +
+			blank(clause) +
+			(end === text.length ? behind : "");
+		const billing =
+			isAgentCharge(subject) || (labelledCharge && !namesOtherSubject(subject));
+		return billing
+			? clause
+					.replace(LABELLED_COST, `$1$2${WITHHELD}`)
+					.replace(MONEY, WITHHELD)
+			: clause;
+	});
+}
+
 /** One sentence without billing figures, read with the labels it belongs to. */
 function withoutFigures(sentence: string, context: FigureContext = {}): string {
 	// A note that was already projected must read the same again.
@@ -181,10 +247,7 @@ function withoutFigures(sentence: string, context: FigureContext = {}): string {
 			isFigureKey(key) || isUseKey(key) ? `"${key}":"${WITHHELD}"` : match,
 		)
 		.replace(UNITS, WITHHELD);
-	if ([said, ...labels].some(isAgentCharge))
-		text = text
-			.replace(MONEY, WITHHELD)
-			.replace(LABELLED_COST, `$1$2${WITHHELD}`);
+	text = withoutMoneyFigures(text, labels, before, behind);
 	text = text.replace(
 		LABELLED,
 		(match, label: string, middle: string, at: number) =>
@@ -285,10 +348,6 @@ const IDS_AND_TIMES =
 	/^(?:(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)(?:\n(?!$)|$))+$/;
 
 const READ = new RegExp(`(?:${BILLING_FIGURE_TOOLS.join("|")})(?![a-z_])`);
-const READ_FIGURE = new RegExp(
-	String.raw`${MONEY.source}|${NUMBER}\s?(?:%|credits?\b|tokens?\b)`,
-	"gi",
-);
 
 /**
  * What a listed billing read returned, on the line that names the read. Its
@@ -299,7 +358,13 @@ const withoutReadFigures = (text: string): string =>
 		? text
 				.split("\n")
 				.map((line) =>
-					READ.test(line) ? line.replace(READ_FIGURE, WITHHELD) : line,
+					READ.test(line)
+						? mapAmountClauses(line, (clause) =>
+								READ.test(clause)
+									? clause.replace(READ_FIGURE, WITHHELD)
+									: clause,
+							)
+						: line,
 				)
 				.join("\n")
 		: text;
@@ -507,7 +572,9 @@ const savedLines = (text: string, after?: string) =>
 			withoutFigures,
 			(line, next) =>
 				savedSpecialLine(line, next || after) ??
-				(READ.test(line) ? withoutReadFigures(line) : undefined),
+				(READ.test(line)
+					? withoutLineFigures(withoutReadFigures(line))
+					: undefined),
 		),
 	);
 
