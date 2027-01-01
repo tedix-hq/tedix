@@ -94,7 +94,8 @@ export function OwnAiGuide({
 								]}
 							>
 								<Text as="p" tone="secondary">
-									Then pick it in a chat: Chat settings &gt; Model.{" "}
+									Then pick it in a chat: click the model name under the message
+									box.{" "}
 									<Link href={TEDIX_DESKTOP_DOWNLOAD_URL} variant="prose">
 										Get the Tedix app
 									</Link>
@@ -140,8 +141,8 @@ export function OwnAiGuide({
 								]}
 							>
 								<Text as="p" tone="secondary">
-									Its models then show up by themselves in Chat settings &gt;
-									Model.
+									Its models then show up by themselves when you click the model
+									name under the message box.
 								</Text>
 							</Way>
 						</div>

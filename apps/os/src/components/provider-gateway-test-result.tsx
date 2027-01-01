@@ -89,8 +89,8 @@ export function ProviderGatewayTestResult({
 			)}
 			{modelsSaved && (
 				<Text role="caption" tone="secondary" aria-live="polite">
-					Pick one in Chat settings for one chat, or change New chats start with
-					on this page.
+					Pick one from the model name under the message box for one chat, or
+					change New chats start with on this page.
 				</Text>
 			)}
 			{error && (

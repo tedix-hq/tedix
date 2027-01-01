@@ -31,7 +31,7 @@ export function TedixCreditsRow({
 			title="Tedix credits"
 			description={
 				off
-					? "Off. In Chat settings, choose a model that uses your own key, gateway or connected computer. Tedix won’t charge your credits."
+					? "Off. From the model name under the message box, choose a model that uses your own key, gateway or connected computer. Tedix won’t charge your credits."
 					: "On. Tedix may run AI for this organization and bill it to your credits. Turn off to use only your own subscriptions, keys and gateways."
 			}
 		>

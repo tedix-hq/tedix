@@ -42,12 +42,12 @@ it("rejects an unavailable choice and selects a renamed model by its original re
 		const trigger = host.querySelector("button")!;
 		await act(async () => trigger.click());
 		const blocked = document.querySelector<HTMLElement>(
-			'[role="menuitemradio"][title="blocked"]',
+			'[role="menuitemradio"][title^="blocked"]',
 		)!;
 		await act(async () => blocked.click());
 		expect(onSelect).not.toHaveBeenCalled();
 		const renamed = document.querySelector<HTMLElement>(
-			'[role="menuitemradio"][title="sample-fast"]',
+			'[role="menuitemradio"][title^="sample-fast"]',
 		);
 		expect(renamed?.textContent).toContain("Quick answers");
 		expect(renamed?.textContent).toContain("For short questions");
@@ -122,13 +122,16 @@ it("filters rows by typed text and shows the price where known", async () => {
 		);
 		await act(async () => host.querySelector("button")!.click());
 		const rows = () =>
-			[...document.querySelectorAll('[role="menuitemradio"]')].map(
-				(row) => row.textContent,
-			);
-		const direct = rows().find((text) => text?.includes("Claude A"));
-		expect(direct).toContain("Provider’s price: $3 in / $15 out");
-		const gateway = rows().find((text) => text?.includes("Team chat"));
-		expect(gateway).toContain("$3 in / $15 out");
+			[...document.querySelectorAll("[data-chat-model-menu] [title]")]
+				.filter((row) => row.matches('[role="menuitemradio"]'))
+				.map((row) => row.textContent);
+		// The row names how a price compares; its title gives the price in full.
+		const price = (name: string) =>
+			[...document.querySelectorAll('[role="menuitemradio"]')]
+				.find((row) => row.textContent?.includes(name))
+				?.getAttribute("title");
+		expect(price("Claude A")).toContain("Provider’s price: $3 in / $15 out");
+		expect(price("Team chat")).toContain("$3 in / $15 out");
 
 		const input = document.querySelector<HTMLInputElement>(
 			'input[aria-label="Search models"]',
@@ -141,7 +144,8 @@ it("filters rows by typed text and shows the price where known", async () => {
 			set.call(input, "gpt openai");
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		});
-		expect(rows()).toEqual(["GPT BRuns on your own AI"]);
+		expect(rows()).toHaveLength(1);
+		expect(rows()[0]).toContain("GPT B");
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

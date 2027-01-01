@@ -443,8 +443,21 @@ export function WorkspaceChat({
 			],
 			isOwnPlanModelId(chosenPlan) ? [chosenPlan] : ownPlans,
 		);
+	const shownModel = state.models.find(({ id }) => id === shownModelId);
+	const usesOwnAi =
+		shownModel !== undefined && runsOnOwnAi(shownModel.id, shownModel);
 	const modelPicker = (
 		<WorkspaceModelPicker
+			effort={
+				efforts?.length
+					? {
+							options: efforts,
+							value: reasoningEffort,
+							onSelect: selectEffort,
+							usesOwnAi,
+						}
+					: undefined
+			}
 			offered={state.models}
 			selectedId={shownModelId}
 			onSelect={selectModel}
@@ -453,9 +466,6 @@ export function WorkspaceChat({
 			disabled={connection.phase !== "open"}
 		/>
 	);
-	const shownModel = state.models.find(({ id }) => id === shownModelId);
-	const usesOwnAi =
-		shownModel !== undefined && runsOnOwnAi(shownModel.id, shownModel);
 	useRefreshChatApprovals(conversationId, waiting.length);
 	const modelHint = [
 		shownModel && !isLocalSession()
@@ -472,11 +482,7 @@ export function WorkspaceChat({
 	]
 		.filter(Boolean)
 		.join(" ");
-	const modelControl = state.models.length ? (
-		<ChatSetting label={germanCopy("Model", "Modell")} hint={modelHint}>
-			{modelPicker}
-		</ChatSetting>
-	) : null;
+	const modelControl = state.models.length ? modelPicker : null;
 	const unreadElsewhere = [...(unreadByConversation ?? [])].reduce(
 		(sum, [id, count]) => (id === conversationId ? sum : sum + count),
 		0,
@@ -538,19 +544,7 @@ export function WorkspaceChat({
 		draftConversationId: conversationId ?? state.conversationId,
 		state,
 		modelControl,
-		modelLabel: shownModel
-			? shortModelName(shownModel.label)
-			: goneModelId
-				? shortModelName(goneModelId)
-				: germanCopy("Model", "Modell"),
-		effort: efforts?.length
-			? {
-					options: efforts,
-					value: reasoningEffort,
-					onSelect: selectEffort,
-					usesOwnAi,
-				}
-			: undefined,
+		modelHint: state.models.length ? modelHint : undefined,
 		workspaceId,
 		// A side chat follows the chat it belongs to.
 		offerWithoutMemory: !sideChatParentId,
@@ -668,7 +662,7 @@ export function WorkspaceChat({
 			>
 				{(checked) => (
 					<Text role="caption" tone="secondary" data-own-computer>
-						{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(checked) ? `${missedFiles(checked)} ` : ""}Change this in Chat settings.`}
+						{`${ownComputerAnswers(chosenPlan)} ${ownComputerLimits(chosenPlan)} ${isOwnPlanModelId(chosenPlan) && missedFiles(checked) ? `${missedFiles(checked)} ` : ""}Change this from the model name under the message box.`}
 					</Text>
 				)}
 			</OwnPlanCheckedFiles>

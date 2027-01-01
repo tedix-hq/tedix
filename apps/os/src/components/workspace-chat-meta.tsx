@@ -1,6 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ChatModelPicker } from "@/components/chat-model-picker";
+import {
+	ChatModelPicker,
+	type PickerEffort,
+} from "@/components/chat-model-picker";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import type { WorkspaceChatModelChoice } from "@tedix/api-contract/schemas/model-catalog";
@@ -30,7 +33,9 @@ export function WorkspaceModelPicker({
 	extraIds,
 	onToggle,
 	disabled,
+	effort,
 }: {
+	effort?: PickerEffort;
 	/** Further picks of a new chat, and Shift-click to change them. */
 	extraIds?: readonly string[];
 	onToggle?: (id: string) => void;
@@ -91,6 +96,7 @@ export function WorkspaceModelPicker({
 			extraRefs={extraIds}
 			onToggle={onToggle}
 			disabled={disabled}
+			effort={effort}
 			formatLabel={shortModelName}
 			emptyLabel="Choose a model"
 			footer={
@@ -124,7 +130,7 @@ export function ReplacedModelNote({
 		ownModelName(ref);
 	return (
 		<Text role="caption" tone="secondary" data-model-replaced>
-			{`This chat used ${name}, which is no longer offered. ${answersNow} answers your next message. Change this in Chat settings.`}
+			{`This chat used ${name}, which is no longer offered. ${answersNow} answers your next message. Change this from the model name under the message box.`}
 		</Text>
 	);
 }

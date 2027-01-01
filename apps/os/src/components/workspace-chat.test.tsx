@@ -1903,9 +1903,7 @@ describe("WorkspaceChat", () => {
 		mount(fake);
 		await act(async () =>
 			host
-				.querySelector<HTMLButtonElement>(
-					'[aria-label="Team · Chat settings"]',
-				)!
+				.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
 				.click(),
 		);
 		await act(async () =>
@@ -1917,10 +1915,10 @@ describe("WorkspaceChat", () => {
 			'[role="menuitemradio"]',
 		);
 		expect(rows).toHaveLength(2);
-		expect(rows[0]?.textContent).toContain(
+		expect(rows[0]?.title).toContain(
 			"Runs on your own AI · Provider’s price: $0 in / $2 out per 1M tokens",
 		);
-		expect(rows[1]?.textContent).toContain(
+		expect(rows[1]?.title).toContain(
 			"Medium cost · 172 in / 1,720 out credits per 1M tokens",
 		);
 		await act(async () => rows[1]!.click());
@@ -1953,7 +1951,7 @@ describe("WorkspaceChat", () => {
 		);
 		mount(fake);
 		const settings = host.querySelector<HTMLButtonElement>(
-			'[aria-label="Terra · Chat settings"]',
+			'[aria-label="Chat settings"]',
 		)!;
 		vi.spyOn(settings, "getClientRects").mockReturnValue([
 			new DOMRect(),
@@ -1969,14 +1967,16 @@ describe("WorkspaceChat", () => {
 			);
 		});
 		await vi.waitFor(() =>
-			expect(document.querySelector('[role="listbox"]')).not.toBeNull(),
+			expect(
+				document.querySelector('[data-chat-effort-option="high"]'),
+			).not.toBeNull(),
 		);
 		expect(document.body.textContent).toContain(
 			"Higher effort uses more credits.",
 		);
-		const high = [
-			...document.querySelectorAll<HTMLElement>('[role="option"]'),
-		].find((option) => option.textContent === "High")!;
+		const high = document.querySelector<HTMLElement>(
+			'[data-chat-effort-option="high"]',
+		)!;
 		await act(async () => high.click());
 		expect(queryClient.getQueryData(preferenceKey)).toMatchObject({
 			preferences: { conversationReasoningEffort: "high" },
@@ -2017,7 +2017,7 @@ describe("WorkspaceChat", () => {
 				"sendTurn",
 				expect.objectContaining({ modelId: vertex }),
 			]);
-			await click(host, '[aria-label="Gemini Flash Lite · Chat settings"]');
+			await click(host, '[aria-label="Chat settings"]');
 			expect(
 				document.querySelector('[aria-label="Model: Gemini Flash Lite"]'),
 			).not.toBeNull();
@@ -2028,7 +2028,7 @@ describe("WorkspaceChat", () => {
 			fake.set({ state: { ...fake.getSnapshot().state, models } });
 			const props = { modelDefault: "personChat" as const };
 			mount(fake, undefined, undefined, { ...props, conversationId: null });
-			await click(host, '[aria-label="Terra · Chat settings"]');
+			await click(host, '[aria-label="Chat settings"]');
 			await click(document, '[aria-label="Model: Terra"]');
 			await act(async () =>
 				document
@@ -3019,9 +3019,7 @@ describe("WorkspaceChat", () => {
 			if (pick) {
 				await act(async () =>
 					host
-						.querySelector<HTMLButtonElement>(
-							'[aria-label="Model one · Chat settings"]',
-						)!
+						.querySelector<HTMLButtonElement>('[aria-label="Chat settings"]')!
 						.click(),
 				);
 				await act(async () =>

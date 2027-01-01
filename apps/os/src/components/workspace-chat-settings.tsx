@@ -34,32 +34,13 @@ import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { osQueryKeys } from "@/lib/os-query-options";
-import type { ModelReasoningEffort } from "@tedix/api-contract/schemas/model-catalog";
-
-export interface ChatEffortSetting {
-	options: readonly ModelReasoningEffort[];
-	value?: ModelReasoningEffort;
-	onSelect: (effort: ModelReasoningEffort | null) => void;
-	/** The shown model is not paid with Tedix credits. */
-	usesOwnAi?: boolean;
-}
-
-const EFFORT_LABELS: Record<ModelReasoningEffort, string> = {
-	none: "None",
-	low: "Low",
-	medium: "Medium",
-	high: "High",
-	xhigh: "Extra high",
-	max: "Maximum",
-};
 
 /** What a workspace conversation can set: approvals, the model and how it reads. */
 export function WorkspaceChatSettings({
 	workspaceId,
 	modelControl,
-	modelLabel,
+	modelHint,
 	routing,
-	effort,
 	client,
 	state,
 	draftMode,
@@ -69,10 +50,11 @@ export function WorkspaceChatSettings({
 	onStash,
 }: {
 	workspaceId: string;
+	/** The model button; it opens the models and the effort by itself. */
 	modelControl: ReactNode;
-	modelLabel: string;
+	/** Who pays for the shown model and what it needs. */
+	modelHint?: string;
 	routing?: ReactNode;
-	effort?: ChatEffortSetting;
 	client: WorkspaceChatClient | null;
 	state: WorkspaceChatState;
 	draftMode?: ApprovalMode;
@@ -114,169 +96,135 @@ export function WorkspaceChatSettings({
 			.finally(() => setRaisingMode(false));
 	};
 	return (
-		<ChatSettingsPopover
-			modelLabel={modelLabel}
-			effortAvailable={Boolean(effort)}
-		>
+		<>
 			{modelControl}
-			{(conversationId || draft) && approval && disabledReason === null ? (
-				<ChatSetting label="Approval mode">
-					<ApprovalModePicker
-						state={
-							draft && draftMode ? { ...approval, mode: draftMode } : approval
-						}
-						onChange={changeApprovalMode}
-						onRaise={raiseApprovalMode}
-						disabled={client === null || raisingMode}
-					/>
-				</ChatSetting>
-			) : null}
-			{state.commandRules.length > 0 && disabledReason === null ? (
-				<Collapsible>
-					<CollapsibleDefaultTrigger>
-						Saved command rules
-					</CollapsibleDefaultTrigger>
-					<CollapsibleDefaultContent>
-						<ul className="m-0 grid max-h-60 list-none gap-2 overflow-auto p-0">
-							{state.commandRules.map(({ id, machine, input }) => (
-								<li key={id} className="grid gap-1">
-									<Text role="caption" tone="secondary">
-										{sanitizeUntrustedText(machine)} ·{" "}
-										{input.workspace || input.folder
-											? sanitizeUntrustedText(
-													input.workspace ?? input.folder ?? "",
-												)
-											: "Chat’s working folder"}
-										{input.background ? " · Background" : ""}
-										{input.timeoutSeconds
-											? ` · ${input.timeoutSeconds}s timeout`
-											: ""}
-									</Text>
-									<code className="whitespace-pre-wrap break-all">
-										{sanitizeUntrustedText(input.command)}
-									</code>
-									<Button
-										size="sm"
-										variant="outline"
-										className="justify-self-start"
-										disabled={
-											!client?.removeCommandRule ||
-											client.getSnapshot().connection.phase !== "open"
-										}
-										onClick={() => client?.removeCommandRule?.(id)}
-									>
-										Remove rule
-									</Button>
-								</li>
-							))}
-						</ul>
-					</CollapsibleDefaultContent>
-				</Collapsible>
-			) : null}
-			{disabledReason === null ? (
-				<ChatSetting
-					label="Enter while the agent works"
-					hint={
-						<>
-							{followUp === "queue"
-								? "Your message waits for the running reply to finish."
-								: "Your message reaches the running reply."}
-							<span className="coarse:hidden">
-								{" Ctrl or ⌘+Enter does the other."}
-							</span>
-						</>
-					}
-				>
-					<Select
-						value={followUp}
-						onValueChange={(next) =>
-							followUpSetting.set(next === "queue" ? "queue" : "steer")
-						}
-					>
-						<SelectTrigger
-							aria-label="Enter while the agent works"
-							className="workspace-chat-meta-button"
-							size="sm"
-						>
-							<SelectValue>
-								{followUp === "queue" ? "Queue" : "Send now"}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="steer">Send now</SelectItem>
-							<SelectItem value="queue">Queue</SelectItem>
-						</SelectContent>
-					</Select>
-				</ChatSetting>
-			) : null}
-			{effort && (
-				<ChatSetting
-					label="Effort"
-					hint={
-						isLocalSession()
-							? "Higher effort can take longer."
-							: effort.usesOwnAi
-								? "Higher effort uses more of your own AI."
-								: "Higher effort uses more credits."
-					}
-				>
-					<Select
-						value={effort.value ?? "default"}
-						onValueChange={(next) =>
-							effort.onSelect(
-								effort.options.find((option) => option === next) ?? null,
-							)
-						}
-					>
-						<SelectTrigger
-							aria-label="Effort"
-							className="workspace-chat-meta-button"
-							data-chat-effort-picker
-							size="sm"
-						>
-							<SelectValue>
-								{effort.value ? EFFORT_LABELS[effort.value] : "Default"}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="default">Default</SelectItem>
-							{effort.options.map((option) => (
-								<SelectItem key={option} value={option}>
-									{EFFORT_LABELS[option]}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</ChatSetting>
-			)}
-			{routing}
-			<SettingSwitch
-				checked={composerFormattingSetting.use() === "on"}
-				label="Format as you type"
-				onChange={(on) => composerFormattingSetting.set(on ? "on" : "off")}
-			/>
-			<SettingSwitch
-				checked={finishedStepsSetting.use() === "hidden"}
-				label="Hide steps of finished replies"
-				onChange={(hide) => finishedStepsSetting.set(hide ? "hidden" : "shown")}
-			/>
-			<div className="flex flex-wrap gap-2 empty:hidden">
-				{unsentMessage ? <CopyDraftLink message={unsentMessage()} /> : null}
-				{onStash ? (
-					<Button
-						aria-label="Stash draft"
-						icon={<BookmarkSimple aria-hidden size={16} />}
-						onClick={onStash}
-						size="sm"
-						title="Set this message aside for later"
-						type="button"
-						variant="outline"
-					>
-						Stash draft
-					</Button>
+			<ChatSettingsPopover>
+				{modelHint ? (
+					<Text role="caption" tone="secondary" data-chat-model-hint>
+						{modelHint}
+					</Text>
 				) : null}
-			</div>
-		</ChatSettingsPopover>
+				{(conversationId || draft) && approval && disabledReason === null ? (
+					<ChatSetting label="Approval mode">
+						<ApprovalModePicker
+							state={
+								draft && draftMode ? { ...approval, mode: draftMode } : approval
+							}
+							onChange={changeApprovalMode}
+							onRaise={raiseApprovalMode}
+							disabled={client === null || raisingMode}
+						/>
+					</ChatSetting>
+				) : null}
+				{state.commandRules.length > 0 && disabledReason === null ? (
+					<Collapsible>
+						<CollapsibleDefaultTrigger>
+							Saved command rules
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							<ul className="m-0 grid max-h-60 list-none gap-2 overflow-auto p-0">
+								{state.commandRules.map(({ id, machine, input }) => (
+									<li key={id} className="grid gap-1">
+										<Text role="caption" tone="secondary">
+											{sanitizeUntrustedText(machine)} ·{" "}
+											{input.workspace || input.folder
+												? sanitizeUntrustedText(
+														input.workspace ?? input.folder ?? "",
+													)
+												: "Chat’s working folder"}
+											{input.background ? " · Background" : ""}
+											{input.timeoutSeconds
+												? ` · ${input.timeoutSeconds}s timeout`
+												: ""}
+										</Text>
+										<code className="whitespace-pre-wrap break-all">
+											{sanitizeUntrustedText(input.command)}
+										</code>
+										<Button
+											size="sm"
+											variant="outline"
+											className="justify-self-start"
+											disabled={
+												!client?.removeCommandRule ||
+												client.getSnapshot().connection.phase !== "open"
+											}
+											onClick={() => client?.removeCommandRule?.(id)}
+										>
+											Remove rule
+										</Button>
+									</li>
+								))}
+							</ul>
+						</CollapsibleDefaultContent>
+					</Collapsible>
+				) : null}
+				{disabledReason === null ? (
+					<ChatSetting
+						label="Enter while the agent works"
+						hint={
+							<>
+								{followUp === "queue"
+									? "Your message waits for the running reply to finish."
+									: "Your message reaches the running reply."}
+								<span className="coarse:hidden">
+									{" Ctrl or ⌘+Enter does the other."}
+								</span>
+							</>
+						}
+					>
+						<Select
+							value={followUp}
+							onValueChange={(next) =>
+								followUpSetting.set(next === "queue" ? "queue" : "steer")
+							}
+						>
+							<SelectTrigger
+								aria-label="Enter while the agent works"
+								className="workspace-chat-meta-button"
+								size="sm"
+							>
+								<SelectValue>
+									{followUp === "queue" ? "Queue" : "Send now"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="steer">Send now</SelectItem>
+								<SelectItem value="queue">Queue</SelectItem>
+							</SelectContent>
+						</Select>
+					</ChatSetting>
+				) : null}
+				{routing}
+				<SettingSwitch
+					checked={composerFormattingSetting.use() === "on"}
+					label="Format as you type"
+					onChange={(on) => composerFormattingSetting.set(on ? "on" : "off")}
+				/>
+				<SettingSwitch
+					checked={finishedStepsSetting.use() === "hidden"}
+					label="Hide steps of finished replies"
+					onChange={(hide) =>
+						finishedStepsSetting.set(hide ? "hidden" : "shown")
+					}
+				/>
+				<div className="flex flex-wrap gap-2 empty:hidden">
+					{unsentMessage ? <CopyDraftLink message={unsentMessage()} /> : null}
+					{onStash ? (
+						<Button
+							aria-label="Stash draft"
+							icon={<BookmarkSimple aria-hidden size={16} />}
+							onClick={onStash}
+							size="sm"
+							title="Set this message aside for later"
+							type="button"
+							variant="outline"
+						>
+							Stash draft
+						</Button>
+					) : null}
+				</div>
+			</ChatSettingsPopover>
+		</>
 	);
 }
 

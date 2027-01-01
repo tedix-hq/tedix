@@ -1128,6 +1128,12 @@ pre.workspace-chat-approval-preview {
 	max-width: min(12rem, 100%);
 }
 
+/* The rest of the chat's settings: as quiet as the names beside it. */
+.workspace-chat-meta > .workspace-chat-meta-settings {
+	flex: none;
+	color: var(--text-color-kumo-subtle);
+}
+
 /* Plain text: no chevron after the name. */
 .workspace-chat-meta-button.workspace-chat-meta-button svg {
 	display: none;

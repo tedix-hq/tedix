@@ -72,10 +72,7 @@ import {
 	useComposerRecipients,
 	WORKSPACE_AGENT,
 } from "./composer-recipients";
-import {
-	WorkspaceChatSettings,
-	type ChatEffortSetting,
-} from "./workspace-chat-settings";
+import { WorkspaceChatSettings } from "./workspace-chat-settings";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
@@ -138,8 +135,7 @@ export function Composer({
 	followUpShortcuts,
 	onWaitingToSendChange,
 	modelControl,
-	modelLabel,
-	effort,
+	modelHint,
 	usage,
 	notice,
 	fillRef,
@@ -208,8 +204,7 @@ export function Composer({
 	/** Messages this box still holds until the one before them is confirmed. */
 	onWaitingToSendChange?: (count: number) => void;
 	modelControl: ReactNode;
-	modelLabel: string;
-	effort?: ChatEffortSetting;
+	modelHint?: string;
 }) {
 	const appSelection = useWorkspaceChatFocus();
 	const formatting = composerFormattingSetting.use() === "on";
@@ -905,9 +900,8 @@ export function Composer({
 					<WorkspaceChatSettings
 						workspaceId={workspaceId}
 						modelControl={modelControl}
-						modelLabel={modelLabel}
+						modelHint={modelHint}
 						routing={routing?.settings}
-						effort={effort}
 						client={client}
 						state={state}
 						draftMode={draftMode}

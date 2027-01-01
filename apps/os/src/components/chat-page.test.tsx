@@ -166,9 +166,7 @@ const sendButton = (host: HTMLElement) =>
 	host.querySelector<HTMLButtonElement>('[aria-label="Send"]')!;
 
 const settingsButton = (host: HTMLElement) =>
-	host.querySelector<HTMLButtonElement>(
-		'button[aria-label$=" · Chat settings"]',
-	)!;
+	host.querySelector<HTMLButtonElement>('button[aria-label="Chat settings"]')!;
 
 async function fillDraft(host: HTMLElement, text = "Fresh question") {
 	const input = host.querySelector("textarea")!;

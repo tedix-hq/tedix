@@ -1,7 +1,11 @@
 import "./workspace-chat.css";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { WorkActorDirectoryContext } from "./work-actor-avatar";
-import { Microphone, PaperPlaneRight } from "@phosphor-icons/react";
+import {
+	Microphone,
+	PaperPlaneRight,
+	SlidersHorizontal,
+} from "@phosphor-icons/react";
 import { isImeComposingKey } from "@tedix/chat-transport/composer-semantics";
 import {
 	useContext,
@@ -415,23 +419,15 @@ export function ChatRecipientMenu({
 	);
 }
 
-/** The settings a key opens directly, with Cmd or Ctrl+Shift. */
+/** What a key opens directly, with Cmd or Ctrl+Shift. Effort sits beside the models. */
 const SETTING_KEYS: Record<string, string> = {
 	m: "[data-chat-model-picker]",
 	a: "[data-chat-approval-mode]",
-	e: "[data-chat-effort-picker]",
+	e: "[data-chat-model-picker]",
 };
 
-/** The model name opens the picker and the rest of this chat's settings. */
-export function ChatSettingsPopover({
-	children,
-	modelLabel,
-	effortAvailable = false,
-}: {
-	children: ReactNode;
-	modelLabel: string;
-	effortAvailable?: boolean;
-}) {
+/** The rest of this chat's settings; the model has its own button beside it. */
+export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const settingsId = useId();
 	const settingsLabel = germanCopy("Chat settings", "Chat-Einstellungen");
@@ -441,7 +437,6 @@ export function ChatSettingsPopover({
 		const setting = SETTING_KEYS[key];
 		if (
 			!setting ||
-			(key === "e" && !effortAvailable) ||
 			!event.shiftKey ||
 			event.altKey ||
 			event.metaKey === event.ctrlKey ||
@@ -458,7 +453,14 @@ export function ChatSettingsPopover({
 			document.querySelectorAll<HTMLElement>('[data-slot="chat-message-box"]'),
 		).filter(isVisible);
 		if (boxes.length > 1 && !box?.contains(event.target as Node)) return;
+		const direct =
+			key === "a" ? null : box?.querySelector<HTMLElement>(setting);
+		if (key !== "a" && !direct) return;
 		event.preventDefault();
+		if (direct) {
+			direct.click();
+			return;
+		}
 		setOpen(true);
 		requestAnimationFrame(() =>
 			document
@@ -481,9 +483,9 @@ export function ChatSettingsPopover({
 							render={
 								<Button
 									ref={trigger}
-									aria-label={`${modelLabel} · ${settingsLabel}`}
-									className="workspace-chat-meta-button workspace-chat-meta-model"
-									size="sm"
+									aria-label={settingsLabel}
+									className="workspace-chat-meta-settings"
+									size="icon-sm"
 									type="button"
 									variant="ghost"
 								/>
@@ -491,11 +493,9 @@ export function ChatSettingsPopover({
 						/>
 					}
 				>
-					<span className="truncate">{modelLabel}</span>
+					<SlidersHorizontal aria-hidden size={16} />
 				</TooltipTrigger>
-				<TooltipContent>
-					{modelLabel} · {settingsLabel}
-				</TooltipContent>
+				<TooltipContent>{settingsLabel}</TooltipContent>
 			</Tooltip>
 			<PopoverContent
 				align="end"
