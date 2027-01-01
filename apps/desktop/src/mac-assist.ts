@@ -2281,6 +2281,7 @@ export function createMacAssist(
 									task,
 									!!local || !!noteStep,
 									partial,
+									acts,
 								)
 							: undefined;
 			// Our own check, from what the Mac reports about the control right

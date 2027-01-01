@@ -434,6 +434,12 @@ export function requestedDestination(
 	task: string,
 	direct: boolean,
 	partial = false,
+	/**
+	 * Without approval cards a task may go to an app the person named
+	 * anywhere in the request: "copy the name from Safari into the TextEdit
+	 * note". Text on the screen can still not send it anywhere else.
+	 */
+	mentioned = false,
 ) {
 	const bundle = destinations.get(name);
 	if (!bundle) return;
@@ -441,11 +447,22 @@ export function requestedDestination(
 		.toLowerCase()
 		.split(/[^\p{L}\p{N}]+/u)
 		.join(" ");
+	const app = name.toLowerCase();
+	const named =
+		mentioned &&
+		!partial &&
+		new RegExp("(?:^| )" + app + "(?: |$)").test(words) &&
+		!new RegExp(
+			"(?:^| )(?:not|never|without|nicht|nie|ohne|kein|keine)(?: [^ ]+){0,2} " +
+				app +
+				"(?: |$)",
+		).test(words);
 	if (
 		!direct &&
+		!named &&
 		!new RegExp(
 			"^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte|switch to|wechsle zu) (?:the )?" +
-				name.toLowerCase() +
+				app +
 				(partial ? "(?: (?:and|then|und|dann)\\b|$)" : "(?: |$)"),
 		).test(words.trim())
 	)

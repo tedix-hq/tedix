@@ -677,6 +677,19 @@ test("a display switch cannot extend a window grant, change task or follow unexp
 	expect(
 		requestedDestination("Notes", "Do not open Notes", false),
 	).toBeUndefined();
+	// Without cards: an app the person named anywhere in the request.
+	const copy =
+		"Copy the Name field value in Safari and append it in the open TextEdit note";
+	expect(requestedDestination("TextEdit", copy, false)).toBeUndefined();
+	expect(requestedDestination("TextEdit", copy, false, false, true)?.path).toBe(
+		"/System/Applications/TextEdit.app",
+	);
+	expect(
+		requestedDestination("Notes", copy, false, false, true),
+	).toBeUndefined();
+	expect(
+		requestedDestination("Notes", "Do not open Notes", false, false, true),
+	).toBeUndefined();
 	const launch = requestedDestination("Calculator", "Open Calculator", false);
 	expect(canFollowWindow(scope, "a", 9, launch, target)).toBe(false);
 	expect(
