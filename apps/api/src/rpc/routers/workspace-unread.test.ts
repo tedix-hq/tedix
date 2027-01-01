@@ -118,6 +118,7 @@ async function setup(onQuery?: (sql: string) => void) {
 			operation?: string;
 			outcome?: "not_applied";
 			conversationId?: string;
+			quiet?: true;
 		},
 	) => {
 		seq += 1;
@@ -140,6 +141,7 @@ async function setup(onQuery?: (sql: string) => void) {
 				row.kind === "run"
 					? {
 							conversationId: row.conversationId ?? "chat-1",
+							quiet: row.quiet,
 							action: {
 								resource: "conversation",
 								operation: row.operation ?? "turn.started",
@@ -443,6 +445,20 @@ describe("workspace unread API", () => {
 				conversationId,
 			});
 		}
+		// An unchanged result of a task that reports only changes is not unread.
+		await client().setChatNotifications({
+			workspaceId: WS,
+			conversationId: "chat-quiet",
+			on: true,
+		});
+		await event(WS, {
+			kind: "run",
+			actorId: "tedi-1",
+			actorKind: "tedi",
+			operation: "turn.finished",
+			conversationId: "chat-quiet",
+			quiet: true,
+		});
 		for (const operation of ["turn.started", "turn.finished"]) {
 			await event(WS, {
 				kind: "run",

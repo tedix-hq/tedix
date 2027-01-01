@@ -186,6 +186,9 @@ export function createWorkspaceActivityProjection(
 			summary: {
 				// Lets an unread row open the conversation it belongs to.
 				conversationId: event.conversationId,
+				...(event.type === "turn.finished" && event.runChanges?.quiet
+					? { quiet: true as const }
+					: {}),
 				...(event.type === "reminder.posted" && event.scheduleId
 					? { chatScheduleId: event.scheduleId }
 					: {}),

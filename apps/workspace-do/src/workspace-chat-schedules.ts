@@ -119,6 +119,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 					| "time_zone"
 					| "due_at"
 					| "paused"
+					| "notify_on_change"
 					| "created_by"
 					| "tedi_id"
 				> & {
@@ -132,6 +133,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 			>(
 				`SELECT s.id, s.conversation_id, s.kind, s.text, s.repeat_ms, s.calendar_repeat,
 				        s.time_zone, s.due_at, s.paused, s.last_fired_at, s.created_by, s.tedi_id,
+				        s.notify_on_change,
 				        c.title AS conversation_title,
 				        t.status AS turn_status, t.finished_at, t.error, s.last_turn_id
 				 FROM chat_schedules s
@@ -158,6 +160,7 @@ export function createWorkspaceChatSchedules(host: Host) {
 				kind: row.kind,
 				text: row.text,
 				paused: Boolean(row.paused),
+				notifyOnlyOnChange: Boolean(row.notify_on_change),
 				nextRunAt: new Date(row.due_at).toISOString(),
 				lastResult: row.turn_status
 					? {

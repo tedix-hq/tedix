@@ -1,3 +1,4 @@
+import type { RunChanges } from "@tedix/api-contract/utils/run-changes";
 import type { WorkspaceChatPin } from "@tedix/api-contract/schemas/workspace-chat-pins";
 import type { FolderChange } from "@tedix/api-contract/schemas/local-folder";
 import type {
@@ -188,6 +189,8 @@ export type ChatTurnPart = {
 };
 
 export type ChatTurn = {
+	/** A finished scheduled task run, compared with the last successful one. */
+	runChanges?: RunChanges;
 	/** It edited a change from an earlier turn that still waits on the review card. */
 	restaged?: boolean;
 	retryOfTurnId?: string;

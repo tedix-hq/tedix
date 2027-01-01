@@ -11,6 +11,10 @@ import {
 	type OsChatScheduleRun,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { privateMemoryReader } from "./workspace-private-memory";
+import {
+	compareRuns,
+	type RunChanges,
+} from "@tedix/api-contract/utils/run-changes";
 import { CallNotApplied, parseInput } from "./call-failure";
 import * as z from "zod";
 import type { WorkspaceStorage } from "./runtime";
@@ -32,6 +36,7 @@ export const scheduleInput = z
 		repeatMinutes: minutes.optional(),
 		calendarRepeat: ChatCalendarRepeatSchema.optional(),
 		paused: z.boolean().optional(),
+		notifyOnlyOnChange: z.boolean().optional(),
 	})
 	.refine(
 		(input) =>
@@ -84,6 +89,7 @@ export interface ChatScheduleRow {
 	paused: number;
 	/** Where its time of day was named; a repeat in whole days keeps it there. */
 	time_zone: string | null;
+	notify_on_change: number;
 }
 
 export const scheduleTurnResults = {
@@ -98,6 +104,61 @@ export const scheduleTurnPrefix = (id: string) => `chat-schedule:${id}:`;
 
 export const scheduleTrialPrefix = (id: string) =>
 	`${scheduleTurnPrefix(id)}0:trial:`;
+
+/** Whether a task run's person asked to hear only about changed results. */
+export function notifiesOnlyOnChange(
+	storage: WorkspaceStorage,
+	turnId: string,
+): boolean {
+	const [, id] = /^chat-schedule:([^:]+):/.exec(turnId) ?? [];
+	if (!id) return false;
+	return (
+		storage.exec(
+			"SELECT id FROM chat_schedules WHERE id = ? AND notify_on_change = 1",
+			id,
+		).length > 0
+	);
+}
+
+/**
+ * What a finished task run changed since the last run that succeeded. Failed,
+ * stopped, waiting and trial runs are never compared with. Call it only for a
+ * run that finished: a failed one has nothing to say about changes.
+ */
+export function scheduledRunChanges(
+	storage: WorkspaceStorage,
+	conversationId: string,
+	turnId: string,
+	text: string,
+): RunChanges | undefined {
+	const [, id] = /^chat-schedule:([^:]+):/.exec(turnId) ?? [];
+	if (!id) return undefined;
+	const prefix = scheduleTurnPrefix(id);
+	const trial = scheduleTrialPrefix(id);
+	const [last] = storage.exec<{ text: string; started_at: string }>(
+		`SELECT text, started_at FROM turns
+		 WHERE turn_id >= ? AND turn_id < ? AND turn_id != ?
+		 AND NOT (turn_id >= ? AND turn_id < ?)
+		 AND conversation_id = ? AND actor_kind = 'service' AND status = 'finished'
+		 ORDER BY started_at DESC, turn_id DESC LIMIT 1`,
+		`${prefix}0`,
+		`${prefix}:`,
+		turnId,
+		trial,
+		`${trial}\uffff`,
+		conversationId,
+	);
+	if (!last) return { status: "first" };
+	const comparison = compareRuns(last.text ?? "", text);
+	return {
+		...comparison,
+		since: last.started_at,
+		...(comparison.status === "unchanged" &&
+		notifiesOnlyOnChange(storage, turnId)
+			? { quiet: true as const }
+			: {}),
+	};
+}
 
 export function scheduleFailureReason(
 	storage: WorkspaceStorage,
@@ -249,6 +310,7 @@ export function chatSchedules(
 		checkTask(kind);
 		const request = parseInput(scheduleInput, input);
 		const { text, calendarRepeat, paused = false } = request;
+		const onlyChanges = Number(request.notifyOnlyOnChange ?? false);
 		const zone = timeZone() ?? (calendarRepeat ? "UTC" : null);
 		const dueAt = firstRun(request, zone, Date.now());
 		// A calendar retry uses the rule itself; the next date can move while it waits.
@@ -290,8 +352,8 @@ export function chatSchedules(
 		}
 		const [row] = storage.exec<{ id: string; due_at: number; paused: number }>(
 			`INSERT INTO chat_schedules
-			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat, created_by, paused)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, time_zone, calendar_repeat, created_by, paused, notify_on_change)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (source_turn_id, kind, text, delay_ms, repeat_ms)
 			 DO UPDATE SET id = id RETURNING id, due_at, paused`,
 			crypto.randomUUID(),
@@ -308,6 +370,7 @@ export function chatSchedules(
 			calendarRepeat ? JSON.stringify(calendarRepeat) : null,
 			turn.createdBy ?? null,
 			Number(paused),
+			onlyChanges,
 		);
 		return {
 			id: row!.id,
@@ -343,6 +406,7 @@ export function chatSchedules(
 			| "due_at"
 			| "paused"
 			| "time_zone"
+			| "notify_on_change"
 		>,
 	) {
 		if (!change.paused) {
@@ -352,13 +416,14 @@ export function chatSchedules(
 		// The row may have been cancelled while the alarm was being armed.
 		own(row.id);
 		storage.run(
-			"UPDATE chat_schedules SET text = ?, repeat_ms = ?, calendar_repeat = ?, due_at = ?, paused = ?, time_zone = ? WHERE id = ?",
+			"UPDATE chat_schedules SET text = ?, repeat_ms = ?, calendar_repeat = ?, due_at = ?, paused = ?, time_zone = ?, notify_on_change = ? WHERE id = ?",
 			change.text,
 			change.repeat_ms,
 			change.calendar_repeat,
 			change.due_at,
 			change.paused,
 			change.time_zone,
+			change.notify_on_change,
 			row.id,
 		);
 		return {
@@ -369,7 +434,10 @@ export function chatSchedules(
 
 	return {
 		updateSchedule: async (input: unknown) => {
-			const { id, text, ...time } = parseInput(updateInput, input);
+			const { id, text, notifyOnlyOnChange, ...time } = parseInput(
+				updateInput,
+				input,
+			);
 			const row = own(id);
 			const calendar =
 				time.calendarRepeat ??
@@ -403,6 +471,7 @@ export function chatSchedules(
 			}
 			return save(row, {
 				text: text ?? row.text,
+				notify_on_change: Number(notifyOnlyOnChange ?? row.notify_on_change),
 				repeat_ms,
 				calendar_repeat: calendar ? JSON.stringify(calendar) : null,
 				// A new interval counts from now unless the next run was named.
@@ -486,7 +555,7 @@ export function chatSchedules(
 		listSchedules: () =>
 			storage
 				.exec<ChatScheduleRow>(
-					`SELECT id, conversation_id, kind, text, due_at, repeat_ms, calendar_repeat, time_zone, paused FROM chat_schedules
+					`SELECT id, conversation_id, kind, text, due_at, repeat_ms, calendar_repeat, time_zone, paused, notify_on_change FROM chat_schedules
 					 WHERE conversation_id = ? AND actor_id = ? ORDER BY due_at LIMIT ?`,
 					turn.conversationId,
 					turn.actorId,
@@ -498,6 +567,7 @@ export function chatSchedules(
 					text: row.text,
 					nextAt: row.paused ? null : new Date(row.due_at).toISOString(),
 					paused: Boolean(row.paused),
+					notifyOnlyOnChange: Boolean(row.notify_on_change),
 					repeatMinutes: row.repeat_ms ? row.repeat_ms / MINUTE : null,
 					calendarRepeat: readCalendarRepeat(row),
 					timeZone: row.time_zone,

@@ -57,6 +57,53 @@ export function localWorkspaceFiles(nowMs: number = Date.now()) {
 	];
 }
 
+/** Two results that differ by one row each way, then a run that failed. */
+function weeklyPriceCheck(daysAgo: (days: number) => string) {
+	const id = uid(179, 1);
+	const task = "Check this week’s supplier prices.";
+	const run = (days: number, reply: string, failed?: true) => ({
+		id: `chat-schedule:${id}:${Date.parse(daysAgo(days))}`,
+		at: daysAgo(days),
+		question: `Scheduled task: ${task}`,
+		reply,
+		...(failed ? { failed } : {}),
+	});
+	const prices = (...rows: string[]) =>
+		["| Item | Price | In stock |", "| --- | --- | --- |", ...rows].join("\n");
+	return {
+		id: uid(176, 4),
+		title: "Weekly price check",
+		task: { id, text: task },
+		turns: [
+			{
+				id: uid(177, 7),
+				at: daysAgo(16),
+				question:
+					"Every week, check our supplier prices and tell me only about changes.",
+				reply:
+					"I will check once a week and post the prices here. You hear from me when something changes.",
+			},
+			run(
+				15,
+				prices(
+					"| Espresso beans 1 kg | €18.50 | Yes |",
+					"| Oat milk 6-pack | €11.20 | Yes |",
+					"| Paper cups 500 | €24.00 | Yes |",
+				),
+			),
+			run(
+				8,
+				prices(
+					"| Espresso beans 1 kg | €19.90 | Yes |",
+					"| Oat milk 6-pack | €11.20 | Yes |",
+					"| Cup lids 500 | €9.80 | Yes |",
+				),
+			),
+			run(1, "The supplier page did not answer.", true),
+		],
+	};
+}
+
 function weekAwayChats(nowMs: number) {
 	const daysAgo = (days: number) =>
 		new Date(nowMs - days * 86_400_000).toISOString();
@@ -89,6 +136,7 @@ function weekAwayChats(nowMs: number) {
 					},
 				],
 			},
+			weeklyPriceCheck(daysAgo),
 			{
 				id: uid(176, 2),
 				title: "Morrowcart checkout recovery",

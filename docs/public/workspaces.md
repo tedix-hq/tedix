@@ -173,6 +173,30 @@ tedi that set it can no longer answer you. Deleting or moving the conversation
 removes its schedules, and a schedule stops when you lose access to the
 workspace.
 
+### See what changed since the last run
+
+Each result of a task starts with what changed since the last run that
+succeeded. This suits a weekly price or stock check:
+
+- **Tables** are compared row by row. The first column names the row. You see
+  new rows, changed values with the earlier value, and rows that are gone.
+  Text around a table is not compared.
+- **Text with headings** is compared section by section, with the earlier text
+  of a changed or removed section.
+- Anything else says it **can't be compared** and why: no table or headings, a
+  table with different columns, or two rows or headings with the same name.
+
+Ask for a table with the same columns every time to get the clearest result. A
+failed or stopped run says so and compares nothing; the next successful run is
+compared with the last successful one. Trial runs are never used as the earlier
+result.
+
+For a repeating task, turn on **Notify me only when something changed** when
+you create or edit it under **Automations** in Chat details, or ask the agent.
+A result with no changes is still saved in the chat, but does not mark the chat
+unread or bring it back after you settled or snoozed it. Failed runs, approval
+requests and results that can't be compared still reach you.
+
 ## Connect a Drive file or folder
 
 1. In the workspace's **Files** panel, choose **Overview**, then **Add source**.

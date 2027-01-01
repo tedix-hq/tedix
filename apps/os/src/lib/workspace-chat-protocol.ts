@@ -15,6 +15,7 @@
  * ends together.
  */
 
+import type { RunChanges } from "@tedix/api-contract/utils/run-changes";
 import type {
 	WorkspaceChatPin,
 	WorkspaceChatPinChange,
@@ -719,6 +720,7 @@ export type WorkspaceChatLedgerEvent =
 			error?: string;
 			errorKind?: TurnErrorKind;
 			durationMs: number;
+			runChanges?: RunChanges;
 	  })
 	| (Stamped & {
 			type: "conversation.updated";

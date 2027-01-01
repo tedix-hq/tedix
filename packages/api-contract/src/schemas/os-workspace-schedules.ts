@@ -270,6 +270,8 @@ export const chatScheduleEditFields = {
 	repeatMinutes: z.int().min(1).max(525_600).optional(),
 	calendarRepeat: ChatCalendarRepeatSchema.optional(),
 	time: chatScheduleTime.optional(),
+	/** Tell the person about a task's result only when it differs from the last. */
+	notifyOnlyOnChange: z.boolean().optional(),
 };
 export const CreateOsChatScheduleInputSchema =
 	ListOsChatSchedulesInputSchema.extend({
@@ -286,6 +288,7 @@ export const CreateOsChatScheduleInputSchema =
 		repeatMinutes: chatScheduleEditFields.repeatMinutes,
 		calendarRepeat: chatScheduleEditFields.calendarRepeat,
 		paused: z.boolean().optional(),
+		notifyOnlyOnChange: chatScheduleEditFields.notifyOnlyOnChange,
 		requestId: z
 			.uuid()
 			.describe("Use the same ID when retrying the same submission."),
@@ -327,6 +330,7 @@ export const OsChatScheduleSchema = z.strictObject({
 	/** Null while paused. */
 	nextRunAt: z.string().nullable(),
 	paused: z.boolean(),
+	notifyOnlyOnChange: z.boolean().optional(),
 	lastResult: scheduleRow.lastResult,
 	pastRuns: z.array(OsChatScheduleRunSchema).optional(),
 });
@@ -369,7 +373,8 @@ export const UpdateOsChatScheduleInputSchema = z.strictObject({
 			change.text !== undefined ||
 			change.repeatMinutes !== undefined ||
 			change.calendarRepeat !== undefined ||
-			change.time !== undefined,
+			change.time !== undefined ||
+			change.notifyOnlyOnChange !== undefined,
 		"Give the text or timing to change.",
 	),
 });

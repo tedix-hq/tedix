@@ -212,6 +212,7 @@ export function reduceTurnProgressEvent(
 					errorKind: event.errorKind,
 					finishedAt: event.at,
 					durationMs: event.durationMs,
+					runChanges: event.runChanges,
 					replyDone: true,
 					steps: turn.steps.map((step) =>
 						step.status === "running"

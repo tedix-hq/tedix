@@ -1385,6 +1385,50 @@ test("a tedi changes, pauses, resumes and runs its own task, and answers the run
 	});
 });
 
+test("a task that reports only changes marks an unchanged result quiet", async () => {
+	await privateTo(scope, "u1");
+	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "auto");
+	await runCode(
+		ws,
+		scope,
+		"Check the price every hour and tell me about changes.",
+		`export default ({chat}) => chat.scheduleTask({
+			text: "Check the price.", delayMinutes: 60, repeatMinutes: 60,
+			notifyOnlyOnChange: true,
+		})`,
+	);
+	const table = "| Item | Price |\n| --- | --- |\n| Milk | 1.20 |";
+	const results = [];
+	for (const [index, reply] of [table, table].entries()) {
+		await ws.scriptModel(scope, [{ text: reply }]);
+		const dueAt = Date.now() - 1_000 + index;
+		await runInDurableObject(ws, (_instance, state) => {
+			state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", dueAt);
+		});
+		await finishAlarm(ws);
+		const [schedule] = await ws.listPersonSchedules(scope, "u1");
+		const { id, conversationId } = schedule!;
+		const turnId = `chat-schedule:${id}:${dueAt}`;
+		await expectFinished(ws, scope, turnId, reply);
+		results.push(
+			ofType(
+				await ws.readEvents(scope, { conversationId }),
+				"turn.finished",
+			).find((event) => event.turnId === turnId)?.runChanges,
+		);
+	}
+	expect(results).toEqual([
+		{ status: "first" },
+		{
+			status: "unchanged",
+			by: "row",
+			since: expect.any(String),
+			quiet: true,
+		},
+	]);
+});
+
 test("a verified browser session can read and remove only its own disposable chat", async () => {
 	const ws = workspace();
 	const sessionId = crypto.randomUUID();

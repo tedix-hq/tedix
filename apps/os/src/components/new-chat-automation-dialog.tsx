@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { ChatScheduleAudience } from "@/components/chat-schedule-details";
 import {
+	ChatScheduleOnlyChanges,
 	ChatScheduleRepeatFields,
 	chatRepeatDraft,
 	chatRepeatTimeZone,
@@ -119,6 +120,7 @@ function NewAutomationForm({
 	const [kind, setKind] = useState<NewChatSchedule["kind"]>("reminder");
 	const [frequency, setFrequency] = useState<"once" | "repeat">("once");
 	const [error, setError] = useState<string | null>(null);
+	const [onlyChanges, setOnlyChanges] = useState(false);
 	const timeZone = chatRepeatTimeZone(initialRepeat);
 	const [repeat, setRepeat] = useState(() => chatRepeatDraft(initialRepeat));
 	const timing = frequency === "repeat" ? chatRepeatTiming(repeat) : null;
@@ -166,6 +168,9 @@ function NewAutomationForm({
 					text,
 					timeZone,
 					paused: true,
+					...(kind === "task" && frequency === "repeat" && onlyChanges
+						? { notifyOnlyOnChange: true }
+						: {}),
 					...(needsDate ? { at } : {}),
 					...timing,
 				});
@@ -236,6 +241,13 @@ function NewAutomationForm({
 					)}{" "}
 					({timeZone}).
 				</Text>
+			) : null}
+			{kind === "task" && frequency === "repeat" ? (
+				<ChatScheduleOnlyChanges
+					checked={onlyChanges}
+					onChange={setOnlyChanges}
+					disabled={saving}
+				/>
 			) : null}
 			{kind === "task" ? (
 				<ChatTaskCost

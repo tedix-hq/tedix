@@ -118,6 +118,7 @@ export function unreadFromFeed(
 		}
 		const action = summary.success ? summary.data.action : undefined;
 		if (!summary.success || action?.resource !== "conversation") continue;
+		if (summary.data.quiet) continue;
 		const conversationId = summary.data.conversationId;
 		if (row.seq <= (marker.chats[conversationId ?? ""] ?? 0)) continue;
 		const chatScheduleId =

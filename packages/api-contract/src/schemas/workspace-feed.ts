@@ -107,6 +107,8 @@ export const WorkspaceChangeSummarySchema = z
 		/** Chat fields (kind `chat`): the conversation the message belongs to. */
 		conversationId: z.string().max(200).optional(),
 		chatScheduleId: z.string().uuid().optional(),
+		/** A scheduled result with nothing new, which is not unread. */
+		quiet: z.literal(true).optional(),
 		channel: z.string().max(60).nullable().optional(),
 		/** Run fields (kind `run`). */
 		runStatus: z.string().max(40).optional(),

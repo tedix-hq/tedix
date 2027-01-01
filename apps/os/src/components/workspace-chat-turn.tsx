@@ -43,6 +43,7 @@ import { WorkspaceChatCorrection } from "@/components/workspace-chat-correction"
 import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card";
 import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
+import { ScheduledRunChanges } from "./workspace-chat-run-changes";
 import type { CarriedAnswer } from "@/lib/carried-answer";
 import type { ChatApproval, ChatTurn } from "@/lib/workspace-chat-state";
 import { JobProgress, workspaceJobs } from "./job-progress";
@@ -507,6 +508,7 @@ export function TurnView({
 						) : null}
 					</div>
 				) : null}
+				<ScheduledRunChanges turn={turn} />
 				{turn.reply && (!reviewResult || replyAfterReview) ? (
 					<div
 						className="workspace-chat-prose"

@@ -1,3 +1,4 @@
+import { scheduledRunChanges } from "./chat-schedules";
 import { turnApprovals } from "./workspace-turn-learning";
 import { CHAT_WITHOUT_MEMORY, chatWithoutMemory } from "./chat-without-memory";
 import { isOwnComputerModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
@@ -861,6 +862,15 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 					});
 					host.showOpenAppDrafts(conversationId, turnId);
 					const stepLimit = result.stopReason === "step_ceiling";
+					const runChanges =
+						host.turn(turnId)?.status === "finished"
+							? scheduledRunChanges(
+									host.store,
+									conversationId,
+									turnId,
+									result.text,
+								)
+							: undefined;
 					if (
 						(!ownComputer &&
 							!report &&
@@ -902,6 +912,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						...(stepLimit
 							? { errorKind: "step_ceiling", error: STEP_LIMIT_NOTICE }
 							: {}),
+						...(runChanges ? { runChanges } : {}),
 						durationMs: Date.now() - startedAt,
 					});
 					if (!report && result.stopReason !== "aborted")

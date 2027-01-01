@@ -232,3 +232,28 @@ export function ChatScheduleRepeatFields({
 		</div>
 	);
 }
+
+export function ChatScheduleOnlyChanges({
+	checked,
+	onChange,
+	disabled,
+}: {
+	checked: boolean;
+	onChange: (checked: boolean) => void;
+	disabled?: boolean;
+}) {
+	return (
+		<div className="grid gap-1">
+			<Checkbox
+				label="Notify me only when something changed"
+				checked={checked}
+				disabled={disabled}
+				onCheckedChange={(value) => onChange(value === true)}
+			/>
+			<Text role="caption" tone="secondary">
+				You still hear about failed runs, approvals and results that can’t be
+				compared. Every result is kept in this chat.
+			</Text>
+		</div>
+	);
+}

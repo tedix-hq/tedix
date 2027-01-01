@@ -16,6 +16,7 @@ import {
 	ChatScheduleReplacementGuide,
 } from "@/components/chat-schedule-details";
 import {
+	ChatScheduleOnlyChanges,
 	ChatScheduleRepeatFields,
 	chatRepeatDraft,
 	chatRepeatEdit,
@@ -215,6 +216,7 @@ function Automation({
 						item.paused
 							? "Paused"
 							: nextRunLine(item.nextRunAt, new Date(), { timeZone }),
+						item.notifyOnlyOnChange ? "Notifies on changes" : null,
 						failed ? "Last run failed" : null,
 					]
 						.filter(Boolean)
@@ -322,6 +324,9 @@ function AutomationEditor({
 	const [text, setText] = useState(item.text);
 	const [repeat, setRepeat] = useState(() => chatRepeatDraft(item));
 	const timing = chatRepeatEdit(item, repeat);
+	const [onlyChanges, setOnlyChanges] = useState(
+		item.notifyOnlyOnChange ?? false,
+	);
 	const valid =
 		text.trim() !== "" && text.trim().length <= 2_000 && timing !== null;
 	return (
@@ -334,6 +339,9 @@ function AutomationEditor({
 					action: "edit",
 					text: text.trim(),
 					...timing,
+					...(onlyChanges === (item.notifyOnlyOnChange ?? false)
+						? {}
+						: { notifyOnlyOnChange: onlyChanges }),
 				});
 			}}
 		>
@@ -353,6 +361,14 @@ function AutomationEditor({
 					onChange={setRepeat}
 				/>
 			)}
+			{item.kind === "task" &&
+				(item.repeatMinutes !== null || item.calendarRepeat) && (
+					<ChatScheduleOnlyChanges
+						checked={onlyChanges}
+						onChange={setOnlyChanges}
+						disabled={busy}
+					/>
+				)}
 			<div className="flex justify-end gap-1">
 				<Button type="button" size="sm" variant="ghost" onClick={onCancel}>
 					Cancel

@@ -1,3 +1,4 @@
+import { notifiesOnlyOnChange } from "./chat-schedules";
 import { wakeChat, wakesChat } from "./chat-states";
 import { trackWorkspaceWaitUntil } from "./core-store";
 import { SqlEventLedger } from "./event-ledger";
@@ -85,7 +86,13 @@ export function createWorkspaceEvents(deps: EventDependencies) {
 				conversationParticipants(store, event.conversationId),
 			);
 		pushSoon(event);
-		if (wakesChat(event)) {
+		// A task that reports only changes waits for its result before it brings
+		// a chat back; an unchanged one never does.
+		const quiet =
+			(event.type === "turn.started" &&
+				notifiesOnlyOnChange(store, event.turnId)) ||
+			(event.type === "turn.finished" && event.runChanges?.quiet);
+		if (wakesChat(event) && !quiet) {
 			const woken = wakeChat(store, event.conversationId);
 			if (woken.length) deps.announceChatStates(woken);
 		}

@@ -1,3 +1,4 @@
+import type { RunChanges } from "@tedix/api-contract/utils/run-changes";
 import type {
 	ChatPart,
 	ChatPartStatus,
@@ -462,6 +463,8 @@ export type WireEventBody =
 			error?: string;
 			errorKind?: TurnErrorKind;
 			durationMs: number;
+			/** A finished scheduled task run, compared with the last successful one. */
+			runChanges?: RunChanges;
 	  }
 	| {
 			type: "conversation.updated";

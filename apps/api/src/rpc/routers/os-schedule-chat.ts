@@ -170,6 +170,7 @@ export async function listChatSchedules(
 			scheduledAt: row.nextRunAt,
 			nextRunAt: row.paused ? null : row.nextRunAt,
 			paused: row.paused,
+			notifyOnlyOnChange: row.notifyOnlyOnChange,
 			lastResult: row.lastResult,
 			pastRuns: row.pastRuns,
 		})),

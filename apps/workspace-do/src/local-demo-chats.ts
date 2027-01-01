@@ -1,4 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
+import { scheduledRunChanges } from "./chat-schedules";
 import type { WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
@@ -11,7 +12,15 @@ export interface LocalDemoChats {
 	conversations: {
 		id: string;
 		title: string;
-		turns: { id: string; at: string; question: string; reply: string }[];
+		/** A repeating task; its runs are the turns named `chat-schedule:`. */
+		task?: { id: string; text: string };
+		turns: {
+			id: string;
+			at: string;
+			question: string;
+			reply: string;
+			failed?: true;
+		}[];
 	}[];
 }
 
@@ -26,7 +35,7 @@ export function seedLocalDemoChats(
 	// titles and chats the person has deleted.
 	if (store.get("local-demo-chats-seeded")) return false;
 	store.put("activity-scope", scope);
-	for (const { id, title, turns } of conversations) {
+	for (const { id, title, task, turns } of conversations) {
 		const first = turns[0]!.at;
 		const last = new Date(Date.parse(turns.at(-1)!.at) + 60_000).toISOString();
 		store.run(
@@ -37,8 +46,23 @@ export function seedLocalDemoChats(
 			last,
 			last,
 		);
-		for (const { id: turnId, at, question, reply } of turns) {
+		if (task)
+			store.run(
+				`INSERT INTO chat_schedules
+				 (id, conversation_id, source_turn_id, actor_id, kind, text, delay_ms, repeat_ms, due_at, tedi_id, created_by, notify_on_change)
+				 VALUES (?, ?, ?, ?, 'task', ?, 0, ?, ?, ?, 'person', 1)`,
+				task.id,
+				id,
+				`local-demo:${task.id}`,
+				personId,
+				task.text,
+				7 * 86_400_000,
+				Date.parse(last) + 7 * 86_400_000,
+				tediId,
+			);
+		for (const { id: turnId, at, question, reply, failed } of turns) {
 			const finishedAt = new Date(Date.parse(at) + 60_000).toISOString();
+			const run = turnId.startsWith("chat-schedule:");
 			const append = (body: WireEventBody, time: string) =>
 				events.append(id, body, { broadcast: false, at: time });
 			const started = append(
@@ -46,34 +70,48 @@ export function seedLocalDemoChats(
 					type: "turn.started",
 					turnId,
 					text: question,
-					authorId: personId,
+					authorId: run ? "workspace_object" : personId,
 					authorKind: "person",
 					respondingTediId: tediId,
 				},
 				at,
 			);
 			store.run(
-				"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, tedi_id, text, first_seq) VALUES (?, ?, ?, ?, 'finished', ?, 'user', ?, ?, ?)",
+				"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, tedi_id, text, first_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 				turnId,
 				id,
 				at,
 				finishedAt,
-				personId,
+				failed ? "failed" : "finished",
+				run ? "workspace_object" : personId,
+				run ? "service" : "user",
 				tediId,
 				reply,
 				started.seq,
 			);
-			append(
-				{ type: "assistant.done", turnId, messageId: turnId, text: reply },
-				finishedAt,
-			);
+			if (!failed)
+				append(
+					{ type: "assistant.done", turnId, messageId: turnId, text: reply },
+					finishedAt,
+				);
+			const runChanges = failed
+				? undefined
+				: scheduledRunChanges(store, id, turnId, reply);
 			recordActivity(started);
 			recordActivity(
 				append(
-					{ type: "turn.finished", turnId, status: "done", durationMs: 60_000 },
+					{
+						type: "turn.finished",
+						turnId,
+						status: failed ? "error" : "done",
+						...(failed ? { error: reply } : {}),
+						...(runChanges ? { runChanges } : {}),
+						durationMs: 60_000,
+					},
 					finishedAt,
 				),
 			);
+			if (failed) continue;
 			const assistant: Message = {
 				role: "assistant",
 				content: [{ type: "text", text: reply }],
