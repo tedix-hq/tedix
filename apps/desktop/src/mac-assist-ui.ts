@@ -20,7 +20,7 @@ import {
 	noteRequest,
 	summaryPrompt,
 } from "./mac-suggest";
-import { earlyCommands, macCommand } from "./mac-commands";
+import { earlyMacCommand, macCommand, pendingMacCommand } from "./mac-commands";
 import { correctionWindow, listenLocally } from "./mac-audio";
 import { withSound } from "./mac-sound";
 import {
@@ -781,6 +781,7 @@ macVoice.takeover((v, reason) => {
 	tookOver = revision;
 	if (reason) pauseWait ??= Promise.withResolvers<boolean>();
 	continueButton.hidden = reason !== "manual";
+	if (speechDraft) speechDraft.active = false;
 	activeFrames?.stop();
 	stopScreenWait?.();
 	nextStep?.();
@@ -819,9 +820,17 @@ let sharing = false;
 let deviceControl = false;
 let revision = 0;
 let heardRequest = false;
+let directWords = "";
 let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
-const delegations = new Map<string, { revision: number; offset: number }>();
+const delegations = new Map<
+	string,
+	{
+		revision: number;
+		offset: number;
+		progress: Promise<string | undefined>;
+	}
+>();
 const calls = new Set<string>();
 
 function send(event: object) {
@@ -834,6 +843,7 @@ function finish(message?: string, ready = false) {
 	dismissPause();
 	activeFrames?.stop();
 	stopPictures?.();
+	speechDraft = undefined;
 	early = undefined;
 	hush();
 	clearCaption();
@@ -885,6 +895,7 @@ function interrupt(bySpeech = false) {
 	dismissPause();
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech || stopScreenWait) running = undefined;
+	if (!bySpeech) speechDraft = undefined;
 	hush();
 	// Invalidate queued work immediately, before the IPC round trip.
 	revision++;
@@ -934,9 +945,17 @@ async function receive(event: LiveEvent) {
 		const id = event.delegation.id;
 		if (delegations.has(id)) return;
 		const offset = event.offset_ms ?? Infinity;
-		delegations.set(id, { revision: -1, offset });
-		await advancing;
-		delegations.set(id, { revision, offset });
+		const heard = heardRequest || !!directWords;
+		directWords = "";
+		const draft = takeDraft();
+		heardRequest = heard;
+		delegations.set(id, {
+			revision,
+			offset,
+			progress: draft
+				? previous.then(() => speechProgress(draft.sent))
+				: Promise.resolve(undefined),
+		});
 	}
 	if (
 		event.type === "session.input_transcript.delta" &&
@@ -944,13 +963,28 @@ async function receive(event: LiveEvent) {
 		[...delegations.values()].some(
 			(task) => task.revision === revision && event.start_ms! > task.offset,
 		)
-	)
+	) {
+		directWords = "";
 		void interrupt();
-	if (event.type === "session.input_transcript.delta" && !muted)
+	}
+	if (
+		event.type === "session.input_transcript.delta" &&
+		event.delta &&
+		!muted
+	) {
 		heardRequest = true;
+		directWords = (directWords + event.delta).slice(0, 2000);
+		partialSpeech(directWords);
+	}
+	if (event.type === "session.output_transcript.delta" && directWords) {
+		directWords = "";
+		takeDraft();
+	}
 
 	const item = event.event?.item;
-	const task = event.delegation_id && delegations.get(event.delegation_id);
+	const task = event.delegation_id
+		? delegations.get(event.delegation_id)
+		: undefined;
 	if (
 		event.type !== "response.event" ||
 		event.event?.type !== "response.output_item.done" ||
@@ -961,6 +995,7 @@ async function receive(event: LiveEvent) {
 		return;
 	calls.add(item.call_id);
 	await advancing;
+	const progress = await task?.progress;
 	let result = "This action was unavailable or interrupted.";
 	if (
 		task &&
@@ -977,7 +1012,15 @@ async function receive(event: LiveEvent) {
 			if (item.name === "use_finder") {
 				goal = input.action;
 				answer = result = await macVoice.finder(input.action, task.revision);
-			} else result = await drive(input.task, task.revision, true);
+			} else
+				result = await drive(
+					input.task,
+					task.revision,
+					true,
+					undefined,
+					undefined,
+					progress,
+				);
 		} catch {
 			result = "Could not perform the Mac action.";
 		}
@@ -1096,6 +1139,7 @@ async function drive(
 	conversing = false,
 	timing = macTurnTiming(),
 	refuseAction?: () => never,
+	speechHistory?: string,
 ) {
 	if (stopsWatching(task)) {
 		if (!watching) return "Nothing is being watched.";
@@ -1144,9 +1188,14 @@ async function drive(
 		if (version !== revision || stopped || muted) return "Task cancelled.";
 		refuseAction();
 	}
-	return runTask(task, version, timing);
+	return runTask(task, version, timing, speechHistory);
 }
-function runTask(task: string, version: number, timing = macTurnTiming()) {
+function runTask(
+	task: string,
+	version: number,
+	timing = macTurnTiming(),
+	speechHistory?: string,
+) {
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (version !== revision || stopped || muted) return "Task cancelled.";
@@ -1161,7 +1210,14 @@ function runTask(task: string, version: number, timing = macTurnTiming()) {
 			lastDelivery: "",
 		};
 		const firstVersion = version;
-		let result = await execute(task, version, timing, progress);
+		let result = await execute(
+			task,
+			version,
+			timing,
+			progress,
+			false,
+			speechHistory,
+		);
 		while (!stopped && !muted && running === own && pauseWait) {
 			const wait = pauseWait;
 			const proceed = await wait.promise;
@@ -1251,14 +1307,110 @@ function capturePicture() {
 		.drawImage(monitor, 0, 0, canvas.width, canvas.height);
 	return canvas;
 }
+/**
+ * Plan from partial words and deliver only in a short pause. New words
+ * invalidate the plan even if the recognizer revises the same utterance.
+ */
+const QUIET_MS = 128;
 let loudAt = -Infinity;
 const corrections = correctionWindow();
 let speechPending = () => true;
+let speechRevision = 0;
+type SpeechDraft = {
+	text: string;
+	tried: string;
+	active: boolean;
+	sent: string[];
+};
+let speechDraft: SpeechDraft | undefined;
+function pauseDraft() {
+	if (!speechDraft?.active) return;
+	speechDraft.active = false;
+	void interrupt(true);
+	speechRevision = revision;
+}
+function takeDraft() {
+	const draft = speechDraft;
+	pauseDraft();
+	speechDraft = undefined;
+	return draft;
+}
 /** The microphone's level, many times a second. */
 function listenFor(level: number) {
 	corrections.observe(level);
 	document.body.style.setProperty("--level", String(level));
-	if (level > 0.15) loudAt = performance.now();
+	if (level > 0.15) {
+		const now = performance.now();
+		if (now - loudAt >= QUIET_MS) pauseDraft();
+		loudAt = now;
+	}
+}
+function partialSpeech(text: string, apps: readonly string[] = []) {
+	// A new sentence on Stable has no approved task. The main process also
+	// checks its grant before issuing or accepting a partial-speech ticket.
+	text = text.trim();
+	if (!macVoice.acts || !text || text.length > 2000) return;
+	const draft = (speechDraft ??= {
+		text: "",
+		tried: "",
+		active: false,
+		sent: [],
+	});
+	if (text !== draft.text) pauseDraft();
+	draft.text = text;
+	if (
+		stopped ||
+		muted ||
+		teach.checked ||
+		// A correction is planned with what the task already did.
+		running ||
+		(pendingMacCommand(text) &&
+			!earlyMacCommand(text, {
+				apps,
+				preferred: { browser: browser.value, editor: editor.value },
+			})) ||
+		draft.tried === text ||
+		macTurn(text) !== "replace" ||
+		stopsWatching(text) ||
+		watchRequest(text) ||
+		/^(?:please )?(?:read |summari[sz]|(?:put|save|write|add) (?:that|this|the) summary)/i.test(
+			text,
+		) ||
+		noteRequest(text) ||
+		suggestQuestion(text) ||
+		asksToBeShown(text) ||
+		screenQuestion(text)
+	)
+		return;
+	const version = revision;
+	draft.tried = text;
+	draft.active = true;
+	previous = previous.then(async () => {
+		await advancing;
+		if (stopped || muted || version !== revision) return "Task cancelled.";
+		const result = await execute(
+			text,
+			version,
+			macTurnTiming(),
+			{ taskId: crypto.randomUUID(), turns: 0, lastDelivery: "" },
+			false,
+			undefined,
+			draft.sent,
+		);
+		if (!stopped && !muted && version === revision) {
+			state("listening");
+			label.textContent = wording("Listening", "Hört zu");
+		}
+		return result;
+	});
+}
+function speechProgress(sent: string[]) {
+	return sent.length
+		? [
+				...sent.slice(-8),
+				"These steps already ran during partial speech. Check the screen, keep what still fits the request and do not repeat completed steps.",
+			].join("\n")
+		: undefined;
 }
 /** From approving a click until it arrives. */
 const CLICK_MS = 180;
@@ -1323,6 +1475,8 @@ async function execute(
 	timing: ReturnType<typeof macTurnTiming>,
 	progress: { taskId: string; turns: number; lastDelivery: string },
 	resuming = false,
+	speechHistory?: string,
+	partial?: string[],
 ) {
 	const current = () => !stopped && !muted && revision === version;
 	let moving: ReturnType<typeof motion> | undefined;
@@ -1392,6 +1546,12 @@ async function execute(
 					{
 						turn: progress.turns++,
 						result,
+						partial: partial !== undefined,
+						progress: partial
+							? speechProgress(partial)
+							: progress.turns === 1
+								? speechHistory
+								: undefined,
 						taskId,
 						task,
 						show,
@@ -1667,11 +1827,17 @@ async function execute(
 				: "Review action · Sharing";
 			if (
 				request.automatic &&
+				!partial &&
 				streams.some((stream) => stream.getAudioTracks().length > 0)
 			)
 				await corrections
 					.beforeAction(current, speechPending)
 					.finally(timing.stage("correction"));
+			if (partial) {
+				while (current() && performance.now() - loudAt < QUIET_MS)
+					await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+				if (!current()) break;
+			}
 			let decision = request.automatic
 				? ("automatic" as const)
 				: await ask(
@@ -1703,6 +1869,14 @@ async function execute(
 				}
 				// Like a video. The person decides whether the click still fits.
 				if (place === "moving" && request.automatic) {
+					if (
+						macVoice.acts &&
+						streams.some((stream) => stream.getAudioTracks().length > 0)
+					) {
+						moving.forget(target);
+						await macVoice.drop(request.ticket);
+						return "The screen is moving near the target. Ask again when it is still.";
+					}
 					state("needs-you");
 					label.textContent = "Review action · Sharing";
 					decision = await ask(
@@ -1759,6 +1933,8 @@ async function execute(
 					dispatched();
 					unwatch?.();
 				});
+			if (partial && outcome.startsWith("Action sent."))
+				partial.push(request.description + "\n" + outcome);
 			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
@@ -2081,20 +2257,12 @@ async function share(task?: string) {
 			await makeRoom();
 			label.textContent = cloud ? "Listening" : "Listening locally";
 			state("listening");
-			let speechRevision = revision;
+			speechRevision = revision;
 			let remote = false,
 				wake = false;
 			let transcript = "",
 				reply = "";
 			const seen = new Set<string>();
-			const early = earlyCommands(
-				() => result.apps ?? [],
-				macVoice.acts && !sharedWindow() && !background.checked,
-				{ browser: browser.value, editor: editor.value },
-			);
-			let sentence = 0;
-			let begun: Promise<string | undefined> | undefined;
-			let endSentence: (() => void) | undefined;
 			const disconnect = () => {
 				remote = false;
 				connection?.close();
@@ -2130,24 +2298,16 @@ async function share(task?: string) {
 						if (liveRevision === revision) started();
 						clearCaption();
 						reply = "";
-						sentence++;
 					}
 					transcript += event.delta;
 					caption.textContent = transcript;
-					if (!teach.checked && early.starts("live " + sentence, transcript)) {
-						liveRevision = revision;
-						// Switch apps immediately, but don't announce completion while
-						// more words may still extend this request.
-						const sentenceDone = new Promise<void>((resolve) => {
-							endSentence = resolve;
-						});
-						begun = turn(transcript.trim(), sentenceDone);
-					}
+					partialSpeech(transcript, result.apps);
 					return;
 				}
 				if (event.type === "session.output_transcript.delta" && event.delta) {
 					transcript = "";
-					endSentence?.();
+					void pauseDraft();
+					if (speechDraft) speechDraft.text = "";
 					// Once Desktop owns this turn, keep its progress and verified result visible.
 					if (liveRevision === revision) return;
 					reply = (reply + event.delta).slice(-2000);
@@ -2169,12 +2329,10 @@ async function share(task?: string) {
 						});
 					return;
 				}
-				endSentence?.();
-				const heard = early.whole("live " + sentence, words);
-				if (heard === "more") started();
+				const completed = turn(words);
 				const v = revision;
 				liveRevision = v;
-				const response = await (heard === "done" ? begun : turn(words));
+				const response = await completed;
 				if (!stopped && !muted && remote && v === revision)
 					send({
 						type: "session.thinking.append",
@@ -2205,6 +2363,10 @@ async function share(task?: string) {
 			};
 			const started = () => {
 				if (!remote || liveRevision === revision) transcript = reply = "";
+				if (speechDraft) {
+					speechDraft.active = false;
+					speechDraft.text = speechDraft.tried = "";
+				}
 				void interrupt(true);
 				speechRevision = revision;
 				clearCaption();
@@ -2224,13 +2386,12 @@ async function share(task?: string) {
 							: "Listening locally";
 				});
 			};
-			const turn = async (
-				input: Uint8Array | string,
-				sentenceDone?: Promise<void>,
-			) => {
+			const turn = async (input: Uint8Array | string) => {
+				const draft = takeDraft();
 				const v = speechRevision;
 				const timing = macTurnTiming();
 				await advancing;
+				if (draft) await previous;
 				if (stopped || muted || revision !== v) return;
 				try {
 					state("thinking");
@@ -2270,6 +2431,7 @@ async function share(task?: string) {
 					}
 					if (words) {
 						const before = tasksRun;
+						const progress = speechProgress(draft?.sent ?? []);
 						const response = await (paused && macTurn(words) === "after"
 							? runTask(
 									`${paused.task}\nWhen that is finished: ${words}`.slice(
@@ -2279,11 +2441,7 @@ async function share(task?: string) {
 									v,
 									timing,
 								)
-							: drive(words, v, true, timing));
-						if (sentenceDone) {
-							await sentenceDone;
-							if (!remote) return;
-						}
+							: drive(words, v, true, timing, undefined, progress));
 						if (stopped || muted || revision !== v) {
 							// Newer words came before this answer. The task still waits.
 							if (tasksRun === before) running ??= paused;
@@ -2320,8 +2478,9 @@ async function share(task?: string) {
 			};
 			const localTurn = async (input: string | Uint8Array) => {
 				if (remote) return;
+				const completed = turn(input);
 				const v = speechRevision;
-				const response = await turn(input);
+				const response = await completed;
 				if (wake && response && !stopped && !muted && v === revision) {
 					wake = false;
 					void startLive().catch(() =>
@@ -2346,7 +2505,7 @@ async function share(task?: string) {
 			let utterance: number | undefined;
 			speechPending = () => utterance !== undefined || !!transcript;
 			resetSpeech = () => {
-				endSentence?.();
+				takeDraft();
 				generation++;
 				transcript = reply = "";
 				utterance = undefined;
@@ -2378,18 +2537,13 @@ async function share(task?: string) {
 								revision === speechRevision
 							) {
 								caption.textContent = event.text;
-								if (!teach.checked && early.starts(event.utterance, event.text))
-									void localTurn(event.text);
+								partialSpeech(event.text, result.apps);
 							} else if (
 								event.type === "final" &&
 								event.utterance === utterance
 							) {
 								utterance = undefined;
 								if (event.language) spokenLanguage = event.language;
-								const heard = early.whole(event.utterance, event.text);
-								if (heard === "done") continue;
-								// The sentence went on, so all of it is one new request.
-								if (heard === "more") started();
 								void localTurn(event.text);
 							}
 						}
@@ -2412,6 +2566,22 @@ async function share(task?: string) {
 			return;
 		}
 		await openPeer(microphone, screen, receive);
+		if (stopped) return;
+		resetSpeech = () => {
+			directWords = "";
+			takeDraft();
+		};
+		cleanup = await listenLocally(
+			microphone,
+			() => stopped || muted,
+			async () => {},
+			() => {
+				if (running) void interrupt(true);
+			},
+			listenFor,
+			() => false,
+		);
+		if (stopped) cleanup();
 	} catch (error) {
 		if (stopped) return;
 		finish(error instanceof Error ? error.message : "Could not start sharing.");

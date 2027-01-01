@@ -3,7 +3,7 @@ import { correctionWindow } from "./mac-audio";
 import {
 	appChoices,
 	browserFocus,
-	earlyCommands,
+	earlyMacCommand,
 	pendingMacCommand,
 	macCommand,
 	macCommands,
@@ -330,45 +330,17 @@ describe("short spoken Mac commands", () => {
 		).toBeUndefined();
 	});
 
-	test("a command starts with the first words and not again with the last", () => {
-		const early = earlyCommands(() => safari.apps);
-		expect(early.starts(1, "scroll")).toBe(false);
-		expect(early.starts(1, "scroll down")).toBe(true);
-		expect(early.starts(1, "scroll down")).toBe(false);
-		expect(early.whole(1, "Scroll down.")).toBe("done");
-		// The rest of the sentence goes to the model.
-		expect(early.starts(2, "open safari")).toBe(true);
-		expect(early.whole(2, "Open Safari and search for trains.")).toBe("more");
-		// A longer sentence would change what these do.
-		for (const text of ["undo", "stop", "go back"])
-			expect(early.starts(3, text)).toBe(false);
-		expect(early.whole(3, "Stop.")).toBe("nothing_yet");
-		expect(early.starts(4, "Please. Open Calculator")).toBe(true);
-		expect(early.whole(4, "Please. Open calculatorculator")).toBe("done");
-		expect(early.whole(4, "Open Calculator and calculate")).toBe("more");
-		expect(early.starts(5, "Focus Chrome")).toBe(false);
-		const ambiguous = earlyCommands(
-			() => ["Google Chrome", "Google Chrome Beta"],
-			true,
+	test("early local commands cannot press keys or pick an ambiguous app", () => {
+		for (const text of ["scroll", "undo", "stop", "go back", "Open a new tab"])
+			expect(earlyMacCommand(text, safari)).toBeUndefined();
+		expect(earlyMacCommand("Scroll down", safari)?.action.action).toBe(
+			"scroll",
 		);
-		expect(ambiguous.starts(1, "Switch to Chrome")).toBe(false);
-		const display = earlyCommands(() => safari.apps, true);
-		expect(display.starts(1, "Switch to Google")).toBe(false);
-		expect(display.starts(1, "Switch to Chrome")).toBe(true);
-		expect(display.whole(1, "Switch to Chrome.")).toBe("done");
-		expect(display.starts(2, "Click on the Notes window")).toBe(true);
-		expect(display.whole(2, "Click on the Notes window and scroll")).toBe(
-			"more",
+		const apps = ["Notion", "Notion Calendar", "Notes"];
+		expect(earlyMacCommand("Open Notion", { apps })).toBeUndefined();
+		expect(earlyMacCommand("Open Notion Calendar", { apps })?.action.text).toBe(
+			"Notion Calendar",
 		);
-		expect(display.starts(3, "Open a new tab")).toBe(false);
-		// The shorter name waits for the whole sentence, the longer starts.
-		const pair = earlyCommands(() => ["Notion", "Notion Calendar", "Notes"]);
-		expect(pair.starts(1, "Open Notion")).toBe(false);
-		expect(pair.starts(1, "Open Notion Calendar")).toBe(true);
-		expect(pair.whole(1, "Open Notion Calendar.")).toBe("done");
-		expect(pair.starts(2, "Open Notion")).toBe(false);
-		expect(pair.whole(2, "Open Notion.")).toBe("nothing_yet");
-		expect(pair.starts(3, "Open Notes")).toBe(true);
 	});
 
 	test("what this Mac or the live session did is not done again by the other", () => {
@@ -428,10 +400,7 @@ describe("short spoken Mac commands", () => {
 				? heard.command.action.y2
 				: heard.do;
 		};
-		const early = earlyCommands(() => safari.apps);
-		expect(early.starts(1, "scroll down")).toBe(true);
 		expect(moved("scroll down")).toBe(600);
-		expect(early.whole(1, "Scroll down 2 pages.")).toBe("more");
 		expect(moved("Scroll down 2 pages.")).toBe(600);
 		// Said as a new sentence, it is all of it.
 		expect(moved("Scroll up a lot")).toBe(-1500);

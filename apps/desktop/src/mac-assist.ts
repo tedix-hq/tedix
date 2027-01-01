@@ -34,11 +34,11 @@ import {
 	type HeardBy,
 	type PreferredApps,
 	appChoices,
+	earlyMacCommand,
 	macCommand,
 	macCommands,
 	requestedWindow,
 	focusTarget,
-	keyCommand,
 	browserFocus,
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
@@ -55,6 +55,8 @@ import {
 	macActivationWrongWindow,
 	macInput,
 	requestedDestination,
+	requestedPage,
+	scrollsContent,
 	returnKeyboard,
 	sameMacWindow,
 	canFollowWindow,
@@ -303,7 +305,12 @@ export function createMacAssist(
 			});
 		};
 		function makePointerRoom(action: Action, reserveHeight = 0) {
-			if (background || action.action === "open_app" || usesKeys(action))
+			if (
+				background ||
+				action.action === "open_app" ||
+				action.action === "open_page" ||
+				usesKeys(action)
+			)
 				return "clear";
 			const { x, y, width, height } = display.bounds;
 			const point = (x1000: number, y1000: number) => ({
@@ -398,6 +405,7 @@ export function createMacAssist(
 		let teach = false,
 			background = false,
 			turnSpeech = false,
+			directSpeech = false,
 			watching = false,
 			acting = false,
 			selected = 0;
@@ -1000,6 +1008,7 @@ export function createMacAssist(
 					pid: number;
 					expires: number;
 					revision: number;
+					partial: boolean;
 					delivery?: DeliveryWindow;
 			  }
 			| undefined;
@@ -1313,12 +1322,6 @@ export function createMacAssist(
 		handle("waitFocus", async (taskId) =>
 			Boolean(await waitFront(taskId, actionController.signal)),
 		);
-		type Preview = Pick<
-			Sequence,
-			"frame" | "width" | "height" | "capturedAt"
-		> & {
-			task: string;
-		};
 		handle("planStep", async (value) => {
 			const command = value as {
 				input: {
@@ -1328,11 +1331,15 @@ export function createMacAssist(
 					turn: number;
 					result?: string;
 					tracking?: string;
+					partial?: boolean;
+					progress?: string;
 					show?: boolean;
 				};
 				revision: number;
 			};
 			const show = teach || command.input.show === true;
+			const partial = command.input.partial === true;
+			const { task, taskId: id } = command.input;
 			if (
 				(job && job.task.trim() !== command.input.task) ||
 				!plan ||
@@ -1340,6 +1347,20 @@ export function createMacAssist(
 				command.revision !== revision ||
 				pending ||
 				pause.active()
+			)
+				return;
+			if (
+				partial &&
+				(job ||
+					(!turnSpeech && !directSpeech) ||
+					show ||
+					background ||
+					!watching ||
+					typeof task !== "string" ||
+					transferRequest(task) ||
+					noteRequest(task) ||
+					handoffRequest(task, JOB_AGENTS) ||
+					(!acts && grant?.taskId !== id))
 			)
 				return;
 			const signal = actionController.signal;
@@ -1443,6 +1464,16 @@ export function createMacAssist(
 			}
 			const memory = observations!.memory;
 			if (
+				typeof command.input.progress === "string" &&
+				(command.input.turn === 0 ||
+					(partial &&
+						!sameScope &&
+						grant?.taskId === id &&
+						grant.pid === before.pid &&
+						grant.window === before.window))
+			)
+				memory.record("result", command.input.progress);
+			if (
 				(sameScope ||
 					(continuingPause &&
 						stepWindow &&
@@ -1467,7 +1498,6 @@ export function createMacAssist(
 			}
 			stepWindow = before;
 			stepFocusRevision = focusRevision;
-			const { task, taskId: id } = command.input;
 			let transferStep;
 			let continuation: Transfer | undefined;
 			if (!show && typeof task === "string" && transferRequest(task)) {
@@ -1487,7 +1517,7 @@ export function createMacAssist(
 					return missing;
 				if (first) {
 					const target = transferTarget(task, await apps);
-					const { frame } = command.input as unknown as Preview;
+					const { frame } = command.input as { frame?: unknown };
 					if (
 						!target ||
 						target.app === before.name ||
@@ -1687,25 +1717,29 @@ export function createMacAssist(
 				grant.pid === before.pid &&
 				grant.expires > Date.now();
 			if (grant) delete grant.navigationTask;
+			const commandContext = {
+				apps: await apps,
+				preferred,
+				bundle: before.bundle,
+				frontApp: !selected && !background ? before.name : undefined,
+			};
+			if (signal.aborted) return;
 			const heard =
+				!partial &&
 				!transferStep &&
 				(first || resumeNavigation) &&
 				!note &&
+				!command.input.progress &&
 				typeof command.input.task === "string"
-					? commands.hear(
-							command.input.task,
-							{
-								apps: await apps,
-								preferred,
-								bundle: before.bundle,
-								frontApp: !selected && !background ? before.name : undefined,
-							},
-							command.input.by,
-						)
+					? commands.hear(task, commandContext, command.input.by)
 					: undefined;
-			if (signal.aborted) return;
 			if (heard?.do === "nothing") return { message: "done: Already done." };
-			const local = heard?.do === "run" ? heard.command : undefined;
+			const local =
+				heard?.do === "run"
+					? heard.command
+					: partial && first && !command.input.progress
+						? earlyMacCommand(task, commandContext)
+						: undefined;
 			if (local?.type === "stop") return { message: "Stopped." };
 			// A known key command names no window: "switch to the next tab".
 			const localKeys = local?.action.action === "press";
@@ -1916,75 +1950,81 @@ export function createMacAssist(
 			if (signal.aborted) return;
 			const remaining =
 				last?.taskId === command.input.taskId ? last.remaining : undefined;
-			const next = namedWindow
-				? {
-						action: parseAction({
-							action: "open_app",
-							text: namedWindow.name,
-							x: 0,
-							y: 0,
-							x2: 0,
-							y2: 0,
-						}),
-						routineEdit: true,
-						message: "Cannot focus that window.",
-					}
-				: local
+			const page =
+				partial && first && !selected && !command.input.progress
+					? requestedPage(task, before.bundle)
+					: undefined;
+			const next = page
+				? { action: page, routineEdit: true, message: "Cannot open that site." }
+				: namedWindow
 					? {
-							action: parseAction(local.action),
-							routineEdit: local.routine,
-							message: "Unsupported command.",
+							action: parseAction({
+								action: "open_app",
+								text: namedWindow.name,
+								x: 0,
+								y: 0,
+								x2: 0,
+								y2: 0,
+							}),
+							routineEdit: true,
+							message: "Cannot focus that window.",
 						}
-					: (transferStep ??
-						noteStep ??
-						queued?.step ??
-						(await plan(
-							background
-								? {
-										...command.input,
-										task:
-											"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
-											command.input.task,
-									}
-								: remaining
-									? { ...command.input, task: remaining }
-									: command.input,
-							signal,
-							false,
-							show,
-							memory,
-							stepwise,
-						).catch((error: unknown) => ({
-							action: undefined,
-							routineEdit: false,
-							message:
-								error instanceof OsStreamTimeout
-									? error.phase === "first-step"
-										? firstStepTimedOut
-										: screenRequestTimedOut
-									: cloud
-										? error instanceof OsCallError &&
-											error.code === "TOO_MANY_REQUESTS"
-											? "Screen analysis is busy. Try again shortly."
-											: error instanceof OsCallError &&
-												  error.code === "UNAUTHORIZED"
-												? "Sign in to Tedix and reopen Control Mac."
+					: local
+						? {
+								action: parseAction(local.action),
+								routineEdit: local.routine,
+								message: "Unsupported command.",
+							}
+						: (transferStep ??
+							noteStep ??
+							queued?.step ??
+							(await plan(
+								background
+									? {
+											...command.input,
+											task:
+												"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
+												command.input.task,
+										}
+									: remaining
+										? { ...command.input, task: remaining }
+										: command.input,
+								signal,
+								false,
+								show,
+								memory,
+								stepwise,
+							).catch((error: unknown) => ({
+								action: undefined,
+								routineEdit: false,
+								message:
+									error instanceof OsStreamTimeout
+										? error.phase === "first-step"
+											? firstStepTimedOut
+											: screenRequestTimedOut
+										: cloud
+											? error instanceof OsCallError &&
+												error.code === "TOO_MANY_REQUESTS"
+												? "Screen analysis is busy. Try again shortly."
 												: error instanceof OsCallError &&
-													  error.code === "NO_ORGANIZATION"
-													? error.message
+													  error.code === "UNAUTHORIZED"
+													? "Sign in to Tedix and reopen Control Mac."
 													: error instanceof OsCallError &&
-														  error.code === "FORBIDDEN"
-														? "Your workspace did not allow screen analysis."
-														: "Tedix Cloud couldn’t read the screen. Try again."
-										: "The model could not read the screen or returned an invalid action.",
-						}))));
+														  error.code === "NO_ORGANIZATION"
+														? error.message
+														: error instanceof OsCallError &&
+															  error.code === "FORBIDDEN"
+															? "Your workspace did not allow screen analysis."
+															: "Tedix Cloud couldn’t read the screen. Try again."
+											: "The model could not read the screen or returned an invalid action.",
+							}))));
 			if (signal.aborted) return;
 			if (observations?.memory !== memory)
 				return { message: "The foreground app changed. Ask again." };
 			if (!next.action) {
 				if ("region" in next && next.region) {
-					// A wait never carries automatic control into a new plan.
-					grant = initial = undefined;
+					// A partial wait uses the existing task scope and can't extend it.
+					if (!partial) grant = initial = undefined;
 					acting = acts && !job && !show;
 					// A sheet or window that is still opening has no frame yet.
 					// Without cards, look again instead of ending the task.
@@ -2012,6 +2052,15 @@ export function createMacAssist(
 				: next.action;
 			if (!action)
 				return { message: "The action is outside the shared window." };
+			const navigation =
+				action.action === "open_app" || action.action === "open_page";
+			if (
+				partial &&
+				!navigation &&
+				action.action !== "move" &&
+				action.action !== "scroll"
+			)
+				return { message: "Waiting for the full request." };
 			if (
 				!selected &&
 				usesKeys(action) &&
@@ -2109,21 +2158,20 @@ export function createMacAssist(
 			if (room === "blocked") return { message: toolbarBlocked };
 			if (room === "moved" && !selected)
 				return { message: "Control Mac moved.", stale: true };
-			const inspected =
-				action.action === "open_app"
-					? "launch"
-					: queued
-						? queued.inspected
-						: await input
-								.inspect(
-									action,
-									pid,
-									display.id,
-									signal,
-									action.transferFields ? target : selected || undefined,
-									background || !!action.transferFields,
-								)
-								.catch(() => undefined);
+			const inspected = navigation
+				? "launch"
+				: queued
+					? queued.inspected
+					: await input
+							.inspect(
+								action,
+								pid,
+								display.id,
+								signal,
+								action.transferFields ? target : selected || undefined,
+								background || !!action.transferFields,
+							)
+							.catch(() => undefined);
 			const [fingerprint, button, role, places = ""] =
 				inspected?.split("\n") ?? [];
 			if (
@@ -2147,10 +2195,6 @@ export function createMacAssist(
 						"invalid: those coordinates point at a different named control. Check the picture and locate the intended label again.",
 					wrongTarget: true,
 				};
-			if (!background && action.action !== "open_app" && !usesKeys(action))
-				mark(action.x, action.y, "#7951d6");
-			if (!background && action.action === "drag")
-				mark(action.x2, action.y2, "#e6487e");
 			const ticket = randomUUID();
 			const taskId = command.input.taskId;
 			const repeated =
@@ -2158,13 +2202,18 @@ export function createMacAssist(
 			const displayScope =
 				!job && !selected && !background && autoRoutine && acrossApps;
 			const launch =
-				!namedWindow && displayScope && action.action === "open_app"
-					? requestedDestination(
-							action.text,
-							command.input.task,
-							!!local || !!noteStep,
-						)
-					: undefined;
+				!displayScope || namedWindow
+					? undefined
+					: page && bundle
+						? { bundle, path: page.text }
+						: action.action === "open_app"
+							? requestedDestination(
+									action.text,
+									task,
+									!!local || !!noteStep,
+									partial,
+								)
+							: undefined;
 			// Our own check, from what the Mac reports about the control right
 			// now. The model's label can add a question but never spare one.
 			const found =
@@ -2189,10 +2238,7 @@ export function createMacAssist(
 			// planner first looks at a new picture and may say the task is done.
 			if (acts && last?.taskId === taskId) {
 				const again = `${taskId} ${action.action} ${action.text}`;
-				if (
-					held !== again &&
-					repeatNeedsLook(last.action, action, repeated)
-				) {
+				if (held !== again && repeatNeedsLook(last.action, action, repeated)) {
 					held = again;
 					log(`Control Mac repeat held back: ${action.action}`);
 					return {
@@ -2203,12 +2249,25 @@ export function createMacAssist(
 				}
 			}
 			const risk = acts ? undefined : found?.reason;
+			if (
+				partial &&
+				(navigation
+					? !namedWindow && (!launch || hiding.has(`app:${launch.bundle}`))
+					: found ||
+						fingerprint.startsWith("dialog:") ||
+						(action.action === "scroll" && !scrollsContent(role)))
+			)
+				return { message: "Waiting for the full request." };
+			if (!background && !navigation && !usesKeys(action))
+				mark(action.x, action.y, "#7951d6");
+			if (!background && action.action === "drag")
+				mark(action.x2, action.y2, "#e6487e");
 			const routine =
 				!risk &&
 				target > 0 &&
 				!!eligible(bundle) &&
 				(acts || (!transferStep && watching)) &&
-				(action.action !== "open_app" ||
+				(!navigation ||
 					!!namedWindow ||
 					(!!launch && !hiding.has(`app:${launch.bundle}`)));
 			if (
@@ -2252,6 +2311,8 @@ export function createMacAssist(
 					? grant
 					: undefined;
 			if (!routine || (launch && !grant?.display)) grant = undefined;
+			if (partial && !grant)
+				return { message: "Waiting for the full request." };
 			// Explain the first failed check without sending target details to the page.
 			const reviewReason = () => {
 				if (background) return "The window is in the background.";
@@ -2366,6 +2427,7 @@ export function createMacAssist(
 				action,
 				pid,
 				revision,
+				partial,
 				expires: Math.min(Date.now() + 30000, grant?.expires ?? Infinity),
 				delivery,
 				window: routine ? target : 0,
@@ -2498,6 +2560,15 @@ export function createMacAssist(
 			}
 			if (request.revision !== revision || !connected)
 				return "Cancelled. Ask again.";
+			if (
+				request.partial &&
+				(decision !== "automatic" ||
+					!watching ||
+					grant?.taskId !== request.taskId ||
+					grant.pid !== request.pid ||
+					grant.window !== request.frontWindow)
+			)
+				return "Waiting for the full request.";
 			if (!systemPreferences.isTrustedAccessibilityClient(false))
 				return "Allow Tedix to control your Mac in Privacy & Security, then run the task again.";
 			acting = true;
@@ -2618,8 +2689,12 @@ export function createMacAssist(
 							target: request.fingerprint,
 						});
 					} else if (request.launch) {
-						await input.openDestination(request.launch.path, operation);
-						if (request.localCommand)
+						await input.openDestination(
+							request.launch.path,
+							operation,
+							a.action === "open_page" ? request.launch.bundle : undefined,
+						);
+						if (request.localCommand && !request.partial)
 							return "done: Requested " + request.localCommand + ".";
 					}
 					for (
@@ -2659,10 +2734,13 @@ export function createMacAssist(
 						};
 						if (taskApp?.taskId === request.taskId) taskApp.pid = front.pid;
 						last = undefined;
+						if (a.action === "open_page")
+							return "Action sent. Check the newly opened page.";
 						if (
 							request.destination &&
 							a.action === "open_app" &&
-							!request.navigationTask
+							!request.navigationTask &&
+							!request.partial
 						)
 							return "done: Brought " + front.name + " forward.";
 						return (
@@ -2671,7 +2749,9 @@ export function createMacAssist(
 							" forward. No control clicked. Check the new screen."
 						);
 					}
-					return "Could not confirm the requested window. Please bring it forward.";
+					return request.partial
+						? "Action sent. Check whether the requested window opened before repeating it."
+						: "Could not confirm the requested window. Please bring it forward.";
 				}
 				delivering = true;
 				log("Control Mac dispatch: " + a.action);
@@ -2754,7 +2834,7 @@ export function createMacAssist(
 						},
 					};
 				if (a.noteBody) return "done: Saved the summary in Notes.";
-				if (request.localCommand)
+				if (request.localCommand && !request.partial)
 					return "done: Requested " + request.localCommand + ".";
 				return `Action sent.${said ? ` ${said}` : ""}`;
 			} catch (error) {
@@ -3157,6 +3237,7 @@ export function createMacAssist(
 				transport?: { sdp?: string };
 			};
 			connected = Boolean(result.transport?.sdp);
+			directSpeech = connected;
 			return connected
 				? { sdp: result.transport?.sdp }
 				: { error: "Azure did not return a voice connection." };

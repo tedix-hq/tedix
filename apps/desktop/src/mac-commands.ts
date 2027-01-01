@@ -602,71 +602,18 @@ export function macCommand(
 	return undefined;
 }
 
-/**
- * The command that the first words of a sentence already say. Scrolling and
- * opening an app start at once, since a longer sentence loses nothing by them.
- * Back and undo wait for the whole sentence: "undo the last two". So does
- * stopping: "stop when the page has loaded".
- */
-export function earlyCommands(
-	apps: () => readonly string[],
-	acrossApps = false,
-	preferred?: PreferredApps,
-) {
-	let sentence: string | number | undefined;
-	let early: string | undefined;
-	let first = "";
-	const known = (text: string) => {
-		const installed = apps();
-		// A partial app name must never pick a window by prefix. The main
-		// process still checks visibility, scope and focus before activating it.
-		const wanted = acrossApps && requestedWindow(text, installed, preferred);
-		if (
-			wanted &&
-			installed.some((app) => app.toLowerCase() === wanted) &&
-			!installed.some((app) => app.toLowerCase().startsWith(wanted + " "))
-		)
-			return "focus " + wanted;
-		const command = macCommand(text, { apps: installed, preferred });
-		if (command?.type !== "action" || command.action.action === "press")
-			return undefined;
-		// "Open Notion" may still become "Open Notion Calendar".
-		const longer = command.action.text.toLowerCase() + " ";
-		return command.action.action === "open_app" &&
-			installed.some((app) => app.toLowerCase().startsWith(longer))
-			? undefined
-			: command.name;
-	};
-	return {
-		/** True once for a sentence: carry out these words now. */
-		starts(utterance: string | number, text: string): boolean {
-			if (sentence !== utterance) {
-				sentence = utterance;
-				early = undefined;
-			}
-			if (early) return false;
-			early = known(text);
-			if (early) first = spoken(text);
-			return Boolean(early);
-		},
-		/** What the whole sentence adds to the words carried out already. */
-		whole(
-			utterance: string | number,
-			text: string,
-		): "done" | "more" | "nothing_yet" {
-			if (sentence !== utterance || !early) return "nothing_yet";
-			if (early === known(text)) return "done";
-			// A recognizer sometimes appends the last syllables again. Only
-			// suppress a duplicate after a command already started.
-			const final = spoken(text);
-			const tail = final.slice(first.length);
-			return final.startsWith(first) &&
-				/^\p{L}{3,}$/u.test(tail) &&
-				first.endsWith(tail)
-				? "done"
-				: "more";
-		},
-	};
+/** The complete local commands that can go through the partial-speech checks. */
+export function earlyMacCommand(text: string, context: MacCommandContext) {
+	const command = macCommand(text, context);
+	if (command?.type !== "action" || command.action.action === "press") return;
+	// "Open Notion" may still become "Open Notion Calendar".
+	const prefix = command.action.text.toLowerCase() + " ";
+	if (
+		command.action.action === "open_app" &&
+		context.apps.some((app) => app.toLowerCase().startsWith(prefix))
+	)
+		return;
+	return command;
 }
 
 /** Who heard it: this Mac, or the live voice session. */

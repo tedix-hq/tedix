@@ -40,7 +40,7 @@ export const controlTool = {
 export type Action = {
 	transferFields?: string[];
 	noteBody?: boolean;
-	action: (typeof actions)[number];
+	action: (typeof actions)[number] | "open_page";
 	x: number;
 	y: number;
 	x2: number;
@@ -54,6 +54,12 @@ export const usesKeys = (a: Pick<Action, "action" | "text">) =>
 	a.action === "press" ||
 	a.action === "type" ||
 	(a.action === "hold" && !!a.text);
+
+/** Scroll only over known content during partial speech, not a value control. */
+export const scrollsContent = (role: string | undefined) =>
+	/^AX(?:WebArea|ScrollArea|StaticText|Group|LayoutArea|List|Table|Row|Cell|Image|Link|Heading|TextArea)$/.test(
+		role ?? "",
+	);
 const modifiersOnly =
 	/^(?:cmd|command|option|alt|shift|ctrl|control)(?:\+(?:cmd|command|option|alt|shift|ctrl|control)){0,3}$/i;
 
@@ -88,6 +94,7 @@ export function parseAction(value: unknown): Action | undefined {
 	if (!value || typeof value !== "object") return;
 	const { action, x, y, x2, y2, text } = value as Action;
 	if (
+		action === "open_page" ||
 		!actions.includes(action) ||
 		typeof text !== "string" ||
 		(["click", "double_click", "right_click", "hold"].includes(action) &&
@@ -254,6 +261,7 @@ export function describeAction(a: Action, front: string) {
 				" s"
 			);
 		case "open_app":
+		case "open_page":
 			return "Open " + a.text;
 		case "press":
 			return "Press " + a.text + " in " + front;
@@ -379,7 +387,7 @@ export function windowAction(
 	display: Rect,
 	background = false,
 ) {
-	if (a.action === "open_app") return;
+	if (a.action === "open_app" || a.action === "open_page") return;
 	// Typing can name the field it means. Without a place it has no x and y.
 	const placed = a.action === "type" && (background || a.x > 0 || a.y > 0);
 	if (usesKeys(a) && !placed) return a;
@@ -416,6 +424,7 @@ export function requestedDestination(
 	name: string,
 	task: string,
 	direct: boolean,
+	partial = false,
 ) {
 	const bundle = destinations.get(name);
 	if (!bundle) return;
@@ -428,7 +437,7 @@ export function requestedDestination(
 		!new RegExp(
 			"^(?:(?:please|bitte) )?(?:open|launch|start|öffne|starte|switch to|wechsle zu) (?:the )?" +
 				name.toLowerCase() +
-				"(?: |$)",
+				(partial ? "(?: (?:and|then|und|dann)\\b|$)" : "(?: |$)"),
 		).test(words.trim())
 	)
 		return;
@@ -441,6 +450,20 @@ export function requestedDestination(
 				? "/Applications"
 				: "/System/Applications";
 	return { bundle, path: folder + "/" + name + ".app" };
+}
+
+/** Voice can open an explicitly named HTTPS site in the reviewed browser.
+ * Require a word after the URL so a partial transcript cannot truncate it. */
+export function requestedPage(
+	task: string,
+	bundle: string | undefined,
+): Action | undefined {
+	if (bundle !== "com.apple.Safari" && bundle !== "com.google.Chrome") return;
+	const url =
+		/^(?:please )?(?:open|go to) (https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\/?) (?:and|then)\b/i.exec(
+			task,
+		)?.[1];
+	if (url) return { action: "open_page", text: url, x: 0, y: 0, x2: 0, y2: 0 };
 }
 
 export function canFollowWindow(
@@ -647,8 +670,12 @@ export function macInput(root: string) {
 				raise && JSON.stringify({ ...action, display, ...raise }),
 			);
 		},
-		openDestination(path: string, signal: AbortSignal) {
-			return run("/usr/bin/open", [path], signal);
+		openDestination(path: string, signal: AbortSignal, bundle?: string) {
+			return run(
+				"/usr/bin/open",
+				bundle ? ["-b", bundle, path] : [path],
+				signal,
+			);
 		},
 		activate(window: number, signal: AbortSignal) {
 			return run(helper, ["activate", String(window)], signal);

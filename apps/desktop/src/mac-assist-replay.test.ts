@@ -190,6 +190,7 @@ function readActivation() {
 }
 let frontWindow = 30;
 let frontPid = 42;
+let frontBundle = "test.fixture";
 let fixtureFocus = "field-a";
 let protectedControl = false;
 let screenAlert: Promise<string> | undefined;
@@ -201,8 +202,14 @@ function activateFixture(pid: number) {
 }
 let recognizer: PassThrough;
 let inputMonitor: PassThrough;
-const inputs: { x: number; window?: number; at: number; text: string }[] = [];
 let noteInput: ((action: string, text: string) => string) | undefined;
+const inputs: {
+	action: string;
+	x: number;
+	window?: number;
+	at: number;
+	text: string;
+}[] = [];
 mock.module("node:child_process", () => ({
 	spawn(file: string, [mode]: string[]) {
 		const child = Object.assign(new EventEmitter(), {
@@ -233,6 +240,21 @@ mock.module("node:child_process", () => ({
 		{ signal }: { signal: AbortSignal },
 		reply: (error: Error | null, result: string) => void,
 	) {
+		if (file === "/usr/bin/open") {
+			expect(mode).toBe("/Applications/Safari.app");
+			signal.throwIfAborted();
+			inputs.push({
+				action: "open_app",
+				x: 0,
+				text: "Safari",
+				at: performance.now(),
+			});
+			frontWindow = 32;
+			frontBundle = "com.apple.Safari";
+			activateFixture(43);
+			reply(null, "");
+			return { stdin: { on: noop, end: noop } };
+		}
 		if (!file.includes("/mac-control/"))
 			throw Error(`Unexpected helper: ${file}`);
 		return {
@@ -253,7 +275,7 @@ mock.module("node:child_process", () => ({
 					)
 						return reply(
 							null,
-							`${frontPid}\n${frontPid === process.pid ? "Tedix" : "Fixture"}\n${frontWindow}\ntest.fixture\n0,0,800,600\n${fixtureFocus}`,
+							`${frontPid}\n${frontPid === process.pid ? "Tedix" : frontBundle === "com.apple.Safari" ? "Safari" : "Fixture"}\n${frontWindow}\n${frontBundle}\n0,0,800,600\n${fixtureFocus}`,
 						);
 					if (mode === "activate") {
 						expect(args[0]).toBe("31");
@@ -307,7 +329,7 @@ mock.module("node:child_process", () => ({
 					if (mode === "inspect")
 						return protectedControl
 							? reply(Error("Secure input"), "Secure input")
-							: reply(null, "fixture-control");
+							: reply(null, "fixture-control\n\nAXWebArea");
 					if (mode) throw Error(`Unexpected input helper mode: ${mode}`);
 					// Record every dispatch attempt, even if its signal is already aborted.
 					const { action, x, window, text } = JSON.parse(data) as {
@@ -316,7 +338,7 @@ mock.module("node:child_process", () => ({
 						window?: number;
 						text: string;
 					};
-					inputs.push({ x, window, text, at: performance.now() });
+					inputs.push({ action, x, window, text, at: performance.now() });
 					signal.throwIfAborted();
 					reply(null, noteInput?.(action, text) ?? "Selected.");
 				},
@@ -339,6 +361,7 @@ async function replay(
 		| "voice"
 		| "screenAlert"
 		| "captureRetry"
+		| "voiceDraft"
 		| "noTarget"
 		| "timeout"
 		| "stop"
@@ -395,6 +418,7 @@ async function replay(
 	log.mockClear();
 	frontPid = mode === "noTarget" ? process.pid : 42;
 	frontWindow = 30;
+	frontBundle = "test.fixture";
 	inputs.length = restored.length = 0;
 	const browser = new Window({
 		settings: { disableJavaScriptEvaluation: true },
@@ -593,6 +617,10 @@ async function replay(
 	const peach = "Choose the peach";
 	const fig = "Type 7+8=, then confirm";
 	const lime = "No, the lime";
+	const draft = "Open Safari and scroll down, then type pear";
+	const revised = "Open Safari and scroll down, then move to the footer";
+	const final = "Open Safari and scroll down, then type apple";
+	const revisedPlan = Promise.withResolvers<void>();
 	const oldPlan = Promise.withResolvers<void>();
 	const stoppedPlan = Promise.withResolvers<void>();
 	const figNext = Promise.withResolvers<void>();
@@ -671,6 +699,37 @@ async function replay(
 				],
 			});
 		}
+		if (mode === "voiceDraft") {
+			if (request === revised) await revisedPlan.promise;
+			const step = (action: string, text = "", y2 = 0) => ({
+				action,
+				text,
+				x: 500,
+				y: 600,
+				x2: 0,
+				y2,
+				routineEdit: true,
+			});
+			const sent = (name: string) =>
+				previousSteps.some((entry) =>
+					entry.split("\n").some((line) => line.startsWith(name)),
+				);
+			const next =
+				request === draft
+					? !sent("Open Safari")
+						? step("open_app", "Safari")
+						: !sent("Scroll at ")
+							? step("scroll", "", 500)
+							: step("type", "pear")
+					: request === revised
+						? step("move")
+						: !sent("Type in Safari")
+							? step("type", "apple")
+							: step("done", "Apple entered.");
+			return Response.json({
+				choices: [{ message: { content: JSON.stringify(next) } }],
+			});
+		}
 		if (readOnly || mode === "questionAction") {
 			expect(request).toContain("Only look at this picture. Do not act.");
 			const step = readOnly
@@ -738,6 +797,8 @@ async function replay(
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "");
 		await import(`./mac-assist-preload.ts?${run}`);
+		if (mode === "voiceDraft")
+			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		await import(`./mac-assist-ui.ts?${run}`);
 		const firstPanel = panel;
 		async function runAgain() {
@@ -797,7 +858,7 @@ async function replay(
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		activateFixture(process.pid);
-		if (mode !== "voice") {
+		if (mode !== "voice" && mode !== "voiceDraft") {
 			const schedule = globalThis.setTimeout;
 			let expireReview: (() => void) | undefined;
 			let expirePause: (() => void) | undefined;
@@ -1101,8 +1162,45 @@ async function replay(
 		expect(restored).toEqual([30]);
 		audio();
 
-		// Only confirmed speech starts a task.
+		if (mode === "voiceDraft") {
+			await say(started(1), words("partial", 1, draft));
+			await Bun.sleep(150);
+			audio();
+			await until(() => calls("done") === 1, "draft reaches the held edit");
+			expect(plans.filter(({ task }) => task === draft)).toHaveLength(3);
+			expect(inputs.map(({ action }) => action)).toEqual([
+				"open_app",
+				"scroll",
+			]);
+			expect(element("review").hidden).toBe(true);
+
+			await say(words("partial", 1, revised));
+			audio();
+			await until(
+				() => plans.at(-1)?.task === revised,
+				"revised partial in flight",
+			);
+			const stale = plans.at(-1)!;
+			audio(0.1);
+			await until(() => stale.signal?.aborted === true, "speech pauses draft");
+			await say(words("final", 1, final));
+			revisedPlan.resolve();
+			await until(() => inputs.length === 3, "final edit");
+			expect(
+				plans.find(({ task }) => task === final)?.steps.join("\n"),
+			).toEqual(expect.stringMatching(/Open Safari[\s\S]*Scroll at /));
+			expect(inputs.slice(2)).toMatchObject([
+				{ action: "type", text: "apple", window: 32 },
+			]);
+			expect(element("review").hidden).toBe(true);
+			return;
+		}
+
+		// Stable has no task approval yet; a partial cannot start one.
 		await say(started(1), words("partial", 1, pear));
+		await Bun.sleep(310);
+		audio();
+		expect(plans).toHaveLength(0);
 		expect(calls("planStep")).toBe(0);
 		await say(words("final", 1, pear));
 		await until(() => plans.some(({ task }) => task === pear), "pear plan");
@@ -1237,6 +1335,7 @@ async function replay(
 		oldPlan.resolve();
 		stoppedPlan.resolve();
 		figNext.resolve();
+		revisedPlan.resolve();
 		clearInterval(tick);
 		mainEvents.removeAllListeners();
 		rendererEvents.removeAllListeners();
@@ -1256,6 +1355,11 @@ async function replay(
 test(
 	"delayed speech drives Control Mac without sending input to a stale target",
 	() => replay("voice"),
+	10000,
+);
+test(
+	"Nightly opens and scrolls on partial speech, cancels a revision, and holds typing for the final sentence",
+	() => replay("voiceDraft", undefined, "runs"),
 	10000,
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
