@@ -1460,6 +1460,40 @@ test.skipIf(process.platform !== "darwin")(
 			expect(check("typed", field)[0]).toBe("[ Lane]");
 			expect(check("typed", "1.AXRole=AXTextArea", empty)[0]).toBe("[ Lane]");
 
+			const typed = (
+				before: string,
+				caret: number,
+				text: string,
+				exact = false,
+			) =>
+				check(
+					exact ? "typed-exact" : "typed",
+					"1.AXRole=AXTextArea",
+					`1.AXValue=${before}`,
+					`1.AXSelectedTextRange=@${caret}:0`,
+					`text=${text}`,
+				)[0];
+			for (const before of ["First note.", "First note. "]) {
+				const sent = typed(before, before.length, " done ");
+				expect(before + sent?.slice(1, -1)).toBe("First note. done");
+			}
+			expect(
+				"First note." + typed("First note.", 11, "done", true)?.slice(1, -1),
+			).toBe("First note.done");
+			expect(typed("First note. ", 12, " done ", true)).toBe("[ done ]");
+			expect(typed("Ada", 3, " ")).toBe("[ ]");
+			expect(typed("Ada ", 4, " ")).toBe("[]");
+			expect(typed("Ada ", 4, " Paris ")).toBe("[Paris]");
+			expect(typed("Ada end", 3, ", Paris ")).toBe("[, Paris ]");
+			expect(
+				check(
+					"typed",
+					field,
+					"1.AXSelectedTextRange=!failed",
+					"text=Paris ",
+				)[0],
+			).toBe("[Paris ]");
+
 			expect(check("field")[0]).toBe("true");
 			for (const refused of [
 				secure,

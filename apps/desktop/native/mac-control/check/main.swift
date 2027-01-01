@@ -1,7 +1,7 @@
 // Runs ../target.swift on made-up controls for src/mac-control.test.ts. The
 // functions below replace the system's, so nothing here reads or moves the
 // desktop. Usage: check <click|type|said|field|typed> [batch=<busy|refused|short>]
-// [stale=<control>] [<control>.<attribute>=<text|number|!empty|!missing|!failed|!null>]...
+// [stale=<control>] [<control>.<attribute>=<text|number|!empty|!missing|!failed|!null|@start:length>]...
 import AppKit
 import ApplicationServices
 
@@ -112,10 +112,12 @@ if CommandLine.arguments[1] == "exact-insertion" {
     exit(0)
 }
 
+var typed = " Lane"
 for argument in CommandLine.arguments.dropFirst(2) {
     let pair = argument.split(separator: "=", maxSplits: 1).map(String.init)
     if pair[0] == "batch" { batch = pair[1]; continue }
     if pair[0] == "stale" { stale = Int32(pair[1]); continue }
+    if pair[0] == "text" { typed = pair[1]; continue }
     let place = pair[0].split(separator: ".").map(String.init), number = Int32(place[0])!
     switch pair[1] {
     case "!empty": controls[number]![place[1]] = "" as CFString
@@ -124,7 +126,14 @@ for argument in CommandLine.arguments.dropFirst(2) {
     case "!null": nulls.insert(pair[0])
     case "true", "false": controls[number]![place[1]] = pair[1] == "true" ? kCFBooleanTrue : kCFBooleanFalse
     case "#6": controls[number]![place[1]] = control(6)
-    default: controls[number]![place[1]] = Int(pair[1]).map { $0 as CFNumber } ?? pair[1] as CFString
+    default:
+        if place[1] == kAXSelectedTextRangeAttribute, pair[1].hasPrefix("@") {
+            let parts = pair[1].dropFirst().split(separator: ":")
+            var range = CFRange(location: Int(parts[0])!, length: Int(parts[1])!)
+            controls[number]![place[1]] = AXValueCreate(.cfRange, &range)
+        } else {
+            controls[number]![place[1]] = Int(pair[1]).map { $0 as CFNumber } ?? pair[1] as CFString
+        }
     }
 }
 atexit { print("messages=\(messages)" + (sawValue ? " value" : "")) }
@@ -132,7 +141,8 @@ let mode = CommandLine.arguments[1]
 let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: "x", display: 0, pid: app,
                       window: nil, target: nil, background: nil, noteBody: nil, timing: nil)
 switch mode {
-case "typed": print("[" + typedText(" Lane", into: control(1)) + "]")
+case "typed", "typed-exact":
+    print("[" + typedText(typed, into: control(1), exact: mode == "typed-exact") + "]")
 case "field": print(acceptsText(control(1)))
 case "said": print(outcome(request) ?? "nothing")
 default:

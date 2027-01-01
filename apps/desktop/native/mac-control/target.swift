@@ -146,33 +146,41 @@ func focus(_ field: AXUIElement, _ pid: Int32) -> Bool {
     }
     return false
 }
-/// A model that spells out a full name may carry the space between the words
-/// into the next field. An empty one-line field has no use for it.
-///
-/// A picture does not show whether the text before the cursor ends in a
-/// space, so a space typed as a separator is dropped when one is there
-/// already. Looks at that one character only.
-func typedText(_ text: String, into field: AXUIElement) -> String {
+/// Keep a planned separator only where it is needed. A screenshot can't
+/// show whether there's already whitespace before the cursor.
+func typedText(_ text: String, into field: AXUIElement, exact: Bool = false) -> String {
+    guard !exact else { return text }
     let role = Reads(field, [kAXRoleAttribute]).text(kAXRoleAttribute)
+    let singleLine = role == kAXTextFieldRole || role == kAXComboBoxRole
+    guard singleLine || role == kAXTextAreaRole,
+          text.first?.isWhitespace == true || text.last == " " else { return text }
     var value: CFTypeRef?
-    if text.first == " ", role == kAXTextFieldRole || role == kAXTextAreaRole || role == kAXComboBoxRole {
-        var selected: CFTypeRef?
-        var range = CFRange()
-        if AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selected) == .success,
-           let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
-           AXValueGetValue(selected as! AXValue, .cfRange, &range), range.length == 0, range.location > 0,
-           AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
-           let whole = value as? NSString, range.location <= whole.length,
-           let before = Unicode.Scalar(whole.character(at: range.location - 1)),
-           CharacterSet.whitespacesAndNewlines.contains(before) {
-            return String(text.drop(while: { $0 == " " }))
-        }
+    guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
+          let whole = value as? NSString else { return text }
+    var result = text[...]
+    if singleLine, whole.length == 0 {
+        let rest = result.drop(while: \.isWhitespace)
+        if !rest.isEmpty { result = rest }
     }
-    guard role == kAXTextFieldRole || role == kAXComboBoxRole,
-          AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &value) == .success,
-          value as? String == "" else { return text }
-    let rest = String(text.drop(while: \.isWhitespace))
-    return rest.isEmpty ? text : rest
+    var selected: CFTypeRef?
+    var range = CFRange()
+    guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &selected) == .success,
+          let selected, CFGetTypeID(selected) == AXValueGetTypeID(),
+          AXValueGetValue(selected as! AXValue, .cfRange, &range),
+          range.location >= 0, range.length >= 0, range.location <= whole.length - range.length
+    else { return String(result) }
+    if result.first == " ", range.length == 0, range.location > 0,
+       let before = Unicode.Scalar(whole.character(at: range.location - 1)),
+       CharacterSet.whitespacesAndNewlines.contains(before) {
+        result = result.drop(while: { $0 == " " })
+    }
+    // A separator typed by itself can be followed by a paste. Drop trailing
+    // spaces only from actual text that ends the entry.
+    if result.last == " ", range.location + range.length == whole.length,
+       let lastContent = result.lastIndex(where: { $0 != " " }), !result[lastContent].isWhitespace {
+        result = result[...lastContent]
+    }
+    return String(result)
 }
 let nameKeys = [kAXTitleAttribute, kAXDescriptionAttribute, kAXTitleUIElementAttribute]
 /// Throws instead of passing over a name that the app failed to give.

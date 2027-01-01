@@ -856,7 +856,7 @@ if r.background == true {
             if typing {
                 // No keyboard, focus, selection, clipboard or retry on an ambiguous write.
                 guard emptyWritableField(node), cancelled == 0 else { fail("Could not verify text") }
-                let text = r.exactText == true ? r.text : typedText(r.text, into: node)
+                let text = typedText(r.text, into: node, exact: r.exactText == true)
                 guard AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, text as CFString) == .success
                 else { fail("Could not verify text") }
                 // Chromium can acknowledge the write before its accessibility tree updates.
@@ -1020,8 +1020,8 @@ guard let target = r.target, target == fingerprint else { fail("Control changed"
 if usesKeys(r), let owner = keyboardOwner(), owner != r.pid { fail("Focus changed: keys go to another app") }
 if let field = pointedField(r),
    !(typingTarget.map { CFEqual($0, field) } ?? false) || !focus(field, r.pid) { fail("Control changed") }
-if r.action == "type", r.exactText != true, noteEditor == nil, let field = typingTarget {
-    r.text = typedText(r.text, into: field)
+if r.action == "type", noteEditor == nil, let field = typingTarget {
+    r.text = typedText(r.text, into: field, exact: r.exactText == true)
     if r.text.isEmpty {
         print("Not typed: there is already a space before the cursor.")
         exit(0)

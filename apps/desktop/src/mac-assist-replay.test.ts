@@ -685,11 +685,23 @@ async function replay(
 			: mode === "note"
 				? "Update the title and body of the current note to Draft and Hello."
 				: mode === "crossAppCopy"
-					? "Copy the Name field value in Safari and append it in the open TextEdit note"
+					? "Copy the name and city from Safari into the open TextEdit note, separated by a space."
 					: readOnly || mode === "questionAction"
 						? readingTasks[mode]
 						: apple;
 	const noteEdits: string[] = [];
+	let copied = "";
+	let destination = "";
+	if (mode === "crossAppCopy")
+		noteInput = (action, text) => {
+			if (text === "cmd+c") copied = copied ? "Paris" : "Ada";
+			if (text === "cmd+v") destination += copied;
+			if (action === "type") {
+				destination += text;
+				return "Text inserted.";
+			}
+			return "Selected.";
+		};
 	if (mode === "wordEffect")
 		noteInput = () => {
 			wordVisible = true;
@@ -726,7 +738,7 @@ async function replay(
 	const figNext = Promise.withResolvers<void>();
 	const plans: {
 		task: string;
-		steps: unknown[];
+		steps: string[];
 		signal?: AbortSignal | null;
 	}[] = [];
 	const coordinates = new Map([
@@ -756,10 +768,6 @@ async function replay(
 		);
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
 		if (mode === "crossAppCopy") {
-			if (inputs.length === 2)
-				expect(previousSteps.join("\n")).toContain(
-					"Command-C was sent in the previous app",
-				);
 			const [action, text] = [
 				["press", "cmd+c"],
 				["open_app", "TextEdit"],
@@ -768,10 +776,12 @@ async function replay(
 				["open_app", "Safari"],
 				["press", "cmd+c"],
 				["open_app", "TextEdit"],
+				["type", " "],
+				["press", "cmd+v"],
 			][inputs.length] ?? ["done", "Both values were appended."];
 			// Back in the first app, the task knows it has written already.
 			// After a second copy a second insertion is meant: no new note.
-			if (inputs.length === 5 || inputs.length === 7)
+			if (inputs.length === 5)
 				expect(
 					previousSteps.filter((step) =>
 						step.includes("already typed or pasted once"),
@@ -1099,11 +1109,20 @@ async function replay(
 				return;
 			}
 			if (mode === "crossAppCopy") {
-				// Seven steps across two apps take longer than the other cases.
+				// Switching apps and recovering from a refused key takes longer.
 				await until(
 					() => calls("timing") === 1,
 					"cross-app copy completed",
 					4500,
+				);
+				const copyReceipts = plans
+					.flatMap(({ steps }) => steps)
+					.filter((step) =>
+						step.includes("Command-C was sent in the previous app"),
+					);
+				expect(copyReceipts.length).toBeGreaterThan(0);
+				expect(copyReceipts[0]).toContain(
+					"Do not type a space after a pasted value.",
 				);
 				expect(inputs).toMatchObject([
 					{ action: "press", text: "cmd+c", window: 30 },
@@ -1113,7 +1132,10 @@ async function replay(
 					{ action: "open_app", text: "Safari" },
 					{ action: "press", text: "cmd+c" },
 					{ action: "open_app", text: "TextEdit" },
+					{ action: "type", text: " ", window: 32 },
+					{ action: "press", text: "cmd+v", window: 32 },
 				]);
+				expect(destination).toBe("Ada Paris");
 				expect(keyboardHandoffs).toEqual([["32", "43", "0,0,800,600"]]);
 				expect(element("review").hidden).toBe(true);
 				return;
@@ -1699,7 +1721,7 @@ test(
 );
 test("an unanswered typed task explains the timeout and cannot send the action", () =>
 	replay("timeout"));
-test("Nightly carries the copy receipt into the named destination and replans after a keyboard handoff", () =>
+test("Nightly pastes two values with one separator and no trailing space after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
 test("a typed task waits for the screen alert and continues without another Run", () =>
 	replay("screenAlert"));

@@ -1630,7 +1630,7 @@ export function createMacAssist(
 				delete grant.followedCopy;
 				memory.record(
 					"result",
-					"Command-C was sent in the previous app before this app came forward. Continue in the current window. If the request needs the copied value, place the insertion point as requested and paste. A picture does not show a space at the end of text. To keep the value apart from the text before it, type one space first: it is left out by itself when one is already there.",
+					"Command-C was sent in the previous app before this app came forward. Continue in the current window. Place the insertion point as requested. When the copied value needs a separator from preceding text on the same line, type one space before pasting; the helper skips it if whitespace is already there. Do not type a space after a pasted value. If another value follows, add its separator just before that paste.",
 				);
 			}
 			if (
