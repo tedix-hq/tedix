@@ -674,8 +674,22 @@ export function macInput(root: string) {
 		) {
 			observe("monitor", signal, receive, reviseKey ? [reviseKey] : []);
 		},
-		watchFront(signal: AbortSignal, receive: (pid: number) => void) {
-			observe("front-monitor", signal, (event) => receive(Number(event) || 0));
+		watchFront(
+			signal: AbortSignal,
+			receive: (
+				pid: number,
+				previous?: { pid: number; window: number },
+			) => void,
+		) {
+			observe("front-monitor", signal, (event) => {
+				const [pid, prior, window] = event.split(" ").map(Number);
+				receive(
+					pid || 0,
+					pid === process.pid && prior && window
+						? { pid: prior, window }
+						: undefined,
+				);
+			});
 		},
 		inspect(
 			action: Action,

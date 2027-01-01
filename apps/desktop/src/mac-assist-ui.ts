@@ -192,6 +192,7 @@ declare const macVoice: {
 		/** Empty with a single display. The main one has no id. */
 		displays?: { id?: number; name: string; chosen: boolean }[];
 		pickWindow?: boolean;
+		previousApp?: string;
 		app?: string;
 	}>;
 	connect: (
@@ -486,6 +487,7 @@ function hush() {
 const lesson = document.getElementById("lesson")!;
 const draw = document.getElementById("draw")!;
 const handoff = document.querySelector<HTMLTextAreaElement>("#handoff")!;
+let previousApp: string | undefined;
 let agent = false,
 	inking = false,
 	goal = "",
@@ -3064,6 +3066,11 @@ async function access(request: boolean) {
 					`Voice shares your microphone and ${scope} with ${destination}. Text sends the task and screenshots.`,
 					`Bei Sprache erhält ${destination} Mikrofonton und die Ansicht „${scope}“. Bei Text werden Aufgabe und Bildschirmfotos übertragen.`,
 				);
+	if (previousApp && !sharedWindow() && !agent)
+		document.getElementById("info")!.textContent += wording(
+			` Starts in ${previousApp}.`,
+			` Startet in ${previousApp}.`,
+		);
 	statusMessage.textContent = !allowed
 		? wording(
 				`Allow ${deviceControl ? "Device Control and Data Access" : "Accessibility"} in Privacy & Security, or choose “Only show, don't click” in Settings.`,
@@ -3185,6 +3192,7 @@ void macVoice.options().then((options) => {
 			model.add(new Option("Offline · " + options.model, options.model));
 		model.value = options.model;
 	}
+	previousApp = options.previousApp;
 	if (options.retryText) prompt.value = options.retryText;
 	if (options.task) {
 		agent = true;

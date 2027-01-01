@@ -168,6 +168,19 @@ export function createMacAssist(
 	let lastOutside: Awaited<ReturnType<typeof input.snapshot>> | undefined;
 	/** The other app that was in front last, whether a task ran in it or not. */
 	let lastOutsidePid = 0;
+	let previousWindow: { pid: number; window: number } | undefined;
+	let activePid = 0;
+	let onFront: ((pid: number) => void) | undefined;
+	let monitor: AbortController | undefined;
+	function observeFront() {
+		if (monitor) return;
+		monitor = new AbortController();
+		input.watchFront(monitor.signal, (pid, prior) => {
+			activePid = pid;
+			previousWindow = prior;
+			onFront?.(pid);
+		});
+	}
 	// The jobs outlive this panel, so "What is Codex doing?" works after reopening.
 	const handoff = macHandoff(
 		(request) =>
@@ -182,6 +195,7 @@ export function createMacAssist(
 	function install(guide?: typeof tour) {
 		tour = guide;
 		if (process.platform !== "darwin") return;
+		observeFront();
 		clearMacTaskStore(join(app.getPath("userData"), "mac-task-context"));
 		ipcMain.on("mac-assist:stop", (event) => {
 			if (event.sender === panel?.webContents) close("stopped");
@@ -204,6 +218,7 @@ export function createMacAssist(
 			open(job, front);
 		});
 		app.once("will-quit", () => {
+			monitor?.abort();
 			if (hasShortcut) globalShortcut.unregister(shortcut);
 			if (hasReviseShortcut) globalShortcut.unregister(controlMacKeys.revise);
 			close("app quit");
@@ -213,6 +228,10 @@ export function createMacAssist(
 	}
 
 	function close(reason: string) {
+		if (reason === "screen locked" || reason === "Mac suspended") {
+			previousWindow = lastOutside = undefined;
+			activePid = lastOutsidePid = 0;
+		}
 		endSession?.(reason);
 		panel?.destroy();
 	}
@@ -410,12 +429,35 @@ export function createMacAssist(
 		const contents = window.webContents;
 		const controller = new AbortController();
 		let externalPid = 0;
+		let sidebarTarget: typeof targetApp;
+		const visibleTarget = () =>
+			sidebarTarget &&
+			!hiding.has(`app:${sidebarTarget.bundle}`) &&
+			!hiding.has(`window:${sidebarTarget.window}`)
+				? sidebarTarget
+				: undefined;
 		const opening = targetApp
 			? Promise.resolve(targetApp)
 			: input
 					.snapshot(controller.signal, 0, false)
 					.catch(() => undefined)
-					.then((front) => {
+					.then(async (front) => {
+						if (!next && !job && front?.pid === process.pid && previousWindow) {
+							const prior = previousWindow;
+							const candidate = await input
+								.snapshot(controller.signal, prior.window, false)
+								.catch(() => undefined);
+							if (
+								previousWindow !== prior ||
+								candidate?.pid !== prior.pid ||
+								candidate.window !== prior.window ||
+								!eligible(candidate.bundle)
+							)
+								return front;
+							sidebarTarget = candidate;
+							externalPid ||= candidate.pid;
+							return candidate;
+						}
 						// Ready again after a task: Tedix itself may be in front.
 						// Go back only to the app the person was in last.
 						if (
@@ -429,14 +471,26 @@ export function createMacAssist(
 					});
 		let observedPid = 0;
 		let focusRevision = 0;
-		input.watchFront(controller.signal, (pid) => {
+		const frontChanged = (pid: number) => {
 			observedPid = pid;
 			if (pid && pid !== process.pid) lastOutsidePid = pid;
 			if (pid === process.pid || pid === externalPid) return;
 			externalPid = pid;
 			focusRevision++;
 			if (observations && observations.pid !== pid) clearContext();
-		});
+		};
+		if (monitor) onFront = frontChanged;
+		else input.watchFront(controller.signal, frontChanged);
+		observedPid = activePid;
+		if (activePid && activePid !== process.pid)
+			externalPid = lastOutsidePid = activePid;
+		controller.signal.addEventListener(
+			"abort",
+			() => {
+				if (onFront === frontChanged) onFront = undefined;
+			},
+			{ once: true },
+		);
 		if (!next)
 			window.once("ready-to-show", async () => {
 				// Typing in the panel can activate Tedix. Sample before it takes input.
@@ -942,10 +996,21 @@ export function createMacAssist(
 				.snapshot(signal, 0, false)
 				.catch(() => undefined);
 			if (!current || signal.aborted) return false;
-			if (current.pid !== process.pid) return true;
 			const target = await opening;
+			if (current.pid !== process.pid)
+				return (
+					!sidebarTarget ||
+					(!!visibleTarget() && sameMacWindow(sidebarTarget, current))
+				);
 			const focus = focusRevision;
 			if (!target || observedPid !== process.pid) return false;
+			if (
+				sidebarTarget &&
+				(!visibleTarget() ||
+					previousWindow?.pid !== target.pid ||
+					previousWindow.window !== target.window)
+			)
+				return false;
 			// Back to the last task's window: it may have moved since.
 			const returning = !!next && target === lastOutside;
 			if (
@@ -3282,6 +3347,7 @@ export function createMacAssist(
 			routineWindow = saved?.routineWindow === true;
 			windowOnly = saved?.display === "window";
 			if (!job && (cloud ? cloud.ready : chosen)) void offerSpeech();
+			await opening;
 			const front = targetApp;
 			const displays = screen.getAllDisplays();
 			const main = screen.getPrimaryDisplay();
@@ -3305,6 +3371,7 @@ export function createMacAssist(
 							}))
 						: [],
 				app: front?.window && eligible(front.bundle) ? front.name : undefined,
+				previousApp: visibleTarget()?.name,
 				task: job?.task,
 				retryText,
 				result: next?.result,

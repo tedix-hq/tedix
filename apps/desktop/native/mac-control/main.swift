@@ -425,8 +425,18 @@ if CommandLine.arguments.last == "wait-screen-alert" {
 // work without permission to observe keyboard or pointer events.
 if CommandLine.arguments.last == "front-monitor" {
     let workspace = NSWorkspace.shared
+    let parent = getppid()
+    var previous: NSRunningApplication?
     func report(_ application: NSRunningApplication?) {
-        print(application?.processIdentifier ?? 0)
+        let pid = application?.processIdentifier ?? 0
+        // Only resolve a window when Tedix takes focus. Keep no titles or screen content.
+        if pid == parent, let prior = previous, !prior.isTerminated,
+           let id = frontWindow(prior.processIdentifier) {
+            print(pid, prior.processIdentifier, id)
+        } else {
+            print(pid)
+        }
+        if pid != parent { previous = application }
         fflush(stdout)
     }
     let observer = workspace.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in

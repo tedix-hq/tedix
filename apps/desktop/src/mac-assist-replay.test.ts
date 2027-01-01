@@ -342,6 +342,11 @@ mock.module("node:child_process", () => ({
 						}
 						return finish();
 					}
+					if (mode === "window" && args[0] === "30")
+						return reply(
+							null,
+							"42\nFixture\n30\ntest.fixture\n0,0,800,600\nfield-a",
+						);
 					if (mode === "window" || mode === "plan-window")
 						return reply(
 							null,
@@ -1017,6 +1022,14 @@ async function replay(
 		);
 		shortcutAvailable = mode === "voice" || mode === "typedCorrection";
 		controller.install();
+		const sidebar =
+			mode === "liveVoice" || (mode === "wordEffect" && !routineWindow);
+		if (sidebar || mode === "noTarget") {
+			// A stale window ID now belonging to another process must not be offered.
+			frontPid = process.pid;
+			frontMonitor.write(`${process.pid} ${sidebar ? 42 : 43} 30\n`);
+			await Bun.sleep(0);
+		}
 		controller.open();
 		const run =
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
@@ -1090,6 +1103,9 @@ async function replay(
 			() => !element("start").hasAttribute("disabled"),
 			"panel setup",
 		);
+		if (sidebar) expect(element("info").textContent).toContain("Fixture");
+		if (mode === "noTarget")
+			expect(element("info").textContent).not.toContain("Fixture");
 		if (routineWindow) {
 			expect(element("routineChoice").hidden).toBe(false);
 			element("routineWindow").click();
@@ -1105,7 +1121,7 @@ async function replay(
 		}
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
-		activateFixture(process.pid);
+		if (!sidebar && mode !== "noTarget") activateFixture(process.pid);
 		if (
 			mode !== "voice" &&
 			mode !== "liveVoice" &&
