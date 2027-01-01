@@ -258,7 +258,7 @@ export function screenInstructions(
 			: "") +
 		(steps && !teach
 			? (framed
-					? " Return compact JSON with the action in step. For a single action leave then empty. Otherwise list in then up to "
+					? ' Return compact JSON with the action in step. For a single action end with ,"then":[]}. Otherwise list in then up to '
 					: ' Return compact JSON. For a single action end the object with ,"then":[]}. Otherwise list up to ') +
 				FOLLOW_UPS +
 				" follow-up steps that are certain without seeing the result of the step before: click, type or press, each with its own routineEdit. After a drag you may instead include one independent drag with its own routineEdit when both its source and destination are already visible and will stay fixed. Never chain dependent drags or drags with modifiers. A follow-up click needs x,y of a control that is visible in this picture now and stays where it is, and its visible label in text. Follow-up type and press use the current focus and omit coordinates. Good: a field, its text, then tab; several keys of one keypad; or type then cmd+s if the user asked to save an already named document whose editor will stay focused. Leave then empty before anything that opens, closes, loads, scrolls, submits or shifts the next target, in dialogs and whenever unsure. The Mac checks each follow-up against a new picture and drops the rest if anything differs." +

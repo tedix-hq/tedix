@@ -104,7 +104,7 @@ const planner = (
 	track: (stream: Promise<unknown>) => void,
 	usageReceipt: (
 		actual: string,
-		tokens: number,
+		tokens: number | undefined,
 		phase: string,
 		turn: number,
 	) => void,
@@ -177,8 +177,11 @@ const planner = (
 						const records = macStepRecords(
 							observed,
 							Boolean(context.steps),
-							() => {
-								saveUsage();
+							(endless) => {
+								// Stopped before the event that carries the usage.
+								if (endless && actual)
+									usageReceipt(actual, undefined, "stopped", plannedTurn);
+								else saveUsage();
 								return new SyntaxError("Incomplete Azure action stream");
 							},
 						);
@@ -385,7 +388,7 @@ async function play(page: Page, id: string) {
 		(actual, tokens, status, turn) => {
 			returnedModel ??= actual;
 			if (returnedModel !== actual) failure = Error("Unexpected model change");
-			inputTokens += tokens;
+			inputTokens += tokens ?? 0;
 			modelCalls++;
 			appendFileSync(
 				join(output!, "usage.jsonl"),

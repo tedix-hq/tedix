@@ -4,6 +4,9 @@ import type { z } from "zod";
 
 type ScreenRecord = z.infer<typeof ScreenRecordSchema>;
 
+/** More blanks in a row between records than any layout of a plan has. */
+const ENDLESS_BLANKS = 200;
+
 /**
  * Finds each closed record in a plan while its text still arrives. `framed`
  * text is `{"step":{…},"then":[{…},…]}`, otherwise it is one action. Text that
@@ -17,13 +20,21 @@ export function closedRecords(framed: boolean) {
 	let depth = 0;
 	let quoted = false;
 	let escaped = false;
+	let blanks = 0;
 	return {
+		/**
+		 * After an action the model can go on with blanks until its output limit,
+		 * which takes up to half a minute. No record follows them.
+		 */
+		endless: () => blanks > ENDLESS_BLANKS,
 		/** The text ended where a whole plan ends. */
 		complete: () => stage === "end" && !expected,
 		push(text: string) {
 			const found: { type: ScreenRecord["type"]; json: string }[] = [];
 			for (const c of text) {
 				if (stage === "bad") break;
+				if (depth || !/\s/.test(c)) blanks = 0;
+				else if (++blanks > ENDLESS_BLANKS) stage = "bad";
 				if (depth) {
 					record += c;
 					if (quoted) {
@@ -65,7 +76,8 @@ export function closedRecords(framed: boolean) {
  * The records of a plan that the model streams, each given out once it is
  * closed and has the shape of an action. Ends normally only after the model
  * finished a whole plan; anything else throws `incomplete` after the records
- * that were already whole.
+ * that were already whole. `incomplete` is told when reading stopped early on
+ * endless blanks: the usage of that call never arrives.
  *
  * Reading starts here, inside the request, so that the usage report at the end
  * of the model's reply still finds the request's store open. Stopping the
@@ -74,7 +86,7 @@ export function closedRecords(framed: boolean) {
 export function macStepRecords(
 	response: Response,
 	framed: boolean,
-	incomplete: () => Error,
+	incomplete: (endless?: boolean) => Error,
 	timed = false,
 	trackRead?: (read: Promise<void>) => void,
 ): AsyncGenerator<ScreenRecord, void, void> {
@@ -137,6 +149,7 @@ export function macStepRecords(
 					queue.push(checked.data);
 					wake?.();
 				}
+				if (records.endless()) throw incomplete(true);
 			}
 		}
 		if (!completed || !valid || !records.complete()) throw incomplete();

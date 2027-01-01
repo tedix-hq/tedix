@@ -158,6 +158,13 @@ it("gives out no part of a record that is malformed or not closed, and nothing a
 	// Without follow-ups asked for, the plan is the one action.
 	expect((await all(JSON.stringify(click), false)).seen).toEqual([step]);
 	expect((await all(plan(click), false)).error).toBeTruthy();
+	// Endless blanks end it while the model is still writing.
+	const blank = model();
+	const stuck = macStepRecords(blank.response, true, incomplete);
+	blank.send(delta(plan(click).slice(0, -11) + "\n ".repeat(200)));
+	expect((await stuck.next()).value).toEqual(step);
+	await expect(stuck.next()).rejects.toThrow("incomplete");
+	expect(blank.cancelled).toHaveBeenCalledOnce();
 	const records = closedRecords(true);
 	expect(records.push('{"step":{"a":"\\"}"}').length).toBe(1);
 	expect(records.complete()).toBe(false);
