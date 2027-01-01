@@ -283,7 +283,7 @@ export function RetireGoalDialog({
 				if (!open) onClose();
 			}}
 			title="Retire this goal?"
-			description={`“${goal.title}” moves to Retired goals and is marked Failed. Its projects and work groups keep their history.`}
+			description={`“${goal.title}” leaves your goals and scorecards. Its projects and work groups keep their history.`}
 			confirmLabel="Retire goal"
 			pendingLabel="Retiring…"
 			retryLabel="Try again"

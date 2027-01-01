@@ -247,7 +247,7 @@ export const tediObjectivesContract = oc
 				path: "" as `/${string}`,
 				summary: "List goals (objectives)",
 				description:
-					"List objectives for the current organization with optional filters.",
+					"List objectives for the current organization with optional filters. Deleted (retired) goals are left out unless status is failed.",
 				mcp: { scope: "mcp:tedis.read" },
 			})
 			.input(

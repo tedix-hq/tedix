@@ -65,7 +65,10 @@ export async function readWorkspaceAppGoals(
 			args.ids.map((id) => call(goals.getById, { id }, { context })),
 		);
 		return {
-			goals: selected.map((goal) => projectQuarterGoal(goal, args.quarter)),
+			// A goal deleted since the draft opened stays out of the scorecard.
+			goals: selected
+				.filter((goal) => goal.status !== "failed")
+				.map((goal) => projectQuarterGoal(goal, args.quarter)),
 		};
 	}
 	if (args.view === "access") {

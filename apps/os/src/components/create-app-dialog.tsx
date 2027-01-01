@@ -43,6 +43,7 @@ import { Link } from "@/components/kumo/link";
 import { KumoSelect } from "@/components/kumo/select";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { sendKeys } from "@/lib/send-key";
 import {
@@ -201,7 +202,6 @@ export function CreateAppDialog({
 	};
 	const sampleSheets = useRef(new Map<string, OsOutput>());
 	const sampleSends = useRef(new Map<string, ReturnType<typeof sendKeys>>());
-	const localApps = useRef(new Map<string, OsGadget>());
 
 	// A retry reuses the sheet an earlier try made.
 	const sampleSheet = async (
@@ -236,9 +236,22 @@ export function CreateAppDialog({
 
 	const create = useMutation({
 		mutationFn: async (chosen: AppStarter) => {
+			// A workspace holds one app of each name: adding it again opens it.
+			const { items } = await osApi.osWorkspaces.gadgets.list({
+				workspaceId,
+				limit: 200,
+			});
+			const sameName = items.find((app) => app.name === chosen.app.name);
+			if (sameName?.status === "archived")
+				throw new Error(
+					`“${sameName.name}” is archived in this workspace. Restore it from Archived apps to use it again.`,
+				);
+			if (sameName?.currentRevisionId)
+				return { gadget: sameName, added: false };
 			if (!chosen.from) {
+				// An earlier try may have made the app without its first version.
 				const gadget =
-					localApps.current.get(chosen.id) ??
+					sameName ??
 					(
 						await osApi.osWorkspaces.gadgets.create({
 							workspaceId,
@@ -246,16 +259,14 @@ export function CreateAppDialog({
 							description: chosen.description ?? undefined,
 						})
 					).gadget;
-				localApps.current.set(chosen.id, gadget);
-				return (
-					await osApi.osWorkspaces.gadgets.revise({
-						workspaceId,
-						gadgetId: gadget.id,
-						manifest: chosen.app.manifest,
-						files: chosen.app.files,
-						expectedRevision: 0,
-					})
-				).gadget;
+				const revised = await osApi.osWorkspaces.gadgets.revise({
+					workspaceId,
+					gadgetId: gadget.id,
+					manifest: chosen.app.manifest,
+					files: chosen.app.files,
+					expectedRevision: 0,
+				});
+				return { gadget: revised.gadget, added: true };
 			}
 			const project = chosen.slots.find(
 				({ resourceType }) => resourceType === "project",
@@ -276,9 +287,13 @@ export function CreateAppDialog({
 				sheets: selected,
 				areaResourceId: project ? areaFor(chosen, project.slot)?.id : undefined,
 			});
-			return gadget;
+			return { gadget, added: true };
 		},
-		onSuccess: (gadget) => {
+		onSuccess: ({ gadget, added }) => {
+			if (!added)
+				toast.info(
+					`“${gadget.name}” is already in this workspace, so it was opened.`,
+				);
 			client.setQueryData(
 				canvasGadgetsQueryOptions(workspaceId).queryKey,
 				(current) =>

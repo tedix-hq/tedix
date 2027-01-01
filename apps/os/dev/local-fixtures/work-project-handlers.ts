@@ -71,9 +71,17 @@ function localGoal(id: string | null) {
 export const projectHandlers: Record<string, (input: never) => unknown> = {
 	"tediObjectives/list": (input: Pagination | undefined) =>
 		paginate(
-			LOCAL_GOALS.map((goal) => localGoalEdits.get(goal.id) ?? goal),
+			LOCAL_GOALS.map((goal) => localGoalEdits.get(goal.id) ?? goal).filter(
+				(goal) => goal.status !== "failed",
+			),
 			input,
 		),
+	"tediObjectives/delete": ({ id }: { id: string }) => {
+		const goal = localGoal(id);
+		if (!goal) throw new RpcError("NOT_FOUND", "Objective not found");
+		localGoalEdits.set(id, { ...goal, status: "failed" });
+		return { success: true, deletedId: id };
+	},
 	"tediObjectives/update": ({
 		id,
 		...fields

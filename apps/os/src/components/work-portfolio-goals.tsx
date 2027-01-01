@@ -7,11 +7,6 @@ import { useContext, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
@@ -131,9 +126,6 @@ export function GoalsOverview({
 		(goal.accountableOwnerType === "team"
 			? goal.accountableOwnerId
 			: "Owner name unavailable");
-	// Deleting a goal retires it as failed, so retired goals stay readable here.
-	const current = goals.filter((goal) => goal.status !== "failed");
-	const retired = goals.filter((goal) => goal.status === "failed");
 	const renderGoal = (goal: Objective) => {
 		const servingProjects = projects
 			.filter((row) => row.project.objectiveId === goal.id)
@@ -159,7 +151,7 @@ export function GoalsOverview({
 						<Badge variant={goal.status === "active" ? "success" : "outline"}>
 							{sentenceCase(goal.status)}
 						</Badge>
-						{canManage && goal.status !== "failed" ? (
+						{canManage ? (
 							<>
 								<Button
 									size="sm"
@@ -234,33 +226,9 @@ export function GoalsOverview({
 					description="Goals describe the success that projects and work groups serve."
 				/>
 			) : (
-				<>
-					{current.length ? (
-						<Collection
-							appearance="inline"
-							aria-label={OS_COPY.work.objectives}
-						>
-							{current.map(renderGoal)}
-						</Collection>
-					) : (
-						<WorkEmpty
-							title="No current goals"
-							description="Goals describe the success that projects and work groups serve."
-						/>
-					)}
-					{retired.length ? (
-						<Collapsible data-goal-group="retired">
-							<CollapsibleDefaultTrigger>
-								Retired goals ({retired.length})
-							</CollapsibleDefaultTrigger>
-							<CollapsibleDefaultContent>
-								<Collection appearance="inline" aria-label="Retired goals">
-									{retired.map(renderGoal)}
-								</Collection>
-							</CollapsibleDefaultContent>
-						</Collapsible>
-					) : null}
-				</>
+				<Collection appearance="inline" aria-label={OS_COPY.work.objectives}>
+					{goals.map(renderGoal)}
+				</Collection>
 			)}
 			{organizationId && dialog?.kind === "create" ? (
 				<GoalFormDialog

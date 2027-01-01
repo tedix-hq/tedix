@@ -113,9 +113,13 @@ export async function listObjectives(
 	if (options.tediId) {
 		conditions.push(eq(tediObjectives.tediId, options.tediId));
 	}
-	if (options.status) {
-		conditions.push(eq(tediObjectives.status, options.status));
-	}
+	// Deleting a goal retires it as failed. It leaves every list, and stays
+	// readable by id or by asking for that status.
+	conditions.push(
+		options.status
+			? eq(tediObjectives.status, options.status)
+			: ne(tediObjectives.status, "failed"),
+	);
 	if (options.type) {
 		conditions.push(eq(tediObjectives.type, options.type));
 	}

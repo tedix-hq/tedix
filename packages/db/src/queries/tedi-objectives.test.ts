@@ -298,6 +298,8 @@ describe("tedi objectives", () => {
 			status: "failed",
 			completedAt: retiredAt,
 		});
+		const list = await listObjectives(db, { orgId: baseParams.orgId });
+		expect(list).toMatchObject({ data: [], total: 0 });
 	});
 
 	it("persists and reassigns a goal with no assigned tedi", async () => {

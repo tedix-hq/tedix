@@ -4,6 +4,7 @@ In your team’s workspace, choose **New → App → Add quarter close**. Open a
 ended calendar quarter, name the scorecard, and choose a carry-forward
 decision for every goal you want to include. Use the existing Weekly goal
 check-in to enter any missing readings and their sources.
+A workspace holds one Quarter close; adding it again opens the one you have.
 
 The scorecard compares the current goal target with the latest reading dated
 inside the selected quarter (UTC). It shows the target date and the reading
