@@ -182,6 +182,12 @@ const routingPolicyFields = z.strictObject({
 		.strictObject({
 			extraPercent: z.number().positive().max(100),
 			endsAt: z.iso.datetime({ offset: true }),
+			/** The plans it applies to, by provider instance id. Every plan when left out. */
+			plans: z
+				.array(z.string().trim().min(1).max(80))
+				.min(1)
+				.max(20)
+				.optional(),
 		})
 		.nullish(),
 	paceTaperHours: z.number().min(0).max(168).optional(),

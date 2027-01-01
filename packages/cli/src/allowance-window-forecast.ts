@@ -130,7 +130,7 @@ export function forecastWindows(
 			const state: SubscriptionAllowanceState =
 				usable <= 0
 					? "exhausted"
-					: used > paceLine(policy, reservePercent, hoursLeft, now)
+					: used > paceLine(policy, id, reservePercent, hoursLeft, now)
 						? "ahead_of_pace"
 						: hoursLeft <= taperHours &&
 							  projectedLeft !== null &&

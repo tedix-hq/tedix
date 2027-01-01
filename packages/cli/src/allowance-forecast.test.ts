@@ -227,6 +227,13 @@ describe("subscription allowance forecast", () => {
 			ahead: false,
 		});
 		expect(pace(end)).toEqual(pace(end, ownerBaseline));
+		const only = (plan: string) =>
+			pace(now, {
+				...rules,
+				temporaryPaceLead: { ...rules.temporaryPaceLead!, plans: [plan] },
+			});
+		expect(only("claudeAgent")).toEqual(pace(now));
+		expect(only("codex")).toEqual(pace(now, ownerBaseline));
 		expect(pace(end + 1)).toMatchObject({ reservePercent: 35, ahead: true });
 		const windows = (at: number) =>
 			forecastWindows(rules, "claudeAgent", budget, at)[0];

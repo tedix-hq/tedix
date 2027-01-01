@@ -49,6 +49,7 @@ export function reserveNow(
 /** The pace line: the most of a weekly window that may be used by now. */
 export function paceLine(
 	policy: PacingCurvePolicy,
+	id: string,
 	reservePercent: number,
 	hoursLeft: number,
 	now: number,
@@ -57,7 +58,9 @@ export function paceLine(
 	const elapsed = Math.max(0, 1 - hoursLeft / WEEK_HOURS);
 	const temporary = policy.temporaryPaceLead;
 	const extra =
-		temporary && now < Date.parse(temporary.endsAt)
+		temporary &&
+		now < Date.parse(temporary.endsAt) &&
+		(!temporary.plans || temporary.plans.includes(id))
 			? temporary.extraPercent
 			: 0;
 	return Math.min(

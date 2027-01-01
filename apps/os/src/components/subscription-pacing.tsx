@@ -172,7 +172,16 @@ export function SubscriptionPacing({
 						<Text role="label">Use more of your coding plans</Text>
 						<Text role="caption" tone="secondary">
 							{activeLead
-								? `Extra usage is on until ${absoluteTime(activeLead.endsAt)}.`
+								? `Extra usage is on${
+										activeLead.plans
+											? ` for ${activeLead.plans
+													.map(
+														(id) =>
+															plans.find((plan) => plan.id === id)?.name ?? id,
+													)
+													.join(", ")}`
+											: ""
+									} until ${absoluteTime(activeLead.endsAt)}.`
 								: `Raise the weekly pace by up to ${extraLead} percentage points until a time you choose.`}{" "}
 							The reserves below and near-limit floors still apply.
 						</Text>
@@ -281,6 +290,7 @@ export function SubscriptionPacing({
 								? 100 - Math.max(starting, floor)
 								: paceLine(
 										routing,
+										id,
 										reserveNow(routing, starting, floor, hoursLeft),
 										hoursLeft,
 										now,
@@ -289,6 +299,7 @@ export function SubscriptionPacing({
 							hoursLeft !== null && reserve > 0
 								? paceLine(
 										routing,
+										id,
 										reserveNow(
 											routing,
 											startingPaceReserve(

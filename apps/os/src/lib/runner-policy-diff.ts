@@ -37,11 +37,12 @@ export function diffRunnerPolicies(
 	const lead = next.routing.temporaryPaceLead;
 	if (
 		previousLead?.endsAt !== lead?.endsAt ||
-		previousLead?.extraPercent !== lead?.extraPercent
+		previousLead?.extraPercent !== lead?.extraPercent ||
+		previousLead?.plans?.join() !== lead?.plans?.join()
 	)
 		lines.push(
 			lead
-				? `Raised the subscription pace by up to ${lead.extraPercent} points until ${absoluteTime(lead.endsAt)}`
+				? `Raised the subscription pace by up to ${lead.extraPercent} points${lead.plans ? ` for ${lead.plans.join(", ")}` : ""} until ${absoluteTime(lead.endsAt)}`
 				: "Ended extra subscription usage",
 		);
 

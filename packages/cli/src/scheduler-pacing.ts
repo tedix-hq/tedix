@@ -110,7 +110,7 @@ export function weeklyPace(
 		const used = reading.usedPercent;
 		const hoursLeft = (reading.resetAt - now) / HOUR_MS;
 		const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
-		const allowed = paceLine(policy, reservePercent, hoursLeft, now);
+		const allowed = paceLine(policy, id, reservePercent, hoursLeft, now);
 		const prior = comparable.find(
 			(window) =>
 				window.name === reading.name && window.resetAt === reading.resetAt,
@@ -138,7 +138,7 @@ export function weeklyPace(
 			reservePercent: Math.round(reservePercent * 10) / 10,
 			ahead,
 			...(ahead && {
-				opensAt: lineReaches(policy, reserve, floor, reading, now),
+				opensAt: lineReaches(policy, id, reserve, floor, reading, now),
 			}),
 			burnPercentPerHour: rate,
 			hoursToFloor,
@@ -152,6 +152,7 @@ export function weeklyPace(
 /** When the rising line meets the window's current use, to a quarter hour; the reset at the latest. */
 function lineReaches(
 	policy: PacePolicy,
+	id: string,
 	reserve: number,
 	floor: number,
 	reading: ResetWindow,
@@ -160,7 +161,9 @@ function lineReaches(
 	for (let at = now; at < reading.resetAt; at += HOUR_MS / 4) {
 		const hoursLeft = (reading.resetAt - at) / HOUR_MS;
 		const reservePercent = reserveNow(policy, reserve, floor, hoursLeft);
-		if (reading.usedPercent <= paceLine(policy, reservePercent, hoursLeft, at))
+		if (
+			reading.usedPercent <= paceLine(policy, id, reservePercent, hoursLeft, at)
+		)
 			return at;
 	}
 	return reading.resetAt;
