@@ -63,6 +63,14 @@ test("a proposal picture tolerates only noise, a text cursor and a small running
 		"same",
 	);
 
+	// Single pixels far apart are capture noise; two side by side are drawn.
+	const speck = (x: number, y: number): Mark => [x, y, 1, 1, 236];
+	const specks = [speck(10, 10), speck(40, 70), speck(120, 100)];
+	expect(state([...eight, ...spinner(0), ...specks])).toBe("same");
+	expect(state([...eight, ...spinner(0), ...specks, speck(41, 71)])).toBe(
+		"changed",
+	);
+
 	// A wide text cursor that is gone a moment later was blinking.
 	expect(
 		state(

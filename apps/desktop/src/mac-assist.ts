@@ -590,12 +590,13 @@ export function createMacAssist(
 		});
 		handle("minimize", () => window.minimize());
 		// Where the picture differed, as numbers only: step, compared size and its
-		// left top, the changed area (left, top, width, height, pixels), then the same for
-		// what was still moving a moment later.
+		// left top, the changed area (left, top, width, height, pixels), how many
+		// of those pixels touch another and the largest level difference, then
+		// the area of what was still moving a moment later.
 		handle("stale", (value) => {
 			if (
 				Array.isArray(value) &&
-				value.length <= 16 &&
+				value.length <= 18 &&
 				value.every((n) => Number.isFinite(n))
 			)
 				log(`Control Mac proposal planned again: ${value.join(" ")}`);

@@ -46,6 +46,8 @@ import {
 	changedBox,
 	picturePixels,
 	proposalPictureState,
+	touching,
+	largestDifference,
 	type Place,
 } from "./mac-picture";
 import { follow, followedPosition, type Follow } from "./mac-follow";
@@ -2035,6 +2037,12 @@ async function execute(
 							part.left,
 							part.top,
 							...area(same ? changedBox(planned, now, part.width) : undefined),
+							...(same
+								? [
+										touching(planned, now, part.width),
+										largestDifference(planned, now),
+									]
+								: []),
 							...area(
 								later.at(-1)?.length === now.length
 									? changedBox(now, later.at(-1)!, part.width)

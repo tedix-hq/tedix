@@ -289,6 +289,41 @@ const differs = (a: Uint8ClampedArray, b: Uint8ClampedArray, i: number) =>
 	Math.abs(a[i + 1]! - b[i + 1]!) > 1 ||
 	Math.abs(a[i + 2]! - b[i + 2]!) > 1;
 
+/** How many differing pixels have another one right after or below them. */
+export function touching(
+	a: Uint8ClampedArray,
+	b: Uint8ClampedArray,
+	width: number,
+) {
+	let count = 0;
+	for (let i = 0; i < a.length; i += 4) {
+		if (!differs(a, b, i)) continue;
+		const x = (i / 4) % width;
+		// The one to the right and the three below; those before saw this one.
+		const beside = [
+			x + 1 < width && i + 4,
+			x > 0 && i + (width - 1) * 4,
+			i + width * 4,
+			x + 1 < width && i + (width + 1) * 4,
+		].some((j) => j !== false && j < a.length && differs(a, b, j));
+		if (beside) count++;
+	}
+	return count;
+}
+
+/** The largest difference in one colour level between two pictures. */
+export function largestDifference(a: Uint8ClampedArray, b: Uint8ClampedArray) {
+	let most = 0;
+	for (let i = 0; i < a.length; i += 4)
+		most = Math.max(
+			most,
+			Math.abs(a[i]! - b[i]!),
+			Math.abs(a[i + 1]! - b[i + 1]!),
+			Math.abs(a[i + 2]! - b[i + 2]!),
+		);
+	return most;
+}
+
 /**
  * Whether the picture a proposal was planned from still shows the same thing.
  * `later` are pictures taken after `now`, a moment apart. A pixel that is
@@ -313,6 +348,9 @@ export function proposalPictureState(
 	// One solid thin bar is a cursor that went on or off.
 	if (wide <= 2 && high >= 8 && high <= 96 && changed.count === wide * high)
 		return "same";
+	// A few single pixels far from each other are capture noise: anything
+	// drawn, down to a dot or a thin stroke, changes pixels side by side.
+	if (changed.count <= 64 && !touching(planned, now, width)) return "same";
 	if (!later.length) return "unsettled";
 	// Cells of 8 by 8 pixels where anything moved between two looks.
 	const across = Math.ceil(width / 8);
