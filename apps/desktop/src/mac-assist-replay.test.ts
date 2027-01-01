@@ -2457,3 +2457,48 @@ for (const sheet of [false, true])
 				: "Typed the text and pressed Save.",
 		);
 	});
+
+// A part of TextEdit that Safari, in front, does not cover.
+const onTextEdit: Turn = { app: "Safari", action: "click", x: 800 };
+const inNote: Turn = {
+	app: "TextEdit",
+	action: "done",
+	text: "The note is in front.",
+};
+test("two windows: the first click on a visible window of an app the request names brings it forward", async () => {
+	const run = await twoWindows({
+		task: "Click into the open TextEdit note.",
+		plan: [onTextEdit, inNote],
+		switches: ["ok"],
+	});
+	expect(run.sent).toEqual(["raise"]);
+	expect(run.pictured).toEqual(["Safari", "TextEdit"]);
+	expect(run.status).toContain("The note is in front.");
+});
+test("two windows: a click on a window of an app the request does not name is planned again, and ends the second time", async () => {
+	const task = "Click into the open note.";
+	const here: Turn = {
+		app: "Safari",
+		action: "done",
+		text: "Stayed in Safari.",
+	};
+	const run = await twoWindows({
+		task,
+		plan: [onTextEdit, here],
+		switches: [],
+	});
+	expect(run.sent).toEqual([]);
+	// The new plan and the check of its completion, all in Safari.
+	expect(new Set(run.pictured)).toEqual(new Set(["Safari"]));
+	expect(run.pictured.length).toBeGreaterThan(1);
+	expect(run.status).toContain("Stayed in Safari.");
+	const ended = await twoWindows({
+		task,
+		plan: [onTextEdit, onTextEdit],
+		switches: [],
+	});
+	expect(ended.sent).toEqual([]);
+	expect(ended.status).toContain(
+		"That window belongs to an app this task has not used.",
+	);
+});

@@ -1289,6 +1289,7 @@ export function createMacAssist(
 		/** Windows brought forward in a row without anything sent in between. */
 		const hops = switchAttempts(4);
 		const twice = switchAttempts(2);
+		const otherApps = switchAttempts(2);
 		const stayedBehind =
 			"I could not bring that window to the front. Bring it forward and ask again.";
 		type Front = Awaited<ReturnType<typeof input.snapshot>>;
@@ -2543,15 +2544,38 @@ export function createMacAssist(
 					)
 						return { message: "This window is hidden or unavailable." };
 					// Without cards a click brings forward only a window of an app
-					// this task has already worked in. A named app is opened by name.
+					// this task has already worked in or that the person named in
+					// the request. For any other app the planner is told once to
+					// open it by name.
+					const inRequest =
+						acts &&
+						!!requestedDestination(
+							await (await catalog).resolve(destination.name, task),
+							task,
+							false,
+							partial,
+							true,
+						);
+					if (signal.aborted) return;
 					if (
 						acts &&
+						!inRequest &&
 						!(taskApp?.taskId === taskId && taskApp.used.has(destination.pid))
-					)
+					) {
+						if (otherApps.failed(taskId))
+							return {
+								message:
+									"That window belongs to an app this task has not used. Bring it to the front and ask again.",
+							};
+						log(
+							"Control Mac planned again: click on an app the task has not used",
+						);
 						return {
-							message:
-								"That window belongs to an app this task has not used. Bring it to the front and ask again.",
+							message: "That window belongs to another app.",
+							stale: true,
+							hint: "Not done: that window belongs to an app the request does not name. Go on in the app in front.",
 						};
+					}
 					log(
 						`Control Mac click is on another window: ${destination.pid === pid ? "same app" : "another app"}`,
 					);
