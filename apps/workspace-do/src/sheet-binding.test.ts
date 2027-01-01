@@ -299,7 +299,7 @@ describe("Sheet binding", () => {
 		});
 		expect(formats(replaced)).toEqual(expected);
 	});
-	test("a formula with a date in one branch shows the branch it takes", async () => {
+	test("a formula shows a date or a number by the branch it takes and the cells it adds", async () => {
 		const { binding } = fixture();
 		const shown = async (cells: string[][], expectedRevision: number) => {
 			const edited = await binding.edit({
@@ -320,21 +320,35 @@ describe("Sheet binding", () => {
 			["=IF(A4=1,DATE(2026,11,15),250)", "=IF(A4=1,250,DATE(2026,11,15))+30"],
 			["=IFERROR(1/A4,(DATE(2026,11,15)))", "=IF(A4=1,TODAY(),B5)"],
 		];
+		const sums = [
+			["=IF(A4=1,DATE(2026,11,15)+A4,DATE(2026,11,15))", "=A4+B5+A4*7"],
+			["=IF(A4=1,DATE(2026,11,15)-B5,B5-A4)", "=DATE(2026,11,20)-B5+A4"],
+			["=DATE(2026,11,15)+A4", "=IF(A4=1,ISERROR(B5)+250,B5+A4)"],
+			["=DATE(2026,11,15)+A4/2", "=IF(A4=1,B5,1)*2"],
+		];
 		const dates = ["", "=(DATE(2026,11,15))"];
-		expect(await shown([...formulas, ["1", ""], dates], 1)).toEqual([
+		expect(await shown([...formulas, ["1", ""], dates, ...sums], 1)).toEqual([
 			["250", "11/15/2026"],
 			["11/15/2026", "280"],
 			["1", expect.stringMatching(/^\d+\/\d+\/20\d\d$/)],
 			["1", ""],
 			["", "11/15/2026"],
+			["11/16/2026", "11/23/2026"],
+			["0", "6"],
+			["11/16/2026", "250"],
+			["11/15/2026, 12:00:00 PM", "92682"],
 		]);
 		// The same formulas after the cell they read changes.
-		expect(await shown([...formulas, ["0", ""], dates], 2)).toEqual([
+		expect(await shown([...formulas, ["0", ""], dates, ...sums], 2)).toEqual([
 			["250", "11/15/2026"],
 			["250", "12/15/2026"],
 			["11/15/2026", "11/15/2026"],
 			["0", ""],
 			["", "11/15/2026"],
+			["11/15/2026", "11/15/2026"],
+			["11/15/2026", "5"],
+			["11/15/2026", "11/15/2026"],
+			["11/15/2026", "2"],
 		]);
 	});
 	test("a card smaller than the change counts every cell it leaves out, also one that prints the same", async () => {

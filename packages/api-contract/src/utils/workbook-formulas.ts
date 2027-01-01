@@ -282,7 +282,6 @@ function evaluateWorkbookPass(
 					: referenceFormats.get(name);
 			},
 		);
-		dateFormats.set(key, dateFormat);
 		const parsed =
 			result instanceof Error &&
 			result.message === "#ERROR!" &&
@@ -290,6 +289,13 @@ function evaluateWorkbookPass(
 				? new Error("#CYCLE!")
 				: result;
 		const value = parsed instanceof Error ? parsed : scalarResult(parsed);
+		// A part of a day added to a date gives it a time.
+		dateFormats.set(
+			key,
+			dateFormat && typeof value === "number" && !Number.isInteger(value)
+				? "datetime"
+				: dateFormat,
+		);
 		memo.set(key, value);
 		evaluating.delete(key);
 		return value;
@@ -316,8 +322,7 @@ function evaluateWorkbookPass(
 								: undefined;
 						const valueFormat =
 							typeof value === "number" &&
-							(cell.format?.numberFormat ?? "automatic") === "automatic" &&
-							hasConditionalDateFormat(cell.input)
+							(cell.format?.numberFormat ?? "automatic") === "automatic"
 								? dateFormatAt(sheet, rowIndex, columnIndex_)
 								: undefined;
 						return {

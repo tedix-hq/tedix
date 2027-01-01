@@ -12,8 +12,47 @@ const DATE_FUNCTIONS = new Set([
 
 export type DateFormat = "date" | "datetime";
 
-/** A date plus or minus whole days is a date; one date minus another is not. */
-const WHOLE_DAYS = /^(?:\s*[+-]\s*\d+)*\s*$/;
+interface Term {
+	sign: 1 | -1;
+	source: string;
+}
+
+/**
+ * The parts an expression adds and subtracts. Undefined when it compares or
+ * joins text instead, as in =A1>0 or =A1&"x".
+ */
+function sumTerms(expression: string): Term[] | undefined {
+	const terms: Term[] = [];
+	let term: Term = { sign: 1, source: "" };
+	let depth = 0;
+	let quote = "";
+	for (const character of expression) {
+		if (quote) {
+			if (character === quote) quote = "";
+		} else if (character === '"' || character === "'") quote = character;
+		else if (character === "(") depth++;
+		else if (character === ")") depth--;
+		else if (depth === 0) {
+			if ("=<>&".includes(character)) return undefined;
+			if (character === "+" || character === "-") {
+				const before = term.source.trimEnd();
+				if (!before) {
+					// A sign in front of a part, as in -A1.
+					if (character === "-") term.sign = term.sign === 1 ? -1 : 1;
+					continue;
+				}
+				// The sign in 2*-3 and in 1E+5 belongs to the part itself.
+				if (!/[*/^]$|(?:^|[^\w$.])[\d.]+E$/i.test(before)) {
+					terms.push(term);
+					term = { sign: character === "-" ? -1 : 1, source: "" };
+					continue;
+				}
+			}
+		}
+		term.source += character;
+	}
+	return [...terms, term];
+}
 
 /**
  * The function call an expression starts with, its arguments and what follows.
@@ -25,11 +64,14 @@ function leadingCall(expression: string) {
 	const args: string[] = [];
 	let start = name[0].length;
 	let depth = 0;
-	let quoted = false;
+	let quote = "";
 	for (let at = start; at < expression.length; at++) {
 		const character = expression[at]!;
-		if (character === '"') quoted = !quoted;
-		if (quoted) continue;
+		if (quote) {
+			if (character === quote) quote = "";
+			continue;
+		}
+		if (character === '"' || character === "'") quote = character;
 		if (character === "(") depth++;
 		const closes = character === ")";
 		if (depth === 0 && (closes || character === "," || character === ";")) {
@@ -76,8 +118,19 @@ function resultArguments(name: string, args: string[]): string[] | undefined {
 function possibleFormats(expression: string): (DateFormat | "number")[] {
 	// Text without a digit never becomes a number.
 	if (/^\s*"[^"\d]*"\s*$/.test(expression)) return [];
-	const call = leadingCall(expression);
-	if (!call || !WHOLE_DAYS.test(call.rest)) return ["number"];
+	const terms = sumTerms(expression);
+	if (!terms) return ["number"];
+	// Whole days added to or taken from a date leave it a date.
+	const open = terms.filter(({ source }) => !/^\s*\d+\s*$/.test(source));
+	if (open.length !== 1 || open[0]!.sign === -1) {
+		const dates = open
+			.flatMap(({ source }) => possibleFormats(source))
+			.filter((format) => format !== "number");
+		// With A1 a number =TODAY()-A1 is a date, with A1 a date it is not.
+		return [...dates, "number"];
+	}
+	const call = leadingCall(open[0]!.source);
+	if (!call || call.rest.trim()) return ["number"];
 	const format = functionFormat(call.name);
 	if (format) return [format];
 	return (
@@ -103,8 +156,9 @@ export function dateFormulaFormat(input: string): DateFormat | undefined {
 
 /**
  * Whether a formula results in a date or in something else depending on its
- * conditions, as in =IF(A1>0,DATE(2026,11,15),250). Its format is known only
- * once it is calculated, and can change with the cells it reads.
+ * conditions or on the cells it adds, as in =IF(A1>0,DATE(2026,11,15),250) or
+ * =DATE(2026,11,15)+A1. Its format is known only once it is calculated, and can
+ * change with the cells it reads.
  */
 export function hasConditionalDateFormat(input: string): boolean {
 	return formulaFormats(input).size > 1;
@@ -118,11 +172,28 @@ export function resolvedDateFormat(
 	expression: string,
 	formatOf: (name: string) => DateFormat | undefined,
 ): DateFormat | undefined {
-	const named = /^\s*([A-Z_$][\w$]*)(.*)$/is.exec(expression);
-	if (named && WHOLE_DAYS.test(named[2]!))
-		return formatOf(named[1]!.toUpperCase());
-	const call = leadingCall(expression);
-	if (!call || !WHOLE_DAYS.test(call.rest)) return undefined;
+	const terms = sumTerms(expression);
+	if (!terms) return undefined;
+	// A date plus or minus numbers is a date; one date minus another is not.
+	let dates = 0;
+	let format: DateFormat | undefined;
+	for (const { sign, source } of terms) {
+		const termFormat = resolvedTermFormat(source, formatOf);
+		if (!termFormat) continue;
+		dates += sign;
+		if (format !== "datetime") format = termFormat;
+	}
+	return dates === 1 ? format : undefined;
+}
+
+function resolvedTermFormat(
+	term: string,
+	formatOf: (name: string) => DateFormat | undefined,
+): DateFormat | undefined {
+	const named = /^\s*([A-Z_$][\w$]*)\s*$/i.exec(term);
+	if (named) return formatOf(named[1]!.toUpperCase());
+	const call = leadingCall(term);
+	if (!call || call.rest.trim()) return undefined;
 	return call.name === "" && call.args.length === 1
 		? resolvedDateFormat(call.args[0]!, formatOf)
 		: functionFormat(call.name);

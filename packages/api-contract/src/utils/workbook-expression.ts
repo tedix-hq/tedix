@@ -159,7 +159,10 @@ export function parseWorkbookExpression(
 			const key = `TEDIX_LAZY_${variable++}`;
 			parser.setVariable(key, value);
 			// A call that returns one of its arguments evaluates that one last.
-			branchFormats.set(key, name === "ERRORTYPE" ? undefined : dateFormat);
+			branchFormats.set(
+				key,
+				name === "ERRORTYPE" || name.startsWith("IS") ? undefined : dateFormat,
+			);
 			rewritten += key;
 			i = end;
 		}

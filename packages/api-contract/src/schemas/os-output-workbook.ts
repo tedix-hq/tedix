@@ -137,7 +137,7 @@ export const OsWorkbookCellSchema = z.object({
 		.enum(["date", "datetime"])
 		.optional()
 		.describe(
-			"Cached date format of a formula whose conditions decide whether it results in a date; recalculated with the value",
+			"Cached date format of a formula whose conditions or cells decide whether it results in a date; recalculated with the value",
 		),
 	format: OsWorkbookCellFormatSchema.optional().describe(
 		"Cell-local visual formatting; omitted when the workbook defaults apply",
