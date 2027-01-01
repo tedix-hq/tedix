@@ -45,6 +45,7 @@ import { mountDocSuggestions } from "./doc-suggest";
 import { createDocTables } from "./doc-tables";
 import { clearFormatting, stepTextSize } from "./doc-text-style";
 import { mountDocToolbar } from "./doc-toolbar";
+import { mountDocTranslation } from "./doc-translation";
 import { mountDocWorkspaceFiles } from "./doc-workspace-files";
 import { mountPeoplePlaces } from "./people-places";
 
@@ -52,6 +53,7 @@ type Context = {
 	documentUrl?: string;
 	canReadSourceTasks?: boolean;
 	canCompareFigures?: boolean;
+	canTranslateCopy?: boolean;
 	workspaceId: string;
 	role: string;
 	capabilities?: string[];
@@ -467,6 +469,14 @@ export async function mountDocClient(
 			return session.dirty;
 		},
 	});
+	const translation = context.canTranslateCopy
+		? mountDocTranslation({
+				root,
+				bridge,
+				slot,
+				workspaceId: context.workspaceId,
+			})
+		: undefined;
 	function selectedTaskTitle() {
 		const editor = session.editor;
 		if (!editor || blockSelection(editor)) return;
@@ -526,6 +536,12 @@ export async function mountDocClient(
 					}
 				: undefined,
 			docExport,
+			openTranslation: translation
+				? () => {
+						closePop(menu, true);
+						translation.show();
+					}
+				: undefined,
 			toggleHeadings,
 			openSourceTasks: context.canReadSourceTasks
 				? () => {
@@ -1097,6 +1113,7 @@ export async function mountDocClient(
 			stopOutline();
 			reportFigures.stop();
 			docExport.stop();
+			translation?.stop();
 			cancelAnimationFrame(frame);
 			cancelAnimationFrame(caretFrame);
 			workspaceFiles.stop();

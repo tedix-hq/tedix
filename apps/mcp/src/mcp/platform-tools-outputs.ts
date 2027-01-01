@@ -53,6 +53,11 @@ export const OUTPUT_TOOLS = [
 		kind: "read",
 	},
 	{
+		toolId: "duplicate_os_output",
+		endpoint: "osWorkspaces/outputs/duplicate",
+		kind: "write",
+	},
+	{
 		toolId: "revise_os_output",
 		endpoint: "osWorkspaces/outputs/revise",
 		kind: "write",

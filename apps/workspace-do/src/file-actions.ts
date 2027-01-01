@@ -120,6 +120,7 @@ export function parseWorkspaceFileAction(
 					fields: fields.fields,
 					lookOutputId: fields.lookOutputId,
 					savedAs: fields.savedAs,
+					translation: fields.translation,
 				}
 			: {};
 	if (binding === "outputs" && fields.outputIds !== undefined) {

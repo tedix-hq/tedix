@@ -519,10 +519,10 @@ export async function workspaceFileAction(
 					);
 					break;
 				case "duplicate": {
-					const { title, fields, lookOutputId, savedAs } = action;
+					const { title, fields, lookOutputId, savedAs, translation } = action;
 					const copy = await call(
 						outputsDuplicate,
-						{ ...args, title, fields, lookOutputId, savedAs },
+						{ ...args, title, fields, lookOutputId, savedAs, translation },
 						rpc,
 					);
 					item = outputState(copy.output);

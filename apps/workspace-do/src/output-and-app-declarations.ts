@@ -37,8 +37,9 @@ interface Outputs {
    * Copy the current file into this workspace, with its source access requirements.
    * To make a document from a template: outputId is the template, title the new document's name and fields its values by name, written as they should read, for example { Customer: "Example Ltd", Date: "29 December 2026" }. lookOutputId puts the copy in another saved look.
    * savedAs keeps the copy as a template or a look for new documents, when the person asks. In a template, fields are written in the text as {{Name}} or {{Name|date}}.
+   * To save an English translation, first show the draft and any changed names, dates or amounts for review. After review pass translation with the exact saved revision ID, current workspace ID, protected names and replacement text for each nonblank richText text node in order. The operation keeps structure and never runs a model.
    */
-  duplicate(input: { outputId: string; title?: string; fields?: Record<string, string>; lookOutputId?: string; savedAs?: "look" | "template" }): Promise<WorkspaceFileActionResult>;
+  duplicate(input: { outputId: string; title?: string; fields?: Record<string, string>; lookOutputId?: string; savedAs?: "look" | "template"; translation?: { workspaceId: string; sourceRevisionId: string; protectedNames: string[]; text: string[] } }): Promise<WorkspaceFileActionResult>;
   /** When asked to start the next meeting agenda, use the previous notes' outputId. Creates a Doc linking those notes and their current accepted open tasks, owners and due dates. */
   draftAgenda(input: { outputId: string; title?: string }): Promise<WorkspaceFileActionResult>;
   /**

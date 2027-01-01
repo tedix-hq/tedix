@@ -35,7 +35,10 @@ export interface AppRuntimeTranslation {
 	toggle: () => Promise<void>;
 }
 
-type OpenTranslator = { translate: (text: string) => Promise<string> };
+type OpenTranslator = {
+	translate: (text: string) => Promise<string>;
+	destroy?: () => void;
+};
 type TranslatorFactory = {
 	create: (options: {
 		sourceLanguage: string;
@@ -46,7 +49,7 @@ type TranslatorFactory = {
 
 const primary = (tag: string) => (tag.split("-")[0] ?? tag).toLowerCase();
 
-function browserTranslator(): TranslatorFactory | null {
+export function browserTranslator(): TranslatorFactory | null {
 	if (typeof window === "undefined") return null;
 	return (window as { Translator?: TranslatorFactory }).Translator ?? null;
 }

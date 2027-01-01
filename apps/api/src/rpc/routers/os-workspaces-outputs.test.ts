@@ -232,6 +232,82 @@ describe("outputs", () => {
 		expect(onPurpose.output.id).not.toBe(first.output.id);
 	});
 
+	it("only makes a translated copy from reviewed text of the exact source revision", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const outputs = c.org1.outputs;
+		const german = "Mira Fink bestätigt 1.250,00 € für den 12. März 2027.";
+		const english = "Mira Fink confirms 1.250,00 € for 12. März 2027.";
+		const { output, revision } = await outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Angebot",
+			content: german,
+		});
+		const translation = {
+			workspaceId,
+			sourceRevisionId: revision.id,
+			protectedNames: ["Mira Fink"],
+			text: [english],
+		};
+		const request = {
+			outputId: output.id,
+			idempotencyKey: "english-copy",
+			translation,
+		};
+		await expect(
+			outputs.duplicate({
+				...request,
+				translation: {
+					...translation,
+					text: [english.replace("1.250", "1.520")],
+				},
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			outputs.duplicate({
+				...request,
+				translation: { ...translation, sourceRevisionId: crypto.randomUUID() },
+			}),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		const copy = await outputs.duplicate(request);
+		expect(copy.output.id).not.toBe(output.id);
+		expect(copy.output.title).toBe("Angebot (English)");
+		expect(copy.revision).toMatchObject({
+			revision: 1,
+			content: { blocks: [{ type: "paragraph", text: english }] },
+		});
+		expect((await current(c.org1, output.id)).id).toBe(revision.id);
+		const { workspaceFileAction } =
+			await import("../../services/workspace-file-action");
+		const scope = { organizationId: "org-1", workspaceId, userId: "user-1" };
+		const action = {
+			kind: "output",
+			method: "duplicate",
+			id: output.id,
+			translation,
+		};
+		const { item: expected } = await withCoreStore(c.env, () =>
+			workspaceFileAction(c.env, { ...scope, action, phase: "prepare" }),
+		);
+		const fromChat = await withCoreStore(c.env, () =>
+			workspaceFileAction(c.env, {
+				...scope,
+				action,
+				expected,
+				phase: "apply",
+				turnId: "translate-test-turn",
+			}),
+		);
+		expect((await current(c.org1, fromChat.item.id)).content).toEqual(
+			copy.revision.content,
+		);
+		await outputs.revise({
+			outputId: output.id,
+			content: `${german} Ergänzt.`,
+		});
+		expect((await outputs.duplicate(request)).output.id).toBe(copy.output.id);
+	});
+
 	it("rejects a folder rename that would make a descendant path too long without moving any files", async () => {
 		const workspaceId = await homeWorkspaceId(c.env);
 		const outputs = c.org1.outputs;

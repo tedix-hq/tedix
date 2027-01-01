@@ -12,9 +12,15 @@ import {
 	SheetRangeRecoverySchema,
 } from "./os-output-workbook";
 import { outputIdInput } from "./os-workspace-procedure-schemas";
+import { documentTranslationInput } from "./os-document-translation";
 
-/** What a copy of a document may change: templates and looks start here. */
+/** What a copy of a document may change. */
 export const duplicateDocumentInput = {
+	translation: documentTranslationInput
+		.optional()
+		.describe(
+			"Make an English copy from reviewed replacement text. Read the saved document's richText in order first. Keep numbers, dates, amounts and named terms as written. Supply only after review; this operation never calls a model.",
+		),
 	fields: z
 		.record(z.string().max(60), z.string().max(2_000))
 		.optional()

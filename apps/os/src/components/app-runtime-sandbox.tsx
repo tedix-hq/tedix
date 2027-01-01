@@ -509,7 +509,7 @@ export function AppRuntimeSandbox({
 		!draftScopeId &&
 		!sharedFile &&
 		(role === "build" || role === "owner");
-	const canDraftDocTask =
+	const canEditNativeDoc =
 		portableDoc &&
 		legacyResource &&
 		boundContent?.kind === "document" &&
@@ -523,7 +523,11 @@ export function AppRuntimeSandbox({
 				grant.slot === legacyResource.slot &&
 				grant.operations.includes("outputs.write"),
 		);
-	const agendaSource = canDraftDocTask ? sourceTasksOutput : undefined;
+	const canTranslateCopy =
+		canEditNativeDoc &&
+		!boundFile?.output.savedAs &&
+		(!liveRevisionId || revisionId === liveRevisionId);
+	const agendaSource = canEditNativeDoc ? sourceTasksOutput : undefined;
 	// Old links can still point at the Doc gadget. Open the authorized file
 	// even if its editor binding is missing from the bounded resource list.
 	if (portableDoc) {
@@ -625,11 +629,38 @@ export function AppRuntimeSandbox({
 							documentUrl,
 							canReadSourceTasks: !!sourceTasksOutput,
 							canCompareFigures,
+							canTranslateCopy,
 						},
 					};
 				}
 				if (method === "context" && canCompareSlideFigures)
 					return { ok: true, value: { ...context, canCompareFigures: true } };
+				if (
+					method === "doc.translation.draft" ||
+					method === "doc.translation.save"
+				) {
+					const client = files["client.js"];
+					if (
+						!canTranslateCopy ||
+						!legacyResource ||
+						!navigator.userActivation?.isActive ||
+						!client ||
+						!isKnownOfficeEditorClient("document", await sha256Hex(client))
+					)
+						return { ok: false, error: "not_permitted" };
+					const { callDocTranslation } =
+						await import("@/lib/app-runtime-doc-translation");
+					return callDocTranslation(
+						workspaceId,
+						legacyResource.providerResourceId,
+						method,
+						args,
+						() =>
+							void queryClient.invalidateQueries({
+								queryKey: osQueryKeys.outputs(),
+							}),
+					);
+				}
 				if (method === "doc.watchSourceTasks") {
 					if (!sourceTasksOutput) return { ok: false, error: "not_permitted" };
 					setWatchedTaskOutput(sourceTasksOutput);
@@ -891,7 +922,7 @@ export function AppRuntimeSandbox({
 				}
 				if (method === "doc.openTaskDraft") {
 					if (
-						!canDraftDocTask ||
+						!canEditNativeDoc ||
 						!legacyResource ||
 						navigator.userActivation?.isActive === false ||
 						taskDraft
@@ -1015,7 +1046,7 @@ export function AppRuntimeSandbox({
 				open={filePickerOpen}
 				onPick={finishFilePick}
 			/>
-			{canDraftDocTask &&
+			{canEditNativeDoc &&
 				taskDraft &&
 				taskDraft.outputId === legacyResource?.providerResourceId && (
 					<Suspense fallback={null}>

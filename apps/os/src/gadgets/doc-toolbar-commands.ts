@@ -37,6 +37,7 @@ export type DocToolbarCommandsContext = {
 	openTablePicker: (anchor: HTMLElement) => void;
 	openFind: (replace: boolean) => void;
 	openReportFigures?: () => void;
+	openTranslation?: () => void;
 	docExport: ReturnType<typeof createDocExport>;
 	toggleHeadings: (owner: HTMLElement) => void;
 	taskDraft?: { canOpen: () => boolean; open: () => void };
@@ -87,6 +88,7 @@ export function buildDocToolbarCommands(
 		openTablePicker,
 		openFind,
 		openReportFigures,
+		openTranslation,
 		docExport: { exportAs, exports },
 		toggleHeadings,
 		taskDraft,
@@ -502,6 +504,16 @@ export function buildDocToolbarCommands(
 		);
 	// Exporting and the menu itself also work for someone who can only read.
 	buttons.splice(-exports.length);
+	if (openTranslation)
+		button(
+			menu,
+			germanCopy(
+				"Translate to another language",
+				"In eine andere Sprache übersetzen",
+			),
+			undefined,
+			openTranslation,
+		);
 	if (editable)
 		button(
 			menu,

@@ -1,6 +1,8 @@
 /** Local fixture handlers: Output and collaboration-proposal procedures. */
 
 import { yearlyBudgetSheet } from "@tedix/api-contract/utils/yearly-budget-sheet";
+import { documentTranslationInput } from "@tedix/api-contract/schemas/os-document-translation";
+import { translatedDocument } from "@tedix/api-contract/utils/document-translation";
 import { mergeOutputContent } from "@tedix/api-contract/utils/output-merge";
 import {
 	hasWords,
@@ -527,6 +529,7 @@ export const outputHandlers = {
 		fields?: Record<string, string>;
 		lookOutputId?: string;
 		savedAs?: "look" | "template";
+		translation?: unknown;
 	}) => {
 		const source = findOutput(input.outputId);
 		const current = latestRevision(
@@ -534,7 +537,36 @@ export const outputHandlers = {
 		);
 		if (!current) throw new RpcError("NOT_FOUND", "Output revision not found");
 		const createdAt = now();
-		const content = structuredClone(current.content);
+		let content = structuredClone(current.content);
+		const translation = input.translation !== undefined;
+		if (translation) {
+			const request = documentTranslationInput.safeParse(input.translation);
+			if (
+				!request.success ||
+				content.kind !== "document" ||
+				content.file ||
+				source.savedAs ||
+				input.savedAs ||
+				input.fields ||
+				input.lookOutputId
+			)
+				throw new RpcError(
+					"BAD_REQUEST",
+					"Translate a document, without template or look options.",
+				);
+			if (
+				source.workspaceId !== request.data.workspaceId ||
+				current.id !== request.data.sourceRevisionId
+			)
+				throw new RpcError("CONFLICT", "The German document changed or moved.");
+			const translated = translatedDocument(content, request.data);
+			if (!translated)
+				throw new RpcError(
+					"BAD_REQUEST",
+					"Review every section and keep the protected names, dates and amounts unchanged.",
+				);
+			content = translated;
+		}
 		if (content.kind === "presentation")
 			for (const slide of content.deck.slides)
 				slide.elements.forEach(dropSlideSheetLink);
@@ -543,15 +575,19 @@ export const outputHandlers = {
 			id: nextId(),
 			outputId: nextId(),
 			revision: 1,
-			content: inLook(
-				content.kind === "document"
-					? input.savedAs
-						? savedDocument(content, input.savedAs)
-						: fillDocumentFields(content, input.fields ?? {})
-					: content,
-				input.lookOutputId,
-			),
-			note: `Copy of “${source.title}”`,
+			content: translation
+				? content
+				: inLook(
+						content.kind === "document"
+							? input.savedAs
+								? savedDocument(content, input.savedAs)
+								: fillDocumentFields(content, input.fields ?? {})
+							: content,
+						input.lookOutputId,
+					),
+			note: translation
+				? `English translation of “${source.title}” (revision ${current.revision})`
+				: `Copy of “${source.title}”`,
 			createdByKind: "user",
 			createdById: "dev-operator",
 			createdAt,
@@ -559,7 +595,11 @@ export const outputHandlers = {
 		const output: OsOutput = {
 			...source,
 			id: revision.outputId,
-			title: input.title ?? `${source.title.slice(0, 115).trimEnd()} copy`,
+			title:
+				input.title ??
+				(translation
+					? `${source.title.slice(0, 110).trimEnd()} (English)`
+					: `${source.title.slice(0, 115).trimEnd()} copy`),
 			savedAs: input.savedAs ?? (input.fields ? null : source.savedAs),
 			status: "active",
 			currentRevisionId: revision.id,
@@ -576,7 +616,7 @@ export const outputHandlers = {
 				);
 		state.outputs.push(output);
 		state.outputRevisions.push(revision);
-		return { output, revision };
+		return { output, revision, openFields: [] };
 	},
 	// Newest first. One exact version carries its content; the list does not.
 	"osWorkspaces/outputs/history": (

@@ -16,6 +16,8 @@ import {
 	withDocumentLook,
 } from "@tedix/api-contract/utils/os-document-template";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
+import { translatedDocument } from "@tedix/api-contract/utils/document-translation";
+import type { DocumentTranslationInput } from "@tedix/api-contract/schemas/os-document-translation";
 import { editableStoredContent } from "../../services/os-output-patch";
 import type {
 	ImportedExcelComment,
@@ -493,6 +495,53 @@ interface CopyInput {
 	savedAs?: "look" | "template";
 }
 
+function requireTranslationSource(
+	source: Awaited<ReturnType<typeof requireOutput>>,
+	translation: DocumentTranslationInput,
+	options: CopyInput,
+) {
+	if (
+		source.kind !== "document" ||
+		source.savedAs ||
+		options.fields ||
+		options.lookOutputId ||
+		options.savedAs
+	)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Translate a document, without template or look options.",
+		);
+	if (translation.workspaceId !== source.workspaceId)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"The document moved. Reopen it before translating.",
+		);
+}
+
+function translationOf(
+	revisionId: string,
+	content: unknown,
+	translation: DocumentTranslationInput,
+) {
+	if (revisionId !== translation.sourceRevisionId)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"The German document changed. Reopen the translation to review the latest version.",
+		);
+	const body = OsOutputContentSchema.parse(content);
+	const translated =
+		body.kind === "document" &&
+		!body.file &&
+		translatedDocument(body, translation);
+	const checked = OsOutputContentSchema.safeParse(translated);
+	if (!checked.success)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Review every section and keep the protected names, dates and amounts unchanged.",
+		);
+	return checked.data;
+}
+
 /** The document a copy becomes, or nothing when it is a plain copy. */
 async function copiedDocument(
 	context: BaseContext,
@@ -537,16 +586,17 @@ async function copiedDocument(
 export async function openFieldsOfCopy(
 	context: BaseContext,
 	outputId: string,
-	input: CopyInput,
+	input: CopyInput & { translation?: DocumentTranslationInput },
 ): Promise<string[]> {
 	const source = await requireOutput(context, outputId);
 	const current = await requireCurrentOutputRevision(context, source);
-	const copy = await copiedDocument(
-		context,
-		source,
-		JSON.parse(current.content),
-		input,
-	);
+	const content: unknown = JSON.parse(current.content);
+	if (input.translation) {
+		requireTranslationSource(source, input.translation, input);
+		translationOf(current.id, content, input.translation);
+		return [];
+	}
+	const copy = await copiedDocument(context, source, content, input);
 	return copy?.openFields ?? [];
 }
 
@@ -558,6 +608,25 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 			? await requireWorkspace(context, source.workspaceId)
 			: undefined;
 		const current = await requireCurrentOutputRevision(context, source);
+		const { translation } = input;
+		const keyedId = input.idempotencyKey
+			? await keyedRowId(
+					context,
+					"os-output",
+					source.organizationId,
+					input.idempotencyKey,
+				)
+			: undefined;
+		const repeated = () =>
+			savedForKey(context, source.organizationId, source.workspaceId, keyedId);
+		if (translation) {
+			requireTranslationSource(source, translation, input);
+			const saved = await repeated();
+			if (saved) {
+				await attachSavedEditor(context, workspace, saved);
+				return { ...createResult(saved), openFields: [] };
+			}
+		}
 		// A copy is new bytes of the same sources: it needs what the revision
 		// it was made from needs, plus whatever its author adds.
 		let accessEnvelope = mergeOsOutputAccessEnvelopes(
@@ -567,6 +636,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 		// Stored images belong to one file. Embedding them here lets the copy
 		// store its own, so neither file depends on the other.
 		let content = await parseOutputContentWithImages(current);
+		if (translation) content = translationOf(current.id, content, translation);
 		if (
 			source.kind === "presentation" &&
 			current.content.includes('"sheetLinkProof"')
@@ -586,17 +656,7 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				copy.lookAccess,
 			);
 		const openFields = copy?.openFields ?? [];
-		const keyedId = input.idempotencyKey
-			? await keyedRowId(
-					context,
-					"os-output",
-					source.organizationId,
-					input.idempotencyKey,
-				)
-			: undefined;
-		const repeated = () =>
-			savedForKey(context, source.organizationId, source.workspaceId, keyedId);
-		const saved = await repeated();
+		const saved = translation ? undefined : await repeated();
 		if (saved) {
 			await attachSavedEditor(context, workspace, saved);
 			return { ...createResult(saved), openFields };
@@ -618,7 +678,11 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				id: outputId,
 				workspaceId: source.workspaceId,
 				kind: source.kind,
-				title: input.title ?? copyTitle(source.title),
+				title:
+					input.title ??
+					(translation
+						? `${source.title.slice(0, 110).trimEnd()} (English)`
+						: copyTitle(source.title)),
 				status: "active",
 				savedAs,
 				currentRevisionId: revisionId,
@@ -630,7 +694,9 @@ export const outputsDuplicate = authorOs.outputs.duplicate.handler(
 				outputId,
 				revision: 1,
 				content: JSON.stringify(content),
-				note: `Copy of “${source.title}”`,
+				note: translation
+					? `English translation of “${source.title}” (revision ${current.revision})`
+					: `Copy of “${source.title}”`,
 				...resolveProducer(context),
 				accessEnvelope,
 			},
