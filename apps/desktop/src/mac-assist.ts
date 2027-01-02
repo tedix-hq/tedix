@@ -312,6 +312,7 @@ export function createMacAssist(
 			recap: string;
 			report?: MacReport;
 			selection?: { id: string; title: string };
+			late?: Promise<string | undefined>[];
 		};
 		fromShortcut?: boolean;
 	} = {}) {
@@ -661,6 +662,10 @@ export function createMacAssist(
 			| undefined;
 		let correctionFront: Front | undefined;
 		let approvalInFlight: Promise<unknown> | undefined;
+		/** Stops asked here, by the page's number. A value: it did not stop. */
+		const stops = new Map<number, Promise<string | undefined>>();
+		/** Failed stops this session still owes its ended panel. */
+		let late: Promise<string | undefined>[] | undefined;
 		let waitingToDeliver = false;
 		const active = () => panel === window && !controller.signal.aborted;
 		function end(reason: string) {
@@ -681,9 +686,14 @@ export function createMacAssist(
 					!(
 						trustedPage() ||
 						// Still used when the session is over.
-						(["draft", "height", "screenSettings", "timing", "resume"].includes(
-							name,
-						) &&
+						([
+							"draft",
+							"height",
+							"screenSettings",
+							"timing",
+							"resume",
+							"unstopped",
+						].includes(name) &&
 							controller.signal.aborted &&
 							panel === window &&
 							contents.getURL() === url)
@@ -1808,7 +1818,11 @@ export function createMacAssist(
 		});
 		// "Ask Codex to …": the answer, or nothing when it is another request.
 		handle("handoff", (value) => {
-			const { text, lesson } = value as { text?: unknown; lesson?: unknown };
+			const { text, lesson, asked } = value as {
+				text?: unknown;
+				lesson?: unknown;
+				asked?: unknown;
+			};
 			if (job || typeof text !== "string") return;
 			const request = handoffRequest(text, JOB_AGENTS);
 			// Without a job here, "What is it doing?" is about the screen.
@@ -1820,7 +1834,24 @@ export function createMacAssist(
 				if (lesson) return { held: true };
 				if (background) return;
 			}
-			return answerHandoff(handoff, request);
+			const answer = answerHandoff(handoff, request);
+			if (request.do === "stop" && typeof asked === "number")
+				stops.set(
+					asked,
+					answer.then((said) => (said.unstopped ? said.text : undefined)),
+				);
+			return answer;
+		});
+		handle("keep-stops", (value) => {
+			const { notes, out } = value as { notes: string[]; out: number[] };
+			late = [
+				...notes.map((note) => Promise.resolve(note)),
+				...out.flatMap((asked) => stops.get(asked) ?? []),
+			];
+		});
+		handle("unstopped", (index) => {
+			const owed = late ?? next?.late;
+			return owed?.[index as number] ?? null;
 		});
 		handle("showJob", (id) => {
 			if (typeof id === "string") handoff.show(id);
@@ -4266,6 +4297,7 @@ export function createMacAssist(
 					fromShortcut,
 					next: {
 						window,
+						late,
 						...ready,
 						selection:
 							selected && source

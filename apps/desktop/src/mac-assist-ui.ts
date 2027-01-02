@@ -195,7 +195,12 @@ declare const macVoice: {
 	handoff: (
 		text: string,
 		lesson: boolean,
+		asked: number,
 	) => Promise<JobNews | { held: true } | undefined>;
+	/** For the ended panel: what is shown of failed stops, and what is still out. */
+	keepStops: (notes: string[], out: number[]) => Promise<void>;
+	/** One failed stop of the ended session. Empty: it worked. Null: no more. */
+	unstopped: (index: number) => Promise<string | null | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
 	showJob: (id: string) => Promise<void>;
 	look: (input: object) => Promise<string | undefined>;
@@ -1007,6 +1012,8 @@ let correctionReleaseKey: string | undefined;
 // Typed words still being read for a watch or job command. A watch from before
 // them waits: they may stop it or take the request's place.
 let correcting: { version: number; done: Promise<void> } | undefined;
+/** The task a typed command holds until it is answered. A newer one takes it. */
+let parked: { task: typeof running; version: number; ran: number } | undefined;
 /** A typed command took a task off the screen, so its first caller ends nothing. */
 let correctionHeld = false;
 // A correction left unsent when the window lost the keyboard. It belongs to the
@@ -1063,8 +1070,14 @@ function replyToDelegation(
 	});
 }
 
-function finish(message?: string, ready = false) {
+/** `asked`: the person ended it, so nothing more is told. */
+function finish(message?: string, ready = false, asked = false) {
 	if (!session.stop()) return;
+	// A typed session ends by itself, perhaps before a stop has answered. The
+	// ended panel, which may be a fresh page, still tells a failed one.
+	const owed = typedSession && !asked;
+	if (owed)
+		void macVoice.keepStops(unstoppedNotes, [...unheard]).catch(() => {});
 	running = teaching = unanswered = undefined;
 	forgetCorrection();
 	correction.hidden = true;
@@ -1085,7 +1098,7 @@ function finish(message?: string, ready = false) {
 	dropWatch();
 	stopScreenWait?.();
 	nextStep?.();
-	stopNote.hidden = true;
+	if (!owed) stopNote.hidden = true;
 	settings.hidden = home.hidden = true;
 	statusMessage.hidden = false;
 	let report: MacReport | undefined;
@@ -1123,9 +1136,15 @@ function finish(message?: string, ready = false) {
 	document.getElementById("scopeChoice")!.hidden = true;
 	if (message) {
 		statusMessage.textContent = onScreen(message);
-		void macVoice
-			.end(message, ready && !agent ? handoff.value : undefined, report)
-			.then(fit, () => {});
+		const recap = ready && !agent ? handoff.value : undefined;
+		void macVoice.end(message, recap, report).then(
+			() => {
+				fit();
+				// Without a recap no fresh page follows: this one stays.
+				if (owed && recap === undefined) void showLateStops();
+			},
+			() => {},
+		);
 	} else macVoice.stop();
 }
 
@@ -1277,18 +1296,31 @@ const stopNote = document.getElementById("stop-note")!;
 const stopNoteText = stopNote.querySelector("span")!;
 stopNote.querySelector("button")!.onclick = () => {
 	stopNote.hidden = true;
+	unstoppedNotes = [];
 };
+/** The answers the line shows. */
+let unstoppedNotes: string[] = [];
+/** Handoff questions still out, by number. */
+const unheard = new Set<number>();
+let handoffs = 0;
 /**
  * A stop that did not go through, answered after newer words. It has its own
  * line and is not read aloud, so the newer request keeps its answer.
  */
 function warnUnstopped(answer: string) {
-	const said = onScreen(answer);
-	stopNoteText.textContent =
-		stopNote.hidden || stopNoteText.textContent === said
-			? said
-			: `${stopNoteText.textContent}\n${said}`;
+	if (!unstoppedNotes.includes(answer)) unstoppedNotes.push(answer);
+	stopNoteText.textContent = unstoppedNotes.map(onScreen).join("\n");
 	stopNote.hidden = false;
+}
+/** Failed stops of the session that ended by itself. */
+async function showLateStops() {
+	// A session started on this page from now on has its own stops.
+	const shared = sharing;
+	for (let next = 0; ; next++) {
+		const answer = await macVoice.unstopped(next).catch(() => null);
+		if (answer === null || sharing !== shared) return;
+		if (answer) warnUnstopped(answer);
+	}
 }
 macVoice.told((news) => {
 	if (session.stopped) return;
@@ -1473,9 +1505,15 @@ async function drive(
 		if (version !== session.revision || session.stopped || session.muted)
 			return "Task cancelled.";
 	}
-	const reply = refuseAction
-		? undefined
-		: await macVoice.handoff(task, taught || pending).catch(() => undefined);
+	let reply: Awaited<ReturnType<typeof macVoice.handoff>> | undefined;
+	if (!refuseAction) {
+		const asked = ++handoffs;
+		unheard.add(asked);
+		reply = await macVoice
+			.handoff(task, taught || pending, asked)
+			.catch(() => undefined);
+		unheard.delete(asked);
+	}
 	const handed = reply && "held" in reply ? undefined : reply;
 	// Typed or spoken, a job start in a lesson is only more words of the lesson.
 	let typedMuted: { correctionSteps: string[] } | undefined;
@@ -2949,6 +2987,9 @@ async function share(task?: string) {
 	screenSettings.hidden = screenSetup.hidden = true;
 	recentBox.hidden = true;
 	sharing = true;
+	// What the session before could not stop was its own.
+	unstoppedNotes = [];
+	stopNote.hidden = true;
 	goal = task ?? "";
 	customize.disabled = true;
 	handoff.value = "";
@@ -3594,7 +3635,7 @@ async function share(task?: string) {
 function stopRequest() {
 	if (session.stopped || !sharing) return macVoice.stop();
 	stoppedBy = "You pressed Stop.";
-	finish("Stopped · Microphone off", true);
+	finish("Stopped · Microphone off", true, true);
 }
 document.querySelector("#stop")!.addEventListener("click", stopRequest);
 document.addEventListener("keydown", (event) => {
@@ -3659,7 +3700,7 @@ function callOffTyped(meant: "stop" | "cancel", released: Promise<void>) {
 	if (meant === "stop") void released.then(stopRequest);
 	else if (typedSession)
 		// A typed request is all there is to its session.
-		void released.then(() => finish("Task cancelled.", true));
+		void released.then(() => finish("Task cancelled.", true, true));
 	else {
 		state(session.muted ? "needs-you" : "listening");
 		label.textContent = session.muted
@@ -3728,10 +3769,17 @@ correction.addEventListener("keydown", (event) => {
 	};
 	void (async () => {
 		await Promise.all([cancelled, edit.promise]);
+		if (
+			parked &&
+			parked.ran === tasksRun &&
+			parked.version >= session.latestCorrection
+		)
+			running ??= parked.task;
 		const held = current() ? await heldTask(current) : undefined;
 		if (!held) return routed.resolve();
 		const { paused, taught } = held;
 		const before = tasksRun;
+		parked = { task: paused, version, ran: before };
 		const result = await drive(
 			task,
 			version,
@@ -3754,6 +3802,7 @@ correction.addEventListener("keydown", (event) => {
 				running ??= paused;
 			return;
 		}
+		parked = undefined;
 		if (!replaced) resumeWatch();
 		// A task the command left alone goes on, as after spoken words.
 		const left = !replaced && tasksRun === before && paused;
@@ -3945,6 +3994,7 @@ if (new URLSearchParams(location.search).has("shortcut")) {
 void macVoice.options().then((options) => {
 	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
 	if (options.result) {
+		void showLateStops();
 		const result = document.getElementById("last-result")!;
 		// Keep the outcome visible when the full report is folded.
 		if (options.report) showReport(runList, options.report, wording, german);

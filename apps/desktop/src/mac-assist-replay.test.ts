@@ -84,10 +84,13 @@ class FakeWindow extends EventEmitter {
 		const url = pathToFileURL(file);
 		url.search = new URLSearchParams(options?.query).toString();
 		this.url = url.href;
+		this.loads++;
 		panel = this;
 	}
+	loads = 0;
 	async loadURL(url: string) {
 		this.url = url;
+		this.loads++;
 	}
 	destroy() {
 		this.destroyed = true;
@@ -98,10 +101,15 @@ class FakeWindow extends EventEmitter {
 const ipc = mock(async (channel: string, value?: unknown) => {
 	const handler = handlers.get(channel);
 	if (!handler) throw Error(`Missing IPC handler: ${channel}`);
-	return handler(
+	const page = panel.loads;
+	const answer = await handler(
 		{ sender: panel.webContents, senderFrame: panel.webContents.mainFrame },
 		value,
 	);
+	// A reload ends the page that asked: Electron never answers it.
+	if (channel === "mac-assist:handoff" && panel.loads !== page)
+		await new Promise(() => {});
+	return answer;
 });
 let profile: string;
 mock.module("electron", () => ({
@@ -272,14 +280,71 @@ let agentAnswer = "Codex has the job.";
 let agentStop: Promise<{ text: string; unstopped?: true }> | undefined;
 let jobsSeen: { caption: string; told: string } | undefined;
 const { inGerman, joinAnswers } = await import("./mac-german");
+/**
+ * Set while a replay hands jobs to a simulated Tedix, so that their state is
+ * kept by the real handoff. A stop waits here until the replay lets it through.
+ */
+let jobServer: ReturnType<typeof simulatedJobs> | undefined;
+function simulatedJobs() {
+	const runs = new Map<string, { id: string; runtimeState: string }>();
+	const server = {
+		handoff: undefined as ReturnType<typeof macHandoff> | undefined,
+		/** Jobs whose stop reached Tedix. */
+		asked: [] as string[],
+		/** Jobs whose run Tedix took a stop for. */
+		stopped: [] as string[],
+		held: new Map<string, ReturnType<typeof Promise.withResolvers<boolean>>>(),
+		hold(title: string) {
+			const held = Promise.withResolvers<boolean>();
+			server.held.set(title, held);
+			return (refused: boolean) => held.resolve(refused);
+		},
+		place: (request: { who: string; job: string }) => ({
+			where: "project Fixture",
+			agent: { label: request.who, reference: {} as never },
+			filing: { projectId: "fixture" },
+			job: request.job,
+			show: noop,
+			pollMs: 20,
+			call: async <T>(path: string, input: object) => {
+				const { title, id = title! } = input as {
+					title?: string;
+					id?: string;
+				};
+				if (path === "workItems/listAttempts")
+					return {
+						data: [{ ...runs.get(id)!, outcome: null, summary: null }],
+					} as T;
+				if (path === "workItems/getById")
+					return {
+						workItem: { disposition: "accepted" },
+						readiness: {},
+					} as T;
+				if (path === "workItems/accept")
+					runs.set(id, { id: `${id}-run`, runtimeState: "running" });
+				if (path === "workItems/stopAttempt") {
+					server.asked.push(id);
+					if (await server.held.get(id)?.promise)
+						throw new OsCallError("FORBIDDEN", "No.");
+					server.stopped.push(id);
+				}
+				return { id, version: 1 } as T;
+			},
+		}),
+	};
+	return server;
+}
 /** Set while a replay says a job was handed over from here. */
 let handedJobs: number | undefined;
 const { answerHandoff, macHandoff, ...handoffModule } =
 	await import("./mac-handoff");
+const { OsCallError } = await import("./os-call");
 mock.module("./mac-handoff", () => ({
 	...handoffModule,
 	macHandoff: (...args: Parameters<typeof macHandoff>) => {
+		if (jobServer) args[0] = jobServer.place;
 		const handoff = macHandoff(...args);
+		if (jobServer) jobServer.handoff = handoff;
 		return {
 			...handoff,
 			jobs: () =>
@@ -769,6 +834,17 @@ async function replay(
 		| "lessonPriorWatchStop"
 		| "lessonControls"
 		| "lessonLateStop"
+		| "lessonSessionStopReplaced"
+		| "lessonSessionStopAsked"
+		| "lessonSessionStopEarly"
+		| "lessonSessionStopPaused"
+		| "lessonSessionStopOtherJob"
+		| "lessonSessionStopRepeated"
+		| "lessonSessionStopConfirmed"
+		| "lessonSessionStopEnded"
+		| "lessonSessionStopCancelled"
+		| "lessonSessionStopNextSession"
+		| "lessonSessionStopScreenLost"
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -1677,6 +1753,7 @@ async function replay(
 		if (activation)
 			await writeFile(preferences, JSON.stringify({ display: "window" }));
 		const { createMacAssist } = await import("./mac-assist");
+		if (mode.startsWith("lessonSessionStop")) jobServer = simulatedJobs();
 		const controller = createMacAssist(
 			root,
 			undefined,
@@ -2716,6 +2793,235 @@ async function replay(
 				expect(plans).toHaveLength(0);
 				expect(posted).toEqual([]);
 				expect(inputs).toHaveLength(0);
+				return;
+			}
+			if (mode.startsWith("lessonSessionStop")) {
+				const server = jobServer!;
+				// The stop is answered by the real handoff, not counted.
+				agentJobs = undefined;
+				const title = "tidy the folder";
+				const other = "file the receipts";
+				for (const [who, job] of [
+					["Codex", title],
+					["Claude Code", other],
+				] as const)
+					await server.handoff!.start({ do: "start", who, job });
+				const release = server.hold(title);
+				const held = (holdLesson = Promise.withResolvers<void>());
+				run(apple);
+				await until(() => plans.length === 1, "typed request planned");
+				await typed("Stop Codex");
+				await Bun.sleep(300);
+				await until(() => server.asked.length === 1, "stop sent");
+				const goOn = () => {
+					holdLesson = undefined;
+					held.resolve();
+				};
+				const finished = async () => {
+					if (!acts) {
+						await until(() => !element("review").hidden, "card", 6000);
+						element("allow").click();
+					}
+					await until(() => calls("end") === 1, "session ended", 6000);
+				};
+				/** A newer request takes the task's place and waits for its plan. */
+				const replacing = async () => {
+					const second = Promise.withResolvers<void>();
+					holdLesson = second;
+					held.resolve();
+					await typed("Choose the pear");
+					await until(() => plans.length === 2, "newer request planned", 6000);
+					return () => {
+						holdLesson = undefined;
+						second.resolve();
+					};
+				};
+				/** What the task's own page shows of the stop. */
+				const noted = () =>
+					element("stop-note").hidden
+						? ""
+						: element("stop-note").querySelector("span")!.textContent;
+				const failed = [
+					`Codex may not have been stopped: ${title}\nTedix did not do that: No.`,
+				];
+				/** What the ended panel is given to show. */
+				const owed = async () => {
+					const said: string[] = [];
+					for (let next = 0; ; next++) {
+						const answer = (await ipc("mac-assist:unstopped", next)) as
+							| string
+							| null
+							| undefined;
+						if (answer === null) return said;
+						if (answer) said.push(answer);
+					}
+				};
+				/** The typed session's result opens a fresh page: this is that page. */
+				const endedPage = async () => {
+					await until(() => panel.loads === 2, "fresh page", 6000);
+					rendererEvents.removeAllListeners();
+					const next = new Window({
+						settings: { disableJavaScriptEvaluation: true },
+					});
+					next.document.write(
+						await readFile(
+							new URL("../mac-assist.html", import.meta.url),
+							"utf8",
+						),
+					);
+					for (const key of ["document", "navigator", "location"] as const)
+						Object.defineProperty(globalThis, key, {
+							configurable: true,
+							value: next[key],
+						});
+					Object.defineProperty(globalThis, "window", {
+						configurable: true,
+						value: next,
+					});
+					Object.defineProperty(globalThis, "Option", {
+						configurable: true,
+						value: function (text: string, value: string) {
+							const option = next.document.createElement("option");
+							option.text = text;
+							option.value = value;
+							return option;
+						},
+					});
+					// A new import key: the same one would not run the page again.
+					const page = `ended-${++twoRuns}`;
+					await import(`./mac-assist-preload.ts?${page}`);
+					await import(`./mac-assist-ui.ts?${page}`);
+					const part = (id: string) =>
+						next.document.querySelector<InstanceType<typeof next.HTMLElement>>(
+							`#${id}`,
+						)!;
+					await until(() => !part("last-result").hidden, "ended panel", 6000);
+					await Bun.sleep(100);
+					return {
+						part,
+						note: () =>
+							part("stop-note").hidden
+								? ""
+								: part("stop-note").querySelector("span")!.textContent,
+						close: () => next.close(),
+					};
+				};
+				/** Checks what the ended panel shows of the stop. */
+				const ends = async (shown: string[]) => {
+					await until(() => calls("end") === 1, "session ended", 6000);
+					expect(await owed()).toEqual(shown);
+					const page = await endedPage();
+					expect(page.note()).toBe(shown.join("\n"));
+					await page.close();
+				};
+				if (mode === "lessonSessionStopReplaced") {
+					(await replacing())();
+					await finished();
+					release(true);
+					await ends(failed);
+				} else if (mode === "lessonSessionStopEarly") {
+					// Told while the newer request is out; that request then ends.
+					const plan = await replacing();
+					release(true);
+					await until(() => noted() === failed[0], "told at once");
+					plan();
+					await finished();
+					await ends(failed);
+				} else if (mode === "lessonSessionStopConfirmed") {
+					(await replacing())();
+					await finished();
+					release(false);
+					await ends([]);
+				} else if (mode === "lessonSessionStopPaused") {
+					const plan = await replacing();
+					// Only a task that acts alone is paused by the person's input.
+					// With cards it waits on its card instead.
+					if (acts) {
+						inputMonitor.write("input\n");
+						await until(() => !element("continue").hidden, "paused", 6000);
+					} else {
+						plan();
+						await until(() => !element("review").hidden, "card", 6000);
+					}
+					release(true);
+					await until(() => noted() === failed[0], "told while it waits");
+					if (acts) {
+						element("continue").click();
+						await Bun.sleep(100);
+						plan();
+					}
+					await finished();
+					await ends(failed);
+				} else if (mode === "lessonSessionStopAsked") {
+					// A question answered at once, with the task still to do.
+					await typed("What is Claude Code doing?");
+					goOn();
+					release(true);
+					await finished();
+					expect(inputs).toHaveLength(1);
+					await ends(failed);
+				} else if (mode === "lessonSessionStopOtherJob") {
+					await typed("Stop Claude Code");
+					await until(() => server.stopped.includes(other), "other stopped");
+					goOn();
+					release(true);
+					await finished();
+					expect(inputs).toHaveLength(1);
+					await ends(failed);
+				} else if (mode === "lessonSessionStopRepeated") {
+					// The second stop joins the first, so no older refusal can
+					// follow a newer confirmed stop of the same job.
+					await typed("Stop Codex");
+					await Bun.sleep(100);
+					expect(server.asked).toEqual([title]);
+					release(false);
+					await Bun.sleep(200);
+					goOn();
+					await finished();
+					expect(inputs).toHaveLength(1);
+					await ends([]);
+				} else if (mode === "lessonSessionStopEnded") {
+					element("stop").click();
+					await until(() => calls("end") === 1, "stopped by the person");
+					release(true);
+					await Bun.sleep(100);
+					await ends([]);
+				} else if (mode === "lessonSessionStopCancelled") {
+					await typed("cancel");
+					await until(() => calls("end") === 1, "cancelled by the person");
+					release(true);
+					await Bun.sleep(100);
+					await ends([]);
+				} else if (mode === "lessonSessionStopNextSession") {
+					(await replacing())();
+					await finished();
+					await until(() => calls("end") === 1, "session ended", 6000);
+					const page = await endedPage();
+					Object.assign(page.part("prompt"), { value: plum });
+					holdLesson = Promise.withResolvers<void>();
+					const shares = calls("share");
+					page.part("run").removeAttribute("disabled");
+					page.part("run").click();
+					await until(() => calls("share") > shares, "newer session");
+					release(true);
+					await Bun.sleep(300);
+					expect(page.note()).toBe("");
+					holdLesson.resolve();
+					holdLesson = undefined;
+					page.part("stop").click();
+					await page.close();
+				} else if (mode === "lessonSessionStopScreenLost") {
+					// No result to reopen with: this page stays and tells it.
+					(track as { onended?: () => void }).onended!();
+					await until(() => calls("end") === 1, "screen ended");
+					release(true);
+					await until(() => noted() === failed[0], "told after the end");
+					goOn();
+				}
+				expect(server.stopped.includes(title)).toBe(
+					mode === "lessonSessionStopConfirmed" ||
+						mode === "lessonSessionStopRepeated",
+				);
 				return;
 			}
 			if (mode === "lessonSessionLesson") {
@@ -5321,7 +5627,7 @@ async function replay(
 		);
 	} finally {
 		if (mode.startsWith("lesson") || mode.endsWith("Job")) {
-			agentJobs = agentStop = undefined;
+			agentJobs = agentStop = jobServer = undefined;
 			agentAnswer = "Codex has the job.";
 			handedJobs = undefined;
 		}
@@ -5398,6 +5704,23 @@ for (const acts of [undefined, "runs"] as const)
 		["typed Stop and cancel call off a task and its card", "lessonOffTask"],
 		["typed Stop and cancel call off a watch", "lessonOffWatch"],
 		["typed Stop and cancel call off a lesson", "lessonOffLesson"],
+		...(
+			[
+				"Replaced",
+				"Asked",
+				"Early",
+				"Paused",
+				"OtherJob",
+				"Repeated",
+				"Confirmed",
+				"Ended",
+				"Cancelled",
+				"NextSession",
+				"ScreenLost",
+			] as const
+		).map(
+			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,
+		),
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)

@@ -587,7 +587,9 @@
 			}
 			/* Keep review actions reachable in the fixed-height approval window. */
 			body:has(section:not([hidden]))
-				:is(#caption, #watch, #stop-note, #open-job) {
+				:is(#caption, #watch, #open-job),
+			/* The ended panel shows setup again, with a stop that failed. */
+			body:has(section:not([hidden], #setup)) #stop-note {
 				display: none;
 			}
 			/* The native window sizes to the body plus 16px, capped at 264px
