@@ -1,7 +1,6 @@
-import { computer } from "@/lib/this-computer";
 import {
-	ArrowClockwise,
 	CircleNotch,
+	DownloadSimple,
 	DotsThree,
 	Globe,
 	Robot,
@@ -237,6 +236,7 @@ export function WorkspaceCloudBrowserApp({
 			return;
 		}
 		setOpening(url);
+		setDownloadHelp(false);
 		void change({ type: "open", url });
 	};
 	const reconnect = () => {
@@ -244,6 +244,7 @@ export function WorkspaceCloudBrowserApp({
 		setReload((value) => value + 1);
 	};
 	const failed = Boolean(message) && !pending && !active?.view;
+	const openingHost = pending && opening && !active ? hostOf(opening) : "";
 	const controlledView =
 		!pending && active?.state === "person" && !active.privatePreview
 			? active.view?.url
@@ -327,12 +328,12 @@ export function WorkspaceCloudBrowserApp({
 	return (
 		<section
 			aria-label="Cloud browser"
-			className="flex h-full min-h-0 flex-col"
+			className="flex h-full min-h-0 min-w-0 flex-col"
 		>
-			<div className="flex h-11 shrink-0 items-center gap-1 border-kumo-line border-b px-2 coarse:h-12 max-sm:h-12">
+			<div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-kumo-line border-b px-2 py-1.5 coarse:min-h-12 max-sm:min-h-12">
 				{onClose ? (
 					<Button
-						aria-label="Close browser"
+						aria-label="Back to chat"
 						size="icon-sm"
 						variant="ghost"
 						onClick={onClose}
@@ -340,45 +341,22 @@ export function WorkspaceCloudBrowserApp({
 						<X aria-hidden />
 					</Button>
 				) : null}
-				<Button
-					aria-label="Reload"
-					title="Reload"
-					// The browser menu has it too, where a phone needs the room.
-					className={active ? "max-sm:hidden" : undefined}
-					size="icon-sm"
-					variant="ghost"
-					disabled={pending || closed}
-					onClick={reconnect}
-				>
-					<ArrowClockwise aria-hidden />
-				</Button>
-				{active ? (
-					<div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-full bg-kumo-tint px-3 max-sm:px-2">
-						{active.state === "person" ? (
-							<Globe aria-hidden className="shrink-0 max-sm:hidden" />
-						) : (
-							<Robot aria-hidden className="shrink-0 max-sm:hidden" />
-						)}
-						<Text role="caption" className="min-w-0 flex-1 truncate">
-							{active.privatePreview
+				{active || openingHost ? (
+					<div className="type-tedix-caption flex min-h-8 min-w-0 flex-[1_1_13rem] items-start gap-2 rounded-2xl bg-kumo-tint px-3 py-2">
+						<span className="flex h-lh shrink-0 items-center text-kumo-subtle">
+							{active?.state === "tedi" && !active.privatePreview ? (
+								<Robot aria-hidden size={16} />
+							) : (
+								<Globe aria-hidden size={16} />
+							)}
+						</span>
+						<span className="min-w-0 wrap-anywhere">
+							{active?.privatePreview
 								? "Private draft preview"
-								: active.state === "tedi"
+								: active?.state === "tedi"
 									? "Tedi is working"
-									: active.view?.host || "You have control"}
-						</Text>
-						{active.sharedChat ? (
-							<span
-								role="img"
-								aria-label="Shared chat"
-								title="Other people can open this chat. Only you see this browser. What the Tedi reads or does in it appears in the chat."
-								className="flex shrink-0 items-center gap-1 text-kumo-subtle"
-							>
-								<UsersThree aria-hidden />
-								<Text role="caption" tone="secondary" className="max-sm:hidden">
-									Shared chat
-								</Text>
-							</span>
-						) : null}
+									: openingHost || active?.view?.host || "You have control"}
+						</span>
 					</div>
 				) : (
 					<form className="min-w-0 flex-1" onSubmit={openAddress}>
@@ -402,7 +380,20 @@ export function WorkspaceCloudBrowserApp({
 					</form>
 				)}
 				{active ? (
-					<>
+					<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+						{active.sharedChat ? (
+							<span
+								title={
+									active.sharedChat.signInAllowed
+										? "Other people can open this chat. Only you see this browser."
+										: "Other people can open this chat. Only you see this browser. What Tedi reads or does here appears in the chat."
+								}
+								className="type-tedix-caption mr-1 inline-flex items-center gap-1 rounded-full border border-kumo-line px-2 py-0.5 text-kumo-subtle"
+							>
+								<UsersThree aria-hidden size={15} />
+								Shared chat
+							</span>
+						) : null}
 						{active.signedInSite || active.privatePreview ? null : (
 							<Button
 								size="sm"
@@ -437,12 +428,7 @@ export function WorkspaceCloudBrowserApp({
 								<DotsThree aria-hidden />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="end">
-								{/* The toolbar button has no room on a phone. */}
-								<DropdownMenuItem
-									className="sm:hidden"
-									disabled={pending}
-									onClick={reconnect}
-								>
+								<DropdownMenuItem disabled={pending} onClick={reconnect}>
 									Reload
 								</DropdownMenuItem>
 								<DropdownMenuItem onClick={() => setDownloadHelp(true)}>
@@ -465,7 +451,7 @@ export function WorkspaceCloudBrowserApp({
 								</DropdownMenuItem>
 							</DropdownMenuContent>
 						</DropdownMenu>
-					</>
+					</div>
 				) : null}
 			</div>
 			{active?.state === "person" && !active.privatePreview && !pending ? (
@@ -489,24 +475,29 @@ export function WorkspaceCloudBrowserApp({
 					}
 				/>
 			) : null}
-			{downloadHelp ? (
-				<p
-					role="status"
-					className="type-tedix-caption flex shrink-0 items-center gap-2 border-kumo-line border-b px-3 py-1"
-				>
-					<span className="min-w-0 flex-1">
-						Downloads need Tedix Desktop on your {computer}: open the page in a
-						Desktop tab and choose <strong>Save to workspace Files</strong>.
-					</span>
+			{active && downloadHelp ? (
+				<div className="type-tedix-caption flex shrink-0 items-start gap-2 border-kumo-line border-b bg-kumo-tint px-3 py-2">
+					<p
+						role="status"
+						className="flex min-w-0 flex-1 items-start gap-2 py-1"
+					>
+						<span className="flex h-lh shrink-0 items-center text-kumo-subtle">
+							<DownloadSimple aria-hidden size={16} />
+						</span>
+						<span>
+							Open the page in Tedix Desktop and choose{" "}
+							<strong>Save to workspace Files</strong>.
+						</span>
+					</p>
 					<Button
-						aria-label="Hide"
+						aria-label="Dismiss download tip"
 						size="icon-sm"
 						variant="ghost"
 						onClick={() => setDownloadHelp(false)}
 					>
 						<X aria-hidden />
 					</Button>
-				</p>
+				</div>
 			) : null}
 			{ask.note ? (
 				<p
@@ -534,7 +525,7 @@ export function WorkspaceCloudBrowserApp({
 								<Warning aria-hidden className="size-8 text-kumo-subtle" />
 								<Text role="body">
 									{opening
-										? `${hostOf(opening)} did not open`
+										? "Couldn’t open the page"
 										: "The browser is not available"}
 								</Text>
 								<p role="status" className="type-tedix-caption max-w-xs">
@@ -552,21 +543,28 @@ export function WorkspaceCloudBrowserApp({
 							<>
 								<CircleNotch
 									aria-hidden
-									className="size-6 animate-spin text-kumo-subtle"
+									className="size-6 text-kumo-subtle motion-safe:animate-spin"
 								/>
-								<Text role="caption" tone="secondary">
-									{pending && opening && !active
-										? `Opening ${hostOf(opening)}…`
-										: "Connecting to the browser…"}
-								</Text>
+								<p
+									role="status"
+									className="type-tedix-caption text-kumo-subtle"
+								>
+									{openingHost ? "Opening page…" : "Connecting…"}
+								</p>
 							</>
 						) : (
 							<>
-								<Globe aria-hidden className="size-8 text-kumo-subtle" />
-								<Text role="body">Open any website</Text>
-								<Text role="caption" tone="secondary" className="max-w-xs">
-									Sign in yourself, then let the Tedi continue. If a site blocks
-									this browser, use{" "}
+								<span className="grid size-12 place-items-center rounded-2xl bg-kumo-tint text-kumo-subtle">
+									<Globe aria-hidden size={25} />
+								</span>
+								<Text role="section">Open a website beside your chat</Text>
+								<Text
+									role="caption"
+									tone="secondary"
+									className="max-w-64 text-pretty"
+								>
+									Sign in yourself and hand the page back to Tedi when you’re
+									ready. If a site won’t open here, try{" "}
 									<Link
 										href={TEDIX_DESKTOP_DOWNLOAD_URL}
 										target="_blank"

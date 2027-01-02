@@ -303,7 +303,7 @@ it("opens the cloud browser over a narrow screen, which has no side panel", asyn
 	);
 	await act(async () =>
 		document
-			.querySelector<HTMLButtonElement>('[aria-label="Close browser"]')!
+			.querySelector<HTMLButtonElement>('[aria-label="Back to chat"]')!
 			.click(),
 	);
 	expect(document.querySelector('[role="dialog"][data-open]')).toBeNull();
