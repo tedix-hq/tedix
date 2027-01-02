@@ -91,6 +91,7 @@ export function Thread({
 	seen,
 	browserView,
 	canSaveFiles,
+	viewOnly,
 	viewerId,
 	models,
 	onTrackWork,
@@ -136,6 +137,7 @@ export function Thread({
 	seen: ReadonlySet<number>;
 	browserView?: WorkspaceChatState["browserView"];
 	canSaveFiles: boolean;
+	viewOnly?: boolean;
 	/**
 	 * The id the object writes this person's turns under, from its hello. The
 	 * person's own messages carry no name; other people's and tedis' do.
@@ -407,6 +409,7 @@ export function Thread({
 								onSelectInvestigationOffer,
 								workspaceId,
 								canSaveFiles,
+								viewOnly,
 								viewerId,
 								onDecide,
 								onApproveAll,

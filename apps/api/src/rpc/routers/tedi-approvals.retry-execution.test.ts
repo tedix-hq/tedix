@@ -253,6 +253,78 @@ describe("tediApprovals.resolve machine attribution", () => {
 	);
 });
 
+it("binds an eligible human's provider review to the exact stored call and settles it once", async () => {
+	const fixture = await createFixture();
+	const target = {
+		transport: "mcp",
+		providerId: "sevdesk",
+		mcpToolName: "unlink_document",
+	};
+	await seedCall(fixture, {
+		approved: false,
+		payload: {
+			target,
+			toolId: "unlink_document",
+			args: { documentId: "document-before" },
+			requestingTedi: { tediId: TEDI_ID },
+		},
+	});
+	const asReviewer = (permissions: string[]) =>
+		createRouterClient(tediApprovalsContractRouter, {
+			context: userContext({ ...fixture, permissions }),
+		});
+	const member = asReviewer(["tedis:read", "integrations:manage"]);
+	const owner = asReviewer(["tedis:read", "integrations:manage", "os:approve"]);
+	const { providerReviewHash } = await owner.getById({ id: APPROVAL_ID });
+	expect(providerReviewHash).toMatch(/^sha256:/);
+	expect(
+		(await member.getById({ id: APPROVAL_ID })).providerReviewHash,
+	).toBeUndefined();
+	const decide = (hash: string | undefined) => ({
+		id: APPROVAL_ID,
+		status: "approved" as const,
+		expectedCanonicalInputHash: hash,
+	});
+	await expect(
+		member.resolve(decide(providerReviewHash)),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+
+	const row = (await getApprovalRequestById(fixture.db, APPROVAL_ID))!;
+	const args = { documentId: "document-current" };
+	await fixture.db
+		.update(tediApprovalRequests)
+		.set({ payload: { ...row.payload, args } })
+		.where(eq(tediApprovalRequests.id, APPROVAL_ID));
+	await expect(owner.resolve(decide(providerReviewHash))).rejects.toMatchObject(
+		{
+			code: "CONFLICT",
+		},
+	);
+	expect(mocks.executor).not.toHaveBeenCalled();
+
+	const fresh = await owner.getById({ id: APPROVAL_ID });
+	expect(fresh.providerReviewHash).toMatch(/^sha256:/);
+	expect(fresh.providerReviewHash).not.toBe(providerReviewHash);
+	const result = await owner.resolve(decide(fresh.providerReviewHash));
+	expect(result).toMatchObject({
+		status: "approved",
+		payload: { execution: { status: "executed" } },
+	});
+	await expect(
+		owner.resolve(decide(fresh.providerReviewHash)),
+	).rejects.toMatchObject({
+		code: "CONFLICT",
+	});
+	expect(mocks.executor).toHaveBeenCalledExactlyOnceWith(
+		expect.objectContaining({
+			approvalRequestId: APPROVAL_ID,
+			payload: expect.objectContaining({ target, args }),
+		}),
+	);
+});
+
 describe("tediApprovals.resolve workflow start", () => {
 	it.each([true, false])(
 		"records the approved run_workflow outcome without an approval workflow: success=%s",

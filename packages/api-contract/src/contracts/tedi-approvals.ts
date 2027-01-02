@@ -105,6 +105,8 @@ export const ApprovalDecidedBySchema = z.object({
 
 export type ApprovalDecidedBy = z.infer<typeof ApprovalDecidedBySchema>;
 
+const Sha256Schema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+
 export const ApprovalRequestSchema = z.object({
 	id: z.string(),
 	tediId: z.string(),
@@ -125,11 +127,11 @@ export const ApprovalRequestSchema = z.object({
 	decision: ApprovalDecidedBySchema.optional(),
 	/** The caller asked for this and may still take it back. */
 	canWithdraw: z.literal(true).optional(),
+	/** Returned by getById for a human who can approve this exact provider call. */
+	providerReviewHash: Sha256Schema.optional(),
 });
 
 export type ApprovalRequest = z.infer<typeof ApprovalRequestSchema>;
-
-const Sha256Schema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 
 const ApprovalProvenanceCursorSchema = z.strictObject({
 	timestamp: z.string().min(1).max(64),
@@ -597,6 +599,9 @@ export const tediApprovalsContract = oc
 					status: z.enum(["approved", "rejected"]),
 					resolution: z.string().max(2000).optional(),
 					delegateRecommendation: z.boolean().optional(),
+					expectedCanonicalInputHash: Sha256Schema.optional().describe(
+						"Resolve an MCP tool call only if its input still matches the reviewed request. Cannot be combined with edits or delegation.",
+					),
 					edits: ApprovalEditsInputSchema.optional().describe(
 						"Approve with changes: new values for fields the request declares editable. Only valid with status approved; omission approves the action exactly as proposed.",
 					),

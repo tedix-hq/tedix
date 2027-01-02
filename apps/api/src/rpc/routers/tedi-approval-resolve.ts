@@ -25,6 +25,7 @@ import {
 	resolveApprovalPrincipal,
 } from "./tedi-approval-decision";
 import {
+	approvalInputHash,
 	normalizeApprovalRequest,
 	normalizeCanonicalApprovalRequest,
 	assertApprovalCanRun,
@@ -77,6 +78,23 @@ export const resolveApprovalProcedure = authedOs.resolve
 		}
 
 		assertApprovalStillPending(existing);
+		const expectedHash = input.expectedCanonicalInputHash;
+		if (expectedHash) {
+			if (
+				existing.actionType !== "mcp.tool_call" ||
+				input.delegateRecommendation ||
+				input.edits
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Decide this exact tool call without editing or delegation",
+				);
+			if ((await approvalInputHash(existing)) !== expectedHash)
+				throw createError(
+					ErrorCodes.CONFLICT,
+					"Approval request changed. Review the current request before deciding.",
+				);
+		}
 		if (
 			input.status === "approved" &&
 			isSkillToolCallApproval(existing.payload) &&
@@ -173,7 +191,7 @@ export const resolveApprovalProcedure = authedOs.resolve
 							: undefined
 					: undefined,
 			resolution: input.resolution,
-			...(isPendingHomeToolProposal(existing) || exactWorkCall
+			...(isPendingHomeToolProposal(existing) || exactWorkCall || expectedHash
 				? {
 						expectedProposal: {
 							orgId: existing.orgId,

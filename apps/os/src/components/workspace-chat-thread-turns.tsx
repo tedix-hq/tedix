@@ -107,6 +107,7 @@ type TurnListProps = Pick<
 	| "onSelectInvestigationOffer"
 	| "workspaceId"
 	| "canSaveFiles"
+	| "viewOnly"
 	| "viewerId"
 	| "onDecide"
 	| "onApproveAll"

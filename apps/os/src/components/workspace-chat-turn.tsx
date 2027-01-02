@@ -152,6 +152,7 @@ export function TurnView({
 	unreadReportTurnId,
 	workspaceId,
 	canSaveFiles,
+	viewOnly,
 	viewerId,
 	turn,
 	tediNames,
@@ -193,6 +194,7 @@ export function TurnView({
 	unreadReportTurnId?: string;
 	workspaceId: string;
 	canSaveFiles: boolean;
+	viewOnly?: boolean;
 	/** The person reading; their own messages carry no name. */
 	viewerId: string | null;
 	turn: ChatTurn;
@@ -755,7 +757,11 @@ export function TurnView({
 					/>
 				))}
 				{turn.tediApprovals?.map((request) => (
-					<TediApprovalCard request={request} key={request.approvalId} />
+					<TediApprovalCard
+						request={request}
+						key={request.approvalId}
+						viewOnly={viewOnly}
+					/>
 				))}
 				{turn.schedules?.map((run) => (
 					<Suspense fallback={null} key={`${run.gadgetId}:${run.triggerId}`}>

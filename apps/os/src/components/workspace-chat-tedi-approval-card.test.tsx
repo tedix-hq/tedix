@@ -7,7 +7,11 @@ import {
 	tediApprovalHref,
 } from "./workspace-chat-tedi-approval-card";
 
-const reads = vi.hoisted(() => ({ getById: vi.fn(), getProvenance: vi.fn() }));
+const reads = vi.hoisted(() => ({
+	getById: vi.fn(),
+	getProvenance: vi.fn(),
+	resolve: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: reads } }));
 
 it("links only to a web or in-app address, otherwise to the approvals list", () => {
@@ -22,6 +26,98 @@ it("links only to a web or in-app address, otherwise to the approvals list", () 
 		"/work?tab=needs-you&type=approvals",
 	);
 	expect(tediApprovalHref(null)).toBe("/work?tab=needs-you&type=approvals");
+});
+
+it("reviews and approves the exact provider request without leaving chat", async () => {
+	vi.resetAllMocks();
+	const providerReviewHash = `sha256:${"a".repeat(64)}`;
+	const request = {
+		approvalId: "approval-1",
+		tediId: "cfo",
+		tool: "sevdesk.unlink_document",
+		description: "Unlink a document from its voucher.",
+		url: "/work?tab=needs-you&type=approvals",
+	};
+	const pending = {
+		actionType: "mcp.tool_call",
+		status: "pending",
+		description: request.description,
+		expiresAt: new Date(Date.now() + 60_000).toISOString(),
+		review: { timeout: { expired: false } },
+		payload: {
+			target: { providerId: "sevdesk", mcpToolName: "unlink_document" },
+			args: { voucherId: "voucher-42", documentId: "document-17" },
+		},
+	};
+	reads.getById.mockResolvedValue(pending);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const button = (label: string, scope: ParentNode = host) =>
+		[...scope.querySelectorAll("button")].find(
+			(element) => element.textContent?.trim() === label,
+		);
+	const render = (viewOnly = false) =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<TediApprovalCard request={request} viewOnly={viewOnly} />
+				</QueryClientProvider>,
+			),
+		);
+	try {
+		await render();
+		await vi.waitFor(() =>
+			expect(
+				client
+					.getQueryCache()
+					.getAll()
+					.some((query) => query.state.data === pending),
+			).toBe(true),
+		);
+		expect(button("Review request")).toBeUndefined();
+		reads.getById.mockResolvedValue({ ...pending, providerReviewHash });
+		await render(true);
+		await act(async () => client.invalidateQueries());
+		expect(button("Review request")).toBeUndefined();
+		await render();
+		await vi.waitFor(() => expect(button("Review request")).toBeDefined());
+		await act(async () => button("Review request")?.click());
+		const dialog = document.querySelector('[role="alertdialog"]');
+		expect(dialog?.textContent).toContain("unlink_document");
+		expect(dialog?.textContent).toContain("voucher-42");
+		expect(dialog?.textContent).toContain("document-17");
+		expect(reads.resolve).not.toHaveBeenCalled();
+
+		reads.resolve.mockImplementation(async () => {
+			reads.getById.mockResolvedValue({
+				...pending,
+				status: "approved",
+				payload: { ...pending.payload, execution: { status: "executed" } },
+			});
+		});
+		const before = window.location.href;
+		await act(async () => button("Approve once", dialog!)?.click());
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Request approved");
+			expect(host.querySelector('[role="status"]')?.textContent).toBe("Done");
+		});
+		expect(reads.resolve).toHaveBeenCalledExactlyOnceWith({
+			id: request.approvalId,
+			status: "approved",
+			resolution: "Approved in chat after reviewing the exact provider call.",
+			expectedCanonicalInputHash: providerReviewHash,
+		});
+		expect(window.location.href).toBe(before);
+		expect(button("Review request")).toBeUndefined();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
 });
 
 it.each([
@@ -96,7 +192,9 @@ it.each([
 			expect(retry?.textContent).toBe("Try again");
 			expect(host.querySelector("a")?.textContent).toBe("Open approval");
 			await act(async () => retry?.click());
-			await vi.waitFor(() => expect(status?.textContent).toBe(""));
+			await vi.waitFor(() =>
+				expect(status?.textContent).toBe(checkingDraft ? "Done" : ""),
+			);
 			expect(failedRead).toHaveBeenCalledTimes(2);
 			expect(
 				reads[checkingDraft ? "getById" : "getProvenance"],

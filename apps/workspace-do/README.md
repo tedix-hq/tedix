@@ -82,9 +82,10 @@ streams the model's answer.
    follow the tedi's browser policy. Always allow runs directly; Ask shows
    an `approval.requested` card that runs the saved call when approved.
    Read only blocks these calls. A connected tool that needs a decision
-   becomes a `tedi_approval.requested` card linking to Tedix's approvals. The Gmail
-   draft card reads the approved execution receipt to show the draft link
-   to an authorized viewer. After the reply,
+   becomes a `tedi_approval.requested` card. An eligible approver can review
+   and approve the exact provider call in chat. The card also links to Tedix's
+   approvals. The Gmail draft card reads the approved execution receipt to
+   show the draft link to an authorized viewer. After the reply,
    the finished turn is handed to the tedi once so it can learn from it.
    A call that fails ends that call, not the turn (`src/call-failure.ts`).
    Refused arguments, a stale `expectedRevision`, an unknown file, a tool

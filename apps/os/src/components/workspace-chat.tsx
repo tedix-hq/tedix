@@ -981,6 +981,7 @@ export function WorkspaceChat({
 						seen={state.seen}
 						browserView={state.browserView}
 						canSaveFiles={!viewOnly}
+						viewOnly={viewOnly}
 						viewerId={state.viewerId}
 						models={state.models}
 						onTrackWork={

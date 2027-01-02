@@ -244,7 +244,7 @@ export function workspaceTedi(deps: {
 					return {
 						status: "needsApproval" as const,
 						message:
-							"The chat now shows an approval card for this call. A person decides it in Tedix's approvals. Approval runs this exact call once, and this chat then continues by itself with the decision. Do not call it again. Say in one sentence what is waiting.",
+							"The chat now shows an approval card for this call. The approver can review the card; it also links to Tedix's approvals. Approval runs this exact call once, and this chat then continues by itself with the decision. Do not call it again. Say in one sentence what is waiting.",
 					};
 				case "refused":
 					throw new CallNotApplied(result.reason);

@@ -1,4 +1,4 @@
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
 import {
 	ApprovalProvenanceSchema,
 	tediApprovalsContract,
@@ -25,6 +25,7 @@ import {
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
 import {
+	approvalInputHash,
 	buildApprovalReviewManifest,
 	reviewableApproval,
 	normalizeCanonicalApprovalRequest,
@@ -33,8 +34,10 @@ import {
 import {
 	assertApprovalReviewAuthority,
 	getOrganizationId,
+	resolveApprovalPrincipal,
 } from "./tedi-approval-decision";
 import { approvalDecisions } from "./tedi-approval-decided-by";
+import { parseOwnerToolCallPayload } from "./kernel/owner-tool-continuations";
 
 const approvalsOs = implement(tediApprovalsContract).$context<BaseContext>();
 const authedOs = approvalsOs.use(withAuth);
@@ -155,7 +158,7 @@ export const getByIdProcedure = authedOs.getById
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
 
-		return reviewableApproval(
+		const detail = await reviewableApproval(
 			request,
 			context,
 			normalizeCanonicalApprovalRequest(
@@ -166,6 +169,28 @@ export const getByIdProcedure = authedOs.getById
 				}),
 			),
 		);
+		if (
+			detail.status !== "pending" ||
+			detail.review.decisionMode !== "approve_or_reject" ||
+			detail.review.timeout.expired ||
+			detail.approvalBlocker ||
+			detail.actionType !== "mcp.tool_call" ||
+			parseOwnerToolCallPayload(request.payload)?.target.transport !== "mcp"
+		)
+			return detail;
+
+		// The connection blocker above already requires an actual signed-in
+		// person with connection access. Check the same decision authority and
+		// designated approver that resolve uses before offering the control.
+		try {
+			await assertApprovalReviewAuthority(context, request);
+			resolveApprovalPrincipal(context, request);
+		} catch (error) {
+			if (error instanceof ORPCError && error.code === "FORBIDDEN")
+				return detail;
+			throw error;
+		}
+		return { ...detail, providerReviewHash: await approvalInputHash(request) };
 	});
 
 export const getProvenanceProcedure = authedOs.getProvenance
