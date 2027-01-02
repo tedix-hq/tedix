@@ -18,6 +18,7 @@ export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
 
 export type MacTaskEvent =
 	| { type: "spokenStop" }
+	| { type: "stopInDoubt"; revision: number }
 	| {
 			type: "missingDelegation";
 			reason: MacMissingDelegation;
@@ -69,6 +70,7 @@ export type MacTakeover =
 
 export type MacDelegation =
 	| { type: "ignore"; reason: "duplicate" | "late" }
+	| { type: "cancelled"; id: string }
 	/** Nobody said anything: the session heard the Mac itself. */
 	| { type: "unasked"; id: string }
 	| { type: "turn"; id: string; words: string };
@@ -105,11 +107,12 @@ export function macTaskController({
 	clearTimer?: (timer: Timer) => void;
 }) {
 	let revision = 0;
-	/** A step cancelled here without advancing the main process's revision. */
+	/** A cancelled turn can answer late delegations until fresh speech. */
 	let cancelledRevision = -1;
 	let stopped = false;
 	let muted = false;
 	let tookOver = -1;
+	/** Older requests cannot come back after a replacement or cancellation. */
 	let latestCorrection = -1;
 	let pause: ReturnType<typeof Promise.withResolvers<boolean>> | undefined;
 	/** The revision that speech now being heard belongs to. */
@@ -117,8 +120,6 @@ export function macTaskController({
 	// A loud microphone frame is only a candidate correction. Keep the current
 	// task until the recognizer supplies words, even before a final result.
 	let onset: (() => void) | undefined;
-	/** Opens a turn for new speech, which makes the task's next step stale. */
-	let openTurn: (() => void) | undefined;
 	// Only a fresh microphone onset opens another turn after a delegation.
 	let delegated = false;
 	let liveRevision: number | undefined;
@@ -225,25 +226,26 @@ export function macTaskController({
 	 * the step planned before it must not go out either.
 	 */
 	const settle = (finished = false) => {
-		const doubt = !muted && inDoubt();
+		if (muted || !inDoubt()) return endSentence(finished);
+		const request = waiting;
+		waiting = undefined;
 		endSentence(finished);
-		if (!doubt) return;
 		holdNote("");
-		if (stopped) return;
-		const start = onset ?? (delegated ? openTurn : undefined);
-		onset = undefined;
-		if (start) {
-			start();
-		} else {
-			// No onset callback to interrupt both processes. Fence local dispatch
-			// and Continue before the released waiters can run.
-			cancelledRevision = revision;
-			dismissPause();
+		if (stopped) {
+			request?.resolve(late);
+			return;
 		}
+		interrupt("stop-in-doubt");
+		cancelledRevision = latestCorrection = speechRevision = revision;
+		forgetWords();
+		delegated = true;
+		request?.resolve({ type: "cancelled", id: request.id });
+		emit({ type: "stopInDoubt", revision });
 	};
 	/** The note was closed or went on, so input need not wait for it. */
 	const clearDoubt = () => {
-		if (mayStop() || waiting || inDoubt()) return;
+		if (mayStop() || inDoubt()) return;
+		if (waiting) forgetSentence(true);
 		sentenceEnd?.resolve(true);
 		sentenceEnd = undefined;
 	};
@@ -254,6 +256,16 @@ export function macTaskController({
 	const dismissPause = () => {
 		pause?.resolve(false);
 		pause = undefined;
+	};
+	/** Makes all queued work out of date, before any round trip. */
+	const interrupt = (source: string) => {
+		onset = undefined;
+		if (source === "speech-onset") {
+			clearGapTimer();
+			gapReported = false;
+		} else if (source !== "draft-revision") clearGapTimer();
+		dismissPause();
+		revision++;
 	};
 	const current = (version: number, fromKeyboard = false) =>
 		!stopped &&
@@ -326,16 +338,7 @@ export function macTaskController({
 			dismissPause();
 			return true;
 		},
-		/** Makes all queued work out of date, before any round trip. */
-		interrupt(source: string) {
-			onset = undefined;
-			if (source === "speech-onset") {
-				clearGapTimer();
-				gapReported = false;
-			} else if (source !== "draft-revision") clearGapTimer();
-			dismissPause();
-			revision++;
-		},
+		interrupt,
 		/** A typed correction replaces everything asked before it. */
 		corrected() {
 			latestCorrection = revision;
@@ -350,14 +353,14 @@ export function macTaskController({
 			// Stop is never out of date. This page counts its own interrupts before
 			// the main process hears of them, so a Stop can carry a lower number.
 			if (reason === "stop") return { type: "stop" };
-			if (version < revision) return { type: "ignore" };
+			if (version < revision || version === cancelledRevision)
+				return { type: "ignore" };
 			if (
 				reason === "unavailable" ||
 				reason === "expired" ||
 				reason === "quiet"
 			)
 				return { type: reason };
-			if (version === cancelledRevision) return { type: "ignore" };
 			if (version !== tookOver) dismissPause();
 			const newRevision = version > revision;
 			revision = tookOver = version;
@@ -388,7 +391,6 @@ export function macTaskController({
 
 		/** Waits for words when a task is on the screen, or starts at once. */
 		onset(start: () => void, busy: boolean) {
-			openTurn = start;
 			onset = busy ? start : undefined;
 			if (!busy) start();
 		},
@@ -476,8 +478,8 @@ export function macTaskController({
 		endSentence,
 		/** What the person said, as the live session writes it down. */
 		hear(delta: string, { end }: MacSpokenAt = {}) {
+			if (delegated || revision === cancelledRevision) return "ignore" as const;
 			if (heard.length + delta.length > MAX_WORDS) return "tooLong" as const;
-			if (delegated) return "ignore" as const;
 			const first = !heard;
 			if (first) {
 				if (noteOnly || !words(delta)) return "ignore" as const;
@@ -497,7 +499,14 @@ export function macTaskController({
 		 */
 		say(delta: string, { start, end }: MacSpokenAt = {}) {
 			saidUntil = end ?? saidUntil;
-			if (liveRevision === revision || awaitingWords || mayStop() || waiting)
+			if (
+				revision === cancelledRevision ||
+				liveRevision === revision ||
+				awaitingWords ||
+				mayStop() ||
+				inDoubt() ||
+				waiting
+			)
 				return;
 			if (start !== undefined) {
 				if (
@@ -523,10 +532,12 @@ export function macTaskController({
 		delegate(id: string): MacDelegation | Promise<MacDelegation> {
 			if (seen.has(id)) return { type: "ignore", reason: "duplicate" };
 			seen.add(id);
+			if (!stopped && revision === cancelledRevision)
+				return { type: "cancelled", id };
 			if (stopped || delegated || waiting) return late;
 			// Only a possible Stop needs the rest of the sentence first. Any
 			// other request goes on at once.
-			if (mayStop())
+			if (mayStop() || inDoubt())
 				return new Promise<MacDelegation>((resolve) => {
 					waiting = { id, resolve };
 				});

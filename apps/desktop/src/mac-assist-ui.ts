@@ -251,7 +251,10 @@ declare const macVoice: {
 	/** Without a part it ended by itself. */
 	sound: (cb: (part?: Uint8Array) => void) => void;
 	/** After speech, the first reply of a task may still arrive. */
-	cancelActions: (speech: boolean) => Promise<number>;
+	cancelActions: (
+		speech: boolean,
+		cancelledRevision?: number,
+	) => Promise<number>;
 	/** Whether the first reply for this task declared a lesson, if one came. */
 	declared: (taskId: string) => Promise<boolean | undefined>;
 	finder: (action: string, revision: number) => Promise<string>;
@@ -1017,6 +1020,10 @@ const statusMessage = document.querySelector<HTMLParagraphElement>("#status")!;
 
 let connection: RTCPeerConnection | undefined;
 let events: RTCDataChannel | undefined;
+let liveDelegation:
+	| { id: string; channel: RTCDataChannel | undefined }
+	| undefined;
+const cancelledTurn = "Cancelled. Wait for a new request.";
 let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
@@ -1029,6 +1036,19 @@ let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
 function send(event: object) {
 	if (events?.readyState === "open") events.send(JSON.stringify(event));
+}
+
+function replyToDelegation(
+	id: string,
+	channel: RTCDataChannel | undefined,
+	content: string,
+) {
+	if (channel !== events) return;
+	send({
+		type: "session.thinking.append",
+		delegation_id: id,
+		content,
+	});
 }
 
 function finish(message?: string, ready = false) {
@@ -1139,6 +1159,22 @@ function traceEvent(source: string) {
 
 function onTaskEvent(event: MacTaskEvent) {
 	if (event.type === "spokenStop") return stopRequest();
+	if (event.type === "stopInDoubt") {
+		void interrupt("stop-in-doubt", false, event.revision);
+		lastTask = undefined;
+		dropWatch();
+		lesson.hidden = true;
+		clearCaption();
+		caption.textContent = onScreen(cancelledTurn);
+		state("listening");
+		label.textContent = onScreen("Cancelled · Listening");
+		if (liveDelegation) {
+			const { id, channel } = liveDelegation;
+			liveDelegation = undefined;
+			replyToDelegation(id, channel, cancelledTurn);
+		}
+		return;
+	}
 	const { reason, heard } = event;
 	traceEvent(
 		reason === "noDelegation"
@@ -1150,12 +1186,17 @@ function onTaskEvent(event: MacTaskEvent) {
 	if (reason === "noDelegation" && heard)
 		caption.textContent = onScreen(voiceDidNotDelegate) + heard;
 }
-function interrupt(source: string, bySpeech = false) {
+function interrupt(
+	source: string,
+	bySpeech = false,
+	cancelledRevision?: number,
+) {
 	if (running || stateIsWorking()) traceEvent(source);
 	// Invalidates queued work immediately, before the IPC round trip.
-	session.interrupt(source);
+	if (cancelledRevision === undefined) session.interrupt(source);
 	continueButton.hidden = true;
-	if (source === "typed-correction") teaching = unanswered = undefined;
+	if (source === "typed-correction" || cancelledRevision !== undefined)
+		teaching = unanswered = undefined;
 	else if (
 		running &&
 		(teach.checked ||
@@ -1175,13 +1216,15 @@ function interrupt(source: string, bySpeech = false) {
 	stopScreenWait?.();
 	nextStep?.();
 	decide?.(false);
-	advancing = macVoice.cancelActions(bySpeech || source === "mute").then(
-		() => {},
-		() => {
-			if (!session.stopped)
-				finish("Could not interrupt the task. Sharing stopped.");
-		},
-	);
+	advancing = macVoice
+		.cancelActions(bySpeech || source === "mute", cancelledRevision)
+		.then(
+			() => {},
+			() => {
+				if (!session.stopped)
+					finish("Could not interrupt the task. Sharing stopped.");
+			},
+		);
 	return advancing;
 }
 
@@ -1445,12 +1488,7 @@ function runTask(
 	// Wait for the old task's done IPC before starting the replacement.
 	previous = previous.then(async () => {
 		if (correctionEdit) await correctionEdit.promise;
-		if (
-			version !== session.revision ||
-			session.stopped ||
-			(session.muted && !fromKeyboard)
-		)
-			return "Task cancelled.";
+		if (!session.current(version, fromKeyboard)) return "Task cancelled.";
 		tasksRun++;
 		if (paused?.task !== task) forgetCorrection();
 		goal = task;
@@ -2552,7 +2590,7 @@ async function execute(
 			? "Step limit reached. Ask to continue."
 			: session.tookOver === session.revision
 				? "You used the mouse or keyboard, so I stopped. Ask again to go on."
-				: "Cancelled. Wait for a new request.";
+				: cancelledTurn;
 	} catch (error) {
 		if (!current())
 			return session.tookOver === session.revision
@@ -2951,6 +2989,7 @@ async function share(task?: string) {
 				remote = false;
 				session.disconnected();
 				if (session.stopped) return;
+				liveDelegation = undefined;
 				connection?.close();
 				connection = undefined;
 				hearMac(false);
@@ -3002,28 +3041,35 @@ async function share(task?: string) {
 						(reply.missed ? onScreen(voiceDidNotDelegate) : "") + reply.text;
 					return;
 				}
+				const channel = events;
 				const requested = session.delegate(signal.id);
 				const delegation =
 					requested instanceof Promise ? await requested : requested;
-				if (delegation.type === "ignore") return;
+				if (!remote || events !== channel || delegation.type === "ignore")
+					return;
+				if (delegation.type === "cancelled")
+					return replyToDelegation(delegation.id, channel, cancelledTurn);
 				if (delegation.type === "unasked") {
 					if (mixed)
-						send({
-							type: "session.thinking.append",
-							delegation_id: delegation.id,
-							content: "Nobody asked for this. It was the sound of the Mac.",
-						});
+						replyToDelegation(
+							delegation.id,
+							channel,
+							"Nobody asked for this. It was the sound of the Mac.",
+						);
 					return;
 				}
+				const own = (liveDelegation = { id: delegation.id, channel });
 				const completed = turn(delegation.words);
 				const v = session.running();
 				const response = await completed;
-				if (remote && session.current(v))
-					send({
-						type: "session.thinking.append",
-						delegation_id: delegation.id,
-						content: unmarked(response || "Cancelled").slice(0, 450),
-					});
+				if (remote && liveDelegation === own && session.current(v)) {
+					liveDelegation = undefined;
+					replyToDelegation(
+						delegation.id,
+						channel,
+						unmarked(response || "Cancelled").slice(0, 450),
+					);
+				}
 			};
 			const startLive = async () => {
 				resetSpeech?.();
@@ -3094,7 +3140,7 @@ async function share(task?: string) {
 				const timing = draft?.timing ?? macTurnTiming();
 				await advancing;
 				if (draft) await previous;
-				if (session.stopped || session.muted || session.revision !== v) return;
+				if (!session.current(v)) return;
 				try {
 					state("thinking");
 					if (typeof input !== "string")

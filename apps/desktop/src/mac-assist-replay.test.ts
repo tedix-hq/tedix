@@ -803,7 +803,11 @@ async function replay(
 		| "ambiguous1100"
 		| "splitHandoff"
 		| "pendingAllow"
-		| "pendingAutomatic",
+		| "pendingAutomatic"
+		| {
+				doubt: "move" | "click" | "crossing" | "delegation" | "review";
+				at: number;
+		  },
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -1661,7 +1665,11 @@ async function replay(
 			(routineWindow ? "-routine-" + routineWindow : "") +
 			(agent ? `-agent-${agent.answer}-${!!agent.window}` : "") +
 			(agent?.space ? `-space-${agent.space.role}` : "") +
-			(spokenStop ? "-" + spokenStop : "") +
+			(typeof spokenStop === "object"
+				? `-${spokenStop.doubt}-${spokenStop.at}`
+				: spokenStop
+					? `-${spokenStop}`
+					: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -2578,6 +2586,157 @@ async function replay(
 				deliver("session.delegation.created", { delegation: { id } });
 			/** Past the quiet after which a sentence is over. */
 			const sentenceOver = () => Bun.sleep(1400);
+			if (typeof spokenStop === "object") {
+				const { doubt, at } = spokenStop;
+				const planner = "Cancelled planner";
+				const cancellation = "Cancelled. Wait for a new request.";
+				const receipts = (id: string) =>
+					channel.send.mock.calls
+						.map(([data]) => JSON.parse(data))
+						.filter(
+							(event) =>
+								event.type === "session.thinking.append" &&
+								event.delegation_id === id,
+						)
+						.map((event) => event.content);
+				const schedule = globalThis.setTimeout;
+				const clear = globalThis.clearTimeout;
+				let expiry:
+					| { timer: ReturnType<typeof setTimeout>; run: () => void }
+					| undefined;
+				replace(globalThis, "setTimeout", (run: () => void, ms: number) => {
+					const timer = schedule(run, ms);
+					if (ms === 60_000) expiry = { timer, run };
+					return timer;
+				});
+				replace(
+					globalThis,
+					"clearTimeout",
+					(timer: ReturnType<typeof setTimeout>) => {
+						if (expiry?.timer === timer) expiry = undefined;
+						clear(timer);
+					},
+				);
+				let delayedTakeover: (() => void) | undefined;
+				if (doubt === "crossing") {
+					const send = panel.webContents.send;
+					panel.webContents.send = (name, ...args) => {
+						if (name === "mac-assist:takeover" && args[1] === "move") {
+							delayedTakeover = () => send(name, ...args);
+							return false;
+						}
+						return send(name, ...args);
+					};
+				}
+				const freshSpeech = () => {
+					voice(8);
+					voice(4, 0.1);
+					transcript(apple);
+					request("fresh");
+				};
+
+				transcript(pear);
+				if (doubt === "delegation") await sentenceOver();
+				else {
+					request(planner);
+					await until(() => plans.length === 1, "original planner pending");
+				}
+				transcript("[noi");
+				await Bun.sleep(600);
+				transcript(" Stop.");
+				if (doubt === "review") {
+					oldPlan.resolve();
+					await until(() => !element("review").hidden, "held review visible");
+				}
+				await Bun.sleep(Math.max(0, at - 600));
+				if (doubt === "click" || doubt === "move" || doubt === "crossing") {
+					inputMonitor.write(doubt === "click" ? "input\n" : "move\n");
+					if (doubt !== "crossing" && at < 1800)
+						await until(
+							() => element("label").textContent?.startsWith("Paused") === true,
+							"pointer takes over while Stop is held",
+						);
+					if (doubt === "click" && at < 1800) element("continue").click();
+				} else if (doubt === "delegation") {
+					request("cancelled");
+					request("cancelled");
+				}
+				const continueAt = 3000;
+				const lateClick = at >= 1800 && doubt === "click";
+				const freshAt = 2500;
+				if (lateClick) {
+					await Bun.sleep(continueAt - at);
+					element("continue").click();
+				}
+				if (doubt === "crossing") {
+					await Bun.sleep(freshAt - at);
+					expect(delayedTakeover).toBeDefined();
+					delayedTakeover!();
+					expect(element("label").textContent).not.toContain("Paused");
+					expect(receipts(planner)).toEqual([cancellation]);
+					freshSpeech();
+				}
+				await Bun.sleep(
+					3200 - (lateClick ? continueAt : doubt === "crossing" ? freshAt : at),
+				);
+				oldPlan.resolve();
+				if (doubt === "crossing") {
+					await until(
+						() => receipts("fresh").length === 1,
+						"fresh request survives the late plan",
+					);
+					expect(inputs).toHaveLength(1);
+					expect(plans[0]?.task).toBe(pear);
+					expect([...new Set(plans.slice(1).map(({ task }) => task))]).toEqual([
+						apple,
+					]);
+					expect(receipts(planner)).toEqual([cancellation]);
+					expect(calls("end")).toBe(0);
+					element("stop").click();
+					return;
+				}
+				await Bun.sleep(800);
+				// Advance only a still-armed takeover to its real deadline.
+				expiry?.run();
+				expect(inputs).toHaveLength(0);
+				expect(plans.map(({ task }) => task)).toEqual(
+					doubt === "delegation" ? [] : [pear],
+				);
+				expect(calls("end")).toBe(0);
+				expect(element("label").textContent).not.toContain("Paused");
+				expect(element("continue").hidden).toBe(true);
+				expect(element("review").hidden).toBe(true);
+				element("allow").click();
+				expect(calls("approve")).toBe(0);
+				if (doubt === "review") {
+					const field = element("correction") as InstanceType<
+						typeof browser.HTMLInputElement
+					>;
+					element("revise").click();
+					await until(() => !field.hidden, "typed correction opens");
+					field.value = apple;
+					for (const type of ["keydown", "keyup"])
+						field.dispatchEvent(
+							new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+						);
+				} else freshSpeech();
+				await until(
+					() => plans.at(-1)?.task === apple,
+					"fresh request is clean",
+				);
+				expect(plans.at(-1)?.steps.join("\n")).not.toContain(pear);
+				if (doubt === "review") {
+					await until(() => !element("review").hidden, "fresh review");
+					element("allow").click();
+				}
+				await until(() => inputs.length === 1, "fresh request sends input");
+				expect(
+					receipts(doubt === "delegation" ? "cancelled" : planner),
+				).toEqual([cancellation]);
+				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
 			if (agentJobs) {
 				voice(1, 0.1);
 				voice(8);
@@ -3833,6 +3992,30 @@ test("job marks reach neither the caption nor the live model, nor count in its l
 }, 20000);
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
+for (const [doubt, at] of [
+	["move", 2200],
+	["click", 2200],
+	["move", 1000],
+	["click", 1400],
+	["crossing", 1730],
+	["delegation", 2200],
+	["delegation", 840],
+	["review", 1000],
+] as const)
+	test(
+		`live Stop in doubt clears ${doubt} at ${at} ms and accepts a fresh request`,
+		() =>
+			replay(
+				"liveVoice",
+				undefined,
+				doubt === "review" ? undefined : "runs",
+				undefined,
+				undefined,
+				undefined,
+				{ doubt, at },
+			),
+		9000,
+	);
 for (const [name, when] of [
 	["600 ms before handoff, with fresh speech", "handoff600"],
 	["1100 ms before handoff, with fresh speech and punctuation", "handoff1100"],

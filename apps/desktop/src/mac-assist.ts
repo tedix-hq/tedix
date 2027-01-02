@@ -1550,15 +1550,16 @@ export function createMacAssist(
 		let resumedWindow: Front | undefined;
 		let delivering = false;
 		const pause = macTakeover((reason) => {
+			const pausedRevision = revision;
 			if (reason === "expired") cancel();
-			contents.send("mac-assist:takeover", revision, reason);
+			contents.send("mac-assist:takeover", pausedRevision, reason);
 		});
 		handle("continue", async (value) => {
 			const request = value as { revision: number; manual: boolean };
 			if (!watching || request.revision !== revision) return false;
 			let front: Front | undefined;
+			const signal = actionController.signal;
 			const resumed = await pause.resume(request.manual === true, async () => {
-				const signal = actionController.signal;
 				front = await input
 					.snapshot(signal, 0, false, true)
 					.catch(() => undefined);
@@ -1600,20 +1601,20 @@ export function createMacAssist(
 					.catch(() => "");
 				return inspected.split("\n")[0] === target.fingerprint;
 			});
-			if (resumed) {
-				resumedWindow = front;
-				acting = true;
-			}
-			return resumed;
+			if (!resumed || signal.aborted) return false;
+			resumedWindow = front;
+			acting = true;
+			return true;
 		});
 		let stepFocusRevision = 0;
 		/** `speech` is true when words interrupt, which keeps `asking`. */
-		const cancel = (speech?: unknown) => {
+		const cancel = (speech?: unknown, cancelledRevision?: number) => {
 			if (speech !== true) {
 				asking.abort();
 				asking = new AbortController();
 			}
 			pause.clear();
+			pausedTarget = undefined;
 			resumedWindow = undefined;
 			sequence = undefined;
 			screenWait = undefined;
@@ -1630,7 +1631,10 @@ export function createMacAssist(
 			actionController.abort();
 			actionController = new AbortController();
 			if (active() && connected && !correctionFocus) resize(68);
-			return ++revision;
+			// A pointer takeover can reserve this same revision before the
+			// renderer receives its notification. Cancel that pause as well.
+			if (cancelledRevision !== revision) revision++;
+			return revision;
 		};
 		controller.signal.addEventListener("abort", cancel, { once: true });
 		controller.signal.addEventListener(
@@ -1638,7 +1642,10 @@ export function createMacAssist(
 			() => correctionFocus?.resolve(),
 			{ once: true },
 		);
-		handle("cancel-actions", cancel);
+		handle("cancel-actions", (value) => {
+			const request = value as { speech: boolean; cancelledRevision?: number };
+			return cancel(request.speech, request.cancelledRevision);
+		});
 		handle("done", () => {
 			if (resumedWindow) return;
 			sequence = undefined;

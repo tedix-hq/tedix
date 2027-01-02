@@ -453,7 +453,11 @@ async function pendingStep(
 		if (now === ready) void allow();
 		await Promise.resolve();
 	}
-	expect(events).toEqual([]);
+	expect(events).toEqual(
+		session.current(revision)
+			? []
+			: [{ type: "stopInDoubt", revision: session.revision }],
+	);
 	expect(session.stopped).toBe(false);
 	// A real new utterance can still confirm its onset and delegate another step.
 	session.onset(turn, true);
@@ -619,8 +623,46 @@ test("disconnect and a held Allow do not release a step after a Stop in doubt", 
 		expect(await resumed).toBe("stale");
 		expect(await pause.promise).toBe(false);
 		expect(session.takeover(revision, "manual")).toEqual({ type: "ignore" });
+		expect(session.takeover(session.revision, "expired")).toEqual({
+			type: "ignore",
+		});
 		expect(continued).toBe(0);
-		expect(events).toEqual([]);
+		expect(events).toEqual([{ type: "stopInDoubt", revision: revision + 1 }]);
+	}
+});
+
+test("a late delegation is cancelled once and a closed note still allows a request", async () => {
+	for (const closed of [false, true]) {
+		const { session, events, until } = controller();
+		// The transcript is buffered, with no local onset and no planner yet.
+		session.hear("Open Notes");
+		session.overhear("[noi", () => false);
+		until(600);
+		session.overhear(" Stop.", () => false);
+		until(840);
+		const delegation = session.delegate("notes");
+		expect(delegation).toBeInstanceOf(Promise);
+		if (closed) session.overhear("]", () => false);
+		else {
+			until(1799);
+			expect(events).toEqual([]);
+			until(1800);
+		}
+		expect(await delegation).toEqual(
+			closed
+				? { type: "turn", id: "notes", words: "Open Notes" }
+				: { type: "cancelled", id: "notes" },
+		);
+		expect(session.delegate("notes")).toEqual({
+			type: "ignore",
+			reason: "duplicate",
+		});
+		if (closed) continue;
+		until(2200);
+		expect(session.delegate("late")).toEqual({ type: "cancelled", id: "late" });
+		expect(session.hear("more stale words")).toBe("ignore");
+		expect(session.heard).toBe("");
+		expect(events).toEqual([{ type: "stopInDoubt", revision: 1 }]);
 	}
 });
 
@@ -655,7 +697,9 @@ test("mute blocks voice and a typed override replaces a held or cancelled step",
 		expect(session.current(old, true)).toBe(false);
 		expect(session.current(typed)).toBe(false);
 		expect(session.current(typed, true)).toBe(true);
-		expect(events).toEqual([]);
+		expect(events).toEqual(
+			ranOut ? [{ type: "stopInDoubt", revision: old + 1 }] : [],
+		);
 	}
 });
 

@@ -104,8 +104,11 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		options: () => ipcRenderer.invoke("mac-assist:options"),
 		connect: (sdp: string | null, model?: string, automatic?: boolean) =>
 			ipcRenderer.invoke("mac-assist:connect", { sdp, model, automatic }),
-		cancelActions: (speech: boolean) =>
-			ipcRenderer.invoke("mac-assist:cancel-actions", speech),
+		cancelActions: (speech: boolean, cancelledRevision?: number) =>
+			ipcRenderer.invoke("mac-assist:cancel-actions", {
+				speech,
+				cancelledRevision,
+			}),
 		declared: (taskId: string) =>
 			ipcRenderer.invoke("mac-assist:declared", taskId),
 		finder: (action: string, revision: number) =>
