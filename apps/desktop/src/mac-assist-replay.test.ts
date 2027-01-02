@@ -712,7 +712,14 @@ async function replay(
 		| "sound"
 		| "mute"
 		| "idle"
-		| "followUp",
+		| "followUp"
+		| "handoff600"
+		| "handoff1100"
+		| "ambiguous600"
+		| "ambiguous1100"
+		| "splitHandoff"
+		| "pendingAllow"
+		| "pendingAutomatic",
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -2378,8 +2385,66 @@ async function replay(
 				};
 				const stopped = () =>
 					element("label").textContent === "Sharing stopped";
+				const assertShutdown = () => {
+					expect(microphone.stop).toHaveBeenCalledTimes(1);
+					expect(track.stop).toHaveBeenCalled();
+					expect(processor.onaudioprocess).toBeNull();
+					expect(channel.send).toHaveBeenCalledWith('{"type":"session.close"}');
+					expect(closePeer).toHaveBeenCalledTimes(1);
+					expect(element("review").hidden).toBe(true);
+					expect(calls("approve")).toBe(0);
+					expect(inputs).toHaveLength(0);
+					expect(calls("end")).toBe(1);
+				};
 				transcript(pear);
+				if (
+					typeof spokenStop === "string" &&
+					(spokenStop.startsWith("handoff") ||
+						spokenStop.startsWith("ambiguous"))
+				) {
+					const early =
+						spokenStop === "handoff600" || spokenStop === "ambiguous600";
+					const clear =
+						spokenStop === "handoff600" || spokenStop === "handoff1100";
+					await Bun.sleep(early ? 600 : 1100);
+					if (clear) {
+						voice(4, 0.1);
+						voice(8);
+					}
+					transcript(early ? " Stop." : " . Stop.");
+					request("pear");
+					if (clear) {
+						await until(stopped, "standalone Stop before handoff", 1600);
+						expect(plans).toHaveLength(0);
+						assertShutdown();
+					} else {
+						await until(
+							() => plans.length > 0,
+							"undivided request reaches planner",
+						);
+						expect(plans[0]?.task).toBe(pear + (early ? " Stop." : " . Stop."));
+						live();
+						element("stop").click();
+					}
+					return;
+				}
 				request("pear");
+				if (spokenStop === "pendingAutomatic") {
+					await until(
+						() => plans.length === 1,
+						"automatic planner response pending",
+					);
+					transcript(" Stop.");
+					oldPlan.resolve();
+					await Bun.sleep(650);
+					live();
+					expect(element("review").hidden).toBe(true);
+					expect(calls("approve")).toBe(0);
+					expect(inputs).toHaveLength(0);
+					await until(stopped, "Stop while automatic response was pending");
+					assertShutdown();
+					return;
+				}
 				const gap =
 					typeof spokenStop === "number"
 						? spokenStop
@@ -2395,6 +2460,27 @@ async function replay(
 						? setInterval(() => audio(0.1), 64)
 						: undefined;
 				await afterRequest;
+				if (spokenStop === "pendingAllow" || spokenStop === "splitHandoff") {
+					if (spokenStop === "pendingAllow") {
+						transcript(" Stop.");
+						element("allow").click();
+					} else {
+						voice(4, 0.1);
+						transcript(" St");
+						request("split");
+						await Bun.sleep(300);
+						transcript("op.");
+					}
+					await Bun.sleep(80);
+					live();
+					expect(plans).toHaveLength(1);
+					expect(calls("approve")).toBe(0);
+					expect(inputs).toHaveLength(0);
+					await until(stopped, "spoken Stop wins the pending input race");
+					expect(plans).toHaveLength(1);
+					assertShutdown();
+					return;
+				}
 				if (spokenStop === "followUp") {
 					voice(4, 0.1);
 					transcript(followUp);
@@ -2450,12 +2536,7 @@ async function replay(
 				} finally {
 					clearInterval(sound);
 				}
-				expect(microphone.stop).toHaveBeenCalledTimes(1);
-				expect(track.stop).toHaveBeenCalled();
-				expect(processor.onaudioprocess).toBeNull();
-				expect(channel.send).toHaveBeenCalledWith('{"type":"session.close"}');
-				expect(closePeer).toHaveBeenCalledTimes(1);
-				expect(element("review").hidden).toBe(true);
+				assertShutdown();
 				element("allow").click();
 				element("task").click();
 				request("late-stop");
@@ -2890,6 +2971,28 @@ test(
 );
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
+for (const [name, when] of [
+	["600 ms before handoff, with fresh speech", "handoff600"],
+	["1100 ms before handoff, with fresh speech and punctuation", "handoff1100"],
+	["600 ms before handoff, with no new utterance", "ambiguous600"],
+	[
+		"1100 ms before handoff, with punctuation but no new utterance",
+		"ambiguous1100",
+	],
+	["split across a second handoff", "splitHandoff"],
+	["while Allow can still be pressed", "pendingAllow"],
+	["while an automatic planner response is pending", "pendingAutomatic"],
+] as const)
+	test(`live Stop ${name}`, () =>
+		replay(
+			"liveVoice",
+			undefined,
+			when === "pendingAutomatic" ? "runs" : undefined,
+			undefined,
+			undefined,
+			undefined,
+			when,
+		));
 for (const [name, when] of [
 	["before the utterance ends", "beforeEnd"],
 	["after the utterance ends", "afterEnd"],

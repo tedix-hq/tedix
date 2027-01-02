@@ -124,6 +124,11 @@ export function macTaskController({
 	// The sentence being spoken, whether or not a request may still come of it.
 	let sentence = "";
 	let sentenceTimer: Timer | undefined;
+	let liveOnset = false;
+	let sentenceEnd:
+		| ReturnType<typeof Promise.withResolvers<boolean>>
+		| undefined;
+	let waitingHandoff = false;
 
 	const clearGapTimer = () => {
 		if (gapTimer !== undefined) clearTimer(gapTimer);
@@ -135,15 +140,22 @@ export function macTaskController({
 		gapReported = true;
 		emit({ type: "missingDelegation", reason, heard: heard.trim() });
 	};
-	const forgetSentence = () => {
+	const forgetSentence = (finished = false) => {
 		if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 		sentenceTimer = undefined;
 		sentence = "";
+		liveOnset = waitingHandoff = false;
+		sentenceEnd?.resolve(finished);
+		sentenceEnd = undefined;
 	};
 	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
-	const endSentence = () => {
+	const untilSentenceEnds = () =>
+		(sentenceEnd ??= Promise.withResolvers<boolean>()).promise;
+	const waitForStop = () =>
+		pendingStop() || waitingHandoff ? untilSentenceEnds() : undefined;
+	const endSentence = (finished = false) => {
 		const stop = !stopped && !muted && pendingStop();
-		forgetSentence();
+		forgetSentence(finished && !stop);
 		if (stop) emit({ type: "spokenStop" });
 	};
 	const forgetWords = () => {
@@ -156,6 +168,19 @@ export function macTaskController({
 	};
 	const current = (version: number, fromKeyboard = false) =>
 		!stopped && (!muted || fromKeyboard) && revision === version;
+	const listening = () => current(speechRevision);
+	const late = { type: "ignore", reason: "late" } as const;
+
+	const handoff = (id: string): MacDelegation => {
+		const request = heard.trim();
+		heard = "";
+		if (!request) return { type: "unasked", id };
+		delegated = true;
+		// After a completed handoff, a standalone Stop need not have a local onset.
+		forgetSentence();
+		clearGapTimer();
+		return { type: "turn", id, words: request };
+	};
 
 	return {
 		get revision() {
@@ -195,6 +220,7 @@ export function macTaskController({
 			return onset;
 		},
 		current,
+		waitForStop,
 		/** True only the first time. Nothing is current afterwards. */
 		stop() {
 			if (stopped) return false;
@@ -256,6 +282,7 @@ export function macTaskController({
 			if (!wait) return "stale";
 			const version = revision;
 			await settled();
+			for (let hold; wait === pause && (hold = waitForStop());) await hold;
 			if (version !== revision || wait !== pause) return "stale";
 			const yes = await allowed(version);
 			if (version !== revision || wait !== pause) return "stale";
@@ -280,6 +307,9 @@ export function macTaskController({
 		},
 		/** New speech starts a new turn; words not yet answered are kept. */
 		newTurn(live: boolean) {
+			endSentence();
+			if (stopped) return;
+			liveOnset = live;
 			if (!live || liveRevision === revision) forgetWords();
 			delegated = false;
 			awaitingWords = live;
@@ -304,9 +334,7 @@ export function macTaskController({
 			saidUntil = earlierUntil = undefined;
 		},
 		/** False once the person spoke, stopped or corrected since. */
-		listening() {
-			return !stopped && !muted && speechRevision === revision;
-		},
+		listening,
 
 		/**
 		 * Live voice marks no transcript as final and may send no request for
@@ -321,7 +349,7 @@ export function macTaskController({
 				const delay = Math.min(SENTENCE_END_MS, remaining);
 				sentenceTimer = setTimer(() => {
 					if (remaining > delay && speaking()) return wait(remaining - delay);
-					endSentence();
+					endSentence(true);
 				}, delay);
 			};
 			wait(SENTENCE_LIMIT_MS);
@@ -330,7 +358,7 @@ export function macTaskController({
 		/** What the person said, as the live session writes it down. */
 		hear(delta: string, { end }: MacSpokenAt = {}) {
 			if (heard.length + delta.length > MAX_WORDS) return "tooLong" as const;
-			if (!this.confirmOnset(delta) || delegated) return "ignore" as const;
+			if (delegated) return "ignore" as const;
 			const first = !heard;
 			if (first) {
 				if (!words(delta)) return "ignore" as const;
@@ -350,7 +378,13 @@ export function macTaskController({
 		 */
 		say(delta: string, { start, end }: MacSpokenAt = {}) {
 			saidUntil = end ?? saidUntil;
-			if (liveRevision === revision || awaitingWords) return;
+			if (
+				liveRevision === revision ||
+				awaitingWords ||
+				pendingStop() ||
+				waitingHandoff
+			)
+				return;
 			if (start !== undefined) {
 				if (
 					earlierUntil !== undefined &&
@@ -372,21 +406,19 @@ export function macTaskController({
 			said = (said + delta).slice(-2000);
 			return { text: said, missed };
 		},
-		delegate(id: string): MacDelegation {
+		delegate(id: string): MacDelegation | Promise<MacDelegation> {
 			if (seen.has(id)) return { type: "ignore", reason: "duplicate" };
 			seen.add(id);
-			// A delegation must not consume a possible Stop or send it to the
-			// planner while we are still waiting for the rest of the sentence.
-			if (stopped || delegated || pendingStop())
-				return { type: "ignore", reason: "late" };
-			const request = heard.trim();
-			heard = "";
-			if (!request) return { type: "unasked", id };
-			delegated = true;
-			// The next transcript can be a new request without a mic onset.
-			forgetSentence();
-			clearGapTimer();
-			return { type: "turn", id, words: request };
+			if (stopped || delegated || waitingHandoff) return late;
+			// A handoff can land between deltas of the same word. A local onset
+			// or a possible Stop means we still need the rest of the utterance.
+			if (sentence && (liveOnset || pendingStop())) {
+				waitingHandoff = true;
+				return untilSentenceEnds().then((finished) =>
+					finished && listening() ? handoff(id) : late,
+				);
+			}
+			return handoff(id);
 		},
 		/** The delegated request now runs at this revision. */
 		running() {

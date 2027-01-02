@@ -2308,6 +2308,9 @@ async function execute(
 				break;
 			}
 			if (correctionEdit) await correctionEdit.promise;
+			// A final-looking Stop can still become "Stop watching". Wait before
+			// sending either an accepted review or an automatic step to the Mac.
+			for (let hold; current() && (hold = session.waitForStop());) await hold;
 			if (!current()) break;
 			// Another stream or picture size, or newer input, since the plan
 			// started. The main process still checks the window itself, and the
@@ -2827,11 +2830,13 @@ async function share(task?: string) {
 				)
 					return;
 				// Stop needs no request from live voice, and counts while paused.
-				if (signal.type === "heard")
+				if (signal.type === "heard") {
+					if (session.listening()) session.confirmOnset(signal.delta);
 					session.overhear(
 						signal.delta,
 						() => performance.now() - loudAt < SENTENCE_END_MS,
 					);
+				}
 				if (!session.listening()) return;
 				if (signal.type === "error")
 					return finish("Live voice stopped. Please try again.");
@@ -2857,7 +2862,9 @@ async function share(task?: string) {
 						(reply.missed ? onScreen(voiceDidNotDelegate) : "") + reply.text;
 					return;
 				}
-				const delegation = session.delegate(signal.id);
+				const requested = session.delegate(signal.id);
+				const delegation =
+					requested instanceof Promise ? await requested : requested;
 				if (delegation.type === "ignore") return;
 				if (delegation.type === "unasked") {
 					if (mixed)
@@ -2904,6 +2911,7 @@ async function share(task?: string) {
 				const interrupted =
 					!!running || (remote && session.delegated && stateIsWorking());
 				session.newTurn(remote);
+				if (session.stopped) return;
 				if (speechDraft) {
 					speechDraft.active = false;
 					speechDraft.text = speechDraft.tried = "";
@@ -3000,6 +3008,12 @@ async function share(task?: string) {
 										? "reveal_latest_pdf"
 										: undefined;
 							if (action) {
+								for (
+									let hold;
+									session.current(v) && (hold = session.waitForStop());
+								)
+									await hold;
+								if (!session.current(v)) return;
 								const result = await macVoice.finder(action, v);
 								if (
 									!session.stopped &&

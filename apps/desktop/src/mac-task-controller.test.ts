@@ -94,7 +94,7 @@ test("a missing delegation is reported once with its reason", () => {
 	expect(delegated.events).toEqual([]);
 });
 
-test("continuing sound holds a possible Stop for at most three seconds", () => {
+test("continuing sound holds a possible Stop for at most three seconds", async () => {
 	const { session, events, elapse } = controller();
 	const speaking = () => true;
 	session.overhear("Open Notes", speaking);
@@ -103,13 +103,51 @@ test("continuing sound holds a possible Stop for at most three seconds", () => {
 	session.newTurn(true);
 	session.overhear(" Stop.", speaking);
 	session.hear(" Stop.");
-	expect(session.delegate("delayed")).toMatchObject({ type: "ignore" });
+	const handoff = session.delegate("delayed");
 	expect(elapse()).toBe(1200);
 	expect(elapse()).toBe(1200);
 	expect(events).toEqual([]);
 	expect(elapse()).toBe(600);
 	expect(events).toEqual([{ type: "spokenStop" }]);
+	expect(await handoff).toMatchObject({ type: "ignore" });
 	expect(elapse()).toBeUndefined();
+});
+
+test("a delayed handoff keeps the rest of a sentence if Stop was not a command", async () => {
+	const { session, events, elapse } = controller();
+	const quiet = () => false;
+	session.newTurn(true);
+	session.overhear("Stop", quiet);
+	session.hear("Stop");
+	const handoff = session.delegate("request");
+	const input = session.waitForStop();
+	expect(input).toBeDefined();
+	session.overhear(" watching.", quiet);
+	session.hear(" watching.");
+	expect(elapse()).toBe(1200);
+	expect(await handoff).toEqual({
+		type: "turn",
+		id: "request",
+		words: "Stop watching.",
+	});
+	expect(await input).toBe(true);
+	expect(events).toEqual([]);
+});
+
+test("a handoff between Stop fragments waits 1200 ms from the final delta", async () => {
+	const { session, events, elapse } = controller();
+	const quiet = () => false;
+	session.newTurn(true);
+	session.overhear(" St", quiet);
+	session.hear(" St");
+	const handoff = session.delegate("split");
+	expect(session.waitForStop()).toBeDefined();
+	session.overhear("op.", quiet);
+	session.hear("op.");
+	expect(events).toEqual([]);
+	expect(elapse()).toBe(1200);
+	expect(events).toEqual([{ type: "spokenStop" }]);
+	expect(await handoff).toEqual({ type: "ignore", reason: "late" });
 });
 
 test("the rest of an old reply neither captions nor drops the next request", () => {
