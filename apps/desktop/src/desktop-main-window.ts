@@ -33,6 +33,7 @@ import { readyVersion } from "./update";
 
 const HANG_GRACE_MS = 10_000;
 const HANG_RETRY_INTERVAL_MS = 60_000;
+const OS_START_GRACE_MS = 20_000;
 
 export type MainWindowUpdates = Pick<
 	ReturnType<typeof createDesktopUpdates>,
@@ -230,6 +231,7 @@ export function createMainWindow({
 	const contents = view.webContents;
 	let sidebarTimer: ReturnType<typeof setInterval> | undefined;
 	let crashTimer: ReturnType<typeof setTimeout> | undefined;
+	let startupCheck: ReturnType<typeof setTimeout> | undefined;
 	const crashes: number[] = [];
 	let lastPage: string | undefined;
 	const fallbackPage = () => lastPage ?? `${osOrigin()}/chat`;
@@ -392,10 +394,15 @@ export function createMainWindow({
 		clearTimeout(crashTimer);
 		crashTimer = undefined;
 	};
+	const clearStartupCheck = () => {
+		clearTimeout(startupCheck);
+		startupCheck = undefined;
+	};
 	const stopRecovery = () => {
 		pauseSidebar();
 		clearHang();
 		clearCrashTimer();
+		clearStartupCheck();
 	};
 	window.once("closed", stopRecovery);
 	contents.once("destroyed", stopRecovery);
@@ -412,6 +419,7 @@ export function createMainWindow({
 	// Reload only the OS page. A renderer failure must not restart runners.
 	contents.on("render-process-gone", (_event, { reason }) => {
 		clearHang();
+		clearStartupCheck();
 		if (
 			!canRecover() ||
 			!["crashed", "oom", "killed", "abnormal-exit"].includes(reason)
@@ -441,6 +449,40 @@ export function createMainWindow({
 	});
 
 	navigation.configureWindowOpen(view.webContents);
+	// A successful navigation can still leave the OS document at its boot
+	// screen (or empty) if its client never mounts. Do not silently reload it.
+	contents.on("did-finish-load", () => {
+		clearStartupCheck();
+		if (!canRecover() || recoveryReason || !reopenableOsPage(contents.getURL()))
+			return;
+		const check = setTimeout(async () => {
+			if (!canRecover() || hang || contents.isCrashed()) return;
+			const stillOpening = await contents
+				.executeJavaScriptInIsolatedWorld(102, [
+					{
+						code: `(() => {
+							const root = document.getElementById("root");
+							return !!root && (!root.firstElementChild || root.firstElementChild.id === "os-opening");
+						})()`,
+					},
+				])
+				.catch(() => false);
+			if (
+				startupCheck !== check ||
+				!canRecover() ||
+				hang ||
+				recoveryReason ||
+				!stillOpening
+			)
+				return;
+			lastPage = reopenableOsPage(contents.getURL()) ?? lastPage;
+			log("OS document loaded but did not start");
+			recoveryReason =
+				"The Tedix page loaded but didn’t start. Retry to reopen it.";
+			void showRecovery();
+		}, OS_START_GRACE_MS);
+		startupCheck = check;
+	});
 	// The window takes the page's own background colour, so resizing and
 	// loading do not flash another colour in light or dark.
 	view.webContents.on("did-finish-load", () => {
@@ -527,7 +569,9 @@ export function createMainWindow({
 				: `${origin}/chat`;
 	// Any page loaded in the meantime, such as a sign-in, replaces it.
 	view.webContents.on("did-start-navigation", (details) => {
-		if (details.isMainFrame) windowState.osPageOnShow = undefined;
+		if (!details.isMainFrame) return;
+		windowState.osPageOnShow = undefined;
+		if (!details.isSameDocument) clearStartupCheck();
 	});
 	if (cloudWaits()) windowState.osPageOnShow = start;
 	else void view.webContents.loadURL(start).catch(() => {});

@@ -10,10 +10,14 @@ const noop = () => {};
 class Contents extends EventEmitter {
 	crashed = false;
 	destroyed = false;
+	url = savedPage;
+	getURL = () => this.url;
 	isCrashed = () => this.crashed;
 	isDestroyed = () => this.destroyed;
 	loadURL = mock(async (_url: string) => {});
 	loadFile = noop;
+	executeJavaScript = mock(async () => undefined);
+	executeJavaScriptInIsolatedWorld = mock(async () => false);
 	focus = noop;
 	getUserAgent = () => "test";
 	setUserAgent = noop;
@@ -260,6 +264,42 @@ test("only local overlays receive the preload and both block navigation and popu
 		const openPopup = view.webContents.setWindowOpenHandler.mock.calls[0]?.[0];
 		expect(openPopup?.()).toEqual({ action: "deny" });
 	}
+});
+
+test("an OS page that loads but never mounts can be reopened at the same workspace app", async () => {
+	const { contents } = openWindow();
+	const page = `${orgOrigin}/workspace/test?workpiece=gadget%3Atest`;
+	contents.url = `${page}&intent=discard#discard`;
+	contents.emit("did-navigate", {}, contents.url, 200);
+	contents.executeJavaScriptInIsolatedWorld.mockResolvedValueOnce(true);
+	contents.emit("did-finish-load");
+	await vi.advanceTimersByTimeAsync(19_999);
+	expect(prompts).toHaveLength(0);
+	await vi.advanceTimersByTimeAsync(1);
+	expect(prompts[0]?.options.detail).toContain("loaded but didn’t start");
+	expect(contents.loadURL).not.toHaveBeenCalled();
+	await choose("Retry");
+	expect(contents.loadURL.mock.calls).toEqual([[page]]);
+});
+
+test("replacing the OS document discards a late startup check from the previous load", async () => {
+	const { contents } = openWindow();
+	const oldCheck = Promise.withResolvers<boolean>();
+	contents.executeJavaScriptInIsolatedWorld.mockReturnValueOnce(
+		oldCheck.promise,
+	);
+	contents.emit("did-finish-load");
+	await vi.advanceTimersByTimeAsync(20_000);
+	contents.emit("did-start-navigation", {
+		isMainFrame: true,
+		isSameDocument: false,
+	});
+	contents.emit("did-navigate", {}, contents.url, 200);
+	contents.emit("did-finish-load");
+	oldCheck.resolve(true);
+	await vi.advanceTimersByTimeAsync(20_000);
+	expect(contents.executeJavaScriptInIsolatedWorld).toHaveBeenCalledTimes(2);
+	expect(prompts).toHaveLength(0);
 });
 
 test("a persistent OS hang offers one Retry, then stops at the browser and diagnostics choices", async () => {
