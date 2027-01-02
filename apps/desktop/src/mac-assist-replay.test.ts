@@ -11301,6 +11301,14 @@ for (const [how, source, steps, sent, done, copies] of [
 		false,
 	],
 	[
+		"a paste after a copy that took nothing",
+		both,
+		[copy("Cobalt Meadow 4810"), press("cmd+c"), press("cmd+v")],
+		["cmd+c"],
+		false,
+		["Qk8mark private clipboard"],
+	],
+	[
 		"a paste of another copied value",
 		both,
 		[copy("Cobalt Meadow 4810"), press("cmd+c"), press("cmd+v")],

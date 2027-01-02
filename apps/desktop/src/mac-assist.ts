@@ -1351,10 +1351,10 @@ export function createMacAssist(
 			| undefined;
 		const owes = (taskId: string) =>
 			owed?.taskId === taskId && owed.texts.length > 0;
-		/** Read only to compare here, and only while a held text is owed. */
+		/** Read only to compare here: never logged or sent. */
 		const clipboardText = () => clipboard.readText().catch(() => "");
-		/** The task that has copied something itself. */
-		let copier: string | undefined;
+		/** What the clipboard held before this task first copied. */
+		let beforeCopy: { taskId: string; text: string } | undefined;
 		/** The task that moved text no source could confirm. */
 		let unchecked: string | undefined;
 		/** The windows this task had in front: the only ones read as sources. */
@@ -2943,8 +2943,9 @@ export function createMacAssist(
 			if (
 				shortcutName(action) === "cmd+v" &&
 				owes(taskId) &&
-				copier !== taskId &&
-				(await clipboardText()) === owed!.clipboard
+				// A copy that took nothing leaves the clipboard as it was.
+				(await clipboardText()) ===
+					(beforeCopy?.taskId === taskId ? beforeCopy.text : owed!.clipboard)
 			) {
 				log("Control Mac step held back: nothing copied to paste");
 				return ends("sourceDiffers", {
@@ -3923,6 +3924,14 @@ export function createMacAssist(
 				const helperStarted = performance.now();
 				const sentAt = performance.timeOrigin + helperStarted;
 				sending(true);
+				if (
+					shortcutName(a) === "cmd+c" &&
+					beforeCopy?.taskId !== request.taskId
+				)
+					beforeCopy = {
+						taskId: request.taskId,
+						text: await clipboardText(),
+					};
 				const pasted =
 					shortcutName(a) === "cmd+v" && owes(request.taskId)
 						? await clipboardText()
@@ -3991,7 +4000,6 @@ export function createMacAssist(
 				)
 					grant.expires = Date.now() + 120000;
 				if (request.unverified) unchecked = request.taskId;
-				if (shortcutName(a) === "cmd+c") copier = request.taskId;
 				// Another text or paste says nothing about a held one.
 				const went = a.action === "type" ? a.text : pasted;
 				if (went !== undefined && owed?.taskId === request.taskId)
