@@ -973,6 +973,7 @@ async function replay(
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
 		| "lessonReplacement"
+		| `lessonQueuedAfterMute${"Plain" | "ClosedBox" | "OpenBox" | "PendingSpeech" | "LatePlan"}`
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueuedEditing${"W1" | "W6" | "W12" | "L1" | "Controls"}`
@@ -1707,27 +1708,28 @@ async function replay(
 					showOnly,
 				});
 			if (mode.startsWith("lessonQueued")) {
-				const targets = mode.startsWith("lessonQueuedAdditiveMarkers")
-					? request
-							.split("\n")
-							.map((line) =>
-								/\b(?:pear|birne)\b/i.test(line)
-									? 250
-									: /\b(?:orange)\b/i.test(line)
+				const targets =
+					/^(lessonQueuedAdditiveMarkers|lessonQueuedAfterMute)/.test(mode)
+						? request
+								.split("\n")
+								.map((line) =>
+									/\b(?:pear|birne)\b/i.test(line)
+										? 250
+										: /\b(?:orange)\b/i.test(line)
+											? 500
+											: 750,
+								)
+						: request === "click the pear"
+							? [undefined, 250]
+							: [
+									(mode.startsWith("lessonQueuedReplacement") ||
+										mode.startsWith("lessonQueuedEditing")) &&
+									!request.startsWith(apple)
 										? 500
 										: 750,
-							)
-					: request === "click the pear"
-						? [undefined, 250]
-						: [
-								(mode.startsWith("lessonQueuedReplacement") ||
-									mode.startsWith("lessonQueuedEditing")) &&
-								!request.startsWith(apple)
-									? 500
-									: 750,
-								250,
-								500,
-							].slice(0, request.split("\n").length);
+									250,
+									500,
+								].slice(0, request.split("\n").length);
 				const x = targets[inputs.length];
 				return answer(
 					x === undefined
@@ -6643,6 +6645,46 @@ async function replay(
 					}
 					return;
 				}
+				if (mode.startsWith("lessonQueuedAfterMute")) {
+					const release = await begin();
+					const late = mode.endsWith("LatePlan");
+					const pending = mode.endsWith("PendingSpeech");
+					const open = pending || mode.endsWith("OpenBox");
+					if (pending) await speak("No, the mango instead");
+					if (late) await speak("And then click the plum");
+					if (open) await openBox();
+					const firstPlan = ipc.mock.calls.findLastIndex(
+						([channel]) => channel === "mac-assist:planStep",
+					);
+					element("mute").click();
+					const finishPlan = async () => {
+						release();
+						await ipc.mock.results[firstPlan]!.value;
+						await Bun.sleep(250);
+					};
+					if (!late) await finishPlan();
+
+					const enter = open ? send : typed;
+					if (!mode.endsWith("Plain")) {
+						await enter(
+							late ? "Und dann klick auf die Birne" : "and then click the pear",
+						);
+						await says(
+							"There’s no active request for that next step. Type what you want to do as a new request.",
+						);
+						if (late) await finishPlan();
+						expect(plans.map(({ task }) => task)).toEqual([apple]);
+						expect(inputs).toEqual([]);
+						expect(element("review").hidden).toBe(true);
+					}
+					const fresh = "Click the pear.";
+					await typed(fresh);
+					await complete([apple, fresh], [250]);
+					expect(posted).toEqual([]);
+					expect(element("mute").getAttribute("aria-pressed")).toBe("true");
+					element("stop").click();
+					return;
+				}
 				const notSent = "were not sent";
 				if (mode === "lessonQueuedMutedJobs") {
 					for (const send of [speak, typed])
@@ -9239,6 +9281,19 @@ for (const acts of [undefined, "runs"] as const)
 			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonQueued${kind}`, undefined, acts),
 			kind.startsWith("AdditiveMarkers") ? 60_000 : 40_000,
+		);
+for (const acts of [undefined, "runs"] as const)
+	for (const scenario of [
+		"ClosedBox",
+		"OpenBox",
+		"PendingSpeech",
+		"LatePlan",
+		"Plain",
+	] as const)
+		test(
+			`first typed follow-up after Mute: ${scenario}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonQueuedAfterMute${scenario}`, undefined, acts),
+			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, pair] of [

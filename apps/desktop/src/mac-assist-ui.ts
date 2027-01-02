@@ -1915,6 +1915,7 @@ function queuePendingTurn(words: string, version: number, typed = false) {
 		(typeof intent === "object" && waitsForTaskCompletion(intent))
 	) {
 		forgetClarification();
+		if (typed && session.muted && paused.ended) return { mutedFollowOn: true };
 		if (paused.pendingWords?.size || paused.deferredNext)
 			(paused.deferredNext ??= []).push({ version, words });
 		else
@@ -4305,7 +4306,7 @@ correction.addEventListener("keydown", (event) => {
 	// Hold the task as speech does: these words may leave it alone.
 	const cancelled = interrupt("typed-command", true);
 	const version = session.revision;
-	const { followOn } = queuePendingTurn(task, version, true);
+	const { followOn, mutedFollowOn } = queuePendingTurn(task, version, true);
 	resetSpeech?.();
 	session.followSpeech();
 	clearCaption();
@@ -4336,6 +4337,16 @@ correction.addEventListener("keydown", (event) => {
 	};
 	void (async () => {
 		await Promise.all([cancelled, edit.promise]);
+		if (mutedFollowOn) {
+			if (current())
+				tell(
+					wording(
+						"There’s no active request for that next step. Type what you want to do as a new request.",
+						"Für diesen nächsten Schritt ist keine Anfrage aktiv. Gib als neue Anfrage ein, was ich tun soll.",
+					),
+				);
+			return routed.resolve();
+		}
 		const held = await heldTask(version, current, followOn);
 		if (!held) return routed.resolve();
 		const { paused, taught, lost, notice } = held;
