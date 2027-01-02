@@ -2415,6 +2415,23 @@ async function replay(
 			expect(calls("connect")).toBe(0);
 			expect(calls("save")).toBe(0);
 			expect(captureAttempts).toBe(0);
+			if (mode === "setupNoModel" || mode === "setupOfflineModel") {
+				const target = mode === "setupNoModel" ? "resource" : "model";
+				element("save").focus();
+				element("save").click();
+				await until(
+					() =>
+						calls("save") === 1 && !element("save").hasAttribute("disabled"),
+					"Done rejects missing model setup",
+				);
+				expect(element("settings").hidden).toBe(false);
+				expect(browser.document.activeElement).toBe(element(target));
+				expect(element("model-error").textContent).toContain(
+					mode === "setupNoModel"
+						? "No local vision model is available"
+						: "Start your local model",
+				);
+			}
 			return;
 		}
 		const firstPanel = panel;

@@ -1183,7 +1183,12 @@
 					<h2 id="provider" data-de="Online oder auf diesem Mac">
 						Online or on this Mac
 					</h2>
-					<select id="model" aria-labelledby="provider">
+					<p id="model-error" role="status"></p>
+					<select
+						id="model"
+						aria-labelledby="provider"
+						aria-describedby="model-error"
+					>
 						<option value="">Azure · GPT-6.3 Astra</option>
 					</select>
 					<div id="offer" hidden>
@@ -1198,6 +1203,7 @@
 						<input
 							type="text"
 							id="resource"
+							aria-describedby="model-error"
 							placeholder="Name from Azure AI Foundry"
 							maxlength="64"
 						/>

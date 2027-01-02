@@ -680,6 +680,7 @@ tour.onclick = () => void macVoice.tour();
 let checkingScreen = false;
 const home = document.getElementById("home")!;
 const hint = document.getElementById("hint")!;
+const modelError = document.getElementById("model-error")!;
 const customize = document.querySelector<HTMLButtonElement>("#customize")!;
 const save = document.querySelector<HTMLButtonElement>("#save")!;
 const offerBox = document.getElementById("offer")!;
@@ -763,6 +764,42 @@ async function findModels() {
 addEventListener("focus", () => {
 	if (!offerBox.hidden && !downloading) void findModels().catch(() => {});
 });
+function clearModelError() {
+	modelError.textContent = "";
+}
+model.addEventListener("change", clearModelError);
+resource.addEventListener("input", clearModelError);
+
+function revealModelError() {
+	let field: HTMLInputElement | HTMLSelectElement = model;
+	if (model.value) {
+		modelError.textContent = wording(
+			"Start your local model and reopen Control Mac, or choose another model.",
+			"Starte dein lokales Modell und öffne Control Mac erneut oder wähle ein anderes Modell.",
+		);
+	} else if (model.options.length > 1 && !resource.value.trim()) {
+		modelError.textContent = wording(
+			"Choose a local vision model or enter your Azure resource name.",
+			"Wähle ein lokales Modell mit Bilderkennung oder gib deinen Azure-Ressourcennamen ein.",
+		);
+	} else {
+		field = resource;
+		modelError.textContent = resource.value.trim()
+			? wording(
+					"Enter your Azure resource name using lowercase letters, numbers, or hyphens.",
+					"Gib deinen Azure-Ressourcennamen mit Kleinbuchstaben, Zahlen oder Bindestrichen ein.",
+				)
+			: wording(
+					"No local vision model is available. Start one or enter your Azure resource name.",
+					"Kein lokales Modell mit Bilderkennung ist verfügbar. Starte eines oder gib deinen Azure-Ressourcennamen ein.",
+				);
+	}
+	if (field === model) model.before(modelError);
+	else resource.parentElement!.prepend(modelError);
+	field.focus({ preventScroll: true });
+	modelError.scrollIntoView({ block: "start" });
+}
+
 function configure() {
 	home.hidden =
 		statusMessage.hidden =
@@ -773,6 +810,7 @@ function configure() {
 		document.querySelector<HTMLDetailsElement>("#hiding")!.open = true;
 	void listHideable();
 	hint.textContent = "";
+	clearModelError();
 	screenSettings.hidden = true;
 	capture.focus();
 	setup.scrollTop = 0;
@@ -780,6 +818,8 @@ function configure() {
 customize.onclick = configure;
 save.onclick = async () => {
 	setup.scrollTop = 0;
+	hint.textContent = "";
+	clearModelError();
 	if (capture.disabled || capture.value === "pick") {
 		hint.textContent = wording(
 			"Select a window or display.",
@@ -788,6 +828,10 @@ save.onclick = async () => {
 		return;
 	}
 	save.disabled = true;
+	const saveError = wording(
+		"Could not save your settings.",
+		"Die Einstellungen konnten nicht gespeichert werden.",
+	);
 	try {
 		if (
 			!(await macVoice.save({
@@ -804,15 +848,8 @@ save.onclick = async () => {
 				hide: [...hide.keys()],
 			}))
 		) {
-			hint.textContent = model.value
-				? wording(
-						"Start your local model and reopen Control Mac.",
-						"Starte das lokale Modell und öffne Control Mac erneut.",
-					)
-				: wording(
-						"Enter your Azure resource name or select a local model.",
-						"Gib den Azure-Ressourcennamen ein oder wähle ein lokales Modell.",
-					);
+			if (cloud) hint.textContent = saveError;
+			else revealModelError();
 			return;
 		}
 		settings.hidden = true;
@@ -821,10 +858,7 @@ save.onclick = async () => {
 			!document.getElementById("scopeName")!.textContent;
 		await access(false);
 	} catch {
-		hint.textContent = wording(
-			"Could not save your settings.",
-			"Die Einstellungen konnten nicht gespeichert werden.",
-		);
+		hint.textContent = saveError;
 	} finally {
 		save.disabled = false;
 	}
