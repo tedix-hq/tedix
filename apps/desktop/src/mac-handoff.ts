@@ -410,6 +410,58 @@ function namedProject(job: string): StartRequest["project"] {
 	return undefined;
 }
 
+/** What may follow "the job" to say whose it is: "you gave", "von", "… has". */
+const whose = (who: string) => [
+	`,? (?:that|which|you|i|we|of|from|for|with|den|die|du|ich|wir|von|bei|für) (?:\\p{L}+ ){0,2}?${who}(?: (?:gegeben(?: hast)?|has|is \\p{L}+ing|hat|macht))?`,
+	`,? ${who} (?:has|is \\p{L}+|hat|macht)(?: it| gerade)?,?`,
+];
+
+/**
+ * Whether the words are one command whose object is an agent's job: "Terminate
+ * the Codex job", "Brich den Auftrag von Codex ab". The command word is left
+ * open, so an unfamiliar way to end a job asks which is meant and never reaches
+ * the screen. A preposition before the job makes it a place, as in "Scroll to
+ * the Codex job", and a negated or quoted sentence has no such command.
+ */
+function namedJobCommand(
+	words: string,
+	who: string,
+): { who: string } | undefined {
+	const said = words
+		.replace(
+			/(?<![\p{L}\p{N}])(?:please|bitte|just|mal|einfach|doch|right now|now|jetzt|sofort|immediately)(?![\p{L}\p{N}])/giu,
+			"",
+		)
+		.replace(/\s+/g, " ")
+		.replace(/[ .!?…]+$/u, "")
+		.trim();
+	const det =
+		"(?:(?:the|that|this|my|den|die|das|diesen|diese|dieses) )?(?:(?:current|running|last|latest|new|laufenden|aktuellen|letzten) )?";
+	const noun =
+		"(?:jobs?|agent|tasks?|runs?|auftrag|aufträge|agenten|aufgabe|lauf)";
+	const lead =
+		"(?:go ahead and |(?:i|we) (?:want|need|would like) (?:you )?to |(?:you (?:can|should|may)|du (?:kannst|sollst)) )?";
+	// Not a command: negations and words of grammar. Nor one for the screen.
+	const verb =
+		"(?!(?:not|no|never|nicht|nie|kein\\p{L}*|a|an|the|in|on|at|to|into|for|of|from|with|and|or|is|are|was|were|what|where|which|who|how|why|when|der|die|das|den|im|am|zu|und|oder|wie|wo|wer|ist|scroll|scrolle|zoom|move|drag|swipe|show|zeig|zeige|read|lies|copy|kopiere|find|such|suche|save|rename|verschiebe)(?![\\p{L}'’]))\\p{L}+";
+	const infinitive =
+		"(?!\\p{L}*(?:zeigen|öffnen|lesen|kopieren|suchen|scrollen|schieben|speichern|klicken|benennen)$)\\p{L}+n";
+	for (const job of [
+		`${det}${who}(?:['’]s|['’])?[ -]${noun}`,
+		...whose(who).map((owner) => `${det}${noun}${owner}`),
+	]) {
+		const found =
+			new RegExp(
+				`^${lead}${verb}(?: (?:off|down|out|up))? ${job}(?:,? (?:off|down|out|up|ab|an|auf|weg))?$`,
+				"iu",
+			).exec(said) ??
+			// German puts the infinitive last: "den Codex-Auftrag abbrechen".
+			new RegExp(`^${lead}${job},? ${infinitive}$`, "iu").exec(said);
+		if (found) return { who: found.groups!.who! };
+	}
+	return undefined;
+}
+
 /**
  * "Ask Codex to fix the title", "What is Codex doing?", "Stop Codex". Only for
  * these agents, so other sentences stay normal tasks.
@@ -498,10 +550,17 @@ export function handoffRequest(
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
 	if (!start) {
-		if (worksScreen(control.words)) return;
+		// "Quit the Codex job" names no app to quit.
+		const command = namedJobCommand(control.words, who);
+		if (
+			worksScreen(control.words) &&
+			!(command && /^quit /i.test(control.words))
+		)
+			return;
 		// A name alone doesn't make an instruction about a job. Look for a
-		// direct job-control question, a question about its activity, or "kill",
-		// which can end either the app or the job and must never choose for you.
+		// command on its job, a direct job-control question, a question about its
+		// activity, or "kill", which can end either the app or the job and must
+		// never choose for you.
 		const stopQuestion = ending(
 			control.words
 				.replace(/^(?:did|do|should) you /i, "")
@@ -514,6 +573,7 @@ export function handoffRequest(
 			"kill the job[?.!]*",
 		);
 		const about =
+			command ??
 			termination ??
 			(stopQuestion?.how === "stop" &&
 			(stopQuestion.what === "agent" || stopQuestion.what === "job")

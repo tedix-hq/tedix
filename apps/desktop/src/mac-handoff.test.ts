@@ -1829,3 +1829,36 @@ test("commas can mark the edges of a job cancellation's object", () => {
 		expect([text, parse(text)]).toEqual([text, undefined]);
 	expect(parse("Stop. What Codex is doing.")?.do).not.toBe("stop");
 });
+
+test("a command whose object is an agent's job asks which is meant", () => {
+	const parse = (text: string) =>
+		handoffRequest(text, ["Codex", "Claude Code"], () => [{ who: "Codex" }]);
+	// The command word is open: one Control Mac does not know still asks.
+	for (const text of [
+		"Please terminate the Codex job now.",
+		"Can you wipe out that Codex run?",
+		"Shut Codex's job down",
+		"Quit the Codex job",
+		"Cancel the job Codex has",
+		"Kill the job you gave Codex",
+		"Kill the job that Codex is running",
+		"Brich den Auftrag, den du Codex gegeben hast, ab",
+		"Würg den Auftrag von Codex ab",
+		"Kannst du den Codex-Auftrag bitte abbrechen?",
+	])
+		expect([text, parse(text)]).toEqual([text, { do: "which", who: "Codex" }]);
+	for (const other of [
+		"Terminate the Claude job",
+		"Don't terminate the Codex job",
+		"Den Codex Auftrag nicht abbrechen",
+		'Type "cancel the Codex job"',
+		"Scroll to the Codex job",
+		"Show the Codex job",
+		"Click the Codex job",
+		"Cancel the Codex print job",
+		"Copy the job title into Codex",
+		"Cancel the job for the Codex application",
+		"Stop the download in the Codex job",
+	])
+		expect([other, parse(other)]).toEqual([other, undefined]);
+});
