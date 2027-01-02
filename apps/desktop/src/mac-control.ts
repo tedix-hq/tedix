@@ -28,6 +28,7 @@ import type { LocalModelProvider } from "./local-model-client";
 import { localDrawings, stepBeforeDrawings } from "./mac-local-drawings";
 import type { Area } from "./mac-show";
 import type { MacTaskContext } from "./mac-task-context";
+import { partialSourceInput } from "./mac-source";
 
 export type Action = {
 	noteBody?: boolean;
@@ -1115,8 +1116,8 @@ export function screenPlanner(
 		} = value as {
 			/** The caller can show drawings, so a local model may answer with them. */
 			drawings?: boolean;
-			/** A text was held back and has not gone out since. */
-			untyped?: boolean;
+			/** A text is still held, with or without other input already sent. */
+			untyped?: "noInput" | "inputSent";
 			task: string;
 			frame: string;
 			history?: string[];
@@ -1623,12 +1624,15 @@ export function screenPlanner(
 		// The person does a shown step, and a question has no steps to check.
 		const checked = !showing && !look;
 		// No picture makes up for a text that was never typed.
-		if (checked && step.action === "done" && untyped)
+		if (checked && step.action === "done" && untyped) {
+			const incomplete =
+				untyped === "inputSent" ? partialSourceInput : NOT_TYPED;
 			return {
 				message: history.at(-1)?.endsWith(RETYPE)
-					? NOT_TYPED
+					? incomplete
 					: "invalid: a text was held back and not typed. " + RETYPE,
 			};
+		}
 		const early =
 			checked && step.action === "done" && unsupportedStep(history, "done");
 		if (early) return { message: "invalid: " + early };

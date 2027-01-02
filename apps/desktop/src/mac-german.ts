@@ -169,6 +169,12 @@ const MESSAGES: Record<string, string> = {
 		"Nicht eingegeben: Ich habe diesen Text in der Quelle nicht gefunden. Prüfe die Quelle und kopiere den Text selbst.",
 	"Not typed: I could not confirm a text in its source. Check what is there and copy the text yourself.":
 		"Nicht eingegeben: Ich konnte einen Text nicht in seiner Quelle bestätigen. Prüfe, was dort steht, und kopiere den Text selbst.",
+	"Not typed: I could not tell which source value to use. Check the source and copy it yourself.":
+		"Nicht eingegeben: Ich konnte nicht feststellen, welcher Wert aus der Quelle gemeint war. Prüfe die Quelle und kopiere den Wert selbst.",
+	"Not pasted: I could not tell which source value to use. Check the source and copy it yourself.":
+		"Nicht eingefügt: Ich konnte nicht feststellen, welcher Wert aus der Quelle gemeint war. Prüfe die Quelle und kopiere den Wert selbst.",
+	"I sent some text input, but could not confirm all requested text. Check the destination and source before continuing.":
+		"Ich habe Text gesendet, konnte aber nicht den gesamten angeforderten Text bestätigen. Prüfe das Ziel und die Quelle, bevor du fortfährst.",
 	"I typed the text but could not check it against its source. Check it before you use it.":
 		"Ich habe den Text eingegeben, konnte ihn aber nicht mit der Quelle abgleichen. Prüfe ihn, bevor du ihn verwendest.",
 	"The pointer was on a different control. I stopped before clicking it.":

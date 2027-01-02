@@ -18,6 +18,8 @@ export type SourceVerdict =
 /** Said instead of done when text meant to come from another app is unconfirmed. */
 export const notChecked =
 	"I typed the text but could not check it against its source. Check it before you use it.";
+export const partialSourceInput =
+	"I sent some text input, but could not confirm all requested text. Check the destination and source before continuing.";
 
 /** Longer text is composed or copied, and comparing it would take too long. */
 const NEAR_LENGTH = 200;
@@ -142,6 +144,36 @@ function boundPart(source: string, part: string) {
 	return false;
 }
 
+/** A component, prefix or suffix of a structured source value. */
+function identifierFragment(identifier: string, part: string) {
+	return (
+		part !== identifier &&
+		/[\p{L}\p{N}]/u.test(part) &&
+		(identifier.startsWith(part) ||
+			identifier.endsWith(part) ||
+			boundPart(identifier, part))
+	);
+}
+
+/** Whether a proposed whole value can resolve a previously held fragment. */
+export function identifierCorrection(
+	held: string,
+	proposed: string,
+	windows: readonly string[],
+) {
+	const part = spaced(held);
+	const whole = spaced(proposed);
+	if (!IDENTIFIER.test(whole) || !identifierFragment(whole, part)) return;
+	let found = false;
+	for (const window of windows)
+		for (const [candidate] of window.normalize("NFC").matchAll(IDENTIFIERS)) {
+			if (!identifierFragment(candidate, part)) continue;
+			if (candidate !== whole) return "unsupported";
+			found = true;
+		}
+	if (found) return "unique";
+}
+
 /** Discharge a held value only on an exact delivery or a supported correction. */
 export function delivers(
 	held: string,
@@ -151,18 +183,9 @@ export function delivers(
 ) {
 	const wanted = spaced(held);
 	const written = spaced(sent);
-	// Only typing an exact, source-checked identifier can deliver its bound part.
 	if (wanted === written && copiedFromSource) return true;
-	if (boundPart(written, wanted)) {
-		if (!copiedFromSource || !IDENTIFIER.test(written)) return false;
-		// The full value is real, but it does not resolve the held fragment
-		// if a different identifier also contains that fragment.
-		return windows.every((window) => {
-			for (const [candidate] of window.normalize("NFC").matchAll(IDENTIFIERS))
-				if (candidate !== written && boundPart(candidate, wanted)) return false;
-			return true;
-		});
-	}
+	const correction = identifierCorrection(held, sent, windows);
+	if (correction) return correction === "unique" && copiedFromSource;
 	const exact = holds(lined(sent), wanted, true);
 	const limit = wanted.length < 3 ? 0 : wanted.length < 5 ? 1 : 2;
 	if (!exact && (wanted.length > NEAR_LENGTH || !near(wanted, written, limit)))
@@ -173,7 +196,8 @@ export function delivers(
 		const source = spaced(window);
 		// A known fragment needs the whole identifier, not a near reading or
 		// the same fragment as standalone text with no source check.
-		if (boundPart(source, wanted)) return false;
+		for (const [candidate] of source.matchAll(IDENTIFIERS))
+			if (identifierFragment(candidate, wanted)) return false;
 		if (exact) continue;
 		const parts = source.split(" ");
 		for (let i = 0; i + count <= parts.length; i++) {

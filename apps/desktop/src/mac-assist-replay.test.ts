@@ -12096,7 +12096,9 @@ for (const [held, source, value] of [
 						bodies,
 					});
 					await Bun.sleep(300);
-					expect(run.status).toContain("Not typed:");
+					expect(run.status).toContain(
+						earlier ? "I sent some text input" : "Not typed:",
+					);
 					expect(run.status).not.toContain("done:");
 					expect(inputs.map(({ action, text }) => text || action)).toEqual([
 						"TextEdit",
@@ -12370,7 +12372,11 @@ for (const [how, source, steps, sent, done, copies] of [
 					await Bun.sleep(300);
 					if (done) expect(run.status).toContain("done: The note is written.");
 					else {
-						expect(run.status).toContain("Not typed:");
+						expect(run.status).toContain(
+							sent.some((text) => text !== "cmd+c")
+								? "I sent some text input"
+								: "Not typed:",
+						);
 						expect(run.status).not.toContain("done:");
 					}
 					const went = ["TextEdit", ...sent];
@@ -12398,6 +12404,8 @@ for (const [how, source, steps, sent, done, copies] of [
 const orderRequest =
 	"Write the order number from the other window into the open TextEdit note.";
 const namedOrderRequest = orderRequest.replace("the other window", "Safari");
+const ordinalOrderRequest = (ordinal: "first" | "second") =>
+	`Copy the ${ordinal} order number from Safari into the open TextEdit note.`;
 const orderPrefix = "Rv8mark-7392";
 const firstOrder = `${orderPrefix}-506`;
 const nextOrder = `${orderPrefix}-508`;
@@ -12441,11 +12449,35 @@ for (const [scenario, task, sources, steps, sent, held] of [
 		true,
 	],
 	[
-		"shared prefix",
-		orderRequest,
+		"unique short correction",
+		namedOrderRequest,
+		[firstOrder],
+		[copy("Rv8"), copy(firstOrder)],
+		[firstOrder],
+		true,
+	],
+	[
+		"shared prefix when asked for first",
+		ordinalOrderRequest("first"),
 		[`${firstOrder} and ${nextOrder}`],
 		[copy(orderPrefix), copy(nextOrder)],
-		[nextOrder],
+		[],
+		true,
+	],
+	[
+		"shared prefix when asked for second",
+		ordinalOrderRequest("second"),
+		[`${firstOrder} and ${nextOrder}`],
+		[copy(orderPrefix), copy(nextOrder)],
+		[],
+		true,
+	],
+	[
+		"shared short fragment in reversed order",
+		ordinalOrderRequest("first"),
+		[`${nextOrder} and ${firstOrder}`],
+		[copy("Rv8"), copy(nextOrder)],
+		[],
 		true,
 	],
 	[
@@ -12453,15 +12485,31 @@ for (const [scenario, task, sources, steps, sent, held] of [
 		namedOrderRequest,
 		[`(${otherOrder},${alternateOrder})`],
 		[copy(otherPrefix), copy(alternateOrder)],
-		[alternateOrder],
+		[],
+		true,
+	],
+	[
+		"shared suffix with different separators in separate windows",
+		orderRequest,
+		[otherOrder, "Ty4code_9462.67294"],
+		[copy("67294"), copy(otherOrder)],
+		[],
 		true,
 	],
 	[
 		"requested prefix",
 		namedOrderRequest.replace("order number", "prefix of the order number"),
-		[firstOrder],
+		[`${firstOrder} and ${nextOrder}`],
 		[compose(orderPrefix)],
 		[orderPrefix],
+		false,
+	],
+	[
+		"direct exact value with alternatives visible",
+		ordinalOrderRequest("second"),
+		[`${firstOrder} and ${nextOrder}`],
+		[copy(nextOrder)],
+		[nextOrder],
 		false,
 	],
 	[
@@ -12511,7 +12559,7 @@ for (const [scenario, task, sources, steps, sent, held] of [
 								: ["32", "window:30"],
 						);
 					}
-					const done = !held || scenario === "unique correction";
+					const done = !held || scenario.startsWith("unique ");
 					expect(run.status).toContain(
 						done ? "done: The note is written." : "Not typed:",
 					);
@@ -12521,10 +12569,11 @@ for (const [scenario, task, sources, steps, sent, held] of [
 					expect(logs).not.toMatch(/Rv8mark|Ty4code/i);
 					if (held) {
 						expect(bodies.join("\n")).toContain("Not typed:");
-						const heldText = steps[0].text!;
 						let told = [...bodies, ...visible].join("\n");
 						for (const text of sent) told = told.replaceAll(text, "");
-						expect(told).not.toContain(heldText);
+						for (const step of steps)
+							if (!sent.some((text) => text === step.text))
+								expect(told).not.toContain(step.text!);
 					}
 					if (marked && scenario !== "explicit text")
 						expect([...bodies, ...visible].join("\n")).not.toMatch(
@@ -12567,6 +12616,14 @@ for (const [name, source, steps, sent, done, pasted] of [
 		[],
 		false,
 		undefined,
+	],
+	[
+		"ambiguous paste",
+		`${wholeId} and ${partialId}-208`,
+		[press("cmd+c"), press("cmd+v")],
+		["cmd+c"],
+		false,
+		wholeId,
 	],
 	[
 		"pasted source value",
@@ -12615,9 +12672,17 @@ for (const [name, source, steps, sent, done, pasted] of [
 						"TextEdit",
 						...sent,
 					]);
-					expect(run.pasted).toEqual(pasted ? [pasted] : []);
+					expect(run.pasted).toEqual(
+						pasted && sent.some((text) => text === "cmd+v") ? [pasted] : [],
+					);
 					expect(run.status).toContain(
-						done ? "done: The note is written." : "Not typed:",
+						done
+							? "done: The note is written."
+							: name === "ambiguous paste"
+								? "Not pasted: I could not tell which source value to use."
+								: sent.length
+									? "I sent some text input"
+									: "Not typed:",
 					);
 					const shown = [run.status, ...run.steps, ...run.cards].join("\n");
 					const logs = log.mock.calls.flat().join("\n");
@@ -12665,7 +12730,7 @@ for (const cards of [false, true])
 			});
 			await Bun.sleep(300);
 			expect(run.sent).toEqual(["Lantern 7350"]);
-			expect(run.status).toContain("Not typed:");
+			expect(run.status).toContain("I sent some text input");
 			expect(run.status).not.toContain("done:");
 		} finally {
 			cloudPlan = undefined;

@@ -116,7 +116,9 @@ import {
 import {
 	delivers,
 	givenByPerson,
+	identifierCorrection,
 	notChecked,
+	partialSourceInput,
 	sourceVerdict,
 } from "./mac-source";
 import { macLoops, samePicture } from "./mac-loop";
@@ -157,6 +159,8 @@ const REVIEW_HEIGHT = 290;
 const CAPSULE = { min: 260, max: 450, height: 56 };
 const toolbarBlocked =
 	"There’s no room to move the Control Mac toolbar away from the target.";
+const ambiguousPaste =
+	"Not pasted: I could not tell which source value to use. Check the source and copy it yourself.";
 
 // Match quantities even when the planner wraps them in prose. Leave digits
 // attached to an identifier to the existing whole-text check.
@@ -1416,6 +1420,13 @@ export function createMacAssist(
 			| undefined;
 		const owes = (taskId: string) =>
 			owed?.taskId === taskId && owed.texts.length > 0;
+		let textSent: string | undefined;
+		const unsupportedCorrection = (taskId: string, text: string) =>
+			owed?.taskId === taskId &&
+			owed.texts.some(
+				(held) =>
+					identifierCorrection(held.text, text, held.windows) === "unsupported",
+			);
 		/** Read only in this process: never logged or sent. */
 		const clipboardText = async () => {
 			try {
@@ -2733,7 +2744,11 @@ export function createMacAssist(
 								? { ...command.input, task: remaining }
 								: command.input),
 						drawings: canDraw,
-						untyped: owes(command.input.taskId),
+						untyped: owes(command.input.taskId)
+							? textSent === command.input.taskId
+								? "inputSent"
+								: "noInput"
+							: undefined,
 					},
 					first ? AbortSignal.any([controller.signal, asking.signal]) : signal,
 					false,
@@ -3052,13 +3067,20 @@ export function createMacAssist(
 						"Not pasted: I could not confirm the number in the source window. Copy it yourself, or bring a readable source window forward and ask again.",
 				});
 			// With nothing copied, this would paste what the person had copied.
-			if (pasting && owes(taskId) && (await pasteText(taskId)) === null) {
-				log("Control Mac step held back: nothing copied to paste");
-				return ends("sourceDiffers", {
-					message: "The text was not found in its source.",
-					stale: true,
-					hint: "Not pasted: this task has copied nothing. Read the source again and type exactly what it says, or select it there, copy it with cmd+c and paste it.",
-				});
+			if (pasting && owes(taskId)) {
+				const pasted = await pasteText(taskId);
+				if (pasted === null) {
+					log("Control Mac step held back: nothing copied to paste");
+					return ends("sourceDiffers", {
+						message: "The text was not found in its source.",
+						stale: true,
+						hint: "Not pasted: this task has copied nothing. Read the source again and type exactly what it says, or select it there, copy it with cmd+c and paste it.",
+					});
+				}
+				if (pasted !== undefined && unsupportedCorrection(taskId, pasted))
+					return ends("sourceDiffers", {
+						message: ambiguousPaste,
+					});
 			}
 			// The receipt after typing only proves what was written, not that it
 			// is what the source says. Compare before anything goes out.
@@ -3131,6 +3153,17 @@ export function createMacAssist(
 				copiedFromSource = copied && verdict === "shown";
 				if (owed?.taskId === taskId)
 					for (const held of owed.texts) held.windows.push(...sources);
+				if (unsupportedCorrection(taskId, action.text)) {
+					log(
+						"Control Mac step held back: identifier correction not supported by source",
+					);
+					return ends("sourceDiffers", {
+						message:
+							textSent === taskId
+								? partialSourceInput
+								: "Not typed: I could not tell which source value to use. Check the source and copy it yourself.",
+					});
+				}
 				const hold = async (missingNumber = false) => {
 					if (owed?.taskId !== taskId)
 						owed = { taskId, texts: [], clipboard: await clipboardText() };
@@ -3160,9 +3193,12 @@ export function createMacAssist(
 					);
 					if (misread === taskId)
 						return ends("sourceDiffers", {
-							message: numberMissing
-								? "Not typed: I could not confirm the number in the source window. Copy it yourself, or bring a readable source window forward and ask again."
-								: "Not typed: I could not find this text in its source. Check the source and copy it yourself.",
+							message:
+								textSent === taskId
+									? partialSourceInput
+									: numberMissing
+										? "Not typed: I could not confirm the number in the source window. Copy it yourself, or bring a readable source window forward and ask again."
+										: "Not typed: I could not find this text in its source. Check the source and copy it yourself.",
 						});
 					misread = taskId;
 					return ends("sourceDiffers", {
@@ -3179,7 +3215,9 @@ export function createMacAssist(
 					if (misread === taskId)
 						return ends("sourceDiffers", {
 							message:
-								"Not typed: what I read differs from the text on screen. Check the source and copy it yourself.",
+								textSent === taskId
+									? partialSourceInput
+									: "Not typed: what I read differs from the text on screen. Check the source and copy it yourself.",
 						});
 					misread = taskId;
 					return ends("sourceDiffers", {
@@ -4043,6 +4081,11 @@ export function createMacAssist(
 					log("Control Mac step held back: nothing copied to paste");
 					return "Not pasted: the clipboard did not contain new text from the copy. Select the source text and try again.";
 				}
+				if (
+					pasted !== undefined &&
+					unsupportedCorrection(request.taskId, pasted)
+				)
+					return ambiguousPaste;
 				if (shortcut === "cmd+c")
 					beforeCopy = {
 						taskId: request.taskId,
@@ -4146,8 +4189,10 @@ export function createMacAssist(
 				)
 					grant.expires = Date.now() + 120000;
 				if (request.unverified) unchecked = request.taskId;
+				const typed = a.action === "type" && !said.startsWith("Not typed:");
+				if (typed || shortcut === "cmd+v") textSent = request.taskId;
 				// Another text or paste says nothing about a held one.
-				const went = a.action === "type" ? a.text : pasted;
+				const went = typed ? a.text : pasted;
 				if (went !== undefined && owed?.taskId === request.taskId)
 					owed.texts = owed.texts.filter(
 						(held) =>
