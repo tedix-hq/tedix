@@ -527,7 +527,26 @@ const JOB: Record<string, string> = {
 
 /** Messages that carry a name, a number or another message. */
 const RULES: Rule[] = [
-	// First: a job's title and an agent's answer may read like any message below.
+	// First: a control, app or project name may read like a job. Each of these
+	// starts with words no job message starts with.
+	[
+		/^Could not keep (.+) out of the picture\. Nothing is shared\.$/,
+		([names]) =>
+			`${names} ließ sich nicht aus dem Bild nehmen. Es wird nichts geteilt.`,
+	],
+	[
+		/^“([\s\S]+)” needs approval\.$/,
+		([name]) => `„${name}“ braucht eine Freigabe.`,
+	],
+	[
+		/^More than one project fits “(.+)”\. Say its full name\.$/,
+		([name]) => `Zu „${name}“ passen mehrere Projekte. Nenne den ganzen Namen.`,
+	],
+	[
+		/^I can't find a project named “(.+)”\.$/,
+		([name]) => `Ich finde kein Projekt namens „${name}“.`,
+	],
+	// Next: a job's title and an agent's answer may read like any message below.
 	// Who does it has no colon, so the same words inside a title do not match.
 	[
 		/^([^:\n]+?) (has not started yet|is working on it|needs an answer from you|is done|could not finish|was stopped|may not have been stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
@@ -578,11 +597,6 @@ const RULES: Rule[] = [
 		([step]) =>
 			`Ich komme bei diesem Schritt nicht weiter: ${step}. Was soll ich stattdessen tun?`,
 	],
-	[
-		/^Could not keep (.+) out of the picture\. Nothing is shared\.$/,
-		([names]) =>
-			`${names} ließ sich nicht aus dem Bild nehmen. Es wird nichts geteilt.`,
-	],
 	[/^Hidden: (.+)$/, ([names]) => `Ausgeblendet: ${names}`],
 	[
 		/^Downloading language · (\d+) %$/,
@@ -607,10 +621,6 @@ const RULES: Rule[] = [
 			`Die Bildschirmanalyse von Azure ist ausgelastet. Versuche es in ${seconds} ${seconds === "1" ? "Sekunde" : "Sekunden"} noch einmal.`,
 	],
 	[
-		/^“([\s\S]+)” needs approval\.$/,
-		([name]) => `„${name}“ braucht eine Freigabe.`,
-	],
-	[
 		/^Posted\. An owner or admin has to accept it before it starts: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
 		([title, kind, name]) =>
 			`Erstellt. Ein Inhaber oder Admin muss es annehmen, bevor es startet: ${title}\nIn: ${KIND[kind!]} ${name}.`,
@@ -621,12 +631,12 @@ const RULES: Rule[] = [
 			`Erstellt, aber nicht gestartet. Öffne es, um es zu starten: ${title}\nIn: ${KIND[kind!]} ${name}.`,
 	],
 	[
-		/^I don't know whether (.+) got the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.\nLook on the Work page before you ask again\.$/,
+		/^I don't know whether ([^:\n]+?) got the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.\nLook on the Work page before you ask again\.$/,
 		([who, title, kind, name]) =>
 			`Ich weiß nicht, ob ${who} den Auftrag bekommen hat: ${title}\nIn: ${KIND[kind!]} ${name}.\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.`,
 	],
 	[
-		/^(.+) has the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
+		/^([^:\n]+?) has the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
 		([who, title, kind, name]) =>
 			`${who} hat den Auftrag: ${title}\nIn: ${KIND[kind!]} ${name}.`,
 	],
@@ -652,14 +662,6 @@ const RULES: Rule[] = [
 		/^(?:(.+) is not ready on this Mac\. )?Who should do it: (.+)\?$/,
 		([who, names]) =>
 			`${who ? `${who} ist auf diesem Mac nicht bereit. ` : ""}Wer soll das übernehmen: ${names!.replace(/,? or /g, " oder ")}?`,
-	],
-	[
-		/^More than one project fits “(.+)”\. Say its full name\.$/,
-		([name]) => `Zu „${name}“ passen mehrere Projekte. Nenne den ganzen Namen.`,
-	],
-	[
-		/^I can't find a project named “(.+)”\.$/,
-		([name]) => `Ich finde kein Projekt namens „${name}“.`,
 	],
 	[
 		/^No computer that runs (.+) is connected to Tedix right now, so nobody can take this\. Tedi can: say “Ask Tedi to …”\.$/,

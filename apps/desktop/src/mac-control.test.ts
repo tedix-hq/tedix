@@ -2156,6 +2156,28 @@ test("a posted job that did not start is German, its title as written", async ()
 		]);
 });
 
+test("a name that reads like a job or its news stays whole", () => {
+	const name = "Task is done: archive";
+	const job = "Bob got the job: Bob has the job: x";
+	expect(
+		[
+			`“${name}” needs approval.`,
+			`Could not keep ${name} out of the picture. Nothing is shared.`,
+			`More than one project fits “${name}”. Say its full name.`,
+			`I can't find a project named “${name}”.`,
+			`Tedi has the job: ${job}\nIn folder Site.`,
+			`I don't know whether Tedi got the job: ${job}\nIn folder Site.\nLook on the Work page before you ask again.`,
+		].map(inGerman),
+	).toEqual([
+		`„${name}“ braucht eine Freigabe.`,
+		`${name} ließ sich nicht aus dem Bild nehmen. Es wird nichts geteilt.`,
+		`Zu „${name}“ passen mehrere Projekte. Nenne den ganzen Namen.`,
+		`Ich finde kein Projekt namens „${name}“.`,
+		`Tedi hat den Auftrag: ${job}\nIn: Ordner Site.`,
+		`Ich weiß nicht, ob Tedi den Auftrag bekommen hat: ${job}\nIn: Ordner Site.\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.`,
+	]);
+});
+
 test.skipIf(process.platform === "win32")(
 	"a stopped controller starts no helper and hears nothing more from its watch",
 	async () => {
