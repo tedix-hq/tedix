@@ -663,13 +663,17 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		tediId: "tedi-research",
 		op: "call",
 		conversationId: "chat-1",
+		browserMessageAt: 1_800_000_000_000,
 		call: { machine: "studio", tool: "browser_tab", input: { action: "list" } },
 	});
 	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
 	const [row] = calls("SELECT input FROM machine_tool_calls WHERE id = ?", [
 		queued.callId,
 	]);
-	const { commandSession } = readStoredMachineToolInput(row?.input as string);
+	const stored = readStoredMachineToolInput(row?.input as string);
+	expect(stored.browserMessageAt).toBe(1_800_000_000_000);
+	expect(stored.input).toEqual({ action: "list" });
+	const { commandSession } = stored;
 
 	const mine = { conversationId: "chat-1", tediId: null };
 	expect(await read({}, mine)).toEqual({

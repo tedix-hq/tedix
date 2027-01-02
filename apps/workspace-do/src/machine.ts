@@ -129,6 +129,7 @@ export function workspaceMachine(deps: {
 	conversationId?: string;
 	browserOnly?: boolean;
 	sourceTurnId?: string;
+	browserMessageAt?: () => number | undefined;
 	/** The tedi the person addressed; its calls are queued under the tedi. */
 	tediId?: string | null;
 	api: MachineService;

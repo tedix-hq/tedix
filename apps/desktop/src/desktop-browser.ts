@@ -536,13 +536,14 @@ export function startDesktopBrowser(
 			chat,
 			requestedBy: { id: tedi },
 			request,
+			browserMessageAt,
 		} = call;
 		const sameChat = (open: BrowserChat | null) =>
 			matchesAgentBrowserChat(open, organization, chat, tedi);
 		const chatIsOpen = async () => sameChat(await readOpenChat());
 		if (request.action !== "open") {
-			// An empty list in a browser-only chat can ask about the foreground
-			// tab once. No tab details leave Desktop before the person agrees.
+			// An empty list can find a remembered foreground tab, or ask once in
+			// a browser-only chat. No tab details leave Desktop without permission.
 			if (
 				request.action === "list" &&
 				selected !== null &&
@@ -552,7 +553,7 @@ export function startDesktopBrowser(
 			) {
 				await personTabs
 					.get(selected)
-					?.requestShare(chat, organization, tedi, signal);
+					?.requestShare(chat, organization, tedi, signal, browserMessageAt);
 			}
 			const mayUseAgentTab =
 				(request.action === "list"
@@ -594,7 +595,7 @@ export function startDesktopBrowser(
 				return "This tab is unavailable. Use list in the open chat to find a tab, or ask the Tedi to open the site again.";
 			const opened = tabs.get(tab.id);
 			if (opened) opened.used = ++uses;
-			return tab.run(request, call.largePicture);
+			return tab.run(request, call.largePicture, browserMessageAt);
 		}
 		const refusal = browserNetworkRefusal(request.url);
 		if (refusal) return { error: refusal };

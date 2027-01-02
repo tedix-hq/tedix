@@ -23,6 +23,7 @@ export interface PushedMachineToolCall {
 	tool: StoredMachineToolName;
 	input: MachineToolInput;
 	commandSession?: string;
+	browserMessageAt?: number;
 	requestedBy?: { type: "user" | "tedi"; id: string };
 	largePicture?: true;
 	/** Where the machine reads the files of a chat reply. */

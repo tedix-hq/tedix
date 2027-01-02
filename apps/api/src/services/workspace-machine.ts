@@ -269,6 +269,10 @@ export async function useWorkspaceMachine(
 					tediMayWrite: true,
 					workspaceChat: true,
 					workspacePerson: member.userId,
+					browserMessageAt:
+						request.call.tool === "browser_tab"
+							? request.browserMessageAt
+							: undefined,
 					sharedBrowserOnly: Boolean(browser),
 					underGrant: request.underGrant,
 					workspaceCommandRetryOwner: request.retryOnReconnect

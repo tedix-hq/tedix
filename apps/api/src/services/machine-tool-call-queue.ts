@@ -84,6 +84,7 @@ export async function queueMachineToolCall(
 		tediMayWrite: boolean;
 		workspaceCommandChat?: string;
 		workspaceCommandOrigin?: string;
+		browserMessageAt?: number;
 		workspaceCommandRetryOwner?: string;
 		/** Set only by the workspace chat approval path. */
 		workspaceChat?: boolean;
@@ -477,6 +478,7 @@ export async function queueMachineToolCall(
 			...checked.input,
 			[MACHINE_CHECKOUT_ISOLATION_KEY]: grantApproval?.commandIsolation,
 			commandSession,
+			browserMessageAt: params.browserMessageAt,
 			replyConversationId,
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,

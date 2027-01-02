@@ -381,8 +381,9 @@ asks once.
 
 A tedi never answers for you. When a site asks while a tedi uses the tab, the
 tedi stops, even if you allowed the site before. It goes on after your answer,
-unless you used the page meanwhile; then choose **Hand back**. A tab that a page
-opened for a tedi is yours until you share it.
+unless you used the page meanwhile. In a shared tab, ask the tedi in the
+workspace chat to continue. In a private tab opened by a tedi, choose
+**Hand back**. A tab that a page opened for a tedi is yours until you share it.
 
 Some things do not work in a tab, such as notifications from a site and sharing
 your screen. The tab says so and offers **Open in system browser**.
@@ -398,9 +399,10 @@ off, you may also see the same question while the tab is in front.
 Check the tedi and the site in the question, then choose:
 
 - **Allow once** shares this tab until 30 minutes pass without use.
-- **Remember for this workspace** also skips the question next time you
-  choose **Share tab** for this tedi on this exact site in this workspace
-  with the same computer access setting. It never shares a tab automatically.
+- **Remember for this workspace** skips the question next time you ask the
+  tedi in the workspace chat to use the visible tab, or choose **Share tab**.
+  It applies to this tedi on this exact site in this workspace with the same
+  computer access setting.
   Remove saved choices under **Settings → This Mac → Browser permissions**.
 - **Cancel** leaves the tab with you.
 
@@ -437,8 +439,8 @@ with harmless words, such as **Next**, that sends something with a script and
 stays on the same page, nor text that is only a picture. For a site you do not
 trust, choose **Allow once** and watch, or take control for the last step.
 
-If a password or code field is selected, the tedi is paused and the bar says so.
-Sign in, then choose **Hand back**.
+If a password, code or card field is selected, the tedi stays paused. Finish
+using the field, leave it, then ask the tedi in the workspace chat to continue.
 
 A purple pointer shows you where the tedi works. It moves to a button or field
 before the tedi clicks or types there, and a ring marks the spot. Only you see
@@ -447,9 +449,11 @@ it: the page, the tedi's pictures and its videos leave it out.
 Another tedi, or the same tedi in another chat, cannot reach the tab. The Mac
 must be linked, with file changes and commands turned on.
 
-- **Take control** pauses the tedi. So does clicking or typing in the page, or
-  using the address bar. Choose **Hand back** when you are done.
-- **Stop** ends the tedi's access. The tab stays open for you.
+- Click or type in the page, use the address bar, or choose **Take control** to
+  pause the tedi. Ask it to continue in the workspace chat; its next browser
+  step takes control without waiting for **Hand back**.
+- **Stop** ends the tedi's access. The tab stays open for you. A remembered
+  permission stays saved until you remove it in Settings.
 - Access also ends when you open another chat, sign out, close the tab or quit
   Tedix, and after 30 minutes without use. It stays on while the Tedix window
   is hidden.

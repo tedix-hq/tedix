@@ -45,6 +45,8 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		op: z.literal("call"),
 		conversationId: z.string().min(1).optional(),
 		sourceTurnId: WorkspaceCommandOriginSchema.shape.sourceTurnId.optional(),
+		/** When the person sent the chat message, stamped by the workspace host. */
+		browserMessageAt: z.number().int().positive().optional(),
 		retryOnReconnect: z.literal(true).optional(),
 		/** Start a scoped discovery at the named location, without chat cwd state. */
 		discovery: z.literal(true).optional(),

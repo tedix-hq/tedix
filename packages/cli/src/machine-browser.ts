@@ -48,11 +48,17 @@ export function desktopBrowser(
 			request,
 		});
 		const path = await selectBrowser(paths, call, context.signal);
-		if (call.request.action === "take_picture" && context.largePicture) {
+		const largePicture =
+			call.request.action === "take_picture" && context.largePicture;
+		if (largePicture || context.browserMessageAt !== undefined) {
 			try {
 				return await requestBrowser(
 					path,
-					{ ...call, largePicture: true },
+					{
+						...call,
+						...(largePicture ? { largePicture: true } : {}),
+						browserMessageAt: context.browserMessageAt,
+					},
 					context.signal,
 				);
 			} catch (error) {

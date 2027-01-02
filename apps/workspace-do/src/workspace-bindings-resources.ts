@@ -3,6 +3,7 @@ import type { WorkspaceConnectionSetupAction } from "@tedix/api-contract/schemas
 import { workspaceAccounts } from "./accounts";
 import { IMAGE_COUNT } from "./attachments";
 import { workspaceMachine } from "./machine";
+import { queuedPersonMessageAt } from "./workspace-message-queue-rows";
 import type {
 	WorkspaceBindingContext,
 	WorkspaceBindingHost,
@@ -23,6 +24,29 @@ export function workspaceMachineBinding(
 				browserOnly: !policy.machineAccess,
 				conversationId: turn.conversationId,
 				sourceTurnId: turn.turnId,
+				browserMessageAt: () => {
+					const queued = queuedPersonMessageAt(
+						host.store,
+						turn.turnId,
+						accountActor.id,
+					);
+					if (queued !== undefined) return queued;
+					const [opening] = host.events.ofTurn(turn.turnId, "turn.started");
+					if (
+						started?.actor_kind === "user" &&
+						opening?.type === "turn.started" &&
+						!opening.fromAppId &&
+						!opening.runReport &&
+						!opening.commandReport &&
+						!opening.checkoutContinuation &&
+						!opening.resumeReadOfTurnId &&
+						!opening.resumedWork &&
+						!opening.retryOfTurnId &&
+						!opening.continueOfTurnId &&
+						!opening.scheduledFor
+					)
+						return Date.parse(started.started_at);
+				},
 				tediId: started?.tedi_id,
 				api: host.machineService(),
 				signal: host.running.get(turn.turnId)?.signal,

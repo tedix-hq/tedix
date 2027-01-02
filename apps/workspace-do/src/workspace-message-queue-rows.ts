@@ -2,6 +2,26 @@ import type { ActorKind } from "./env";
 import type { WireEventBody } from "./wire-events";
 import type { QueuedMessageRow, TurnRow } from "./workspace-chat-rows";
 import type { DecisionNote, QueuedRequest } from "./workspace-message-queue";
+import type { WorkspaceStorage } from "./runtime";
+
+/** Use the send time even if the message was read later or started a new turn. */
+export function queuedPersonMessageAt(
+	store: WorkspaceStorage,
+	turnId: string,
+	person: string,
+) {
+	const [message] = store.exec<Pick<QueuedMessageRow, "at">>(
+		`SELECT at FROM queued_messages
+		 WHERE actor_kind = 'user' AND actor_id = ?
+		   AND ((turn_id = ? AND status = 'read') OR (message_id = ? AND status = 'started'))
+		   AND json_extract(request, '$.shown.fromAppId') IS NULL
+		 ORDER BY at DESC LIMIT 1`,
+		person,
+		turnId,
+		turnId,
+	);
+	return message ? Date.parse(message.at) : undefined;
+}
 
 /** What `sendTurn` answers for a message held for the working turn. */
 export function queuedReceipt(message: QueuedMessageRow) {

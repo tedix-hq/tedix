@@ -471,6 +471,10 @@ export function createMachineToolsLoop(options: {
 					typeof call.commandSession === "string"
 						? call.commandSession
 						: undefined,
+				browserMessageAt:
+					typeof call.browserMessageAt === "number"
+						? call.browserMessageAt
+						: undefined,
 			});
 		};
 		const work = run()

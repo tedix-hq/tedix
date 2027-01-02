@@ -45,6 +45,10 @@ let epochs = 0;
 const PAUSED = "Paused for human control. Wait for handback.";
 const AT_PASSWORD =
 	"Paused for human control. The page has a password or code field selected, which only the person can use. The tab tells them so: ask them to sign in and hand back.";
+const SHARED_PAUSED =
+	"Paused for human control. Wait for the person to ask you to continue in chat.";
+const SHARED_AT_SECRET =
+	"Paused for human control. Only the person can use the selected password, code or card field. Ask them to finish and leave the field before asking you to continue in chat.";
 const CHANGED =
 	"The page changed before this step, so nothing was done. Take a fresh snapshot.";
 const ANSWERS: Record<Exclude<Answer, "allow">, string> = {
@@ -108,8 +112,8 @@ function declaredStep(action: BrowserAction): BrowserAction {
 }
 
 /**
- * A tedi's use of one page. It is locked to one site and waits while the person
- * has control, and the person's input reaches the page only while they do.
+ * A tedi's use of one page. It is locked to one site. On a shared tab, a newer
+ * message can resume the tedi after the person takes control.
  */
 export function controlPage(
 	page: Electron.WebContents,
@@ -121,6 +125,10 @@ export function controlPage(
 		onClose: () => string;
 		/** The person clicked or typed while the tedi had control. */
 		onInput?: () => void;
+		/** A person's own tab can resume from a new chat message. */
+		shared?: true;
+		/** A remembered share found by list starts with the person's last input. */
+		startWithPersonAt?: number;
 		/** A step begins that may open a tab, as a person's click may. */
 		onAct: () => void;
 		/** A site asks the person something, so the tedi stays paused. */
@@ -145,7 +153,11 @@ export function controlPage(
 		askToRecord?: boolean;
 	},
 ) {
-	let human = false;
+	let human = host.startWithPersonAt !== undefined;
+	let personAt = host.startWithPersonAt ?? 0;
+	let latestMessageAt = 0;
+	const paused = host.shared ? SHARED_PAUSED : PAUSED;
+	const atSecret = host.shared ? SHARED_AT_SECRET : AT_PASSWORD;
 	/** The person has control because a password field is selected. */
 	let atPassword = false;
 	let busy = false;
@@ -175,7 +187,7 @@ export function controlPage(
 	} | null = null;
 	/** The tedi's own mouse step on its way to the page. */
 	let expected: (PagePoint & { type: string }) | null = null;
-	host.passkeys.setRefused(true);
+	host.passkeys.setRefused(!human);
 	let toldPasskey = false;
 	const sending = holdSending(page, (to, answered) => {
 		void waitForPage(
@@ -190,7 +202,7 @@ export function controlPage(
 				),
 		);
 	});
-	sending.set(true);
+	sending.set(!human);
 	const native = nativeAccess(page);
 	const onSite = () => URL.parse(page.getURL())?.origin === origin;
 	const diagnostics = tabDiagnostics(
@@ -200,18 +212,20 @@ export function controlPage(
 		host.allowsRequest,
 	);
 	// The tedi's keys do not pass here; its mouse steps do.
+	function personInput() {
+		if (host.shared) personAt = Math.max(Date.now(), latestMessageAt);
+		if (!human) host.onInput?.();
+	}
 	function onKey(event: Electron.Event, input: Electron.Input) {
-		if (human) return;
-		event.preventDefault();
-		// Command-Tab and the like leave the page alone.
+		const block = !human && !host.shared;
 		if (
 			input.type === "keyDown" &&
 			!["Meta", "Control", "Alt", "Shift"].includes(input.key)
 		)
-			host.onInput?.();
+			personInput();
+		if (block || !human) event.preventDefault();
 	}
 	function onMouse(event: Electron.Event, mouse: Electron.MouseInputEvent) {
-		if (human) return;
 		if (
 			expected?.type === mouse.type &&
 			Math.abs(expected.x - mouse.x) <= 1 &&
@@ -220,21 +234,21 @@ export function controlPage(
 			expected = null;
 			return;
 		}
-		event.preventDefault();
-		if (mouse.type === "mouseDown") host.onInput?.();
+		const block = !human && !host.shared;
+		if (mouse.type === "mouseDown") personInput();
+		if (block || !human) event.preventDefault();
 	}
 	page.on("before-input-event", onKey);
 	page.on("before-mouse-event", onMouse);
 	// The cursor lies over the page: a press on it is a press on the page.
-	host.cursor.setOnPress(() => {
-		if (!human) host.onInput?.();
-	});
-	function transfer(forPassword = false) {
+	host.cursor.setOnPress(personInput);
+	function transfer(forPassword = false, fromChat = false) {
 		// Taking control never waits for the tedi's step in progress.
 		if (human && (!onSite() || host.asking())) return;
 		human = !human;
+		if (human && host.shared) personAt = Math.max(Date.now(), latestMessageAt);
 		// Handed back, the page must not keep the password field selected.
-		if (!human && atPassword) void passwordSelected(true);
+		if (!human && atPassword && !fromChat) void passwordSelected(true);
 		atPassword = human && forPassword;
 		pageNote = "";
 		host.confirm.cancel();
@@ -305,11 +319,11 @@ export function controlPage(
 		void watch();
 	}
 	page.on("dom-ready", watch);
-	/** Whether a password or code field is selected; `leave` ends that. */
+	/** Whether a secret field is selected; `leave` ends that for manual handback. */
 	async function passwordSelected(leave = false) {
 		return page.executeJavaScriptInIsolatedWorld(102, [
 			{
-				code: `(()=>{let field=document.activeElement;while(field?.shadowRoot?.activeElement)field=field.shadowRoot.activeElement;if(!field?.matches("input[type=password],input[autocomplete*=password],input[autocomplete=one-time-code]"))return false;if(${leave})field.blur();return true})()`,
+				code: `((secret)=>{let field=document.activeElement;while(field?.shadowRoot?.activeElement)field=field.shadowRoot.activeElement;if(!field?.matches("input,select,textarea,[contenteditable]")||!secret(field,new WeakSet()))return false;if(${leave})field.blur();return true})(${isSecretField.toString()})`,
 			},
 		]) as Promise<boolean>;
 	}
@@ -350,7 +364,7 @@ export function controlPage(
 	/** Why the step that began in this epoch may not go on. */
 	function interrupted(started: number) {
 		if (ended) return "The person ended your access to this tab.";
-		if (started !== epoch) return PAUSED;
+		if (started !== epoch) return paused;
 		return onSite() ? undefined : OFF_SITE;
 	}
 	/** Shows the person the element first. Says why the step may not go on. */
@@ -734,8 +748,28 @@ export function controlPage(
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);
 		},
-		async run(request: BrowserAction, largePicture = false) {
-			if (human) return atPassword ? AT_PASSWORD : PAUSED;
+		async run(
+			request: BrowserAction,
+			largePicture = false,
+			browserMessageAt = 0,
+		) {
+			if (ended) return "The person ended your access to this tab.";
+			if (host.shared) {
+				if (browserMessageAt && browserMessageAt < latestMessageAt)
+					return "A newer message has already used this tab. Continue from that message.";
+				latestMessageAt = Math.max(latestMessageAt, browserMessageAt);
+			}
+			const canResume = () =>
+				host.shared &&
+				browserMessageAt > personAt &&
+				browserMessageAt === latestMessageAt &&
+				request.action !== "handoff" &&
+				request.action !== "close" &&
+				onSite() &&
+				!host.asking() &&
+				!host.passkeys.waiting &&
+				!host.confirm.waiting;
+			if (human && !canResume()) return atPassword ? atSecret : paused;
 			if (busy) return "Browser busy";
 			const action = declaredStep(request);
 			if (action.action === "close") return host.onClose();
@@ -749,8 +783,25 @@ export function controlPage(
 			busy = true;
 			callEnds = Date.now() + CALL_MS;
 			permit = { declared: action !== request };
-			const started = epoch;
 			try {
+				if (human) {
+					const before = epoch;
+					const blocked = await Promise.race([
+						passwordSelected().catch(() => null),
+						delay(1000).then(() => null),
+					]);
+					const stop = interrupted(before);
+					if (stop || !canResume() || !human) return stop ?? paused;
+					if (blocked === null)
+						return "The page is not ready. Try a snapshot again once it loads.";
+					if (blocked) {
+						atPassword = true;
+						host.onTransfer();
+						return atSecret;
+					}
+					transfer(false, true);
+				}
+				const started = epoch;
 				if (!(await host.passkeys.ready()))
 					return "Passkeys could not be turned off for this tab, so nothing was done. Request human control.";
 				if (!(await sending.ready()))
@@ -765,7 +816,7 @@ export function controlPage(
 				if (stop) return stop;
 				if (atField) {
 					transfer(true);
-					return AT_PASSWORD;
+					return atSecret;
 				}
 				if (NEEDS_SCREEN.has(action.action) && !host.drawn()) return OFF_SCREEN;
 				if (action.action === "download") stop = host.downloads.noPlace();
@@ -787,7 +838,7 @@ export function controlPage(
 				)
 					await recording.step(left());
 				if (ended) return "The person ended your access to this tab.";
-				return started === epoch ? withNotice(action, result) : PAUSED;
+				return started === epoch ? withNotice(action, result) : paused;
 			} finally {
 				await endPermit(false);
 				busy = false;

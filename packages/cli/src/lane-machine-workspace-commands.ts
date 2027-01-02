@@ -26,6 +26,7 @@ export type MachineCommandContext = {
 	signal?: AbortSignal;
 	onChatText?: (text: string) => void;
 	commandSession?: string;
+	browserMessageAt?: number;
 	largePicture?: true;
 	/** The files of a chat reply, read when the reply starts. */
 	chatFiles?: () => Promise<ChatTurnFile[]>;

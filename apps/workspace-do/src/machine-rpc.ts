@@ -29,6 +29,7 @@ export function machineRpc(
 		privateRead?: true;
 		conversationId?: string;
 		sourceTurnId?: string;
+		browserMessageAt?: () => number | undefined;
 	},
 	acting: Pick<
 		WorkspaceMachineInput,
@@ -74,12 +75,15 @@ export function machineRpc(
 			background: boolean,
 			underGrant = false,
 		) {
+			const browserMessageAt =
+				tool === "browser_tab" ? deps.browserMessageAt?.() : undefined;
 			return deps.api.useMachine({
 				...acting,
 				op: "call",
 				...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
 				...(underGrant ? { underGrant: true as const } : {}),
 				...(input.investigate === true ? { discovery: true as const } : {}),
+				...(browserMessageAt ? { browserMessageAt } : {}),
 				...((tool === "run_command" ||
 					tool === "open_workspace" ||
 					// A visible tab belongs to the chat that asked for it.

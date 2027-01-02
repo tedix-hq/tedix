@@ -419,9 +419,10 @@ interface Web {
  *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
  *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
  *   to the location. apply_patch and close_workspace take only a separate checkout id.
- * - When computer access is off, browser_tab list can ask the person to share the
- *   visible tab for this chat. Only use it when the person requests browser work.
- *   Use snapshot on a shared tab. Never open a tab, transfer files or request computer access.
+ * - When the person asks you to use a visible Desktop tab, call browser_tab list first.
+ *   A matching remembered permission can share it automatically. With computer access off,
+ *   Desktop can ask the person to share the visible tab if it is not remembered.
+ *   With access off, use a shared tab; never open a tab, transfer files or request computer access.
  * - With computer access, browser_tab opens a private, signed-out tab beside the open chat in Tedix Desktop.
  *   Only the person can choose Use my sign-ins or Sign in here. The tab can reach public HTTPS sites, and
  *   blocks private network addresses, Tedix pages and popups. Open one HTTPS URL, then snapshot to read the page text
@@ -454,8 +455,11 @@ interface Web {
  *   steps is shown once the page stands still. It pauses while the person has control and ends with your access.
  *   If a site asks for the camera, microphone, location or clipboard, you are paused until the person answers
  *   in the tab. If a link needs another tab, ask the person to open it.
- *   Never type a password or other secret: call handoff so the person signs in, wait
- *   until they hand back, then snapshot again. Access ends on Stop or when the person leaves this chat.
+ *   The person takes over a shared tab by clicking or typing. On their next request to use the
+ *   shared tab, snapshot to resume. If a step says to wait for a new request, do not retry in
+ *   the same message. Never type a secret: call handoff, let the person finish and leave the
+ *   field, and wait for them to ask you to continue. In a private tab you opened, wait for
+ *   Hand back instead. Access ends on Stop or when the person leaves this chat.
  *   After 30 minutes without use, ask the person to choose Continue. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
  *   its id and site; do not open another. Closing a shared tab ends your access and leaves it open for them.

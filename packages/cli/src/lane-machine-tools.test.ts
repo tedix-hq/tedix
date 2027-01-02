@@ -398,7 +398,7 @@ test.skipIf(process.platform === "win32")(
 	async () => {
 		const root = mkdtempSync("/tmp/td-");
 		roots.push(root);
-		const received: string[] = [];
+		const received: { channel: string; browserMessageAt?: number }[] = [];
 		const servers: ReturnType<typeof createServer>[] = [];
 		try {
 			for (const [channel, name] of Object.entries(browserSocketNames)) {
@@ -406,7 +406,11 @@ test.skipIf(process.platform === "win32")(
 				const server = createServer((socket) => {
 					socket.once("data", (data) => {
 						const input = JSON.parse(data.toString());
-						if (input.request) received.push(channel);
+						if (input.request)
+							received.push({
+								channel,
+								browserMessageAt: input.browserMessageAt,
+							});
 						socket.end(
 							JSON.stringify({
 								result: input.request
@@ -435,9 +439,12 @@ test.skipIf(process.platform === "win32")(
 					callId: "test",
 					requestedBy: { type: "tedi", id: "iris" },
 					commandSession: "a".repeat(64),
+					browserMessageAt: 1_800_000_000_000,
 				},
 			);
-			expect(received).toEqual(["local"]);
+			expect(received).toEqual([
+				{ channel: "local", browserMessageAt: 1_800_000_000_000 },
+			]);
 		} finally {
 			for (const server of servers) server.close();
 		}

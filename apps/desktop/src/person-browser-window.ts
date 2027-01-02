@@ -275,6 +275,8 @@ export function openPersonBrowser(
 	/** The chat open beside this tab, which it can be shared with. */
 	let chat: BrowserChat | null = null;
 	let promptedChat: string | undefined;
+	let shareEndedAt = 0;
+	let unsharedInputAt = 0;
 	let sharing: "unavailable" | "ready" = "unavailable";
 	let share: {
 		id: string;
@@ -282,9 +284,17 @@ export function openPersonBrowser(
 		permission?: { id: string; person: string };
 		origin: string;
 		control: ReturnType<typeof controlPage>;
+		messageAt: number;
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
 	let asking = false;
+	page.on("input-event", (_event, { type }) => {
+		if (
+			!share &&
+			/^(mouseDown|keyDown|rawKeyDown|gestureTap|touchStart)$/.test(type)
+		)
+			unsharedInputAt = Date.now();
+	});
 	/** For the person's own recordings and those of the tedi it is shared with. */
 	const recorder = tabRecorder(page, (saved) => {
 		if (surface.closed) return;
@@ -480,9 +490,9 @@ export function openPersonBrowser(
 			? requests.asking
 				? `${share.chat.tedi.name} is paused until you answer the site`
 				: share.control.atPassword
-					? `${share.chat.tedi.name} is paused at a password field, which only you can use. Sign in, then hand back.`
+					? "Only you can use this field. When you’re done, leave the field and ask in chat to continue."
 					: human
-						? `You have control · ${share.chat.tedi.name} is paused`
+						? `You have control · Ask ${share.chat.tedi.name} in chat to continue`
 						: `${share.chat.tedi.name} is using ${share.origin}`
 			: "";
 		const label = !human
@@ -516,6 +526,7 @@ export function openPersonBrowser(
 	}
 	function endShare(message = "") {
 		if (!share) return;
+		shareEndedAt = Math.max(Date.now(), share.messageAt);
 		clearTimeout(share.timer);
 		share.control.end();
 		share = null;
@@ -538,6 +549,7 @@ export function openPersonBrowser(
 	}
 	/** Pauses the tedi before the person moves the page. */
 	function takeControl() {
+		if (!share) unsharedInputAt = Date.now();
 		if (share && !share.control.human) share.control.transfer();
 		return !share || share.control.human;
 	}
@@ -584,13 +596,17 @@ export function openPersonBrowser(
 		offered: BrowserChat,
 		origin: string,
 		request?: AbortSignal,
+		browserMessageAt = 0,
 	) {
 		if (!(await stillOpen(offered))) return false;
 		const { person, why } = await mayRemember(offered, origin);
 		const saved = person && browserPermissions.find(person, offered, origin);
-		// Remembering skips the question only when the person clicks Share tab.
-		if (person && saved && !request) return { id: saved, person };
-		if (request?.aborted) return false;
+		if (request?.aborted || siteOrigin() !== origin) return false;
+		if (person && saved && (!request || browserMessageAt > shareEndedAt))
+			return { id: saved, person, automatic: Boolean(request) };
+		if (request && (!offered.sharedOnly || promptedChat === offered.chat))
+			return false;
+		promptedChat = offered.chat;
 		const { name } = offered.tedi;
 		const answer = await dialog.showMessageBox(surface.host(), {
 			type: "question",
@@ -599,10 +615,10 @@ export function openPersonBrowser(
 			detail: offered.sharedOnly
 				? `${name} can read this tab, navigate this site and draft replies. Tedix asks before sending, buying, deleting or granting access. No access to other tabs, passwords, files or commands.
 
-Access ends after 30 minutes without use. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you click Share tab for this agent and site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
+Access ends after 30 minutes without use. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you ask this tedi to use the visible tab or click Share tab for this site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
 				: `${name} can read, click and type on this site as you, and record the tab. Tedix asks you before it sends, buys, deletes, gives access or downloads a file.
 
-It cannot leave this site or read passwords. Access ends after 30 minutes without use, or when you choose Stop or switch chats.${person ? "\n\nRemember skips this question for this site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+It cannot leave this site or read passwords. Access ends after 30 minutes without use, or when you choose Stop or switch chats.${person ? "\n\nRemember skips this question when you ask this tedi to use the visible tab or click Share tab for this site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [
 				"Cancel",
 				"Allow once",
@@ -625,9 +641,13 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 			siteOrigin() !== origin
 		)
 			return false;
-		return { id: browserPermissions.save(person, offered, origin), person };
+		return {
+			id: browserPermissions.save(person, offered, origin),
+			person,
+			automatic: false,
+		};
 	}
-	async function offerTab(request?: AbortSignal) {
+	async function offerTab(request?: AbortSignal, browserMessageAt = 0) {
 		const offered = chat;
 		const origin = siteOrigin();
 		if (!offered || !origin || share || asking || annotation) return;
@@ -642,8 +662,7 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 				"Answer the site’s question first, then share the tab.",
 			);
 		asking = true;
-		promptedChat = offered.chat;
-		const allowed = await mayShare(offered, origin, request)
+		const allowed = await mayShare(offered, origin, request, browserMessageAt)
 			.catch(() => {
 				showStatus(
 					"Couldn’t read or save browser permissions. Nothing was shared.",
@@ -653,13 +672,19 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 			.finally(() => {
 				asking = false;
 			});
-		if (!allowed || surface.closed || request?.aborted) return;
+		if (
+			!allowed ||
+			surface.closed ||
+			request?.aborted ||
+			chat?.chat !== offered.chat
+		)
+			return;
 		if (
 			typeof allowed === "object" &&
 			browserPermissions.find(allowed.person, offered, origin) !== allowed.id
 		)
 			return;
-		if (requests.asking)
+		if (requests.asking || questions.waiting)
 			return showStatus(
 				"Answer the site’s question first, then share the tab.",
 			);
@@ -667,6 +692,12 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 			showStatus("The page moved to another site. Share it again.");
 			return;
 		}
+		const automatic = typeof allowed === "object" && allowed.automatic;
+		if (
+			automatic &&
+			(!surface.visible || surface.mini || !surface.host().isFocused())
+		)
+			return;
 		ask.stop();
 		// This also stops DevTools that is still opening.
 		page.closeDevTools();
@@ -677,6 +708,8 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 		setDevice(null);
 		const { name } = offered.tedi;
 		const control = controlPage(page, origin, {
+			shared: true,
+			startWithPersonAt: automatic ? unsharedInputAt : undefined,
 			onTransfer() {
 				renderShare();
 				requests.controlChanged();
@@ -710,8 +743,10 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 			permission: typeof allowed === "object" ? allowed : undefined,
 			origin,
 			control,
+			messageAt: browserMessageAt,
 			timer: shareIdleTimer(name),
 		};
+		promptedChat = offered.chat;
 		showStatus("");
 		renderShare();
 		requests.controlChanged();
@@ -1684,20 +1719,20 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 			organization: string,
 			tedi: string,
 			signal: AbortSignal,
+			browserMessageAt = 0,
 		) {
 			if (
-				!chat?.sharedOnly ||
-				chat.chat !== key ||
+				chat?.chat !== key ||
 				chat.organization !== organization ||
 				chat.tedi.id !== tedi ||
-				promptedChat === key ||
+				(!chat.sharedOnly && !browserMessageAt) ||
 				!surface.visible ||
 				surface.mini ||
 				!surface.host().isFocused() ||
 				signal.aborted
 			)
 				return;
-			await offerTab(signal);
+			await offerTab(signal, browserMessageAt);
 		},
 		/** The tab as its tedi reaches it; null while it is shared with nobody. */
 		get share() {
@@ -1711,7 +1746,7 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 				tedi: share.chat.tedi.id,
 				paused: control.human,
 				async run(...args: Parameters<typeof control.run>) {
-					const [action] = args;
+					const [action, , browserMessageAt = 0] = args;
 					if (share?.id !== id) return "This tab is no longer shared.";
 					const permission = share.permission;
 					if (permission) {
@@ -1731,6 +1766,7 @@ It cannot leave this site or read passwords. Access ends after 30 minutes withou
 					}
 					clearTimeout(share.timer);
 					share.timer = shareIdleTimer(share.chat.tedi.name);
+					share.messageAt = Math.max(share.messageAt, browserMessageAt);
 					const result = await control.run(...args);
 					if (
 						control.human &&

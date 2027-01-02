@@ -90,7 +90,8 @@ export async function runMachineClaimRoundChecked(
 	const calls = await Promise.all(
 		rows.map(async (call) => {
 			const stored = readStoredMachineToolInput(call.input);
-			const { commandSession, approvedOnCard, chatFiles } = stored;
+			const { commandSession, browserMessageAt, approvedOnCard, chatFiles } =
+				stored;
 			const input = await recheckAttemptCheckoutCall(
 				db,
 				params.orgId,
@@ -103,6 +104,7 @@ export async function runMachineClaimRoundChecked(
 				tool: call.tool,
 				input,
 				...(commandSession === undefined ? {} : { commandSession }),
+				...(browserMessageAt === undefined ? {} : { browserMessageAt }),
 				requestedBy: { type: call.requestedByType, id: call.requestedById },
 				...(chatFiles
 					? {
@@ -173,6 +175,7 @@ export async function endedMachineToolCalls(
 export function readStoredMachineToolInput(stored: string): {
 	input: MachineToolInput;
 	commandSession?: string;
+	browserMessageAt?: number;
 	replyConversationId?: string;
 	workspaceCommandOrigin?: string;
 	workspaceCommandRetryDevice?: string;
@@ -185,6 +188,7 @@ export function readStoredMachineToolInput(stored: string): {
 } {
 	const {
 		commandSession,
+		browserMessageAt,
 		replyConversationId,
 		workspaceCommandOrigin,
 		workspaceCommandRetryDevice,
@@ -199,6 +203,7 @@ export function readStoredMachineToolInput(stored: string): {
 	return {
 		input,
 		...(typeof commandSession === "string" ? { commandSession } : {}),
+		...(typeof browserMessageAt === "number" ? { browserMessageAt } : {}),
 		...(typeof replyConversationId === "string" ? { replyConversationId } : {}),
 		...(typeof workspaceCommandOrigin === "string"
 			? { workspaceCommandOrigin }

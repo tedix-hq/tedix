@@ -186,6 +186,7 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 					.string()
 					.regex(/^[a-f0-9]{64}$/)
 					.optional(),
+				browserMessageAt: z.number().int().positive().optional(),
 				input: z.record(
 					z.string(),
 					z.union([z.string(), z.number(), z.boolean()]),
