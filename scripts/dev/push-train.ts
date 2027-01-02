@@ -36,6 +36,7 @@ import {
 	type GateVerdict,
 } from "./push-gate-failure";
 import { gateTimedOut, gateTimings } from "./push-gate-timing";
+import { isAlive } from "./push-ticket";
 import { checkoutBranch, git, worktreeFailure } from "./push-train-git";
 import type {
 	CandidateTiming,
@@ -156,16 +157,25 @@ export function recoverTrainResults(
 			head: string;
 			accepted: { ticket: TrainTicket; sha: string }[];
 		};
-		if (
-			!git(
-				cwd,
-				["merge-base", "--is-ancestor", journal.head, "origin/main"],
-				undefined,
-				undefined,
-				Math.min(5000, deadline - Date.now()),
-			).ok
-		)
+		const landed = git(
+			cwd,
+			["merge-base", "--is-ancestor", journal.head, "origin/main"],
+			undefined,
+			undefined,
+			Math.min(5000, deadline - Date.now()),
+		);
+		if (!landed.ok) {
+			// Nobody is left to read its result, and every kept journal costs
+			// each later push another fetch.
+			if (
+				landed.status !== TIMED_OUT &&
+				!journal.accepted.some(({ ticket }) =>
+					isAlive(Number(basename(ticket.file).split("-")[1])),
+				)
+			)
+				rmSync(file);
 			continue;
+		}
 		for (const { ticket, sha } of journal.accepted) {
 			writeResult(ticket.result, {
 				code: 0,

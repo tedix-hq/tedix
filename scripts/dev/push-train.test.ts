@@ -603,6 +603,28 @@ fi
 			}
 		},
 	);
+
+	test("an unlanded journal goes once its waiting processes have exited", () => {
+		const f = fixture(1);
+		const exited = spawnSync("true").pid;
+		const journal = (pid: number) => {
+			const file = join(f.common, `push-train-${pid}.json`);
+			const ticket = { ...f.tickets[0]!, file: join(f.root, `1-${pid}`) };
+			writeFileSync(
+				file,
+				JSON.stringify({
+					head: ticket.lane.head,
+					accepted: [{ ticket, sha: ticket.lane.head }],
+				}),
+			);
+			return file;
+		};
+		const waiting = journal(process.pid);
+		const abandoned = journal(exited);
+		recoverTrainResults(f.repo, f.common);
+		expect(existsSync(waiting)).toBe(true);
+		expect(existsSync(abandoned)).toBe(false);
+	});
 });
 
 test("conditional automated pushes refuse a moved main before running a gate", () => {

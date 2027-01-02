@@ -59,8 +59,10 @@ a runner must stay available for both authorization passes. Once authorized,
 its pinned commit can still land and the result stays under
 `<git-common-dir>/push-results/`. If the holder dies
 after publication, a later holder verifies the prepared candidate is on main
-and restores the exact per-lane SHA receipts from its journal. Living train
-locks do not expire during fallback; dead holders remain recoverable.
+and restores the exact per-lane SHA receipts from its journal. A journal whose
+candidate never landed is removed once all its waiting processes have exited.
+Living train locks do not expire during fallback; dead holders remain
+recoverable.
 The temporary integration worktree is removed on normal success or failure.
 
 ## Six-lane simulation

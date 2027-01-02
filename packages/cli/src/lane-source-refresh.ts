@@ -1,6 +1,6 @@
 import { heavyCommand } from "./utility-clamp";
 import { spawn } from "node:child_process";
-import { statSync, writeFileSync } from "node:fs";
+import { rmSync, statSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
 import { MAIN_FETCH_CONFIG } from "../../../scripts/dev/push-fetch";
@@ -115,6 +115,8 @@ export async function proofMainHead(repo: string): Promise<string> {
 
 const SOURCE_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
 const SOURCE_MAINTENANCE_STAMP = "tedix-maintenance-started";
+/** Far longer than one maintenance run takes. */
+const ABANDONED_MAINTENANCE_LOCK_MS = 24 * 60 * 60_000;
 
 /**
  * Starts compaction and commit-graph maintenance at most hourly per
@@ -123,7 +125,8 @@ const SOURCE_MAINTENANCE_STAMP = "tedix-maintenance-started";
  */
 async function startSourceMaintenance(repo: string): Promise<void> {
 	try {
-		const stamp = join(await gitCommonDir(repo), SOURCE_MAINTENANCE_STAMP);
+		const common = await gitCommonDir(repo);
+		const stamp = join(common, SOURCE_MAINTENANCE_STAMP);
 		try {
 			const age = Date.now() - statSync(stamp).mtimeMs;
 			if (age >= 0 && age < SOURCE_MAINTENANCE_INTERVAL_MS) return;
@@ -131,6 +134,12 @@ async function startSourceMaintenance(repo: string): Promise<void> {
 			// No stamp yet: maintenance has not been started here.
 		}
 		writeFileSync(stamp, `${new Date().toISOString()}\n`);
+		// A killed run leaves its lock behind, and Git then skips every later
+		// run without an error while loose refs and objects slow each fetch.
+		const lock = join(common, "objects", "maintenance.lock");
+		const held = statSync(lock, { throwIfNoEntry: false });
+		if (held && Date.now() - held.mtimeMs > ABANDONED_MAINTENANCE_LOCK_MS)
+			rmSync(lock, { force: true });
 		const child = spawn(
 			...heavyCommand("git", [
 				"-C",

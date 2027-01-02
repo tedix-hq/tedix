@@ -313,13 +313,19 @@ it("maintains the shared source after a fetch and keeps both kinds of saved comm
 		return { ref, head };
 	});
 
-	expect((await fetchLaneMain(repo)).fetched).toBe(true);
 	const common = join(repo, ".git");
+	// Left by a run that was killed two days ago.
+	const lock = join(common, "objects", "maintenance.lock");
+	writeFileSync(lock, "");
+	const killed = new Date(Date.now() - 48 * 60 * 60_000);
+	utimesSync(lock, killed, killed);
+
+	expect((await fetchLaneMain(repo)).fetched).toBe(true);
 	const packDir = join(common, "objects", "pack");
 	await until(
 		() =>
 			readdirSync(packDir).some((file) => /^loose-.*\.pack$/.test(file)) &&
-			!existsSync(join(common, "objects", "maintenance.lock")),
+			!existsSync(lock),
 		6_000,
 	);
 	git(["commit-graph", "verify"]);
