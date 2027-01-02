@@ -446,9 +446,10 @@ func identity(_ request: Request, _ label: inout String?, owner: Int32? = nil, c
         if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
     }
     let clicking = ["click","right_click","double_click","hold"].contains(request.action)
-    // Space and Return work the focused button as a click does, and so does a
-    // typed space. Only that control is named then, never one around it.
-    let activating = request.action == "press" && ["space","return","enter"].contains(request.text.lowercased())
+    // Space and Return work the focused button as a click does, also with other
+    // keys held down, and so does a typed space. Only that control is named
+    // then, never one around it.
+    let activating = request.action == "press" && request.text.lowercased().split(separator: "+").contains { ["space","return","enter"].contains($0) }
         || request.action == "type" && request.text.contains(" ")
     let place = [kAXRoleAttribute,kAXSubroleAttribute,kAXIdentifierAttribute,kAXTitleAttribute,kAXPositionAttribute,kAXSizeAttribute]
     func ask(_ element: AXUIElement, _ more: [String] = []) -> Reads {
@@ -484,9 +485,10 @@ func identity(_ request: Request, _ label: inout String?, owner: Int32? = nil, c
             // Without its name a permission button would pass for any other.
             let found: String?
             do { found = try controlName(current) } catch { failUnreadable() }
-            if let name = found, name.count <= 80 {
+            if let name = found {
                 checkPermissionButton(name)
-                label = name
+                // A long name is not told, but a change to it still counts.
+                if name.count <= 80 { label = name }
                 parts.append(name)
             }
         }

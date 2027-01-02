@@ -1,7 +1,7 @@
 // Runs ../target.swift on made-up controls for src/mac-control.test.ts. The
 // functions below replace the system's, so nothing here reads or moves the
-// desktop. Usage: check <click|type|said|field|typed> [batch=<busy|refused|short>]
-// [stale=<control>] [<control>.<attribute>=<text|number|!empty|!missing|!failed|!null|@start:length>]...
+// desktop. Usage: check <click|press|type|said|field|typed> [batch=<busy|refused|short>]
+// [stale=<control>] [keys=<the step's text>] [<control>.<attribute>=<text|number|!empty|!missing|!failed|!null|@start:length>]...
 import AppKit
 import ApplicationServices
 
@@ -116,12 +116,13 @@ if CommandLine.arguments[1] == "exact-insertion" {
     exit(0)
 }
 
-var typed = " Lane"
+var typed = " Lane", keys = "x"
 for argument in CommandLine.arguments.dropFirst(2) {
     let pair = argument.split(separator: "=", maxSplits: 1).map(String.init)
     if pair[0] == "batch" { batch = pair[1]; continue }
     if pair[0] == "stale" { stale = Int32(pair[1]); continue }
     if pair[0] == "text" { typed = pair[1]; continue }
+    if pair[0] == "keys" { keys = pair[1]; continue }
     let place = pair[0].split(separator: ".").map(String.init), number = Int32(place[0])!
     switch pair[1] {
     case "!empty": controls[number]![place[1]] = "" as CFString
@@ -142,7 +143,7 @@ for argument in CommandLine.arguments.dropFirst(2) {
 }
 atexit { print("messages=\(messages)" + (sawValue ? " value" : "")) }
 let mode = CommandLine.arguments[1]
-let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: "x", display: 0, pid: app,
+let request = Request(action: mode == "said" ? "click" : mode, x: 0, y: 0, x2: 0, y2: 0, text: keys, display: 0, pid: app,
                       window: nil, target: nil, background: nil, noteBody: nil, timing: nil)
 switch mode {
 case "typed", "typed-exact", "typed-result", "typed-exact-result":

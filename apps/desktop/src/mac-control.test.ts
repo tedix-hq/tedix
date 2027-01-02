@@ -1912,6 +1912,49 @@ test.skipIf(process.platform !== "darwin")(
 			expect(row("First")).not.toBe(row("Second"));
 			expect(row("!failed")).toBe(unreadable);
 
+			// Keys held down with Space or Return still work the focused button.
+			const pressed = (keys: string, ...control: string[]) =>
+				check("press", `keys=${keys}`, ...control)[0]!;
+			for (const keys of [
+				"shift+space",
+				"cmd+return",
+				"ctrl+alt+enter",
+				"option+shift+space",
+				"Command+Return",
+			])
+				expect(pressed(keys, "1.AXTitle=Allow"), keys).toBe(
+					"Permission requires the person",
+				);
+			// Moving on names no control, and in a field Return presses none.
+			for (const keys of ["tab", "shift+tab", "cmd+s", "right"])
+				expect(pressed(keys, "1.AXTitle=Allow"), keys).toEndWith("= -");
+			expect(pressed("cmd+return", field, "1.AXTitle=Allow")).toEndWith("= -");
+			expect(pressed("shift+space")).toEndWith("= Save");
+
+			// A name too long to tell still counts when it changes.
+			const words = "Send the report to everyone on the list. ".repeat(3);
+			const named = ["1.AXTitle=!missing"];
+			for (const [control, at] of [
+				[["click", ...named], "1.AXDescription"],
+				[["press", "keys=space", ...named], "1.AXDescription"],
+				[["press", "keys=shift+return", ...named], "1.AXDescription"],
+				[["type", "keys=a b", ...named], "1.AXDescription"],
+				[["click", "1.AXRole=AXLink", ...named], "1.AXDescription"],
+				// Only a separate label names it.
+				[["click", ...named, "1.AXTitleUIElement=#6"], "6.AXValue"],
+				// The click lands on something inside the button.
+				[
+					["click", "1.AXRole=AXImage", ...named, "2.AXRole=AXButton"],
+					"2.AXDescription",
+				],
+			] as const) {
+				const seen = (tail: string) =>
+					check(...control, `${at}=${words}${tail}`)[0]!;
+				expect(seen("Ann"), at).toEndWith("= -");
+				expect(seen("Ann"), at).toBe(seen("Ann"));
+				expect(seen("Bob"), control.join(" ")).not.toBe(seen("Ann"));
+			}
+
 			const secure = "1.AXSubrole=AXSecureTextField";
 			expect(check("type", field, secure)[0]).toBe("Secure input");
 			expect(check("type", field, "1.AXSubrole=!failed")[0]).toBe(unreadable);

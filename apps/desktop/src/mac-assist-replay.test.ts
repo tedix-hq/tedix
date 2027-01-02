@@ -359,6 +359,19 @@ let noteInput: ((action: string, text: string) => string | Error) | undefined;
 let windowTexts: string[] = [];
 /** The scope of each read of source windows. */
 const textReads: string[][] = [];
+/** Set while the real target check answers for one made-up focused button. */
+let madeUp:
+	| {
+			binary: string;
+			keys: string;
+			control: string[];
+			cards: string[];
+			/** Steps refused at delivery because the button changed. */
+			changed: number;
+			/** Runs while the card for the key waits. */
+			waiting?: () => void;
+	  }
+	| undefined;
 /** Marks every inspected control as private, as the native helper can. */
 let privateField = false;
 /** What the Mac reports as focused for a press of Space. */
@@ -547,6 +560,34 @@ mock.module("node:child_process", () => ({
 						return reply(null, "");
 					}
 					if (mode === "keyboard") return reply(null, String(frontPid));
+					if (
+						madeUp &&
+						(mode === "inspect" || !mode) &&
+						JSON.parse(data).action === "press"
+					) {
+						const { action, x, window, text, target } = JSON.parse(data);
+						const [line = ""] = Bun.spawnSync([
+							madeUp.binary,
+							"press",
+							`keys=${text}`,
+							...madeUp.control,
+						])
+							.stdout.toString()
+							.split("\n");
+						const [, fingerprint, label] = /^(\S+=) (.*)$/.exec(line) ?? [];
+						if (!fingerprint) return reply(Error(line), line);
+						if (mode)
+							return reply(
+								null,
+								`${fingerprint}\n${label === "-" ? "" : label}\nAXButton`,
+							);
+						if (target !== fingerprint) {
+							madeUp.changed++;
+							return reply(Error("Control changed"), "Control changed");
+						}
+						inputs.push({ action, x, window, text, at: performance.now() });
+						return reply(null, "Selected.");
+					}
 					if (coveredClick && (mode === "inspect" || !mode)) {
 						const { x, y, target } = JSON.parse(data);
 						if (toolbarCovers(x, y))
@@ -1342,7 +1383,7 @@ async function replay(
 			// A routine click, Return, and another routine click.
 			const [action, text, x] = [
 				["click", "", 750],
-				["press", agent?.space ? "space" : "enter", 750],
+				["press", madeUp?.keys ?? (agent?.space ? "space" : "enter"), 750],
 				["click", "", 500],
 				["done", "The apple is selected.", 0],
 			][inputs.length]!;
@@ -1494,7 +1535,7 @@ async function replay(
 			(spokenStop ? "-" + spokenStop : "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
-			(two ? `-${++twoRuns}` : "") +
+			(two || madeUp ? `-${++twoRuns}` : "") +
 			(empty ? `-${desktopCase.step[0]}-${desktopCase.sent.length}` : "") +
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`);
@@ -1766,6 +1807,25 @@ async function replay(
 				pressReturn(); // The task runs by now.
 				await until(() => calls("share") === 1, "task started once");
 			} else element("run").click();
+			if (madeUp) {
+				const card = () =>
+					until(
+						() => !element("review").hidden || calls("end") > 0,
+						"card or end",
+						6000,
+					);
+				for (await card(); !element("review").hidden; await card()) {
+					const whole = !element("task").hidden;
+					if (!whole && inputs.length === 1) madeUp.waiting?.();
+					madeUp.cards.push(whole ? "task" : "once");
+					element(whole ? "task" : "allow").click();
+					await until(
+						() => element("review").hidden || calls("end") > 0,
+						"card answered",
+					);
+				}
+				return;
+			}
 			if (mode === "noScreenRecording") {
 				await until(
 					() => !element("screen-setup").hidden,
@@ -3504,54 +3564,58 @@ test("two windows: a dropped connection before an action is planned once more an
 	}
 });
 
-test("a declared show-me task sends no input, also once the declaration is gone", { timeout: 20_000 }, async () => {
-	// A click the Mac would otherwise send without a card.
-	const click = (showOnly: boolean) => ({
-		step: {
-			showOnly,
-			action: "double_click",
-			text: "Double-click Orchid",
-			x: 51,
-			y: 24,
-			x2: 0,
-			y2: 0,
-			routineEdit: true,
-		},
-		then: Promise.resolve([
-			{ action: "press", text: "cmd+s", routineEdit: true },
-		] as unknown[]),
-	});
-	const asked: ScreenContext[] = [];
-	cloudPlan = async (context) => {
-		// The question is read off the picture first, which leaves it to be shown.
-		if (!context.teach && !context.declaresShow)
+test(
+	"a declared show-me task sends no input, also once the declaration is gone",
+	{ timeout: 20_000 },
+	async () => {
+		// A click the Mac would otherwise send without a card.
+		const click = (showOnly: boolean) => ({
+			step: {
+				showOnly,
+				action: "double_click",
+				text: "Double-click Orchid",
+				x: 51,
+				y: 24,
+				x2: 0,
+				y2: 0,
+				routineEdit: true,
+			},
+			then: Promise.resolve([
+				{ action: "press", text: "cmd+s", routineEdit: true },
+			] as unknown[]),
+		});
+		const asked: ScreenContext[] = [];
+		cloudPlan = async (context) => {
+			// The question is read off the picture first, which leaves it to be shown.
+			if (!context.teach && !context.declaresShow)
+				return {
+					step: { action: "blocked", text: "To be pointed at" },
+					then: Promise.resolve([]),
+				};
+			asked.push(context);
+			if (asked.length === 1) return click(true);
+			// Later replies declare nothing: the task stays the person's to do.
+			if (asked.length === 2) return click(false);
 			return {
-				step: { action: "blocked", text: "To be pointed at" },
+				step: { action: "done", text: "Orchid is open" },
 				then: Promise.resolve([]),
 			};
-		asked.push(context);
-		if (asked.length === 1) return click(true);
-		// Later replies declare nothing: the task stays the person's to do.
-		if (asked.length === 2) return click(false);
-		return {
-			step: { action: "done", text: "Orchid is open" },
-			then: Promise.resolve([]),
 		};
-	};
-	try {
-		const run = await twoWindows({
-			task: "Wie öffne ich den Ordner Orchid?",
-			plan: [],
-			switches: [],
-			shows: 2,
-		});
-		expect(run.sent).toEqual([]);
-		expect(asked[0]).toMatchObject({ teach: false, declaresShow: true });
-		expect(asked[1]).toMatchObject({ teach: true });
-	} finally {
-		cloudPlan = undefined;
-	}
-});
+		try {
+			const run = await twoWindows({
+				task: "Wie öffne ich den Ordner Orchid?",
+				plan: [],
+				switches: [],
+				shows: 2,
+			});
+			expect(run.sent).toEqual([]);
+			expect(asked[0]).toMatchObject({ teach: false, declaresShow: true });
+			expect(asked[1]).toMatchObject({ teach: true });
+		} finally {
+			cloudPlan = undefined;
+		}
+	},
+);
 
 test("a control replaced late on a still screen is not clicked", () =>
 	replay("panel", { step: "click", change: "lateContent" }, "runs"));
@@ -3863,3 +3927,93 @@ for (const [task, copied] of [
 			cloudPlan = undefined;
 		}
 	});
+
+// The controller with the helper's own target check, on a made-up button.
+test.skipIf(process.platform !== "darwin")(
+	"a modified activation key and a changed long name send no unapproved key",
+	async () => {
+		const dir = await mkdtemp(join(tmpdir(), "mac-target-replay-"));
+		const binary = join(dir, "check");
+		const native = join(root, "native/mac-control");
+		// The mock above replaces node:child_process.
+		const build = Bun.spawnSync([
+			"xcrun",
+			"swiftc",
+			join(native, "target.swift"),
+			join(native, "insertion.swift"),
+			join(native, "check/main.swift"),
+			"-o",
+			binary,
+		]);
+		expect(build.exitCode, build.stderr.toString()).toBe(0);
+		const words = "Send the report to everyone on the list. ".repeat(3);
+		const long = ["1.AXTitle=!missing", `1.AXDescription=${words}Ann`];
+		async function run(
+			keys: string,
+			control: string[],
+			acts?: "runs",
+			change?: string,
+		) {
+			const button: NonNullable<typeof madeUp> = {
+				binary,
+				keys,
+				control,
+				cards: [],
+				changed: 0,
+			};
+			if (change)
+				button.waiting = () => {
+					button.control = [...control, change];
+					button.waiting = undefined;
+				};
+			madeUp = button;
+			try {
+				await replay("keptApproval", undefined, acts);
+				await until(
+					() => log.mock.calls.flat().join("\n").includes("turn timing"),
+					"task ended",
+					6000,
+				);
+				return {
+					cards: button.cards,
+					changed: button.changed,
+					keys: inputs.filter(({ action }) => action === "press").length,
+				};
+			} finally {
+				madeUp = undefined;
+			}
+		}
+		try {
+			for (const keys of ["shift+space", "cmd+return"]) {
+				const allow = ["1.AXTitle=Allow"];
+				expect(await run(keys, allow, "runs"), keys).toEqual({
+					cards: [],
+					changed: 0,
+					keys: 0,
+				});
+				expect(await run(keys, allow), keys).toEqual({
+					cards: ["task"],
+					changed: 0,
+					keys: 0,
+				});
+			}
+			expect(await run("shift+space", long)).toEqual({
+				cards: ["task", "once"],
+				changed: 0,
+				keys: 1,
+			});
+			// The changed button is refused and asked about again.
+			expect(
+				await run(
+					"shift+space",
+					long,
+					undefined,
+					`1.AXDescription=${words}Bob`,
+				),
+			).toEqual({ cards: ["task", "once", "once"], changed: 1, keys: 1 });
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	},
+	120_000,
+);
