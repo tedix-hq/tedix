@@ -1659,7 +1659,7 @@ async function replay(
 					? new Response("", { status: 500 })
 					: answer({ action: said, text: "Looked" });
 			}
-			plans.push({ task: request, steps: previousSteps });
+			plans.push({ task: request, steps: previousSteps, signal: init?.signal });
 			if (watchIntent)
 				return answer(
 					inputs.length
@@ -6901,19 +6901,58 @@ async function replay(
 				if (mode === "lessonQueuedNegatedJobs") {
 					const server = jobServer!;
 					agentJobs = undefined;
-					await server.handoff!.start({
-						do: "start",
-						who: "Codex",
-						job: "sort the invoices",
-					});
+					const start = (job: string) =>
+						server.handoff!.start({ do: "start", who: "Codex", job });
+					const effects = () =>
+						server.calls.filter((path) => path !== "workItems/listAttempts");
+					const first = "sort the invoices";
+					await start(first);
 					const record: unknown[] = [];
 					const wanted: unknown[] = [];
 					/** Lets a screen request, and any card for it, play out. */
-					const settle = async () => {
-						for (let look = 0; look < 12; look++) {
+					const settle = async (ms = 1200) => {
+						const until = performance.now() + ms;
+						while (performance.now() < until) {
 							await Bun.sleep(100);
 							if (!acts && !element("review").hidden) element("allow").click();
 						}
+					};
+					const check = async (
+						said: string,
+						how: string,
+						deliver: typeof typed,
+						ms?: number,
+					) => {
+						const before = effects().length;
+						plans.length = inputs.length = 0;
+						await deliver(said);
+						await settle(ms);
+						record.push([
+							how,
+							"idle",
+							said,
+							plans.length,
+							inputs.length,
+							effects().length - before,
+						]);
+						wanted.push([how, "idle", said, 0, 0, 0]);
+
+						const release = await begin();
+						const original = plans[0]?.signal;
+						await deliver(said);
+						const held = plans.length === 1 && original?.aborted === false;
+						release();
+						await settle(ms);
+						record.push([
+							how,
+							"held",
+							said,
+							held,
+							[...new Set(plans.map(({ task }) => task))],
+							inputs.map(({ x }) => x),
+							effects().length - before,
+						]);
+						wanted.push([how, "held", said, true, [apple], [750], 0]);
 					};
 					for (const [index, said] of [
 						"Don't cancel the Codex job",
@@ -6924,35 +6963,17 @@ async function replay(
 						"Du sollst den Auftrag von Codex niemals beenden.",
 						"Würg den Codex-Auftrag bloß nicht ab",
 						"Kannst du den Codex-Auftrag bitte nicht abbrechen?",
-					].entries())
-						for (const [how, deliver] of [
-							["typed", index % 2 ? speak : typed],
-						] as const) {
-							plans.length = inputs.length = 0;
-							await deliver(said);
-							await settle();
-							record.push([how, "idle", said, plans.length, inputs.length]);
-							wanted.push([how, "idle", said, 0, 0]);
-
-							const release = await begin();
-							await deliver(said);
-							release();
-							await settle();
-							record.push([
-								how,
-								"held",
-								said,
-								[...new Set(plans.map(({ task }) => task))],
-								inputs.map(({ x }) => x),
-							]);
-							wanted.push([how, "held", said, [apple], [750]]);
-						}
+					].entries()) {
+						const deliver = index % 2 ? speak : typed;
+						await check(said, deliver === typed ? "typed" : "speech", deliver);
+					}
 					// The command itself asks, and screen words stay screen requests.
 					for (const [said, planned] of [
 						["Cancel the Codex job", 0],
 						["Brich den Codex Auftrag ab", 0],
-						["Don't click the Codex job", 1],
-						['Type "don\'t cancel the Codex job"', 1],
+						["Cancel the Codex job, not the other one", 0],
+						["Don't click either of the Codex jobs", 1],
+						['Type "don\'t cancel either of the Codex jobs"', 1],
 					] as const) {
 						plans.length = inputs.length = 0;
 						await typed(said);
@@ -6964,13 +6985,50 @@ async function replay(
 						]);
 						wanted.push([said, planned ? [said] : [], planned]);
 					}
-					// Nothing arrives late either.
-					const sent = inputs.length;
-					await Bun.sleep(4000);
-					expect(record).toEqual(wanted);
-					expect(inputs).toHaveLength(sent);
-					expect(server.created).toEqual(["sort the invoices"]);
+					const stop = async (titles: string[]) => {
+						const before = effects().length;
+						const stopped = server.stopped.length;
+						const planCount = plans.length;
+						const inputCount = inputs.length;
+						await typed("Stop Codex");
+						await settle();
+						expect(server.asked.toSorted()).toEqual(titles.toSorted());
+						expect(server.stopped.toSorted()).toEqual(titles.toSorted());
+						expect(effects().slice(before)).toEqual(
+							titles.slice(stopped).map(() => "workItems/stopAttempt"),
+						);
+						expect(plans).toHaveLength(planCount);
+						expect(inputs).toHaveLength(inputCount);
+					};
+					for (const [how, deliver] of [
+						["typed", typed],
+						["speech", speak],
+					] as const)
+						for (const said of [
+							"Don't cancel either of the Codex jobs",
+							"Bitte brich keine Codex-Aufträge ab",
+							"Bitte brich keinen der Codex-Aufträge ab",
+						])
+							await check(said, how, deliver, 4000);
 					expect(server.asked).toEqual([]);
+					await stop([first]);
+
+					const more = ["organize the receipts", "draft the summary"];
+					for (const title of more) await start(title);
+					for (const [how, deliver] of [
+						["typed", typed],
+						["speech", speak],
+					] as const)
+						for (const said of [
+							"Please do not terminate either of the remaining Codex runs",
+							"Cancel none of the Codex tasks",
+							"Keinen der laufenden Aufträge von Codex bitte beenden.",
+						])
+							await check(said, how, deliver, 4000);
+					expect(server.asked).toEqual([first]);
+					await stop([first, ...more]);
+					expect(record).toEqual(wanted);
+					expect(server.created).toEqual([first, ...more]);
 					element("stop").click();
 					return;
 				}
@@ -11262,5 +11320,5 @@ for (const acts of [undefined, "runs"] as const)
 	test(
 		`a negated command on a named job leaves job and task alone, ${acts ? "without" : "with"} cards`,
 		() => replay("lessonQueuedNegatedJobs", undefined, acts),
-		90_000,
+		150_000,
 	);

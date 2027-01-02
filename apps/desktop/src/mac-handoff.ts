@@ -422,12 +422,15 @@ const LEAD =
 	"(?:please|kindly|just|maybe|perhaps|possibly|actually|now|also|then|so|okay|ok|hey|simply|really|quickly|immediately|instead|go ahead|help|try|make sure|and|let['’]?s|let|us|me|i(?:['’]d)?|we(?:['’]d)?|you(?:['’]d)?|would|could|can|will|shall|should|may|might|must|needs|mind|be|kind|enough|as|to|like|want|need|love|prefer|rather|better|have|got|wanna|do|did|is|it|possible|if|for|bitte|mal|doch|einfach|vielleicht|jetzt|sofort|schon|noch|und|dann|du|kannst|könntest|würdest|sie|können|könnten|würden|ich|wir|will|möchten?|hätten?|gerne?|dass|lass|uns|sollst|sollte|soll|musst|make|get|wieder)";
 /** What may stand between that word and the job: which one of them. */
 const WHICH =
-	"(?:the|that|this|these|those|a|an|my|our|your|all|every|each|both|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|latest|previous|next|current|running|new|newest|old|older|oldest|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|meinen|meine|unseren|alle|allen|beide|beiden|jeden|jede|anderen|andere|ersten|zweiten|dritten|letzten|laufenden|laufende|aktuellen|aktuelle|neuen|neuesten|alten|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)";
+	"(?:the|that|this|these|those|a|an|my|our|your|all|every|each|both|either|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|latest|previous|next|current|running|new|newest|old|older|oldest|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|meinen|meine|unseren|alle|allen|beide|beiden|jeden|jede|anderen|andere|ersten|zweiten|dritten|letzten|laufenden|laufende|aktuellen|aktuelle|neuen|neuesten|alten|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)";
+/** A negative determiner in the job object, rather than a negated verb. */
+const NO_JOB =
+	/(?<![\p{L}\p{N}])(?:no|neither|none of|kein(?:e|en|em|er|es)?(?: von)?) /iu;
 /** A word between an agent's name and "job": "coding", not a printer's queue. */
 const KIND =
 	"(?!(?:print|printer|druck|from|to|the|a|in|on|of|and|or|with|for|is|has)(?![\\p{L}]))\\p{L}+";
 const JOB_NOUN =
-	"(?:jobs?|agents?|tasks?|runs?|auftrag|aufträge|agenten|aufgaben?|lauf)";
+	"(?:jobs?|agents?|tasks?|runs?|auftrag|aufträgen?|agenten|aufgaben?|lauf)";
 /** "The Codex job window" is a thing on the screen, not the job. */
 const PART_OF_IT =
 	/^[ -](?:window|tab|title|name|button|log|page|list|description|card|row|panel|file|output|dialog|notification|link|entry|icon|menu|view|history|summary|comment|label|column|timer)s?(?![\p{L}])/iu;
@@ -458,10 +461,15 @@ const ENDED_LAST =
  * Whether a part of the sentence says to end an agent's job: a word that ends
  * and the job as what it ends, with anything after it. So "every", "the second"
  * or "before it finishes" changes nothing, and "the video in the Codex job" is
- * not the job.
+ * not the job. `negativeObject` looks only for a negative choice of jobs.
  */
-function endsNamedJob(words: string, who: string): { who: string } | undefined {
+function endsNamedJob(
+	words: string,
+	who: string,
+	negativeObject = false,
+): { who: string } | undefined {
 	const lead = `(?:${LEAD} )*?`;
+	const selection = `${negativeObject ? NO_JOB.source : ""}(?:${WHICH} )*?`;
 	const jobs = [
 		`${who}(?:['’]s|['’])?(?:[ -]${KIND}){0,2}?[ -]${JOB_NOUN}`,
 		// After the job, a name may only describe another thing: "the job for
@@ -475,7 +483,7 @@ function endsNamedJob(words: string, who: string): { who: string } | undefined {
 		(said, job) =>
 			said.replace(
 				new RegExp(
-					`^(?<thing>(?:${WHICH} )*?${job}),? (?<ask>${lead}\\p{L}+) (?:it|that|them)(?![\\p{L}])`,
+					`^(?<thing>${selection}${job}),? (?<ask>${lead}\\p{L}+) (?:it|that|them)(?![\\p{L}])`,
 					"iu",
 				),
 				"$<ask> $<thing>",
@@ -494,7 +502,7 @@ function endsNamedJob(words: string, who: string): { who: string } | undefined {
 			const object = `${job}(?![\\p{L}\\p{N}'’-])(?<tail>.*)$`;
 			for (const [verbs, part] of ENDS_JOB) {
 				const found = new RegExp(
-					`^${lead}(?:${verbs})(?: off| down| out)? (?:${WHICH} )*?${object}`,
+					`^${lead}(?:${verbs})(?: off| down| out)? ${selection}${object}`,
 					"iu",
 				).exec(clause)?.groups;
 				if (!found || PART_OF_IT.test(found.tail!)) continue;
@@ -509,7 +517,7 @@ function endsNamedJob(words: string, who: string): { who: string } | undefined {
 				return { who: found.who! };
 			}
 			const last = new RegExp(
-				`^${lead}(?:${WHICH} )*?${job} (?:(?:${LEAD}|${WHICH}) )*?${ENDED_LAST}(?![\\p{L}])`,
+				`^${lead}${selection}${job} (?:(?:${LEAD}|${WHICH}) )*?${ENDED_LAST}(?![\\p{L}])`,
 				"iu",
 			).exec(clause)?.groups;
 			// "The Codex job stopped" tells; a wish or a German verb asks for it.
@@ -583,13 +591,15 @@ function namedJobCommand(
  * stays, so that "you shouldn't stop" reads as "you should stop".
  */
 const NEGATION =
-	/(?<![\p{L}\p{N}])(?:(?<modal>should|would|may)(?:n['’]t| not)|(?:(?:bloß|ja) )?(?:don['’]t|do not|never|not|nicht(?: mehr)?|nie(?:mals)?|keinesfalls|auf keinen fall)(?: (?:ever|bloß|ja))?)(?![\p{L}\p{N}'’])/iu;
+	/(?<![\p{L}\p{N}])(?:(?<modal>can|could|should|would|must|may)(?:n['’]t| not)|(?:(?:bloß|ja) )?(?:don['’]t|do not|never|not|nicht(?: mehr)?|nie(?:mals)?|keinesfalls|auf keinen fall)(?: (?:ever|bloß|ja))?)(?![\p{L}\p{N}'’])/iu;
 
 /**
  * "Don't cancel the Codex job", "Brich den Codex Auftrag nicht ab": without
  * its negation it is a command on an agent's job, and not one for the screen.
  */
 function negatedJobCommand(words: string, who: string) {
+	const noJob = NO_JOB.test(words) && endsNamedJob(words, who, true);
+	if (noJob) return noJob;
 	if (!NEGATION.test(words)) return undefined;
 	const meant = words.replace(NEGATION, "$<modal>").replace(/\s+/g, " ").trim();
 	// "Don't click the Codex job" is about what the screen shows.
