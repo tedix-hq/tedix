@@ -7,6 +7,8 @@ import { safeMacTurnTiming } from "./mac-turn-timing";
 import { playKeyCycle } from "../scripts/play-key-cycle";
 import { macCloud, type MacAccount, screenPlanError } from "./mac-cloud";
 import { DENIALS, inGerman } from "./mac-german";
+import { answerHandoff, type JobPlace, macHandoff } from "./mac-handoff";
+import { OsCallError } from "./os-call";
 import {
 	type RuntimeEntitlementDenialCode,
 	runtimeInferenceDenialReason,
@@ -2102,6 +2104,56 @@ test("each refusal of screen analysis has German for the API's own words", () =>
 		expect(english).toBe(
 			runtimeInferenceDenialReason(code as RuntimeEntitlementDenialCode),
 		);
+});
+
+test("a posted job that did not start is German, its title as written", async () => {
+	const title = 'Fix "A: B", (v2.1) is done: yes?';
+	const held = async (accept: Error) => {
+		const place: JobPlace = {
+			where: "project Website",
+			agent: {
+				label: "Tedi",
+				reference: { type: "external_agent", id: "tedi" },
+			},
+			filing: { projectId: "p1" },
+			job: title,
+			show: () => {},
+			call: async <T>(path: string) => {
+				if (path === "workItems/create") return { id: "w1", version: 1 } as T;
+				if (path === "workItems/listAttempts") return { data: [] } as T;
+				throw path === "workItems/accept" ? accept : new Error("Reply lost");
+			},
+		};
+		const handoff = macHandoff(
+			() => place,
+			() => {},
+			() => ({ account: "a", organization: "o" }),
+		);
+		const german: string[] = [];
+		for (const request of [
+			{ do: "start", who: "Tedi", job: title },
+			{ do: "status" },
+			{ do: "stop" },
+		] as const)
+			german.push(inGerman((await answerHandoff(handoff, request)).text));
+		return german;
+	};
+	const unsure = `Tedi wurde möglicherweise nicht angehalten: ${title}\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.`;
+	for (const [accept, line] of [
+		[
+			new Error("Reply lost"),
+			"Erstellt, aber nicht gestartet. Öffne es, um es zu starten",
+		],
+		[
+			new OsCallError("FORBIDDEN", "No."),
+			"Erstellt. Ein Inhaber oder Admin muss es annehmen, bevor es startet",
+		],
+	] as const)
+		expect(await held(accept)).toEqual([
+			`${line}: ${title}\nIn: Projekt Website.`,
+			`Tedi hat noch nicht angefangen: ${title}\n${line}`,
+			unsure,
+		]);
 });
 
 test.skipIf(process.platform === "win32")(
