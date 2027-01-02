@@ -823,6 +823,10 @@ type WatchIntent = {
 	source: "typed" | "spoken";
 	result: "question" | "tell" | "stop" | "cancel" | { task: string };
 };
+
+/** How a voice session's sharing can end without the person ending it. */
+type VoiceEnd = "Track" | "Picture" | "Microphone" | "Stopped" | "Dismissed";
+
 async function replay(
 	scenario:
 		| WatchIntent
@@ -882,6 +886,7 @@ async function replay(
 		| "lessonSessionStopOnTimeWatch"
 		| "lessonSessionStopUnordered"
 		| "lessonSessionStopArrived"
+		| `lessonVoiceEnd${VoiceEnd}${"" | "Muted"}`
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -1288,7 +1293,12 @@ async function replay(
 		type: "partial" | "final",
 		utterance: number,
 		text: string,
-	): SpeechEvent => ({ type, utterance, text, language: "en-US" });
+	): SpeechEvent => ({
+		type,
+		utterance,
+		text,
+		language: "en-US",
+	});
 	const pear = "Choose the pear";
 	const apple = "Choose the apple";
 	const readingTasks = {
@@ -4590,6 +4600,93 @@ async function replay(
 				);
 				expect(plans.at(-1)?.task).toBe(task);
 			};
+			if (mode.startsWith("lessonVoiceEnd")) {
+				const posted = (agentJobs = []) as string[];
+				const muted = mode.endsWith("Muted");
+				const how = mode.slice("lessonVoiceEnd".length).replace("Muted", "");
+				const note = () =>
+					element("stop-note").hidden
+						? ""
+						: element("stop-note").querySelector("span")!.textContent;
+				const failed = (job: string) =>
+					`Codex may not have been stopped: ${job}\nThe request was refused.`;
+				/** Says "Stop Codex" and then other words, its answer held back. */
+				const stopOut = async () => {
+					const held = Promise.withResolvers<{
+						text: string;
+						unstopped?: true;
+					}>();
+					agentStop = held.promise;
+					const before = posted.length;
+					await speak("Stop Codex");
+					await until(() => posted.length === before + 1, "stop sent");
+					agentStop = undefined;
+					await speak("What is Codex doing?");
+					await until(
+						() => element("caption").textContent === agentAnswer,
+						"status answered",
+					);
+					return async (job: string) => {
+						held.resolve({ text: failed(job), unstopped: true });
+						await Bun.sleep(100);
+					};
+				};
+				const refused = await stopOut();
+				await refused("the first");
+				expect(note()).toBe(failed("the first"));
+				if (how === "Dismissed") {
+					element("stop-note").querySelector("button")!.click();
+					expect(note()).toBe("");
+				}
+				const late = await stopOut();
+				if (muted) element("mute").click();
+				const asked = posted.length;
+				if (how === "Stopped") element("stop").click();
+				else if (how === "Picture")
+					rendererEvents.emit("mac-assist:picture", {}, undefined);
+				else if (how === "Microphone") {
+					Object.assign(Reflect.get(globalThis, "macVoice"), {
+						pcm: () => Promise.reject(Error("gone")),
+					});
+					// A muted microphone sends nothing to the recognizer.
+					if (muted) element("mute").click();
+					audio();
+				} else microphone.dispatchEvent(new Event("ended"));
+				await until(() => calls("end") === 1, "session ended");
+				await Bun.sleep(100);
+				const shown =
+					how === "Stopped" || how === "Dismissed" ? "" : failed("the first");
+				expect(note()).toBe(shown);
+				await late("the second");
+				expect(note()).toBe(
+					how === "Stopped"
+						? ""
+						: [shown, failed("the second")].filter(Boolean).join("\n"),
+				);
+				if (how !== "Stopped") {
+					expect(element("status").textContent).toBe(
+						how === "Picture"
+							? "Screen sharing ended."
+							: how === "Microphone"
+								? "Microphone connection interrupted."
+								: "Sharing ended. Reopen Control Mac to start again.",
+					);
+					// The stylesheet hides the line behind any other open section.
+					expect(
+						[...browser.document.querySelectorAll("section:not([hidden])")].map(
+							(section) => section.id,
+						),
+					).toEqual(["setup"]);
+					element("stop-note").querySelector("button")!.click();
+					expect(note()).toBe("");
+				}
+				expect(posted).toHaveLength(asked);
+				expect(calls("share")).toBe(1);
+				expect(calls("end")).toBe(1);
+				expect(plans).toHaveLength(0);
+				untouched();
+				return;
+			}
 			if (mode === "lessonPending") {
 				for (const words of [
 					["next"],
@@ -7589,10 +7686,28 @@ test.skipIf(process.platform !== "darwin")(
 					undefined,
 					`1.AXDescription=${words}Bob`,
 				),
-			).toEqual({ cards: ["task", "once", "once"], changed: 1, keys: 1 });
+			).toEqual({
+				cards: ["task", "once", "once"],
+				changed: 1,
+				keys: 1,
+			});
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
 	},
 	120_000,
 );
+for (const acts of [undefined, "runs"] as const)
+	for (const end of [
+		"Track",
+		"Picture",
+		"Microphone",
+		"Stopped",
+		"Dismissed",
+	] as const)
+		for (const muted of ["", "Muted"] as const)
+			test(
+				`voice end warning: ${end}${muted && ", muted"}, ${acts ? "without" : "with"} cards`,
+				() => replay(`lessonVoiceEnd${end}${muted}`, undefined, acts),
+				40_000,
+			);

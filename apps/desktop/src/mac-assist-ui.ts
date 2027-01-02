@@ -1075,9 +1075,9 @@ function replyToDelegation(
 /** `asked`: the person ended it, so nothing more is told. */
 function finish(message?: string, ready = false, asked = false) {
 	if (!session.stop()) return;
-	// A typed session ends by itself, perhaps before a stop has answered. The
+	// A session can end by itself, perhaps before a stop has answered. The
 	// ended panel, which may be a fresh page, still tells a failed one.
-	const owed = typedSession && !asked;
+	const owed = !asked;
 	if (owed)
 		void macVoice.keepStops(unstoppedNotes, [...unheard]).catch(() => {});
 	running = parked = teaching = unanswered = undefined;
