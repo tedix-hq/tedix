@@ -70,15 +70,14 @@ export function WorkspaceAgentAccessField({
 					onCheckedChange={(machineAccess) => save.mutate({ machineAccess })}
 				/>
 				<Text role="caption" tone="secondary">
-					You can share a browser tab in chat even when this is off.{" "}
 					{shared
-						? "Only the sender’s computer is available. The sender approves reads, and writes follow chat and computer settings."
-						: "Your computer is used only for messages you send yourself, never for scheduled or app-started ones."}
+						? "Only the sender’s computer is used, and the sender approves what is read."
+						: "Only for messages you send yourself, never scheduled or app-started ones."}
 				</Text>
 			</div>
 			<div className="grid gap-2">
 				<Text as="span" role="label" weight="medium">
-					Most freedom members may give the agent
+					Highest approval mode
 				</Text>
 				<Select
 					value={highest}
@@ -87,10 +86,7 @@ export function WorkspaceAgentAccessField({
 					}
 					disabled={save.isPending}
 				>
-					<SelectTrigger
-						aria-label="Most freedom members may give the agent"
-						size="sm"
-					>
+					<SelectTrigger aria-label="Highest approval mode" size="sm">
 						<SelectValue>{APPROVAL_MODE_TEXT[highest].label}</SelectValue>
 					</SelectTrigger>
 					<SelectContent>
@@ -102,8 +98,7 @@ export function WorkspaceAgentAccessField({
 					</SelectContent>
 				</Select>
 				<Text role="caption" tone="secondary">
-					Each person picks how often the agent asks them, under the message
-					box, up to this level.
+					Each person picks their own mode in chat, up to this one.
 				</Text>
 			</div>
 			{failure ? (

@@ -128,9 +128,11 @@ export function WorkspaceFormDialog({
 						<DialogTitle>
 							{mode === "create" ? "Create workspace" : "Edit workspace"}
 						</DialogTitle>
-						<DialogDescription>
-							A workspace keeps related chats, documents and Work together.
-						</DialogDescription>
+						{mode === "create" ? (
+							<DialogDescription>
+								A workspace keeps related chats, documents and Work together.
+							</DialogDescription>
+						) : null}
 					</DialogHeader>
 					<FormField form={form} name="name" label="Name">
 						{(field, meta) => (

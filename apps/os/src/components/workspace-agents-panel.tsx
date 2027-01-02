@@ -60,10 +60,7 @@ export function WorkspaceAgentsPanel({
 			aria-label="Workspace agents"
 			className="min-h-0 min-w-0 flex-1 overflow-auto"
 		>
-			<WorkspacePaneHeader
-				title="Agents"
-				description="See what is running, what needs you, and what ran today."
-			/>
+			<WorkspacePaneHeader title="Agents" />
 			<div className="grid gap-2 p-4 md:p-6">
 				<AgentReadsError
 					title="Couldn't load all linked tedis"

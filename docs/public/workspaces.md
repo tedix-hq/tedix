@@ -247,8 +247,8 @@ recorded with the name of who made it.
 
 Use the approval mode button beside the model in the message box to pick how
 often your own chat turns ask. People with build access can set the
-workspace limit under **Workspace actions → Edit workspace → Most freedom
-members may give the agent**. The initial limit is Auto. Computer access has
+workspace limit under **Workspace actions → Edit workspace → Highest approval
+mode**. The initial limit is Auto. Computer access has
 its own switch in the same workspace settings.
 
 Unless your organization sets another starting mode, you start in Auto, up to

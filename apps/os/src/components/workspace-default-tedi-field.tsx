@@ -76,8 +76,7 @@ export function WorkspaceDefaultTediField({
 				</SelectContent>
 			</Select>
 			<Text role="caption" tone="secondary">
-				Answers a chat message when nobody is picked. If it is not available,
-				the workspace agent answers and says so.
+				If it is not available, the workspace agent answers and says so.
 			</Text>
 			{failure ? (
 				<Text aria-atomic="true" aria-live="assertive" tone="error">

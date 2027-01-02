@@ -51,10 +51,10 @@ export function WorkspaceChatsField({ workspace }: { workspace: OsWorkspace }) {
 	return (
 		<div className="grid gap-2">
 			<Text as="span" role="label" weight="medium">
-				Use for new chats
+				New chats
 			</Text>
 			{isCurrent ? (
-				<Text>New chats run in this workspace.</Text>
+				<Text>Chats you start outside a workspace are kept here.</Text>
 			) : (
 				<div>
 					<Button
@@ -64,14 +64,10 @@ export function WorkspaceChatsField({ workspace }: { workspace: OsWorkspace }) {
 						disabled={choose.isPending}
 						onClick={() => choose.mutate()}
 					>
-						Use for new chats
+						Keep new chats here
 					</Button>
 				</div>
 			)}
-			<Text role="caption" tone="secondary">
-				New chats and outputs of chats without a workspace go to your current
-				chat workspace. Only your own private workspaces can be chosen.
-			</Text>
 			{failure ? (
 				<Text aria-atomic="true" aria-live="assertive" tone="error">
 					{failure}

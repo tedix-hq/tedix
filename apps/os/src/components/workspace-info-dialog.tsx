@@ -69,10 +69,9 @@ export function WorkspaceInfoDialog({
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>About {workspace.name}</DialogTitle>
-					<DialogDescription>
-						{workspace.description ||
-							"A workspace keeps related chats, documents and Work together."}
-					</DialogDescription>
+					{workspace.description ? (
+						<DialogDescription>{workspace.description}</DialogDescription>
+					) : null}
 				</DialogHeader>
 				<dl aria-label="Workspace information" className="m-0 grid gap-3">
 					<Fact label="Owner">
