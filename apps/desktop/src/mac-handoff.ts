@@ -6,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
+import { withoutOpeners } from "./mac-commands";
 import { joinAnswers } from "./mac-german";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
@@ -309,15 +310,10 @@ export function handoffRequest(
 	text: string,
 	agents: readonly string[],
 ): HandoffRequest | undefined {
-	const said = text
-		.normalize("NFC")
-		.replace(/\s+/g, " ")
-		.trim()
-		// A correction opens like "No, Tedix, please …" and is still about a job.
-		.replace(
-			/^(?:(?:(?:hey|ok|okay) )?tedix[,.!]? |(?:please|bitte),? |(?:no|nein|nee|actually|sorry|instead|stattdessen)[,.!]? )+/i,
-			"",
-		);
+	// A correction opens like "No, Tedix, please …" and is still about a job.
+	const said = withoutOpeners(
+		text.normalize("NFC").replace(/\s+/g, " ").trim(),
+	);
 	// "Claude" is enough for "Claude Code".
 	const names = agents
 		.flatMap((name) => [name, name.split(" ", 1)[0]!])

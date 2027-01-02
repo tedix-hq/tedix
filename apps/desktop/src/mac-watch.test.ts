@@ -250,6 +250,9 @@ test("understands who waits for what", () => {
 		until: "die Seite geladen ist",
 		then: { task: "scrolle nach unten" },
 	});
+	expect(
+		until("No, Hey Tedix, please tell me when it says thank you, thanks."),
+	).toEqual({ until: "it says thank you", then: "tell" });
 	for (const other of [
 		"Tell me when the meeting is",
 		"Tell me what this says",
@@ -349,7 +352,9 @@ test("goes on soon after a step's change is followed by a still screen, but not 
 	const from = performance.now();
 	const wait = opening.after(from, { before: blank, own, opens: true });
 	opening.observe(dialog, from + 20);
-	const pause = new Promise((resolve) => setTimeout(() => resolve("waiting"), 400));
+	const pause = new Promise((resolve) =>
+		setTimeout(() => resolve("waiting"), 400),
+	);
 	expect(await Promise.race([wait, pause])).toBe("waiting");
 	opening.observe(dialog, from + 800);
 	expect(await wait).toBe(false);

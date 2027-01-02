@@ -4,6 +4,7 @@
  * it after a real change. That a changed picture starts the next look is the
  * idea of MiniSkydive's screen watch (Apache-2.0); the code is our own.
  */
+import { withoutAddress } from "./mac-commands";
 import { changedPoints, type Glance } from "./mac-picture";
 import type { Area } from "./mac-show";
 
@@ -108,14 +109,13 @@ const [tells, stops, nexts] = [TELL, STOP, NEXT].map(whole) as RegExp[][];
 
 /** The wait that this whole sentence asks for, or nothing. */
 export function watchRequest(text: string): WatchRequest | undefined {
-	const said = text
-		.normalize("NFC")
-		.replace(/\s+/g, " ")
-		.trim()
-		.replace(/[.!…]+$/u, "")
-		.replace(/^(?:(?:hey|ok|okay) )?tedix[,.!]? /i, "")
-		.replace(/^(?:please|bitte),? /i, "")
-		.replace(/,? (?:please|bitte)$/i, "");
+	const said = withoutAddress(
+		text
+			.normalize("NFC")
+			.replace(/\s+/g, " ")
+			.trim()
+			.replace(/[.!…]+$/u, ""),
+	);
 	const find = (patterns: RegExp[]) => {
 		for (const pattern of patterns) {
 			const found = pattern.exec(said)?.groups;

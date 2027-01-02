@@ -382,6 +382,22 @@ const OPEN = [
 	/^(?:den |die |das )?(?<app>.+?) (?:öffnen|starten)$/,
 ];
 
+/** "Tedix," or "Hey Tedix,". A sound-alike only counts after a greeting. */
+const ADDRESS = String.raw`(?:tedix|(?:hey|ok|okay),? (?:tedix|teddics|tedx))[,.!]? `;
+const OPENERS = new RegExp(
+	`^(?:${ADDRESS}|(?:please|bitte|hey|ok|okay|no|nope|nein|nee|actually|sorry|instead|stattdessen)[,.!]? )+`,
+	"i",
+);
+const CLOSERS =
+	/(?:[,.!]? (?:please|bitte)|[,.!] (?:thanks|thank you|danke(?: schön| dir)?|tedix))+$/i;
+
+/** Without what people say before a request that does not change it. */
+export const withoutOpeners = (said: string) => said.replace(OPENERS, "");
+
+/** The same, also without what they add after it: "…, please." */
+export const withoutAddress = (said: string) =>
+	withoutOpeners(said).replace(CLOSERS, "");
+
 /** Lower case, without the greeting, the "please" and the last full stop. */
 function spoken(text: string): string {
 	return (
@@ -392,7 +408,7 @@ function spoken(text: string): string {
 			.trim()
 			.replace(/[.!…]+$/u, "")
 			// Only accept sound-alikes as part of an explicit greeting.
-			.replace(/^(?:tedix|(?:hey|ok|okay),? (?:tedix|teddics|tedx))[,.!]? /, "")
+			.replace(new RegExp(`^${ADDRESS}`), "")
 			.replace(/^(?:please|bitte)[,.!]? /, "")
 			.replace(/[,.!]? (?:please|bitte)$/, "")
 			.replace(/ bitte /, " ")

@@ -1,4 +1,9 @@
-import { keyCommand, macCommand, STOP_PHRASES } from "./mac-commands";
+import {
+	keyCommand,
+	macCommand,
+	STOP_PHRASES,
+	withoutAddress,
+} from "./mac-commands";
 
 /**
  * What new words mean while a task is still running. The rules follow
@@ -123,10 +128,18 @@ export function refersToPriorTurn(text: string): boolean {
 }
 
 const STOP_WATCHING =
-	/^(?:please )?(?:(?:stop|quit|cancel) (?:watching|waiting|looking|the watch)(?: (?:for )?(?:it|that|this))?|(?:hör auf|hör bitte auf|aufhören) zu (?:beobachten|warten|schauen)|nicht mehr (?:beobachten|warten)|beobachten (?:stoppen|beenden))$/;
+	/^(?:(?:stop|quit|cancel) (?:watching|waiting|looking|the watch)(?: (?:for )?(?:it|that|this))?|(?:hör auf|aufhören),? zu (?:beobachten|warten|schauen)|nicht mehr (?:beobachten|warten)|beobachten (?:stoppen|beenden))$/;
+/** "Could you stop watching?" asks for it too. */
+const POLITE_QUESTION =
+	/^(?:(?:can|could|will|would) you|(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie) /;
 
 /** Ends only the watching. A task on the screen goes on. */
-export const stopsWatching = (text: string) => STOP_WATCHING.test(plain(text));
+export const stopsWatching = (text: string) =>
+	STOP_WATCHING.test(
+		withoutAddress(
+			withoutAddress(plain(text)).replace(POLITE_QUESTION, ""),
+		).replace(/,? (?:please|bitte),? /g, " "),
+	);
 
 /** The same words, whatever punctuation the recognizer added at the end. */
 export const spokenWords = (text: string) =>

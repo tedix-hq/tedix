@@ -435,10 +435,25 @@ describe("short spoken Mac commands", () => {
 	});
 
 	test("only the watching is stopped when the person says so", () => {
-		for (const text of ["Stop watching.", "Hör auf zu warten"])
-			expect(stopsWatching(text)).toBe(true);
-		for (const text of ["Stop", "Stop watching the video and close it"])
-			expect(stopsWatching(text)).toBe(false);
+		for (const text of [
+			"Stop watching.",
+			"Hey Tedix, stop watching",
+			"No, stop watching",
+			"Okay, could you please stop watching, thank you?",
+			"Hör auf zu warten",
+			"Tedix, hör bitte auf, zu beobachten.",
+			"Nein, könntest du bitte aufhören zu beobachten?",
+		])
+			expect([text, macHeard(text)]).toEqual([text, "stop_watching"]);
+		for (const text of [
+			"Stop",
+			"Stop watching the video and close it",
+			"No, don't stop watching",
+			"Nein, nicht aufhören zu beobachten",
+			'Tedix, "stop watching"',
+			"Type stop watching, please",
+		])
+			expect([text, stopsWatching(text)]).toEqual([text, false]);
 	});
 
 	test("a longer sentence scrolls only what its first words did not", () => {

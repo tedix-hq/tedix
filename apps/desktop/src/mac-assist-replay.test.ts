@@ -3505,25 +3505,31 @@ async function replay(
 				const caption = (text: string) =>
 					until(() => element("caption").textContent === text, text);
 				for (const [interrupted, seen, off, status, stop] of [
-					[false, false, "stop watching", "What is Codex doing?", "Stop Codex"],
+					[
+						false,
+						false,
+						"Tedix, stop watching.",
+						"What is Codex doing?",
+						"Stop Codex",
+					],
 					[
 						true,
 						false,
-						"quit waiting for it",
+						"No, could you stop watching, please?",
 						"How is Codex getting on?",
 						"Cancel Codex",
 					],
 					[
 						false,
 						true,
-						"hör auf zu warten",
+						"Hey Tedix, hör auf zu warten, danke.",
 						"Was macht Codex?",
 						"Stoppe Codex",
 					],
 					[
 						true,
 						true,
-						"Please cancel the watch.",
+						"Okay, cancel the watch, thank you.",
 						"Is Codex done yet?",
 						"No, stop Codex.",
 					],
@@ -3567,6 +3573,20 @@ async function replay(
 					untouched();
 					posted.length = 0;
 				}
+				// With no lesson open, the same kind of sentence ends the watch.
+				for (const off of [
+					"Stop watching, please.",
+					"Kannst du bitte aufhören zu beobachten?",
+				]) {
+					await armWatch();
+					const planned = plans.length;
+					await speak(off);
+					await caption("Stopped watching.");
+					appeared = true;
+					await quiet(1100);
+					expect(plans).toHaveLength(planned);
+				}
+				untouched();
 				element("stop").click();
 				return;
 			}
