@@ -6361,8 +6361,19 @@ async function replay(
 						["Please also tap the pear.", [750, 250]],
 						["Wähle die Birne zusätzlich, bitte.", [750, 250]],
 						["Tap the pear, as well, please.", [750, 250]],
+						["Klick außerdem noch die Birne", [750, 250]],
+						["Click the pear additionally", [750, 250]],
+						["Plus, click the pear", [750, 250]],
+						["Click the pear on top of that", [750, 250]],
+						["Nimm auch die Birne", [750, 250]],
+						["Additionally, select the pear.", [750, 250]],
+						["Tap, on top of that, the pear.", [750, 250]],
+						["Wähle bitte außerdem die Birne.", [750, 250]],
+						["Wähle die Birne obendrein.", [750, 250]],
 						["Actually, also select the orange.", [500]],
 						["Select the orange instead.", [500]],
+						["Plus, select the orange instead.", [500]],
+						["Wähle außerdem nicht das blaue Feld, sondern die Orange.", [500]],
 					] as const) {
 						const release = await begin();
 						await deliver(words);
@@ -6374,7 +6385,7 @@ async function replay(
 
 					for (const control of ["mute", "stop"] as const) {
 						const release = await begin();
-						await deliver("Klick die Birne noch dazu.");
+						await deliver("Klick außerdem noch die Birne.");
 						await Bun.sleep(300);
 						element(control).click();
 						release();
@@ -9086,7 +9097,7 @@ for (const acts of [undefined, "runs"] as const)
 		test(
 			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonQueued${kind}`, undefined, acts),
-			40_000,
+			kind.startsWith("AdditiveMarkers") ? 60_000 : 40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, pair] of [

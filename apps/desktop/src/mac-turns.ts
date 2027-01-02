@@ -32,15 +32,20 @@ const CORRECTION =
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
 
-const ADDITIVE_ADVERB = "(?:also|in addition|auch|ebenfalls|zusätzlich)";
-const ADDITIVE_LEAD = new RegExp(`^${ADDITIVE_ADVERB},? `, "u");
+const ADDITIVE_ADVERB =
+	"(?:also|additionally|in addition|auch|außerdem|ebenfalls|obendrein|zusätzlich)";
+const ADDITIVE_LEAD = new RegExp(
+	`^(?:${ADDITIVE_ADVERB}|plus|on top of that)[,.;:…—–-]* `,
+	"u",
+);
 // German "noch" can mean "still" or "again" rather than adding an object.
+// "On top of that" inside a command needs a pause to distinguish it from a location.
 const ADDITIVE_MIDDLE = new RegExp(
-	String.raw`^\S+ (?:${ADDITIVE_ADVERB} |noch (?!nicht\b|nie\b|einmal\b|mal\b|immer\b))\S`,
+	String.raw`^(?:(?:please|bitte) )?(?:(?:${ADDITIVE_ADVERB}|noch(?! (?:einmal|mal|immer)\b))[, ]+|on top of that, )+`,
 	"u",
 );
 const ADDITIVE_END = new RegExp(
-	`[ ,]+(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?)$`,
+	`(?:^|[ ,]+)(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?)$|[ ,]+on top of that$`,
 	"u",
 );
 
@@ -165,25 +170,37 @@ function keptOn(said: string) {
 	);
 }
 
-export function macTurn(text: string): MacTurn {
-	const said = plain(text);
-	if (calledOff(said)) return "stop";
+function additiveTurn(said: string): "after" | "replace" | undefined {
 	const request = unquoted(said)
 		.replace(POLITE_QUESTION, "")
 		.replace(/^(?:please|bitte)[,.]? /u, "");
 	const action = request.replace(ADDITIVE_LEAD, "");
 	// Read additive modifiers by their position around an imperative, never
 	// inside its quoted target or the payload of a dictation.
-	const command = startsScreenAction(action) ? withoutAddress(action) : "";
-	const additive =
-		!!command &&
-		!/^(?:type|enter|tipp(?:e)?|gib)(?: |$)/u.test(command) &&
-		(action !== request ||
-			ADDITIVE_MIDDLE.test(command) ||
-			ADDITIVE_END.test(command));
-	if (additive && / (?:instead|stattdessen)$/u.test(command)) return "replace";
+	const verb = action.split(/[ ,]/u, 1)[0]!;
+	if (!startsScreenAction(verb) && verb !== "nimm") return;
+	if (/^(?:type|enter|tipp(?:e)?|gib)$/u.test(verb)) return;
+	const object = withoutAddress(action)
+		.slice(verb.length)
+		.replace(/^[, ]+/u, "");
+	const target = object.replace(ADDITIVE_MIDDLE, "");
+	if (action === request && target === object && !ADDITIVE_END.test(object))
+		return;
+	if (
+		/^(?:not|never|nicht|nie|niemals|instead|stattdessen)\b/u.test(target) ||
+		/[,;] (?:but rather|sondern) | (?:instead|stattdessen)$/u.test(object)
+	)
+		return "replace";
+	if (target) return "after";
+}
+
+export function macTurn(text: string): MacTurn {
+	const said = plain(text);
+	if (calledOff(said)) return "stop";
+	const additive = additiveTurn(said);
+	if (additive === "replace") return additive;
 	// "Next tab" is a new command, even when a review is still open.
-	return (AFTER.test(said) || additive) && !keyCommand(text)
+	return (AFTER.test(said) || additive === "after") && !keyCommand(text)
 		? "after"
 		: "replace";
 }
