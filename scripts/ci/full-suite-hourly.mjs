@@ -398,9 +398,9 @@ export function suiteSelection(root, { eventName, files }) {
 	};
 }
 
-// The push gate runs migration policy when global inputs change; its office
-// editor job runs this plan itself, beside the plan job, and skips its checks
-// when officeEditors is false. Verify
+// The push gate runs migration policy when global inputs change. Its policy
+// job and its office editor job each run this plan themselves, beside the plan
+// job, and skip their checks when repository or officeEditors is false. Verify
 // checks workspace types. Manual full runs include the test matrices.
 export const SUITE_LANES = ["full", "gate", "verify"];
 export const REPOSITORY_CHECKS = ["onboarding", "scripts", "policy"];

@@ -137,9 +137,11 @@ jobs:
           WORKSPACE: ${{ matrix.workspace }}
         run: bun run --cwd "$WORKSPACE" type-check
 
+  # Manual full runs. A push gate runs its one repository check in the policy
+  # job below.
   repository:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.repository == 'true' }}
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.plan.result == 'success' && needs.plan.outputs.repository == 'true' }}
     runs-on: ${{ fromJSON(needs.plan.outputs.runners) }}
     timeout-minutes: 30
     strategy:
@@ -184,23 +186,8 @@ jobs:
           path: .git/lint-cache
           key: lint-cache-${{ runner.os }}-${{ github.run_id }}
           restore-keys: lint-cache-${{ runner.os }}-
-      # The gate checks only the files the push changed since the last green
-      # main (the plan already diffed them); every other lane keeps --all.
       - if: ${{ !cancelled() && matrix.check == 'policy' }}
-        env:
-          LANE: ${{ needs.plan.outputs.lane }}
-          CERTIFIED_RANGE: ${{ needs.plan.outputs.certified-range }}
-          CHANGED_FILES: ${{ needs.plan.outputs.changed-files }}
-        run: |
-          set -euo pipefail
-          if [ "$LANE" = gate ] && [ "$CERTIFIED_RANGE" = true ]; then
-            files=()
-            while IFS= read -r file; do files+=("$file"); done < <(jq -r '.[]' <<<"$CHANGED_FILES")
-            if [ "${#files[@]}" -eq 0 ]; then echo "no changed files; policy check has nothing to gate"; exit 0; fi
-            bun run verify --ci-policy --files "${files[@]}"
-          else
-            bun run verify --all --ci-policy
-          fi
+        run: bun run verify --all --ci-policy
       - name: Require shellcheck
         if: matrix.check == 'policy'
         run: |
@@ -211,6 +198,77 @@ jobs:
           command -v shellcheck
       - name: Lint workflows with shellcheck
         if: matrix.check == 'policy'
+        uses: ./.github/actions/actionlint
+
+  # The push gate's policy check. It works out its scope itself, as the office
+  # editor job does, so it starts beside the plan, not after it.
+  policy:
+    name: repository (policy)
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ${{ fromJSON(vars.FULL_SUITE_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - name: Decide whether this push needs the policy check
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SUITE_LANE: gate
+        run: node scripts/ci/full-suite-hourly.mjs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.scope.outputs.repository == 'true'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Share the frozen dependency cache
+        if: steps.scope.outputs.repository == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ env.BUN_VERSION }}-
+      - if: steps.scope.outputs.repository == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Reuse the clean-content lint cache
+        if: steps.scope.outputs.repository == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lint-cache
+          key: lint-cache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: lint-cache-${{ runner.os }}-
+      # The gate checks only the files the push changed since the last green main.
+      - if: steps.scope.outputs.repository == 'true'
+        env:
+          CERTIFIED_RANGE: ${{ steps.scope.outputs.certified-range }}
+          CHANGED_FILES: ${{ steps.scope.outputs.changed-files }}
+        run: |
+          set -euo pipefail
+          if [ "$CERTIFIED_RANGE" = true ]; then
+            files=()
+            while IFS= read -r file; do files+=("$file"); done < <(jq -r '.[]' <<<"$CHANGED_FILES")
+            if [ "${#files[@]}" -eq 0 ]; then echo "no changed files; policy check has nothing to gate"; exit 0; fi
+            bun run verify --ci-policy --files "${files[@]}"
+          else
+            bun run verify --all --ci-policy
+          fi
+      - name: Require shellcheck
+        if: steps.scope.outputs.repository == 'true'
+        run: |
+          if ! command -v shellcheck; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends shellcheck
+          fi
+          command -v shellcheck
+      - name: Lint workflows with shellcheck
+        if: steps.scope.outputs.repository == 'true'
         uses: ./.github/actions/actionlint
 
   # Push gates check the office editor bundles and the Tedix OS production build
@@ -275,7 +333,7 @@ jobs:
 
   aggregate:
     name: Main CI
-    needs: [plan, workspace, repository, office-editors]
+    needs: [plan, workspace, repository, policy, office-editors]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -289,14 +347,22 @@ jobs:
           REPOSITORY: ${{ needs.repository.result }}
           EVENT: ${{ github.event_name }}
           OFFICE_EDITORS: ${{ needs.office-editors.result }}
+          POLICY: ${{ needs.policy.result }}
         run: |
           test "$PLAN" = success
+          # A push gate runs its repository check in the policy job, which
+          # decides its own scope, and never the repository matrix.
           if [ "$EVENT" = push ]; then
             test "$OFFICE_EDITORS" = success
+            test "$POLICY" = success
+            test "$REPOSITORY" = skipped
+            lanes=(WORKSPACE)
           else
             test "$OFFICE_EDITORS" = skipped
+            test "$POLICY" = skipped
+            lanes=(WORKSPACE REPOSITORY)
           fi
-          for lane in WORKSPACE REPOSITORY; do
+          for lane in "${lanes[@]}"; do
             required="${lane}_REQUIRED"
             if [ "${!required}" = true ]; then
               test "${!lane}" = success
