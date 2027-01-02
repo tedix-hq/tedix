@@ -473,6 +473,8 @@ const MESSAGES: Record<string, string> = {
 	// Watching the screen.
 	"Nothing is being watched.": "Es wird nichts beobachtet.",
 	"Stopped watching.": "Beobachten beendet.",
+	"Nothing was handed over. Your last request got no answer, so it may have asked to be shown. Say “never mind” or press Stop, then ask again.":
+		"Nichts wurde übergeben. Deine letzte Anfrage blieb ohne Antwort und wollte vielleicht etwas gezeigt bekommen. Sag „vergiss es“ oder drücke Stopp und frag dann noch einmal.",
 	"I can't see that on the shared screen.":
 		"Das sehe ich auf dem geteilten Bildschirm nicht.",
 	"I stopped watching because I could not check the screen. Try again.":

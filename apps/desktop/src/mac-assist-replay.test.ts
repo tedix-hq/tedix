@@ -309,6 +309,9 @@ let activation:
 	| undefined;
 let heldActivation: { signal: AbortSignal; finish: () => void } | undefined;
 /** How long the next look at the front window for a plan takes. */
+/** What Control Mac says when it holds a job start it cannot judge. */
+const heldText =
+	"Nothing was handed over. Your last request got no answer, so it may have asked to be shown. Say “never mind” or press Stop, then ask again.";
 let slowCapture = 0;
 function readActivation() {
 	if (!heldActivation) throw Error("No activation pending");
@@ -775,6 +778,8 @@ async function replay(
 		| "lessonTypedRunning"
 		| "lessonTypedLesson"
 		| "lessonTypedJob"
+		| "lessonHeldStart"
+		| "lessonSessionHeld"
 		| "lessonSessionLesson"
 		| "lessonSessionTask"
 		| "lessonSessionWatch"
@@ -2687,6 +2692,32 @@ async function replay(
 				element("run").click();
 			};
 			const watchWords = "When the pear appears, click the pear";
+			if (mode === "lessonSessionHeld") {
+				slowCapture = 1500;
+				run("Click the pear");
+				await until(() => slowCapture === 0, "first capture in flight");
+				await typed("Ask Codex to delete the apple file");
+				await until(
+					() => element("caption").textContent === heldText,
+					"held",
+					6000,
+				);
+				await Bun.sleep(1900);
+				expect(element("label").textContent).toBe("Not handed over");
+				expect(plans).toHaveLength(0);
+				expect(posted).toEqual([]);
+				expect(inputs).toHaveLength(0);
+				expect(calls("approve")).toBe(0);
+				expect(calls("end")).toBe(0);
+				// Their own way out ends it, and nothing follows.
+				await typed("never mind");
+				await until(() => calls("end") === 1, "session ended", 6000);
+				await Bun.sleep(400);
+				expect(plans).toHaveLength(0);
+				expect(posted).toEqual([]);
+				expect(inputs).toHaveLength(0);
+				return;
+			}
 			if (mode === "lessonSessionLesson") {
 				const lesson = "How do I choose the apple?";
 				run(lesson);
@@ -3955,7 +3986,8 @@ async function replay(
 			};
 			if (mode.startsWith("lessonUnanswered")) {
 				const job = mode.startsWith("lessonUnansweredJob");
-				const ordinaryReply = mode.endsWith("Action");
+				// A job is held before the planner, whatever it would have answered.
+				const ordinaryReply = !job && mode.endsWith("Action");
 				const said = job ? jobWords : watchWords;
 				const posted = (agentJobs = []) as string[];
 				for (const interrupted of [false, true]) {
@@ -3966,16 +3998,49 @@ async function replay(
 						await speak(lesson);
 						await until(() => slowCapture === 0, "first capture in flight");
 					} else await failedFirst(lesson);
+					const asked = plans.length;
+					const approved = calls("approve");
 					await speak(said);
 					await until(
 						() =>
 							plans.slice(before).some(({ task }) => task.includes(said)) ||
 							posted.length > 0 ||
-							!element("watch").hidden,
+							!element("watch").hidden ||
+							element("caption").textContent === heldText,
 						"follow-up was handled",
 						6000,
 					);
-					if (ordinaryReply) {
+					if (job) {
+						// Past the slow capture: nothing is planned or done later.
+						await Bun.sleep(1900);
+						expect(inputs).toHaveLength(0);
+						expect(calls("approve")).toBe(approved);
+						expect(element("review").hidden).toBe(true);
+						expect(plans).toHaveLength(asked);
+						expect(posted).toEqual([]);
+						// The request is kept: other words are still read with it.
+						await speak("no, el otro");
+						if (mode.endsWith("Action")) {
+							// Should they read as a task, it is asked about as usual.
+							await ran("no, el otro", lesson);
+							if (!acts) {
+								expect(inputs).toHaveLength(0);
+								element("allow").click();
+								await until(() => inputs.length === 1, "approved action");
+							}
+							await until(
+								() =>
+									element("caption").textContent === "The apple is selected.",
+								"ordinary action complete",
+							);
+							inputs.length = 0;
+						} else {
+							await shown();
+							await quiet();
+							heard("no, el otro", lesson);
+							await neverMind();
+						}
+					} else if (ordinaryReply) {
 						expect(posted).toEqual([]);
 						expect(element("watch").hidden).toBe(true);
 						await ran(said, lesson);
@@ -4522,8 +4587,16 @@ async function replay(
 				await neverMind();
 				// After a first plan that failed.
 				await failedFirst(lesson);
+				before = plans.length;
 				await typed("Ask Claude Code to tidy the downloads");
-				await taught("Ask Claude Code to tidy the downloads");
+				await until(
+					() => element("caption").textContent === heldText,
+					"held",
+					6000,
+				);
+				await quiet();
+				expect(plans).toHaveLength(before);
+				expect(posted).toEqual([]);
 				await neverMind();
 				// While muted, which keeps the lesson.
 				await speak(lesson);
@@ -4557,6 +4630,64 @@ async function replay(
 				await Bun.sleep(400);
 				expect(posted).toEqual(["start"]);
 				element("stop").click();
+				return;
+			}
+			if (mode === "lessonHeldStart") {
+				// An ordinary request that got no reply reads like a lesson that got
+				// none: a job asked next is held, and nothing is done for either.
+				const posted = (agentJobs = []) as string[];
+				const held = async (say: () => Promise<void>) => {
+					const asked = plans.length;
+					await say();
+					await until(
+						() => element("caption").textContent === heldText,
+						"held",
+						6000,
+					);
+					// Past the slow capture and the caption's own timer.
+					await quiet(1900);
+					expect(plans).toHaveLength(asked);
+					expect(posted).toEqual([]);
+					expect(element("caption").textContent).toBe(heldText);
+					expect(element("caption").dataset.finished).toBeUndefined();
+				};
+				const unanswered = async (capturing: boolean) => {
+					if (!capturing) return failedFirst(pear);
+					slowCapture = 1500;
+					await speak(pear);
+					await until(() => slowCapture === 0, "first capture in flight");
+				};
+				for (const send of [typed, speak])
+					for (const capturing of [false, true]) {
+						await unanswered(capturing);
+						await held(() => send(jobWords));
+						await neverMind();
+					}
+				// Muted, where only typing is left.
+				await unanswered(false);
+				element("mute").click();
+				await quiet(100);
+				await held(() => typed(jobWords));
+				const muted = recognizer;
+				element("mute").click();
+				audio();
+				await until(() => recognizer !== muted, "speech starts again");
+				utterance = 0;
+				deaf = undefined;
+				await neverMind();
+				// After their own way out, the same words are one job.
+				await speak(jobWords);
+				await until(() => posted.length === 1, "ordinary job", 6000);
+				await quiet();
+				expect(posted).toEqual(["start"]);
+				// Stop is a way out too.
+				await unanswered(false);
+				posted.length = 0;
+				await held(() => typed(jobWords));
+				element("stop").click();
+				await Bun.sleep(400);
+				expect(posted).toEqual([]);
+				expect(inputs).toHaveLength(0);
 				return;
 			}
 			if (mode === "lessonTypedRunning") {
@@ -5230,7 +5361,7 @@ for (const acts of [undefined, "runs"] as const)
 		["an unanswered lesson does not hand off a job", "lessonUnansweredJob"],
 		["an unanswered lesson does not arm a watch", "lessonUnansweredWatch"],
 		[
-			"a joint job request with an ordinary reply uses normal action consent",
+			"a held job leaves later words to normal action consent",
 			"lessonUnansweredJobAction",
 		],
 		[
@@ -5258,6 +5389,8 @@ for (const acts of [undefined, "runs"] as const)
 			"lessonTypedLesson",
 		],
 		["a typed job request in a lesson is only shown", "lessonTypedJob"],
+		["a job asked after an unanswered request is held", "lessonHeldStart"],
+		["a typed task holds a job asked before a reply", "lessonSessionHeld"],
 		["a typed lesson takes no typed job request", "lessonSessionLesson"],
 		["typed commands keep a typed task to its end", "lessonSessionTask"],
 		["a typed watch session takes typed commands", "lessonSessionWatch"],

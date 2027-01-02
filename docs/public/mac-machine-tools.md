@@ -261,8 +261,11 @@ A request for a named agent posts no job, and a task that a watch was to do wait
 for the last step. Words you say before the first answer wait for that answer.
 If no answer comes, because it failed or you spoke while Control Mac was still
 looking at the screen, your next words are read together with that request.
-Say “never mind” or choose **Stop** first to have something done for you. The
-model can misread a request: one taken as a task asks for approval as usual. Select **Teach me** in
+Control Mac cannot tell whether that request asked to be shown, so a job for a
+named agent asked next is not handed over, and nothing on the screen is done
+for it. It says so and keeps the request.
+Say “never mind” or choose **Stop** first to have something done for you, then
+ask again. The model can misread a request: one taken as a task asks for approval as usual. Select **Teach me** in
 **Settings** to always be shown, without giving control. Choose **Draw** to sketch
 on the display, clear the drawing to interact, then choose **Next step**. After a personal task, edit the summary and choose **Open draft in
 Tedi chat**. Choose the recipient and send it yourself.

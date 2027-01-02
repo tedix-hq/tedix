@@ -1426,6 +1426,12 @@ function answered<T extends string | undefined>(
 		.catch(() => {});
 	return result;
 }
+/**
+ * A job start held because the request before it got no reply. That one may
+ * have asked to be shown, so these words are neither handed over nor planned.
+ */
+const heldStart =
+	"Nothing was handed over. Your last request got no answer, so it may have asked to be shown. Say “never mind” or press Stop, then ask again.";
 async function drive(
 	task: string,
 	version: number,
@@ -1478,6 +1484,9 @@ async function drive(
 		if (replace && session.muted)
 			typedMuted = { correctionSteps: paused!.sent };
 		replace = undefined;
+		// Whether the unanswered request was a lesson stays unknown: nothing
+		// goes on by itself, and the next words are still read with it.
+		if (!taught) paused!.ended = true;
 	}
 	if (version !== session.revision || session.stopped) {
 		if (handed?.unstopped && !session.stopped) warnUnstopped(handed.text);
@@ -1485,6 +1494,7 @@ async function drive(
 	}
 	offerJob(handed?.job);
 	if (handed) return answered(timing, handed.text);
+	if (reply && "held" in reply && !taught) return answered(timing, heldStart);
 	if (replace) {
 		const next = replace();
 		// A lesson they replace no longer holds back a watch or a job.
@@ -3405,8 +3415,10 @@ async function share(task?: string) {
 						const result = withoutMark(response);
 						caption.textContent = result;
 						sayAloud(result);
-						// A job stays until the next words, so there is time to open it.
-						if (!shownJob) caption.dataset.finished = "true";
+						// A job stays until the next words, so there is time to open it,
+						// and so does a held start, which says how to ask again.
+						if (!shownJob && response !== heldStart)
+							caption.dataset.finished = "true";
 						state("listening");
 						label.textContent = onScreen(
 							remote
@@ -3747,7 +3759,8 @@ correction.addEventListener("keydown", (event) => {
 		const left = !replaced && tasksRun === before && paused;
 		const resume = left && !left.ended && !left.held && left;
 		const dropped = left && left.held ? pausedTaskCancelled() : undefined;
-		if (typedSession && !resume)
+		// A held start ends no session: the unanswered request is still kept.
+		if (typedSession && !resume && result !== heldStart)
 			return endTyped([withoutMark(result), dropped].filter(Boolean).join(" "));
 		caption.textContent = withoutMark(result);
 		if (!replaced) sayAloud(caption.textContent);
@@ -3759,6 +3772,9 @@ correction.addEventListener("keydown", (event) => {
 		};
 		idle();
 		if (dropped) label.textContent = dropped;
+		// A typed session has no microphone to be listening with.
+		if (typedSession && result === heldStart)
+			label.textContent = wording("Not handed over", "Nicht übergeben");
 		if (!resume) return;
 		const after = await runTask(resume.task, version, undefined, {
 			paused: resume,
