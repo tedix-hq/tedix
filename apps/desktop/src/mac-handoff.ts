@@ -30,6 +30,9 @@ const CHANGED_STOPPING =
 const UNSURE = "Look on the Work page before you ask again.";
 const RETRY = "Tedix may try again.";
 const UNCONFIRMED_STOP = "Tedix has not confirmed that yet.";
+/** Said only once a read showed a run other than the one the stop was for. */
+const NEWER_RUN =
+	"There is now a newer run of this job. To stop it, say your stop command again.";
 
 /** Codes that say Tedix took nothing. Any other failure may have posted the job. */
 const REFUSED =
@@ -41,8 +44,18 @@ const notStopped = (error: unknown): string => {
 };
 const refusal = (error: unknown): string | undefined =>
 	error instanceof Error && "code" in error && REFUSED.test(String(error.code))
-		? error.message
+		? plain(error.message)
 		: undefined;
+
+const UUID = /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/i;
+
+/** Tedix's reason without its error code, and left out if it names internals. */
+const plain = (message: string): string => {
+	const why = message.replace(/^(?:[A-Z][A-Z_]{3,}: )+/, "");
+	return /\b[A-Z]+_[A-Z_]+\b/.test(why) || UUID.test(why)
+		? "The request was refused."
+		: why;
+};
 
 const sameOwner = (one?: JobOwner, other?: JobOwner) =>
 	one?.account === other?.account && one?.organization === other?.organization;
@@ -135,7 +148,7 @@ async function handoffAnswer(
 		return {
 			text:
 				error instanceof OsCallError
-					? `Tedix did not do that: ${error.message}`
+					? `Tedix did not do that: ${plain(error.message)}`
 					: "Tedix did not answer. Try again.",
 		};
 	}
@@ -546,7 +559,14 @@ export function macHandoff(
 				change(entry, "stop_unconfirmed");
 				job.answer = answer;
 			}
-			return unstopped(entry, answer);
+			const replaced =
+				read &&
+				isConflict(error) &&
+				job.state === "running" &&
+				!!decided &&
+				!!run &&
+				run.id !== decided;
+			return unstopped(entry, replaced ? NEWER_RUN : answer);
 		}
 	};
 
@@ -754,7 +774,13 @@ export function macHandoff(
 				job.stopAsked = true;
 				return { ...job };
 			}
-			return left ?? unstopped(entry, notStopped(error));
+			const replaced =
+				read &&
+				isConflict(error) &&
+				job.state === "running" &&
+				!!entry.run &&
+				entry.run.id !== run.id;
+			return left ?? unstopped(entry, replaced ? NEWER_RUN : notStopped(error));
 		}
 		entry.stop = { run: run.id, taken: true };
 		if (!isOpen(job)) return unstopped(entry);

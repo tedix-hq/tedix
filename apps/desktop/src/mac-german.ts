@@ -503,6 +503,9 @@ const MESSAGES: Record<string, string> = {
 		"Melde dich zuerst bei Tedix an. Dann kann ein Agent das übernehmen.",
 	"Tedix may try again.": "Tedix versucht es vielleicht noch einmal.",
 	"Tedix has not confirmed that yet.": "Tedix hat das noch nicht bestätigt.",
+	"The request was refused.": "Die Anfrage wurde abgelehnt.",
+	"There is now a newer run of this job. To stop it, say your stop command again.":
+		"Inzwischen gibt es einen neuen Lauf dieses Auftrags. Um ihn anzuhalten, sag deinen Stopp-Befehl noch einmal.",
 	"Another account is signed in.": "Ein anderes Konto ist angemeldet.",
 	"Open the workspace this belongs to in Tedix, or name a project.":
 		"Öffne in Tedix den Workspace, zu dem das gehört, oder nenne ein Projekt.",
@@ -664,7 +667,7 @@ const RULES: Rule[] = [
 	[/^Stopping (.+)\.$/, ([who]) => `${who} wird angehalten.`],
 	[
 		/^Tedix did not do that: ([\s\S]+)$/,
-		([why]) => `Tedix hat das nicht getan: ${why}`,
+		([why]) => `Tedix hat das nicht getan: ${inGerman(why!)}`,
 	],
 	[
 		/^(?:(.+) is not ready on this Mac\. )?Who should do it: (.+)\?$/,

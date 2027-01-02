@@ -158,6 +158,8 @@ function handoffRace(
 	const stops = new Set<string>();
 	/** Runs once as the next stop or cancel reaches Tedix, after the Mac's read. */
 	const beforeWrite: { now?: () => unknown } = {};
+	/** The words Tedix refuses a stop or cancel with. */
+	const wording = { now: "Refused." };
 	const entered = Promise.withResolvers<void>();
 	const reply = Promise.withResolvers<void>();
 	const handoff = macHandoff(
@@ -210,7 +212,7 @@ function handoffRace(
 						(action === "stopAttempt" &&
 							(!isLive || named !== newest.id || stops.has(named)))
 					)
-						throw new OsCallError("CONFLICT", "Refused.");
+						throw new OsCallError("CONFLICT", wording.now);
 					if (action === "stopAttempt") stops.add(named);
 					if (action === "create") dispositions.set(id, "proposed");
 					if (action === "accept") dispositions.set(id, "accepted");
@@ -237,6 +239,7 @@ function handoffRace(
 		lapsed,
 		stops,
 		beforeWrite,
+		wording,
 		entered: entered.promise,
 		release: () => reply.resolve(),
 		switchTo: (next?: JobOwner) => {
@@ -813,15 +816,58 @@ test("a run that ended while its stop was refused is not cancelled", async () =>
 	expect(sent()).toEqual(["stopAttempt:delayed"]);
 });
 
+const NEWER =
+	"Tedi may not have been stopped: delayed\nThere is now a newer run of this job. To stop it, say your stop command again.";
+
+/** As the API words a refused cancellation. */
+const ACTIVE_RUN =
+	"NOT_READY: Work is accepted with active Attempt 0d9f1c3e-5b7a-4c2e-9f10-2a6b8c4d1e77; it cannot be cancelled until that Attempt settles";
+
+test.each([
+	["the newer run was read", false, NEWER],
+	[
+		"the read failed",
+		true,
+		"Tedi may not have been stopped: delayed\nTedix did not do that: The request was refused.",
+	],
+])(
+	"a refused cancellation hides internals when %s",
+	async (_, unread, english) => {
+		const { said, run, runs, stops, beforeWrite, wording } = await followed();
+		await run(leaseEnds(-300));
+		wording.now = ACTIVE_RUN;
+		beforeWrite.now = () => {
+			runs.set("delayed", { ...leaseEnds(-300), id: "two" });
+			if (!unread) return;
+			// The server's own look succeeds; the Mac's read after it does not.
+			let looks = 0;
+			runs.get = (id) => {
+				if (++looks === 1) return Map.prototype.get.call(runs, id);
+				delete (runs as { get?: unknown }).get;
+				throw Error("offline");
+			};
+		};
+		const answer = await said("Stop Tedi");
+		expect(answer).toBe(english);
+		expect(inGerman(answer)).toBe(
+			unread
+				? "Tedi wurde möglicherweise nicht angehalten: delayed\nTedix hat das nicht getan: Die Anfrage wurde abgelehnt."
+				: "Tedi wurde möglicherweise nicht angehalten: delayed\nInzwischen gibt es einen neuen Lauf dieses Auftrags. Um ihn anzuhalten, sag deinen Stopp-Befehl noch einmal.",
+		);
+		expect([...stops]).toEqual([]);
+		// The fresh stop is for the new run.
+		expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+		expect([...stops]).toEqual(["two"]);
+	},
+);
+
 test.each(["running", "paused"])(
 	"a run that starts before the stop of a %s one arrives is left alone until asked again",
 	async (runtimeState) => {
 		const { said, sent, run, runs, stops, beforeWrite } = await followed();
 		await run(live("one", runtimeState));
 		beforeWrite.now = () => runs.set("delayed", live("two"));
-		expect(await said("Stop Tedi")).toBe(
-			"Tedi may not have been stopped: delayed\nTedix did not do that: Refused.",
-		);
+		expect(await said("Stop Tedi")).toBe(NEWER);
 		// Neither the new run nor the whole task was touched.
 		expect([...stops]).toEqual([]);
 		expect(sent()).toEqual(["stopAttempt:delayed"]);
@@ -838,14 +884,13 @@ test.each([
 ])(
 	"a refused cancellation decided on a %s run leaves a newer one alone",
 	async (_, first) => {
-		const { said, sent, run, runs, stops, beforeWrite, dispositions } =
+		const { said, sent, run, runs, stops, beforeWrite, dispositions, wording } =
 			await followed();
 		await run(first);
+		wording.now = ACTIVE_RUN;
 		// The watch has read the new run too before the refusal arrives.
 		beforeWrite.now = () => run({ ...leaseEnds(-300), id: "two" });
-		expect(await said("Stop Tedi")).toBe(
-			"Tedi may not have been stopped: delayed\nTedix did not do that: Refused.",
-		);
+		expect(await said("Stop Tedi")).toBe(NEWER);
 		expect(sent()).toEqual(["cancel:delayed"]);
 		expect([...stops]).toEqual([]);
 		expect(dispositions.get("delayed")).toBe("accepted");
