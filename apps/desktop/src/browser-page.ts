@@ -174,6 +174,19 @@ export function operatePage(
 		);
 		let text = "";
 		let shown = -1;
+		let pinned = -1;
+		const fixed = new WeakMap<Element, boolean>();
+		function pinnedToScreen(node: Element): boolean {
+			const known = fixed.get(node);
+			if (known !== undefined) return known;
+			const position = getComputedStyle(node).position;
+			const result =
+				position === "fixed" ||
+				position === "sticky" ||
+				(node.parentElement !== null && pinnedToScreen(node.parentElement));
+			fixed.set(node, result);
+			return result;
+		}
 		while (walker.nextNode()) {
 			const parent = walker.currentNode.parentElement;
 			const part = plain(walker.currentNode.textContent);
@@ -184,11 +197,14 @@ export function operatePage(
 				!visible(parent)
 			)
 				continue;
-			if (shown < 0 && onScreen(rangeOf(walker.currentNode)))
-				shown = text.length;
+			// Sticky navigation stays visible even when the feed has moved on.
+			if (shown < 0 && onScreen(rangeOf(walker.currentNode))) {
+				if (!pinnedToScreen(parent)) shown = text.length;
+				else if (pinned < 0) pinned = text.length;
+			}
 			text += `${part}\n`;
 		}
-		return { all: text || all, shown: Math.max(0, shown) };
+		return { all: text || all, shown: shown < 0 ? Math.max(0, pinned) : shown };
 	}
 	/** The one visible place that shows exactly this text. */
 	function placeOf(text: string): HTMLElement | string {
@@ -432,12 +448,15 @@ export function operatePage(
 			while (area && !scrolls(area, across, down)) area = area.parentElement;
 		}
 		if (!area) return "Nothing here scrolls that way";
+		const { scrollTop, scrollLeft } = area;
 		area.scrollBy({
 			left: action.x ?? 0,
 			top: action.y ?? 0,
 			behavior: "instant",
 		});
-		return `Scrolled. Now at ${Math.floor(area.scrollTop)} of ${area.scrollHeight - area.clientHeight} down${across ? ` and ${Math.floor(area.scrollLeft)} of ${area.scrollWidth - area.clientWidth} across` : ""}.`;
+		const moved =
+			scrollTop !== area.scrollTop || scrollLeft !== area.scrollLeft;
+		return `${moved ? "Scrolled" : "No movement"}. Now at ${Math.floor(area.scrollTop)} of ${area.scrollHeight - area.clientHeight} down${across ? ` and ${Math.floor(area.scrollLeft)} of ${area.scrollWidth - area.clientWidth} across` : ""}.`;
 	}
 	if (action.action === "hover") {
 		const node =

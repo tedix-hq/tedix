@@ -160,10 +160,14 @@ test("a long inbox says it is incomplete and can be read to its end", () => {
 
 test("a scrolled page starts at what is on screen and names what is above", () => {
 	const page = inbox(400, 200 * LINE);
+	page.document.body.insertAdjacentHTML(
+		"afterbegin",
+		'<header data-at="200" style="position:sticky;top:0"><span>Inbox</span></header>',
+	);
 	const first = page.read();
 	expect(first.text).toStartWith("Message 200 ");
 	expect(first.incomplete).toContain("above it with textFrom 0");
-	expect(page.read({ textFrom: 0 }).text).toStartWith("Message 0 ");
+	expect(page.read({ textFrom: 0 }).text).toStartWith("Inbox\nMessage 0 ");
 });
 
 test("reading on leaves out a control that became a password field", () => {
