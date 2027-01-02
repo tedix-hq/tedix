@@ -342,6 +342,63 @@ test("Cloud uses the OS session for dictation and screen steps and stops on a wo
 	]);
 });
 
+test("an older server's rejection drops the drawing capability, and a newer one's drawings never become steps", async () => {
+	const sent: Record<string, unknown>[] = [];
+	let old = true;
+	const part = (json: object) => `data: ${JSON.stringify({ json })}\n\n`;
+	const step = { type: "step", step: { action: "click" } };
+	const drawing = { kind: "label", id: "a", x: 1, y: 2, text: "Here" };
+	const then = { type: "then", step: { action: "press" } };
+	const session = {
+		fetch: async (url: string, init: RequestInit) => {
+			if (!url.endsWith("streamMacStep")) return Response.json({ json: {} });
+			const request = JSON.parse(String(init.body)).json;
+			sent.push(request);
+			if (old && "drawings" in request)
+				return Response.json(
+					{ json: { code: "BAD_REQUEST", message: "Unrecognized key" } },
+					{ status: 400 },
+				);
+			const records = [
+				step,
+				...(request.drawings ? [{ type: "drawing", drawing }] : []),
+				then,
+			];
+			return new Response(records.map(part).join("") + "event: close\n\n", {
+				headers: { "content-type": "text/event-stream" },
+			});
+		},
+	} as unknown as Session;
+	const cloud = macCloud(() => ({
+		session,
+		page: "https://alpha.os.tedix.dev/chat",
+		email: "member@example.test",
+	}))!;
+	const drawn: unknown[] = [];
+	const ask = async () => {
+		const reply = await cloud.plan(
+			{
+				task: "show me",
+				frame: "data:image/jpeg;base64,/9j/AA==",
+				width: 80,
+				height: 60,
+				teach: false,
+				drawings: true,
+			},
+			new AbortController().signal,
+			(one) => drawn.push(one),
+		);
+		return { step: reply.step, then: await reply.then };
+	};
+	const plan = { step: step.step, then: [then.step] };
+	await expect(ask()).resolves.toEqual(plan);
+	expect(sent.map((request) => request.drawings)).toEqual([true, undefined]);
+	expect(drawn).toEqual([]);
+	old = false;
+	await expect(ask()).resolves.toEqual(plan);
+	expect(drawn).toEqual([drawing]);
+});
+
 test("a Cloud plan gives its first action while the follow-ups still arrive, and keeps none from a reply that broke off, was stopped, is malformed or ended for another sign-in", async () => {
 	const part = (json: object, event = "") =>
 		`${event && `event: ${event}\n`}data: ${JSON.stringify({ json })}\n\n`;

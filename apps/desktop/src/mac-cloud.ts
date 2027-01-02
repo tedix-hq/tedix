@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import type {
 	ScreenContext,
+	ScreenDrawing,
 	ScreenRecord,
 } from "@tedix/api-contract/utils/mac-control";
 import {
@@ -152,11 +153,24 @@ export function macCloud(
 		 * The first action as soon as Tedix Cloud has all of it, and the
 		 * follow-ups once the whole reply arrived for the same sign-in. A reply
 		 * that broke off, was stopped or is not a plan has no follow-ups.
+		 *
+		 * With `drawings` set, each drawing goes to `draw` as it arrives, for
+		 * showing only. It is never a step and never a follow-up.
 		 */
-		async plan(input: ScreenContext, signal: AbortSignal) {
+		async plan(
+			input: ScreenContext,
+			signal: AbortSignal,
+			draw?: (drawing: ScreenDrawing) => void,
+		) {
 			const { session, origin } = current();
-			const { timedSteps, verifiedCompletion, notes, declaresShow, ...legacy } =
-				input;
+			const {
+				timedSteps,
+				verifiedCompletion,
+				notes,
+				declaresShow,
+				drawings,
+				...legacy
+			} = input;
 			const stream = (request: ScreenContext) =>
 				osStream<ScreenRecord>(
 					session,
@@ -171,7 +185,13 @@ export function macCloud(
 				.next()
 				.catch((error: unknown) => {
 					if (
-						!(timedSteps || verifiedCompletion || notes || declaresShow) ||
+						!(
+							timedSteps ||
+							verifiedCompletion ||
+							notes ||
+							declaresShow ||
+							drawings
+						) ||
 						signal.aborted ||
 						!(error instanceof OsCallError) ||
 						error.code !== "BAD_REQUEST"
@@ -209,8 +229,12 @@ export function macCloud(
 				const steps: unknown[] = [];
 				try {
 					for await (const record of records) {
-						if (record.type !== "then") return [];
-						steps.push(record.step);
+						if (record.type === "drawing") {
+							current();
+							signal.throwIfAborted();
+							draw?.(record.drawing);
+						} else if (record.type === "then") steps.push(record.step);
+						else return [];
 					}
 					current();
 					return steps;

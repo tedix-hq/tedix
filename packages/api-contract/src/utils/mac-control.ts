@@ -389,7 +389,11 @@ export function screenInstructions(
 		? "normalized x,y from 0 to 999"
 		: `pixel x,y in the ${width} by ${height} screenshot`;
 	const drawingInstructions = drawings
-		? ` Use drawings only to show guidance on the current screenshot; they send no input. Return up to ${MAX_DRAWING_COMMANDS} complete commands in drawings, or [] if none. Use ${coordinates} from the upper left. For box, fill, rect and platter, x,y and x2,y2 are opposite corners; for line they are endpoints. A circle or arc uses a center and radius; arc angles are in clockwise degrees from the right. A polyline has up to ${MAX_DRAWING_POINTS} points. Label text is plain text, at most ${MAX_DRAWING_LABEL_LENGTH} characters. Use null for default styling. The same id replaces a shape; remove erases that id and clear erases all drawings.` +
+		? ` Use drawings only to show guidance on the current screenshot; they send no input. ${
+				teach
+					? "Point in drawings at what the person has to use next, or at what your answer is about: outline it and add a short label."
+					: "When you only answer, or tell the person where something is or what to do themselves, point at it in drawings: outline it and add a short label. While you act, return [] unless the request asks to be shown something."
+			} Use several shapes and labels when there are several things to point at or connect. Return up to ${MAX_DRAWING_COMMANDS} complete commands in drawings, or [] if none. Use ${coordinates} from the upper left. For box, fill, rect and platter, x,y and x2,y2 are opposite corners; for line they are endpoints. A circle or arc uses a center and radius; arc angles are in clockwise degrees from the right. A polyline has up to ${MAX_DRAWING_POINTS} points. Label text is plain text, at most ${MAX_DRAWING_LABEL_LENGTH} characters. Use null for default styling. The same id replaces a shape; remove erases that id and clear erases all drawings.` +
 			(framed
 				? " Put the action in step first, drawings second, and then last if present."
 				: "")

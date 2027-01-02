@@ -220,3 +220,74 @@ it("streams a screen plan for the signed-in member only, answers a busy model be
 	stop.abort();
 	expect(sent.signal.aborted).toBe(true);
 });
+
+it("replays a model stream with drawings through the API into the action and drawings", async () => {
+	const step = {
+		routineEdit: true,
+		text: "Click the pencil for segment 2.",
+		exactText: false,
+		action: "click",
+		x: 1124,
+		y: 269,
+		x2: 0,
+		y2: 0,
+	};
+	const drawings = [
+		{
+			kind: "box",
+			id: "pencil",
+			x: 1108,
+			y: 255,
+			x2: 1140,
+			y2: 283,
+			colour: null,
+			width: null,
+		},
+		{
+			kind: "label",
+			id: "hint",
+			x: 960,
+			y: 262,
+			text: "Edit segment 2",
+			textStyle: null,
+			colour: null,
+			width: null,
+		},
+	];
+	const text = JSON.stringify({ step, drawings });
+	const event = (body: object) => `data: ${JSON.stringify(body)}\n\n`;
+	// In parts that split records, as a model sends its reply.
+	completion
+		.mockReset()
+		.mockResolvedValue(
+			new Response(
+				(text.match(/[\s\S]{1,11}/g) ?? [])
+					.map((delta) => event({ type: "response.output_text.delta", delta }))
+					.join("") + event({ type: "response.completed" }),
+				{ headers: { "content-type": "text/event-stream" } },
+			),
+		);
+	const context = {
+		...makeContext(),
+		apiKey: undefined,
+		authType: "user",
+		user: { sub: "member-1" },
+		userRole: "owner",
+	} as BaseContext;
+	const records = await createRouterClient(voiceContractRouter, {
+		context,
+	}).streamMacStep({
+		task: "show me where to change the second segment",
+		frame: "data:image/jpeg;base64,/9j/AA==",
+		width: 1280,
+		height: 800,
+		teach: true,
+		drawings: true,
+	});
+	const seen = [];
+	for await (const record of records) seen.push(record);
+	expect(seen).toEqual([
+		{ type: "step", step },
+		...drawings.map((drawing) => ({ type: "drawing", drawing })),
+	]);
+});
