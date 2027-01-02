@@ -1238,7 +1238,12 @@ let running:
 			declaring?: Promise<boolean | undefined>;
 			firstReplyPending?: boolean;
 			/** Words received while the first plan was out, until routed. */
-			pendingWords?: Map<number, { words: string; dispatching?: boolean }>;
+			pendingWords?: Map<
+				number,
+				{ words: string; typed: boolean; dispatching?: boolean }
+			>;
+			/** Follow-ons whose preceding words have not been routed yet. */
+			deferredNext?: { version: number; words: string }[];
 			/**
 			 * What was asked after this and has not started: it goes on in this
 			 * task's place, also when other words take the turn that would run it.
@@ -1344,6 +1349,7 @@ function interrupt(
 			(source === "mute" && running.declaring))
 	)
 		teaching = { ...running, ended: source === "mute" };
+	if (source === "mute" && teaching) teaching.deferredNext = undefined;
 	// Speech may be about something else, and then the task goes on.
 	const behind = bySpeech ? (running ?? parked) : undefined;
 	if (behind) behind.waits = true;
@@ -1868,7 +1874,7 @@ const hasPendingWords = () =>
 	].some((turn) => !turn.dispatching);
 
 /** Record the new turn before waiting for the first reply or an earlier command. */
-function queuePendingTurn(words: string, version: number) {
+function queuePendingTurn(words: string, version: number, typed = false) {
 	const intent = watchIntent(words);
 	if (intent === "clarify") {
 		clarification = clarifyWatch;
@@ -1882,7 +1888,10 @@ function queuePendingTurn(words: string, version: number) {
 		(typeof intent === "object" && waitsForTaskCompletion(intent))
 	) {
 		forgetClarification();
-		paused.next = followedBy(taskOf(paused), "When that is finished", words);
+		if (paused.pendingWords?.size || paused.deferredNext)
+			(paused.deferredNext ??= []).push({ version, words });
+		else
+			paused.next = followedBy(taskOf(paused), "When that is finished", words);
 		return { followOn: true };
 	}
 	if (
@@ -1893,7 +1902,7 @@ function queuePendingTurn(words: string, version: number) {
 		intent
 	)
 		return {};
-	(paused.pendingWords ??= new Map()).set(version, { words });
+	(paused.pendingWords ??= new Map()).set(version, { words, typed });
 	return {};
 }
 
@@ -1910,9 +1919,9 @@ async function heldTask(
 	const earlier = [...(paused?.pendingWords ?? [])].filter(
 		([revision]) => revision < version,
 	);
-	let replacement = false;
+	let lost: string | undefined;
 	let notice: string | undefined;
-	if (paused && earlier.length) {
+	if (paused && (earlier.length || paused.deferredNext)) {
 		// Newer words that are no command replace the task themselves.
 		const latest = paused.pendingWords?.get(version);
 		const [latestKind, ...commands] = await Promise.all(
@@ -1930,35 +1939,76 @@ async function heldTask(
 		)
 			return;
 		const task = paused;
-		const replies = earlier.flatMap(([revision, turn], index) => {
-			if (!task.pendingWords?.delete(revision)) return [];
+		const lesson = !!task.show || shows === true || teach.checked;
+		let replacement:
+			| { version: number; words: string; typed: boolean }
+			| undefined;
+		const replies: ReturnType<typeof askHandoff>[] = [];
+		for (const [index, [revision, turn]] of earlier.entries()) {
+			if (!task.pendingWords?.delete(revision)) continue;
 			if (!commands[index]) {
-				// A lesson only shows what is said after it: nothing was replaced.
-				if (latestKind && !task.show && !shows) replacement = true;
-				return [];
+				// A lesson keeps its request; retain intervening words if a step follows them.
+				if (
+					latestKind &&
+					!task.ended &&
+					(!lesson ||
+						task.deferredNext?.some((step) => step.version > revision))
+				)
+					replacement = { version: revision, ...turn };
+				continue;
 			}
-			if (turn.dispatching) return [];
+			if (turn.dispatching) continue;
 			// Only the shared job router can recognize these words as a command.
 			// Never plan them on screen or start a job from an unanswered lesson.
-			return [
+			replies.push(
 				askHandoff(
 					turn.words,
 					shows !== false || !!task.show || teach.checked,
 					task,
 					() => true,
 				),
-			];
-		});
+			);
+		}
+		const replacedAt = replacement?.version ?? -1;
+		const after = (task.deferredNext ?? []).filter(
+			(step) => step.version > replacedAt,
+		);
+		task.deferredNext = undefined;
 		if (replacement) {
-			// The earlier words may have replaced this task. Its plan, grant and
-			// queued steps must not go on just because the newer words are a command.
-			if (running === paused) running = undefined;
-			if (parked === paused) parked = undefined;
-			if (teaching === paused) teaching = undefined;
-			if (unanswered === paused) unanswered = undefined;
-			clearCaption();
-			showCaption(replacementLost);
-			paused = undefined;
+			// A spoken correction to a lesson is only more words of the lesson.
+			const hasNext = current() && after.length > 0;
+			if (hasNext && lesson && !replacement.typed) {
+				task.next = lessonTask(taskOf(task), replacement.words);
+			} else {
+				// The old plan and anything queued before the replacement are obsolete.
+				if (running === task) running = undefined;
+				if (parked === task) parked = undefined;
+				if (teaching === task) teaching = undefined;
+				if (unanswered === task) unanswered = undefined;
+				if (hasNext && (replacement.typed || shows === false)) {
+					paused = {
+						task: replacement.words,
+						sent: task.sent,
+						commands: task.commands,
+					};
+					parked = paused;
+					if (replacement.typed) dropWatch();
+				} else {
+					lost = replacementLost;
+					clearCaption();
+					showCaption(lost);
+					paused = undefined;
+				}
+			}
+		}
+		if (paused) {
+			for (const step of after) {
+				paused.next = followedBy(
+					taskOf(paused),
+					"When that is finished",
+					step.words,
+				);
+			}
 		}
 		if (replies.length && followOn) {
 			const settled = await Promise.all(replies);
@@ -1999,7 +2049,7 @@ async function heldTask(
 	return {
 		paused,
 		taught,
-		lost: replacement ? replacementLost : undefined,
+		lost,
 		notice,
 	};
 }
@@ -4215,7 +4265,7 @@ correction.addEventListener("keydown", (event) => {
 	// Hold the task as speech does: these words may leave it alone.
 	const cancelled = interrupt("typed-command", true);
 	const version = session.revision;
-	const { followOn } = queuePendingTurn(task, version);
+	const { followOn } = queuePendingTurn(task, version, true);
 	resetSpeech?.();
 	session.followSpeech();
 	clearCaption();

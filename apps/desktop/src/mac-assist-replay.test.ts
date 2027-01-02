@@ -974,6 +974,7 @@ async function replay(
 		| "lessonFollowOn"
 		| "lessonReplacement"
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
+		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects"}`
 		| "lessonBlocked"
 		| "lessonGone"
@@ -1696,7 +1697,14 @@ async function replay(
 							)
 					: request === "click the pear"
 						? [undefined, 250]
-						: [750, 250, 500].slice(0, request.split("\n").length);
+						: [
+								mode.startsWith("lessonQueuedReplacement") &&
+								!request.startsWith(apple)
+									? 500
+									: 750,
+								250,
+								500,
+							].slice(0, request.split("\n").length);
 				const x = targets[inputs.length];
 				return answer(
 					x === undefined
@@ -6298,6 +6306,81 @@ async function replay(
 					}
 					return;
 				}
+				if (mode.startsWith("lessonQueuedReplacement")) {
+					const isTyped = mode === "lessonQueuedReplacementTyped";
+					const replace = isTyped ? typed : speak;
+					const follow = isTyped ? speak : typed;
+					const next = "and then click the pear";
+					const cases = isTyped
+						? ([
+								["Instead, select the orange", next, follow],
+								[
+									"Nein, markiere das blaue Feld",
+									"Danach klick auf die Birne",
+									replace,
+								],
+							] as const)
+						: ([
+								["No, the lime instead", next, replace],
+								["Choose the orange", next, follow],
+								[
+									"Wähle das blaue Feld",
+									"Und dann klick auf die Birne",
+									follow,
+								],
+							] as const);
+					for (const [words, step, sendNext] of cases) {
+						const release = await begin();
+						// A step belonging to the old request must not come along.
+						await speak("After that, click the plum");
+						await replace(words);
+						await sendNext(step);
+						release();
+						await until(
+							() =>
+								plans.length > 1 ||
+								element("caption").textContent?.includes(
+									"Please ask again.",
+								) === true,
+							"replacement routed or refused",
+							6000,
+						);
+						expect({
+							replanned: plans[1]?.task,
+							refused:
+								element("caption").textContent?.includes("Please ask again."),
+						}).toEqual({
+							replanned: `${words}\nWhen that is finished: ${step}`,
+							refused: false,
+						});
+						await complete(
+							[apple, `${words}\nWhen that is finished: ${step}`],
+							[500, 250],
+						);
+						expect(posted).toEqual([]);
+					}
+					for (const control of ["mute", "stop"]) {
+						const release = await begin();
+						await replace("Select the green swatch");
+						await follow(next);
+						element(control).click();
+						release();
+						await Bun.sleep(400);
+						expect(plans.map(({ task }) => task)).toEqual([apple]);
+						expect(inputs).toHaveLength(0);
+						expect(element("review").hidden).toBe(true);
+						expect(posted).toEqual([]);
+						expect(watchChecks).toBe(0);
+						if (control === "mute") {
+							element("mute").click();
+							const fresh = "Open the blue folder";
+							await typed(fresh);
+							await complete([apple, fresh], [500]);
+							expect(posted).toEqual([]);
+						}
+					}
+					return;
+				}
 				if (
 					mode === "lessonQueuedUnpunctuated" ||
 					mode === "lessonQueuedAdditive"
@@ -8695,6 +8778,13 @@ for (const acts of [undefined, "runs"] as const)
 		test(
 			`late stop: Dismiss at handoff ${name}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonSessionStopHandoff${name}`, undefined, acts),
+			40_000,
+		);
+for (const acts of [undefined, "runs"] as const)
+	for (const how of ["Typed", "Spoken"] as const)
+		test(
+			`pending replacement and next step: ${how}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonQueuedReplacement${how}`, undefined, acts),
 			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
