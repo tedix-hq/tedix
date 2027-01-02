@@ -170,6 +170,30 @@ export const leadsOn = (text: string) =>
 	);
 
 /**
+ * A note that is not closed ends in "Stop.", as in "[noi Stop.". If the note
+ * was a sound, that is a Stop; if its text is words, as in "(the bus stop.",
+ * it is not. The transcript does not say which.
+ */
+export function stopInOpenNote(text: string) {
+	const [before = "", ...notes] = ` ${text}`
+		.replace(SOUND_NOTES, (note) => " ".repeat(note.length))
+		.split(/(?=[[(*])/u);
+	return notes.some(
+		(note) =>
+			OPEN_NOTE.test(note) &&
+			sentenceClosed(note) &&
+			[...note.matchAll(/\s+/gu)].some(({ index }) => {
+				const last = note.slice(index);
+				return (
+					macHeard(last) === "stop" &&
+					!leadsOn(note.slice(1, index)) &&
+					(macHeard(before) === "stop" || macHeard(before + last) === "stop")
+				);
+			}),
+	);
+}
+
+/**
  * What the session controller does with a recognizer's whole sentence while a
  * task runs. A loud sound alone only holds an interruption; these words settle
  * it. The Stop button and Escape do not come through here and act at once.

@@ -10,6 +10,7 @@ import {
 	readPiece,
 	sentenceClosed,
 	startsStop,
+	stopInOpenNote,
 } from "./mac-turns";
 
 /** Live voice heard or answered something and no request arrived. */
@@ -114,6 +115,8 @@ export function macTaskController({
 	// A loud microphone frame is only a candidate correction. Keep the current
 	// task until the recognizer supplies words, even before a final result.
 	let onset: (() => void) | undefined;
+	/** Opens a turn for new speech, which makes the task's next step stale. */
+	let openTurn: (() => void) | undefined;
 	// Only a fresh microphone onset opens another turn after a delegation.
 	let delegated = false;
 	let liveRevision: number | undefined;
@@ -154,6 +157,7 @@ export function macTaskController({
 		// A note that is never closed must not swallow later words.
 		openNoteTimer = open
 			? setTimer(() => {
+					if (inDoubt()) return settle(true);
 					const wentOn = takeOpenWords();
 					holdNote("");
 					if (wentOn) endSentence(true);
@@ -198,8 +202,10 @@ export function macTaskController({
 	const unfinished = () => mayStop() && !sentenceClosed(sentence);
 	const untilSentenceEnds = () =>
 		(sentenceEnd ??= Promise.withResolvers<boolean>()).promise;
+	/** "[noi Stop.": a Stop or not, until the note is closed or runs out. */
+	const inDoubt = () => stopInOpenNote(sentence + openNote);
 	const waitForStop = () =>
-		mayStop() || waiting ? untilSentenceEnds() : undefined;
+		mayStop() || waiting || inDoubt() ? untilSentenceEnds() : undefined;
 	const endSentence = (finished = false) => {
 		takeOpenWords();
 		const stop = !stopped && !muted && pendingStop();
@@ -211,6 +217,26 @@ export function macTaskController({
 		}
 		forgetSentence(finished && !stop);
 		if (stop) emit({ type: "spokenStop" });
+	};
+	/**
+	 * Judges the sentence. A Stop still in doubt does not end the session, but
+	 * the step planned before it must not go out either.
+	 */
+	const settle = (finished = false) => {
+		const doubt = !muted && inDoubt();
+		endSentence(finished);
+		if (!doubt) return;
+		holdNote("");
+		if (stopped) return;
+		const start = onset ?? (delegated ? openTurn : undefined);
+		onset = undefined;
+		start?.();
+	};
+	/** The note was closed or went on, so input need not wait for it. */
+	const clearDoubt = () => {
+		if (mayStop() || waiting || inDoubt()) return;
+		sentenceEnd?.resolve(true);
+		sentenceEnd = undefined;
 	};
 	const forgetWords = () => {
 		heard = said = "";
@@ -348,6 +374,7 @@ export function macTaskController({
 
 		/** Waits for words when a task is on the screen, or starts at once. */
 		onset(start: () => void, busy: boolean) {
+			openTurn = start;
 			onset = busy ? start : undefined;
 			if (!busy) start();
 		},
@@ -381,7 +408,7 @@ export function macTaskController({
 		},
 		/** The live session is gone. */
 		disconnected() {
-			endSentence();
+			settle();
 			if (stopped) return;
 			holdNote("");
 			forgetWords();
@@ -402,19 +429,22 @@ export function macTaskController({
 		overhear(delta: string, speaking: () => boolean) {
 			noteOnly = false;
 			if (stopped || muted) return;
+			const doubted = inDoubt();
 			const piece = readPiece(openNote + delta);
 			holdNote(piece.open);
 			noted = piece.note || !!piece.open;
 			// A sound note neither extends a pending Stop nor opens its sentence again.
 			if (piece.note) {
 				noteOnly = true;
+				if (doubted) clearDoubt();
 				return;
 			}
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			sentence = (sentence + piece.said).slice(0, MAX_WORDS);
+			if (doubted) clearDoubt();
 			// "Stop" with no full stop may go on: "Stop … watching".
 			if (pendingStop() && !sentenceClosed(sentence)) {
-				sentenceTimer = setTimer(() => endSentence(true), SENTENCE_LIMIT_MS);
+				sentenceTimer = setTimer(() => settle(true), SENTENCE_LIMIT_MS);
 				return;
 			}
 			const wait = (remaining: number) => {
@@ -424,7 +454,7 @@ export function macTaskController({
 					const more = speaking() || (noted && startsStop(sentence));
 					noted = false;
 					if (remaining > delay && more) return wait(remaining - delay);
-					endSentence(true);
+					settle(true);
 				}, delay);
 			};
 			wait(SENTENCE_LIMIT_MS);

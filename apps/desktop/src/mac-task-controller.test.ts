@@ -404,6 +404,136 @@ test("disconnect reads an unclosed note after Stop as words", async () => {
 	).toBe("resumed");
 });
 
+/**
+ * What becomes of a step allowed at 600 ms when a note that is not closed may
+ * end in a Stop: when it went out, or that it was cancelled.
+ */
+async function pendingStep(pieces: [number, string][], onset = false) {
+	const { session, events, until } = controller();
+	const turn = () => {
+		session.newTurn(true);
+		session.interrupt("speech-onset");
+		session.followSpeech();
+	};
+	session.onset(turn, false);
+	session.hear("Open Notes");
+	session.delegate("notes");
+	const revision = session.running();
+	if (onset) session.onset(turn, true);
+	let result: number | "cancelled" | undefined;
+	let now = 0;
+	const allow = async () => {
+		for (let hold; (hold = session.waitForStop());) await hold;
+		result = session.current(revision) ? now : "cancelled";
+	};
+	for (; now <= 6000; now += 100) {
+		until(now);
+		for (const [time, piece] of pieces)
+			if (time === now) session.overhear(piece, () => false);
+		if (now === 600) void allow();
+		await Bun.sleep(0);
+	}
+	expect(events).toEqual([]);
+	return result;
+}
+
+test("a Stop in a note that never closes cancels the step and keeps the session", async () => {
+	for (const pieces of [
+		[
+			[0, " [noi"],
+			[600, " Stop."],
+		],
+		[[0, " [noi Stop."]],
+		[
+			[0, " Stop"],
+			[600, " (watching"],
+			[900, " Stop."],
+		],
+		[
+			[0, " (noi"],
+			[600, " Stop."],
+			[900, " (more"],
+		],
+		// The same transcript, as far as its text can tell.
+		[
+			[0, " (the bus"],
+			[600, " stop."],
+		],
+	] satisfies [number, string][][])
+		for (const onset of [false, true])
+			expect([pieces, await pendingStep(pieces, onset)]).toEqual([
+				pieces,
+				"cancelled",
+			]);
+});
+
+test("a note that closes, goes on or is dictated does not cancel the step", async () => {
+	for (const [sent, pieces] of [
+		[
+			900,
+			[
+				[0, " [noi"],
+				[600, " Stop."],
+				[900, "]"],
+			],
+		],
+		[
+			900,
+			[
+				[0, " [noi"],
+				[600, " Stop."],
+				[900, " watching."],
+			],
+		],
+		[
+			600,
+			[
+				[0, "Type the word"],
+				[300, " [noi"],
+				[600, " Stop."],
+			],
+		],
+		[
+			600,
+			[
+				[0, " (please don't"],
+				[600, " stop."],
+			],
+		],
+		[
+			600,
+			[
+				[0, " [noi"],
+				[600, " “Stop.”"],
+			],
+		],
+	] satisfies [number, [number, string][]][])
+		expect([pieces, await pendingStep(pieces, true)]).toEqual([pieces, sent]);
+});
+
+test("disconnect and a held Allow do not release a step after a Stop in doubt", async () => {
+	for (const disconnect of [true, false]) {
+		const { session, events, until } = controller();
+		session.onset(() => {
+			session.newTurn(true);
+			session.interrupt("speech-onset");
+		}, false);
+		session.hear("Open Notes");
+		session.delegate("notes");
+		session.takeover(session.revision + 1, "manual");
+		session.overhear(" [noi", () => false);
+		session.overhear(" Stop.", () => false);
+		const resumed = session.resume(
+			() => undefined,
+			async () => true,
+		);
+		if (disconnect) session.disconnected();
+		else until(1200);
+		expect(await resumed).toBe("stale");
+		expect(events).toEqual([]);
+	}
+});
+
 test("a note split over two pieces is not speech", () => {
 	const { session } = controller();
 	let turns = 0;
