@@ -400,6 +400,26 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Andrea anrufen")).toBe("replace");
 	});
 
+	test("a negative object of an agent activity clause asks for nothing", () => {
+		for (const text of [
+			"Stoppe nichts von dem, was Codex gerade macht",
+			"Bitte halt nichts von all dem, was Codex momentan tut, an.",
+			"Was Claude Code da tut – davon bitte nichts abbrechen!",
+			"Brich bitte nichts von allem ab, was Codex aktuell macht.",
+			"Stopp nichts, was Codex gerade tut.",
+		])
+			expect([text, macHeard(text)]).toEqual([text, "noise"]);
+
+		for (const text of [
+			'Type "Stoppe nichts von dem, was Codex gerade macht"',
+			"Zeig nichts von dem, was Codex gerade macht.",
+			"Stoppe nichts außer dem, was Codex gerade macht.",
+			"Stopp nichts, was Codex gerade tut, und öffne Mail.",
+			"Brich ab, was Codex gerade tut.",
+		])
+			expect([text, macHeard(text)]).toEqual([text, "unclear"]);
+	});
+
 	test("only words settle what happens to the running task", () => {
 		const cases: [string, ReturnType<typeof macHeard>][] = [
 			["", "noise"],

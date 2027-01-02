@@ -184,6 +184,10 @@ const DOING =
 const CORRELATIVE =
 	/(?:^| )(?:(?:mit )?(?:dem|das|allem|alles)|everything|all)$/;
 
+/** A negative object pointing to the agent's work: "nichts von dem, was …". */
+const NOTHING_OF_IT =
+	/(?<![\p{L}\p{N}])(?:davon )?nichts(?: davon| von (?:dem|all dem|allem))?(?![\p{L}\p{N}])/u;
+
 /**
  * "What Codex is doing", "was Codex gerade macht", with what is said before or
  * after it. A recognizer may set any mark around and inside such a clause, so
@@ -207,14 +211,28 @@ function doingClause(said: string, names: readonly string[]) {
 		if (!found) continue;
 		// More to do after it makes this a longer request.
 		if (/ (?:and|und|then|dann|or|oder) /u.test(found.tail!)) return;
-		const before = bare(found.before!).replace(CORRELATIVE, "");
+		const lead = bare(found.before!);
+		const before = lead.replace(CORRELATIVE, "");
 		const after = DOING.exec(found.tail!)?.groups!.after;
 		if (after !== undefined) {
 			const behind = bare(after);
+			const sameSentence = !/[.!?…]\s+\S/u.test(said);
 			// Words on both sides say more than one thing; the first leads. So
 			// does a sentence of its own: "Stop. What Codex is doing."
-			const whole = !(before && behind) && !/[.!?…]\s+\S/u.test(said);
-			return { who, command: before || behind, whole, clear: true };
+			const whole = !(before && behind) && sameSentence;
+			// The words around a negative object can also be one split verb.
+			const outer = `${lead} ${behind}`;
+			const stop =
+				sameSentence && NOTHING_OF_IT.test(outer)
+					? ending(outer.replace(NOTHING_OF_IT, " "))
+					: undefined;
+			return {
+				who,
+				command: before || behind,
+				whole,
+				clear: true,
+				negatedObject: stop?.how === "stop" && stop.what === "this",
+			};
 		}
 		const parts = found.tail!.split("|");
 		const command = before || (parts.length > 1 ? bare(parts.at(-1)!) : "");
@@ -247,7 +265,8 @@ export function keepsOn(clause: string, names: readonly string[]): boolean {
 	// Around a clause about an agent's work, the negation need not stand
 	// next to the verb: "stopp ja nicht", "auf keinen Fall stoppen".
 	const doing = doingClause(unsoftened(said), names);
-	if (doing && keepsFromStop(doing.command)) return true;
+	if (doing && (doing.negatedObject || keepsFromStop(doing.command)))
+		return true;
 	if (!NEGATOR.test(said)) return false;
 	const meant = unsoftened(said.replace(NEGATOR, " "))
 		// "Nicht aufhören zu beobachten" puts the verb first.
