@@ -2802,7 +2802,7 @@ async function replay(
 					6000,
 				);
 				await Bun.sleep(1900);
-				expect(element("label").textContent).toBe("Not handed over");
+				expect(element("label").textContent).toBe("Sharing · Cancel first");
 				expect(plans).toHaveLength(0);
 				expect(posted).toEqual([]);
 				expect(inputs).toHaveLength(0);
@@ -5201,35 +5201,82 @@ async function replay(
 				// An ordinary request that got no reply reads like a lesson that got
 				// none: a job asked next is held, and nothing is done for either.
 				const posted = (agentJobs = []) as string[];
-				const held = async (say: () => Promise<void>) => {
+				const german = language === "de-DE";
+				const notice = german
+					? "Nichts wurde übergeben. Deine letzte Anfrage blieb ohne Antwort und wollte vielleicht etwas gezeigt bekommen. Sag „vergiss es“ oder drücke Stopp und frag dann noch einmal."
+					: heldText;
+				const label = german
+					? "Freigabe aktiv · Erst abbrechen"
+					: "Sharing · Cancel first";
+				const labels = new Set<string | null>();
+				const held = async (say: () => Promise<void>, wait = 1900) => {
 					const asked = plans.length;
+					const continues = calls("continue");
+					const handoffs = calls("handoff");
 					await say();
 					await until(
-						() => element("caption").textContent === heldText,
+						() =>
+							calls("handoff") > handoffs &&
+							element("caption").textContent === notice,
 						"held",
 						6000,
 					);
+					expect(element("continue").hidden).toBe(true);
+					element("continue").click();
 					// Past the slow capture and the caption's own timer.
-					await quiet(1900);
+					await quiet(wait);
 					expect(plans).toHaveLength(asked);
 					expect(posted).toEqual([]);
-					expect(element("caption").textContent).toBe(heldText);
+					expect(calls("continue")).toBe(continues);
+					expect(calls("handoff")).toBe(handoffs + 1);
+					expect(calls("end")).toBe(0);
+					expect(element("caption").textContent).toBe(notice);
 					expect(element("caption").dataset.finished).toBeUndefined();
+					labels.add(element("label").textContent);
 				};
-				const unanswered = async (capturing: boolean) => {
-					if (!capturing) return failedFirst(pear);
-					slowCapture = 1500;
-					await speak(pear);
-					await until(() => slowCapture === 0, "first capture in flight");
-				};
-				for (const send of [typed, speak])
-					for (const capturing of [false, true]) {
-						await unanswered(capturing);
+				for (const send of german ? [typed] : [typed, speak]) {
+					for (const takeover of german ? ["key"] : ["click", "key"]) {
+						const asked = plans.length;
+						slowCapture = 1500;
+						await speak(pear);
+						await until(() => slowCapture === 0, "first capture in flight");
+						// Click away from the Control Mac panel, or press a regular key.
+						inputMonitor.write(
+							takeover === "click" ? "click 32 32\n" : "input\n",
+						);
+						await until(
+							() =>
+								element("label").textContent?.startsWith(
+									german ? "Pausiert" : "Paused",
+								) === true,
+							`${takeover} takeover`,
+						);
 						await held(() => send(jobWords));
-						await neverMind();
+						await held(() => send(jobWords), 400);
+						await send(german ? "vergiss es" : "never mind");
+						await until(
+							() =>
+								element("label").textContent ===
+								(german ? "Abgebrochen · Hört zu" : "Cancelled · Listening"),
+							"cancelled",
+						);
+						await send(jobWords);
+						await until(() => posted.length === 1, "fresh job", 6000);
+						await quiet();
+						expect(posted.splice(0)).toEqual(["start"]);
+						expect(plans).toHaveLength(asked);
 					}
+				}
+				expect([...labels]).toEqual([label]);
+				if (german) return;
+
+				for (const send of [typed, speak]) {
+					await failedFirst(pear);
+					await held(() => send(jobWords));
+					await neverMind();
+				}
 				// Muted, where only typing is left.
-				await unanswered(false);
+				await failedFirst(pear);
 				element("mute").click();
 				await quiet(100);
 				await held(() => typed(jobWords));
@@ -5246,7 +5293,7 @@ async function replay(
 				await quiet();
 				expect(posted).toEqual(["start"]);
 				// Stop is a way out too.
-				await unanswered(false);
+				await failedFirst(pear);
 				posted.length = 0;
 				await held(() => typed(jobWords));
 				element("stop").click();
@@ -6005,6 +6052,14 @@ for (const acts of [undefined, "runs"] as const)
 			typedPair = pair;
 			return replay("lessonSessionPairs", undefined, acts);
 		}, 40_000);
+test("a held job explains how to cancel in German", async () => {
+	language = "de-DE";
+	try {
+		await replay("lessonHeldStart");
+	} finally {
+		language = "en-US";
+	}
+}, 20_000);
 for (const acts of ["runs", undefined] as const)
 	test(
 		`job status and stop with the pointer kept in place, ${acts ? "without" : "with"} cards`,

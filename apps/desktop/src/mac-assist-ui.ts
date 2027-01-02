@@ -1470,6 +1470,10 @@ function answered<T extends string | undefined>(
  */
 const heldStart =
 	"Nothing was handed over. Your last request got no answer, so it may have asked to be shown. Say “never mind” or press Stop, then ask again.";
+const heldStartLabel = wording(
+	"Sharing · Cancel first",
+	"Freigabe aktiv · Erst abbrechen",
+);
 async function drive(
 	task: string,
 	version: number,
@@ -3488,6 +3492,7 @@ async function share(task?: string) {
 							if (paused.held) label.textContent = pausedTaskCancelled();
 							else if (!paused.ended) goOn(paused, v);
 						}
+						if (response === heldStart) label.textContent = heldStartLabel;
 						return response;
 					}
 					if (paused?.held) parked = undefined;
@@ -3834,10 +3839,8 @@ correction.addEventListener("keydown", (event) => {
 				: wording("Listening", "Hört zu");
 		};
 		idle();
-		if (dropped) label.textContent = dropped;
-		// A typed session has no microphone to be listening with.
-		if (typedSession && result === heldStart)
-			label.textContent = wording("Not handed over", "Nicht übergeben");
+		if (result === heldStart) label.textContent = heldStartLabel;
+		else if (dropped) label.textContent = dropped;
 		if (!resume) return;
 		const after = await runTask(resume.task, version, undefined, {
 			paused: resume,
