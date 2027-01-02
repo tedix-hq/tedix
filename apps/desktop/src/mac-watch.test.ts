@@ -278,6 +278,7 @@ test("understands who waits for what", () => {
 	).toBe("tell");
 	// A name or a quoted word is still something to wait for or to write.
 	expect(until("Tell me when the title is Tedix")?.then).toBe("tell");
+	expect(until("Sag mir Bescheid, wenn das fertig ist")?.then).toBe("tell");
 	expect(until("When the pear appears, “please”.")?.then).toEqual({
 		task: "“please”",
 	});
@@ -298,6 +299,8 @@ test("understands who waits for what", () => {
 		"Wenn du kurz Zeit hast, bitte schön, danke!",
 		"Hey Tedix, when you can, please and thank you, Tedix.",
 		"Sag mir, wann das Meeting ist, bitte.",
+		"Sag mir Bescheid, wenn das Meeting ist, danke?",
+		"When is lunch, do you know?",
 		"Tell me what this says",
 		"Stop",
 		"Open the export folder",

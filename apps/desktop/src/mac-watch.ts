@@ -101,7 +101,13 @@ const NEXT = [
 const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
 /** "When is the meeting, …": a question puts the verb first, a condition does not. */
 const QUESTION =
-	/^(?:is|are|was|were|does|did|do|will) (?:the|a|an|this|that|these|those|it|he|she|we|you|they|i|my|our|your|his|her|their)\b/i;
+	/^(?:(?:is|are|was|were|does|did)\b|(?:do|will) (?:the|a|an|this|that|these|those|it|he|she|we|you|they|i|my|our|your|his|her|their)\b)/i;
+/**
+ * "Sag mir Bescheid, wenn das Meeting ist": only a German noun before "ist".
+ * "wenn das fertig ist" says what to wait for, so the noun's capital counts.
+ */
+const ASKS_FOR_A_GERMAN_TIME =
+	/^(?:[Dd](?:er|ie|as)|[Mm]eine?|[Uu]nsere?|[Dd]eine?) \p{Lu}[\p{L}-]* (?:ist|sind)$/u;
 const ONLY_TELL =
 	/^(?:tell me|let me know|notify me|sag(?:e)? (?:mir )?bescheid|sag(?:e)? es mir|gib (?:mir )?bescheid|melde dich)$/i;
 const ONLY_STOP = /^(?:stop|stopp?|hör auf|höre auf)$/i;
@@ -154,6 +160,8 @@ export function watchRequest(text: string): WatchRequest | undefined {
 		return undefined;
 	};
 	const tell = find(tells!);
+	if (tell && ASKS_FOR_A_GERMAN_TIME.test(unpolite(tell.until!)))
+		return undefined;
 	if (tell) return { until: tell.until!, then: "tell" };
 	const stop = find(stops!);
 	if (stop) return { until: stop.until!, then: "stop" };
