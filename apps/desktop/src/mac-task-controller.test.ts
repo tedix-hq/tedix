@@ -414,10 +414,12 @@ async function pendingStep(
 		onset = "prior",
 		ready = 800,
 		disconnect,
+		cancels = "stopInDoubt",
 	}: {
 		onset?: "none" | "prior" | "fresh" | "after-words";
 		ready?: number;
 		disconnect?: number;
+		cancels?: "stopInDoubt" | "abandonedNote";
 	} = {},
 ) {
 	const { session, events, until } = controller();
@@ -456,7 +458,7 @@ async function pendingStep(
 	expect(events).toEqual(
 		session.current(revision)
 			? []
-			: [{ type: "stopInDoubt", revision: session.revision }],
+			: [{ type: cancels, revision: session.revision }],
 	);
 	expect(session.stopped).toBe(false);
 	// A real new utterance can still confirm its onset and delegate another step.
@@ -543,7 +545,7 @@ test("a Stop in a note that never closes cancels the step and keeps the session"
 		}
 });
 
-test("a note that closes, goes on or is dictated does not cancel the step", async () => {
+test("a note that closes or goes on does not cancel the step", async () => {
 	for (const [sent, pieces] of [
 		[
 			900,
@@ -553,43 +555,15 @@ test("a note that closes, goes on or is dictated does not cancel the step", asyn
 				[900, "]"],
 			],
 		],
+		[600, [[0, "Open Mail."]]],
+		[600, []],
+		// Closed noise asks for nothing.
+		[600, [[0, "[wind blowing]"]]],
 		[
 			900,
 			[
-				[0, " [noi"],
-				[600, " Stop."],
-				[900, " watching."],
-			],
-		],
-		[
-			600,
-			[
-				[0, "Type the word"],
-				[300, " [noi"],
-				[600, " Stop."],
-			],
-		],
-		[
-			600,
-			[
-				[0, " (please don't"],
-				[600, " stop."],
-			],
-		],
-		[
-			600,
-			[
-				[0, " [noi"],
-				[600, " “Stop.”"],
-			],
-		],
-		[600, [[0, "Open Mail."]]],
-		[600, []],
-		[
-			600,
-			[
-				[0, "[noi"],
-				[600, "Stop."],
+				[0, "(cough"],
+				[900, ")"],
 			],
 		],
 	] satisfies [number, [number, string][]][])
@@ -597,6 +571,65 @@ test("a note that closes, goes on or is dictated does not cancel the step", asyn
 			pieces,
 			await pendingStep(pieces, { onset: "none", ready: 600 }),
 		]).toEqual([pieces, { writes: [sent], settledAt: sent }]);
+});
+
+test("words in a note never closed cancel the step, however they arrive", async () => {
+	for (const pieces of [
+		[[0, "[noise no wait, the plum instead"]],
+		[[0, "[click never mind"]],
+		[[0, "(cough choose the apple"]],
+		[[0, "*tap wähle die Birne"]],
+		[[0, "[wind 雨声"]],
+		[[0, "Type the word [noi Stop"]],
+		[[0, " (please don't stop."]],
+		[
+			[0, " [noi"],
+			[600, " Stop."],
+			[900, " watching."],
+		],
+		[
+			[0, "[wind"],
+			[600, " Choose the apple"],
+		],
+		[
+			[0, "(paper"],
+			[600, " возьми грушу"],
+		],
+	] satisfies [number, string][][])
+		for (const onset of ["none", "prior", "fresh"] as const)
+			// A plan that is ready early, late or behind a card already open.
+			for (const ready of [100, 700, 5000]) {
+				const result = await pendingStep(pieces, {
+					onset,
+					ready,
+					cancels: "abandonedNote",
+				});
+				expect([pieces, onset, ready, result.writes]).toEqual([
+					pieces,
+					onset,
+					ready,
+					[],
+				]);
+			}
+});
+
+test("a request or a disconnect does not get past words in an open note", async () => {
+	for (const disconnect of [false, true]) {
+		const { session, events, until } = controller();
+		session.overhear("[click never mind", () => false);
+		const request = session.delegate("unread");
+		const hold = session.waitForStop();
+		if (disconnect) session.disconnected();
+		until(1200);
+		// A lost channel takes no reply.
+		expect(await request).toEqual(
+			disconnect
+				? { type: "ignore", reason: "late" }
+				: { type: "cancelled", id: "unread" },
+		);
+		expect(await hold).toBe(false);
+		expect(events).toEqual([{ type: "abandonedNote", revision: 1 }]);
+	}
 });
 
 test("disconnect and a held Allow do not release a step after a Stop in doubt", async () => {
@@ -756,7 +789,13 @@ test("split note fragments never reach the request or become a spoken Stop", () 
 		["[room", [" noise", "]"], true, [], ""],
 		["[BLANK", ["_AUD", "IO]"], true, [], ""],
 		["*paper", [" rust", "ling* Open Mail."], true, [], " Open Mail."],
-		["Type the word [noi", [" stop."], true, [], "Type the word "],
+		[
+			"Type the word [noi",
+			[" stop."],
+			true,
+			["abandonedNote"],
+			"Type the word ",
+		],
 		["Stop (watching", [" the music"], true, [], "Stop "],
 		["[noi", [" Stop."], true, ["stopInDoubt"], ""],
 	] as const) {

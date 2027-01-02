@@ -1019,6 +1019,11 @@ async function replay(
 				};
 		  }
 		| {
+				/** Transcript pieces of words in a sound note that never closes. */
+				unclosed: string[];
+				onset?: boolean;
+		  }
+		| {
 				doubt: "freshSpeech";
 				at: number;
 				note?: "closed" | "no-stop" | "pointer";
@@ -1975,11 +1980,13 @@ async function replay(
 				? `-pauses-${spokenStop.pauses.join("-")}-${spokenStop.then ?? "end"}`
 				: typeof spokenStop === "object" && "watch" in spokenStop
 					? `-watch-${++twoRuns}`
-					: typeof spokenStop === "object"
-						? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
-						: spokenStop
-							? `-${spokenStop}`
-							: "") +
+					: typeof spokenStop === "object" && "unclosed" in spokenStop
+						? `-unclosed-${spokenStop.unclosed.join("").replace(/\W/g, "")}`
+						: typeof spokenStop === "object"
+							? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
+							: spokenStop
+								? `-${spokenStop}`
+								: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -3869,6 +3876,56 @@ async function replay(
 						8000,
 					);
 				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
+			if (typeof spokenStop === "object" && "unclosed" in spokenStop) {
+				const cancellation = "Cancelled. Wait for a new request.";
+				const [first = "", ...rest] = spokenStop.unclosed;
+				transcript(pear);
+				request("pear");
+				await until(() => plans.length === 1, "pear plan");
+				if (!acts) {
+					oldPlan.resolve();
+					await until(() => !element("review").hidden, "pear review");
+				}
+				if (spokenStop.onset) {
+					voice(8);
+					voice(4, 0.1);
+				}
+				transcript(first);
+				for (const piece of rest) {
+					await Bun.sleep(300);
+					transcript(piece);
+				}
+				await Promise.resolve();
+				// A late plan, or Allow on the open card, while the note is open.
+				if (acts) oldPlan.resolve();
+				else element("allow").click();
+				await Bun.sleep(300);
+				expect(inputs).toHaveLength(0);
+				await until(
+					() => element("caption").textContent === cancellation,
+					"cancel notice",
+				);
+				await sentenceOver();
+				expect(element("review").hidden).toBe(true);
+				expect(inputs).toHaveLength(0);
+				expect(receipts("pear")).toEqual([cancellation]);
+				expect(calls("end")).toBe(0);
+				// Asked once more, the new request runs.
+				voice(8);
+				voice(4, 0.1);
+				transcript(" " + apple);
+				request("apple");
+				if (!acts) {
+					await until(() => !element("review").hidden, "apple review");
+					expect(element("intent").textContent).toBe(apple);
+					element("allow").click();
+				}
+				await until(() => inputs.length === 1, "apple click");
+				await until(() => receipts("apple").length > 0, "apple reply");
+				expect(inputs.map(({ x }) => x)).toEqual([750]);
 				element("stop").click();
 				return;
 			}
@@ -7606,6 +7663,16 @@ for (const [sample, acts] of [
 			undefined,
 			sample,
 		));
+for (const [unclosed, onset, acts] of [
+	[["[noise no wait, the plum instead"], false, undefined],
+	[["(cough choose the apple"], true, "runs"],
+	[["[wind", " Choose the apple"], false, "runs"],
+] as const)
+	test(`live words in a note never closed stop the older step (${unclosed.join("|")}, ${acts ?? "card"})`, () =>
+		replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+			unclosed: [...unclosed],
+			onset,
+		}));
 for (const [at, acts, note] of [
 	[1000, "runs"],
 	[1770, "runs"],
@@ -7778,6 +7845,8 @@ for (const [name, watch, acts] of [
 	],
 	["correction", { sound: ["[wind", " no wait, leave the pear"] }],
 	["stop watching", { sound: ["[wind", " stop watching"], pending: true }],
+	// Words in a note never closed are held without a second onset too.
+	["note with no new onset", { sound: ["[wind", " pitter"], oneOnset: true }],
 ] as const)
 	test(
 		`a held ${name} says the watch ended (${acts ?? "card"})`,
@@ -7789,7 +7858,6 @@ for (const [name, watch, acts] of [
 	);
 for (const [name, watch, acts] of [
 	["closed note", { sound: ["[wind", " pitter patter]"] }, "runs"],
-	["note with no new onset", { sound: ["[wind", " pitter"], oneOnset: true }],
 	["silence", {}],
 ] as const)
 	test(

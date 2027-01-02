@@ -212,6 +212,7 @@ export function macTaskController({
 					if (possibleSpeech && finishPossibleSpeech()) return;
 					if (inDoubt()) return settle(true);
 					const wentOn = takeOpenWords();
+					if (!wentOn && abandonsWords()) return;
 					holdNote("");
 					if (wentOn) endSentence(true);
 					else clearDoubt();
@@ -227,6 +228,17 @@ export function macTaskController({
 			return false;
 		sentence += openNote;
 		openNote = "";
+		return true;
+	};
+	/**
+	 * A note still open that has words in it. Nothing says whether they are the
+	 * sound's name or speech, so no input goes out until it closes or runs out.
+	 */
+	const unreadNote = () => !!words(openNote);
+	/** Cancels out loud for words that a note ran out on, never planning them. */
+	const abandonsWords = () => {
+		if (muted || pendingStop() || !unreadNote()) return false;
+		cancelSpeech("abandonedNote");
 		return true;
 	};
 	const clearGapTimer = () => {
@@ -259,7 +271,7 @@ export function macTaskController({
 	/** "[noi Stop.": a Stop or not, until the note is closed or runs out. */
 	const inDoubt = () => stopInOpenNote(sentence + openNote);
 	const waitForStop = () =>
-		mayStop() || waiting || inDoubt() || possibleSpeech
+		mayStop() || waiting || inDoubt() || possibleSpeech || unreadNote()
 			? untilSentenceEnds()
 			: undefined;
 	const endSentence = (finished = false) => {
@@ -307,7 +319,7 @@ export function macTaskController({
 	};
 	/** The note was closed or went on, so input need not wait for it. */
 	const clearDoubt = () => {
-		if (mayStop() || inDoubt()) return;
+		if (mayStop() || inDoubt() || unreadNote()) return;
 		if (waiting) forgetSentence(true);
 		sentenceEnd?.resolve(true);
 		sentenceEnd = undefined;
@@ -364,7 +376,7 @@ export function macTaskController({
 		if (!stopped && revision === cancelledRevision)
 			return { type: "cancelled", id };
 		if (stopped || delegated || waiting) return late;
-		if (mayStop() || inDoubt())
+		if (mayStop() || inDoubt() || unreadNote())
 			return new Promise<MacDelegation>((resolve) => {
 				waiting = { id, resolve };
 			});
@@ -568,6 +580,7 @@ export function macTaskController({
 			if (possibleSpeech) finishPossibleSpeech();
 			settle();
 			if (stopped) return;
+			abandonsWords();
 			holdNote("");
 			forgetWords();
 			delegated = false;
@@ -588,7 +601,7 @@ export function macTaskController({
 		overhear(delta: string, speaking: () => boolean) {
 			noteOnly = false;
 			if (stopped || muted) return;
-			const doubted = inDoubt();
+			const doubted = inDoubt() || unreadNote();
 			const piece = readPiece(openNote + delta);
 			holdNote(piece.open);
 			noted = piece.note || !!piece.open;
