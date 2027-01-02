@@ -136,14 +136,23 @@ A wait reply waits for its region to change, with the app's own comparison, and
 the next turn plans on the picture that ended the wait. After 30 seconds without
 a change the task ends, as in the app: the replay sends nothing more and waits
 for Arena to finish the game. A show-only reply, and every later one in that
-task, sends no input. No input starts once the level it was planned in has
-ended.
+task, sends no input. A shown step is watched with a 256-point copy of the
+picture and a waited region with a 480-point copy, as in the app.
+
+Before an input starts, the replay runs the app's own two checks against a new
+screenshot: the whole picture must still be the one the reply was planned on,
+and so must the surroundings of a click or drag. It knows nothing about levels
+or rounds. A failed check drops the reply and plans again. The fifth reply in a
+row that fails the whole-picture check ends the task. A blinking or moving area
+is ignored, but a timer bar that has drained further is a change, so games with
+a running timer lose most replies that take more than a moment. That is what
+the app's check does with these pictures.
 
 `turns.jsonl` has one line per turn with the reply, its planning time and what
 happened to it, and one line for the follow-ups a reply carried. With Azure,
 `replies.jsonl` also has each model reply, including recall, note and completion
 check replies. Neither holds pictures, prompts, heard words or credentials.
-`results.json` has `harness: 2` and lists what still differs from the app.
+`results.json` has `harness: 3` and lists what still differs from the app.
 Do not compare its scores with runs from another harness number or from runs
 without one.
 

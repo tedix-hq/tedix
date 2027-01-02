@@ -2,8 +2,17 @@
 // Mac does. Everything that touches the game is passed in, so fixed replies and
 // fixed pictures can drive it offline.
 import { setTimeout as sleep } from "node:timers/promises";
-import { describeAction, type parseAction } from "../src/mac-control";
-import type { Glance } from "../src/mac-picture";
+import {
+	actionPlaces,
+	describeAction,
+	type parseAction,
+} from "../src/mac-control";
+import {
+	proposalPictureState,
+	type Glance,
+	type Place,
+	type PlaceState,
+} from "../src/mac-picture";
 import {
 	arrived,
 	followUps,
@@ -16,7 +25,7 @@ import { waitForStep } from "../src/mac-show";
 import { SCREEN_WAIT_MS, waitForRegion } from "../src/mac-watch";
 
 /** Raise when a change here makes scores differ for the same replies. */
-export const ARENA_HARNESS = 2;
+export const ARENA_HARNESS = 3;
 
 /** What the app does that this replay does not. Written into every export. */
 export const ARENA_UNMATCHED = [
@@ -25,8 +34,10 @@ export const ARENA_UNMATCHED = [
 	"The app follows the middle of a waited region or shown target as it moves. Nothing is tracked here.",
 	"A wait here has no window focus, and compares scaled JPEG screenshots, not video frames.",
 	"Nobody does a shown step. The next look waits for the game to change the screen by itself.",
-	"Level end is checked just before an input starts. A hold or drag already running finishes.",
-	"The app checks the target again before review, and delivers timed follow-ups. Neither happens here.",
+	"The screen check before an input compares JPEG screenshots of the whole page, not video frames. A hold or drag already running finishes.",
+	"The app also checks the window, focus and accessible control after planning. None of that is checked here.",
+	"Every step is approved. Without review cards the app instead ends the task when the screen moves near the target.",
+	"The app holds back a repeated or circling step, and delivers timed follow-ups. Neither happens here.",
 	"Replies the planner handles itself (recall, note, completion check) appear only in replies.jsonl, with Azure.",
 ];
 
@@ -58,7 +69,8 @@ export type ArenaRecord =
 			};
 			outcome:
 				| "sent"
-				| "not-sent:level-ended"
+				| "not-sent:screen-changed"
+				| "not-sent:target-changed"
 				| "not-sent:game-ended"
 				| "shown"
 				| "no-action"
@@ -79,9 +91,11 @@ export type ArenaGame = {
 	};
 	/** A JPEG data URL of the game. */
 	picture: () => Promise<string>;
-	/** The same picture small and grey, as the app compares it. */
-	glance: (frame: string) => Promise<Glance>;
-	/** Changes when a level ends. Empty between levels. */
+	/** The same picture small and grey, this many points wide. */
+	glance: (frame: string, points: number) => Promise<Glance>;
+	/** The app's check around the points an input touches. */
+	guard: (planned: string, now: string, places: Place[]) => Promise<PlaceState>;
+	/** The level readout for the export. Nothing is decided by it. */
 	level: () => Promise<string>;
 	/** The game is over and its result can be downloaded. */
 	finished: () => Promise<boolean>;
@@ -112,7 +126,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 	const pause = game.pause ?? ((ms: number) => sleep(ms));
 	const limit = start + (game.limitMs ?? 15 * 60_000);
 	const planSteps: { turn: number; ms: number }[] = [];
-	let pending: (Sequence & { level: string }) | undefined;
+	let pending: Sequence | undefined;
 	let previousFrame = "";
 	let previousAudio = "";
 	let inputs = 0,
@@ -129,7 +143,9 @@ export async function playTurns(game: ArenaGame, start: number) {
 	let repeats = 0;
 	/** The picture that ended a wait is the one planned on next. */
 	let woke: { frame: string; level: string } | undefined;
-	let ended: "wait-timeout" | "wait-screen" | undefined;
+	let ended: "wait-timeout" | "wait-screen" | "screen-changing" | undefined;
+	/** Replies in a row that the screen had already left behind. */
+	let stale = 0;
 
 	const alive = () => {
 		game.check();
@@ -144,6 +160,60 @@ export async function playTurns(game: ArenaGame, start: number) {
 	const note = (text: string, line = text) =>
 		game.remember(text, now() - start + "ms: " + line);
 
+	/** The app's check that the screen still shows what was planned on. */
+	const stillShows = async (frame: string) => {
+		const planned = game.decode(frame);
+		const pixels = async () =>
+			game.decode(await game.picture()).pixels as unknown as Uint8ClampedArray;
+		const before = planned.pixels as unknown as Uint8ClampedArray;
+		const latest = await pixels();
+		const later: Uint8ClampedArray[] = [];
+		let state = proposalPictureState(planned.width, before, latest);
+		// A cursor blinks about twice a second: look for that long.
+		while (state === "unsettled" && later.length < 5) {
+			await pause(150);
+			later.push(await pixels());
+			state = proposalPictureState(planned.width, before, latest, ...later);
+		}
+		return state === "same";
+	};
+	/** Like the app after a second stale reply: wait until the view holds. */
+	const settle = async () => {
+		const view = async () => {
+			const { pixels, width } = game.decode(await game.picture());
+			return { width, data: pixels as unknown as Uint8ClampedArray };
+		};
+		const until = now() + 6000;
+		for (let last = await view(); now() < until;) {
+			await pause(250);
+			const next = await view();
+			await pause(250);
+			alive();
+			const after = await view();
+			if (
+				proposalPictureState(after.width, last.data, next.data, after.data) ===
+				"same"
+			)
+				break;
+			last = after;
+		}
+	};
+	/** Why the app would not send this planned step, if it would not. */
+	const held = async (frame: string, action: Action) => {
+		if (!(await stillShows(frame))) return "screen" as const;
+		stale = 0;
+		const places = actionPlaces(action);
+		const seen = await game.picture();
+		const place = await game.guard(frame, seen, places);
+		if (place === "changed") return "target" as const;
+		// The app asks the person here, then looks once more.
+		if (
+			place === "moving" &&
+			(await game.guard(seen, await game.picture(), places)) !== "same"
+		)
+			return "target" as const;
+	};
+
 	while (!(await game.finished())) {
 		alive();
 		// The app ended its task here: no more looks and no more input.
@@ -152,10 +222,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 			continue;
 		}
 		turn++;
-		const waiting = pending && {
-			...(await arrived(pending)),
-			level: pending.level,
-		};
+		const waiting = pending && (await arrived(pending));
 		game.check();
 		const { frame, level } = woke ?? (await look());
 		woke = undefined;
@@ -164,9 +231,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 
 		pending = undefined;
 		const candidate =
-			waiting &&
-			waiting.level === level &&
-			nextInSequence(waiting, { ...game.scope, time: t, turn });
+			waiting && nextInSequence(waiting, { ...game.scope, time: t, turn });
 		const queued =
 			candidate &&
 			waiting &&
@@ -233,7 +298,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 		if (!step.action && step.region) {
 			waits++;
 			const began = now();
-			const baseline = await game.glance(frame);
+			const baseline = await game.glance(frame, 480);
 			const over = new AbortController();
 			let seen: Awaited<ReturnType<typeof look>> & { glance: Glance };
 			const end = await waitForRegion(baseline, step.region, {
@@ -243,7 +308,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 					if (await game.finished()) over.abort();
 					else {
 						const next = await look();
-						seen = { ...next, glance: await game.glance(next.frame) };
+						seen = { ...next, glance: await game.glance(next.frame, 480) };
 					}
 					return true;
 				},
@@ -285,7 +350,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 			}
 			const began = now();
 			const over = new AbortController();
-			let latest = await game.glance(frame);
+			let latest = await game.glance(frame, 256);
 			await waitForStep({
 				before: latest,
 				glance: () => latest,
@@ -298,7 +363,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 					await pause(ms);
 					alive();
 					if (await game.finished()) over.abort();
-					else latest = await game.glance((await look()).frame);
+					else latest = await game.glance((await look()).frame, 256);
 				},
 			});
 			game.record({ ...record, outcome: "shown", waitMs: now() - began });
@@ -306,11 +371,19 @@ export async function playTurns(game: ArenaGame, start: number) {
 		}
 
 		if (step.action) {
-			// A reply for a level that has ended must not act on the next one.
-			if (!level || (await game.level()) !== level) {
+			// As in the app, never act on a picture that is gone.
+			const why = await held(frame, step.action);
+			if (why) {
 				notSent++;
-				game.record({ ...record, outcome: "not-sent:level-ended" });
-				note("Not done, the screen changed first.");
+				game.record({ ...record, outcome: `not-sent:${why}-changed` });
+				note(
+					"Not done, the screen changed first: " +
+						describeAction(step.action, "Arena"),
+				);
+				if (why === "screen") {
+					if (stale >= 4) ended = "screen-changing";
+					else if (stale++) await settle();
+				}
 				continue;
 			}
 			const sentAtMs = now() - start;
@@ -326,7 +399,6 @@ export async function playTurns(game: ArenaGame, start: number) {
 			if (steps.length || tail)
 				pending = {
 					...game.scope,
-					level,
 					ticket: String(inputs),
 					turn,
 					steps,

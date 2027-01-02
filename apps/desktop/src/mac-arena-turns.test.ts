@@ -24,7 +24,10 @@ async function replay(
 		turns: number;
 		/** What is drawn inside and outside the region, by picture number. */
 		drawn?: (picture: number) => { inside: number; outside: number };
-		level?: (turn: number, applied: boolean) => string;
+		/** Drawn over the whole screen, by replies asked for so far. */
+		screen?: (turn: number) => number;
+		/** What the app's check around the target says. */
+		target?: () => "same" | "changed";
 		screenWaitMs?: number;
 	},
 ) {
@@ -33,6 +36,9 @@ async function replay(
 	const planned: string[] = [];
 	const records: ArenaRecord[] = [];
 	const remembered: string[] = [];
+	const widths: number[] = [];
+	/** What the screen showed when each picture was taken. */
+	const screens = new Map<string, number>();
 	let time = 0,
 		pictures = 0,
 		turn = 0,
@@ -47,8 +53,13 @@ async function replay(
 				width: 100,
 				height: 100,
 			},
-			picture: async () => String(++pictures),
-			glance: async (frame) => {
+			picture: async () => {
+				const frame = String(++pictures);
+				screens.set(frame, game.screen?.(turn) ?? 0);
+				return frame;
+			},
+			glance: async (frame, points) => {
+				widths.push(points);
 				const { inside, outside } = game.drawn?.(Number(frame)) ?? {
 					inside: 0,
 					outside: 0,
@@ -58,7 +69,8 @@ async function replay(
 				light[0] = outside;
 				return { width: 100, height: 100, light };
 			},
-			level: async () => game.level?.(turn, false) ?? "1",
+			level: async () => "1",
+			guard: async () => game.target?.() ?? "same",
 			// An ended task only waits for the game to finish.
 			finished: async () => turn >= game.turns || idle > 3,
 			plan: async (_turn, frame, show) => {
@@ -67,8 +79,8 @@ async function replay(
 				return replies[turn++]!;
 			},
 			apply: async (action) => void sent.push(action.text),
-			decode: () => ({
-				pixels: new Uint8Array(100 * 100 * 4),
+			decode: (frame) => ({
+				pixels: new Uint8Array(100 * 100 * 4).fill(screens.get(frame)!),
 				width: 100,
 				height: 100,
 			}),
@@ -89,7 +101,16 @@ async function replay(
 	const outcomes = records.flatMap((r) =>
 		r.type === "turn" ? [r.outcome] : [],
 	);
-	return { result, sent, shows, planned, outcomes, records, remembered };
+	return {
+		result,
+		sent,
+		shows,
+		planned,
+		outcomes,
+		records,
+		remembered,
+		widths,
+	};
 }
 
 const act: ArenaReply = { action: click };
@@ -106,6 +127,7 @@ test("a wait region holds the next look until something changes inside it", asyn
 	expect(seen.sent).toEqual([]);
 	expect(seen.outcomes).toEqual(["wait:changed", "not-sent:game-ended"]);
 	expect(seen.remembered).toContain("waited");
+	expect(new Set(seen.widths)).toEqual(new Set([480]));
 });
 
 test("a wait that times out ends the task, as in the app", async () => {
@@ -124,25 +146,43 @@ test("show-only sends no input, now or later in that task", async () => {
 	expect(seen.sent).toEqual([]);
 	expect(seen.shows).toEqual([false, true, true]);
 	expect(seen.outcomes.slice(0, 2)).toEqual(["shown", "shown"]);
+	// The app compares a shown step smaller than a waited region.
+	expect(new Set(seen.widths)).toEqual(new Set([256]));
 });
 
-test("a reply is sent in its own level and not after that level ended", async () => {
+test("a reply is sent on the screen it was planned on and not after it", async () => {
+	// A screen between two levels is a screen like any other.
 	const same = await replay([act, end], { turns: 2 });
 	expect(same.sent).toEqual(["Start"]);
 
-	let reads = 0;
-	const ended = await replay([act, end], {
+	// The screen is another one by the time the reply arrives.
+	const moved = await replay([act, end], {
 		turns: 2,
-		// The first level is over by the time the reply arrives.
-		level: () => (reads++ ? "2" : "1"),
+		screen: (turn) => (turn ? 200 : 0),
 	});
-	expect(ended.sent).toEqual([]);
-	expect(ended.outcomes[0]).toBe("not-sent:level-ended");
-	const between = await replay([act, end], { turns: 2, level: () => "" });
-	expect(between.sent).toEqual([]);
+	expect(moved.sent).toEqual([]);
+	expect(moved.outcomes[0]).toBe("not-sent:screen-changed");
+
+	const other = await replay([act, end], {
+		turns: 2,
+		target: () => "changed",
+	});
+	expect(other.sent).toEqual([]);
+	expect(other.outcomes[0]).toBe("not-sent:target-changed");
 });
 
-test("a queued follow-up runs in its level and is dropped in the next", async () => {
+test("a screen that keeps changing ends the task, as in the app", async () => {
+	// Another screen by the time each reply arrives, and it stays that way.
+	const seen = await replay([act, act, act, act, act, act], {
+		turns: 6,
+		screen: (turn) => turn * 40,
+	});
+	expect(seen.planned).toHaveLength(5);
+	expect(seen.sent).toEqual([]);
+	expect(seen.result.ended).toBe("screen-changing");
+});
+
+test("a queued follow-up runs on its screen and is dropped on another", async () => {
 	const first: ArenaReply = {
 		action: click,
 		then: Promise.resolve([
@@ -155,7 +195,8 @@ test("a queued follow-up runs in its level and is dropped in the next", async ()
 
 	const next = await replay([first, end], {
 		turns: 2,
-		level: (turn) => String(turn),
+		screen: (turn) => (turn > 1 ? 200 : 0),
+		target: () => "changed",
 	});
 	expect(next.sent).not.toContain("Next");
 	expect(next.records).toContainEqual({

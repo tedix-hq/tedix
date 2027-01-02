@@ -24,7 +24,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Glance } from "../src/mac-picture";
+import type { Glance, Place, PlaceState } from "../src/mac-picture";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright";
@@ -68,7 +68,8 @@ const comparing = await Bun.build({
 });
 if (!comparing.success) throw Error("Could not bundle the picture comparison");
 const comparison =
-	(await comparing.outputs[0]!.text()) + "\nglobalThis.replayGlance = glance;";
+	(await comparing.outputs[0]!.text()) +
+	"\nglobalThis.replayGlance = glance;\nglobalThis.replayGuard = macGuard();";
 let credential: { accessToken: string; expires_on: number } | undefined;
 function token() {
 	if (!credential || credential.expires_on * 1000 < Date.now() + 60000) {
@@ -232,30 +233,62 @@ const planner = (
 	};
 };
 
-async function glanceOn(page: Page) {
+async function compareOn(page: Page) {
 	await page.addScriptTag({ type: "module", content: comparison });
-	return async (frame: string): Promise<Glance> => {
-		const seen = await page.evaluate(async (source) => {
-			const image = new Image();
-			image.src = source;
-			await image.decode();
-			const canvas = document.createElement("canvas");
-			canvas.width = image.width;
-			canvas.height = image.height;
-			canvas.getContext("2d")!.drawImage(image, 0, 0);
-			const compare = (
-				window as unknown as {
-					replayGlance: (
-						source: HTMLCanvasElement,
-						skipTop: number,
-						points: number,
-					) => { width: number; height: number; light: Uint8Array };
-				}
-			).replayGlance;
-			const small = compare(canvas, 0, 480);
-			return { ...small, light: Array.from(small.light) };
-		}, frame);
-		return { ...seen, light: Uint8Array.from(seen.light) };
+	return {
+		async glance(frame: string, points: number): Promise<Glance> {
+			const seen = await page.evaluate(
+				async ({ source, points }) => {
+					const image = new Image();
+					image.src = source;
+					await image.decode();
+					const canvas = document.createElement("canvas");
+					canvas.width = image.width;
+					canvas.height = image.height;
+					canvas.getContext("2d")!.drawImage(image, 0, 0);
+					const compare = (
+						window as unknown as {
+							replayGlance: (
+								source: HTMLCanvasElement,
+								skipTop: number,
+								points: number,
+							) => { width: number; height: number; light: Uint8Array };
+						}
+					).replayGlance;
+					const small = compare(canvas, 0, points);
+					return { ...small, light: Array.from(small.light) };
+				},
+				{ source: frame, points },
+			);
+			return { ...seen, light: Uint8Array.from(seen.light) };
+		},
+		guard: (planned: string, now: string, places: Place[]) =>
+			page.evaluate(
+				async ({ planned, now, places }) => {
+					const canvas = async (source: string) => {
+						const image = new Image();
+						image.src = source;
+						await image.decode();
+						const drawn = document.createElement("canvas");
+						drawn.width = image.width;
+						drawn.height = image.height;
+						drawn.getContext("2d")!.drawImage(image, 0, 0);
+						return drawn;
+					};
+					return (
+						window as unknown as {
+							replayGuard: {
+								check: (
+									planned: HTMLCanvasElement,
+									now: HTMLCanvasElement,
+									places: Place[],
+								) => PlaceState;
+							};
+						}
+					).replayGuard.check(await canvas(planned), await canvas(now), places);
+				},
+				{ planned, now, places },
+			),
 	};
 }
 
@@ -523,8 +556,8 @@ async function play(page: Page, compare: Page, id: string) {
 		const history = ["Clicked Start. The timed task is running."],
 			out = ui.locator(cups ? "#rDownload" : "#download");
 		memory?.record("result", history[0]!);
-		const glance = await glanceOn(compare);
-		// Cups shows its level. The other games build a new stage for each one.
+		const { glance, guard } = await compareOn(compare);
+		// For the export only. Cups shows its level; others build a stage each.
 		const level = () =>
 			ui.locator("body").evaluate((): string => {
 				const shown = document.querySelector("#hudLevel");
@@ -553,6 +586,7 @@ async function play(page: Page, compare: Page, id: string) {
 					"data:image/jpeg;base64," +
 					(await page.screenshot({ type: "jpeg" })).toString("base64"),
 				glance,
+				guard,
 				level,
 				finished: () => out.isVisible(),
 				plan: (turn, frame, show, { audioNote }) =>
