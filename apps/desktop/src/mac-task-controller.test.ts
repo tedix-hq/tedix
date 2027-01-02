@@ -17,6 +17,7 @@ function controller() {
 	let now = 0;
 	let next = 0;
 	const session = macTaskController({
+		pending: () => true,
 		emit: (event) => events.push(event),
 		words: spokenWords,
 		setTimer: (run, delay) => {

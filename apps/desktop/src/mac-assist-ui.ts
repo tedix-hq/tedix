@@ -1092,7 +1092,17 @@ const cancelledWatch =
 let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
-const session = macTaskController({ emit: onTaskEvent, words: spokenWords });
+const session = macTaskController({
+	emit: onTaskEvent,
+	words: spokenWords,
+	pending: () =>
+		!!(running ?? parked ?? teaching ?? unanswered ?? liveDelegation) ||
+		// A command's answer is still due, or its request is yet to be planned.
+		unheard.size > 0 ||
+		!!clarification ||
+		hasWatch() ||
+		stateIsWorking(),
+});
 /** A sound is no new turn until it is words, while something waits on one. */
 function onSpeech(start: () => void) {
 	return () =>

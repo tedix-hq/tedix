@@ -115,12 +115,15 @@ type Timer = ReturnType<typeof setTimeout>;
 export function macTaskController({
 	emit,
 	words,
+	pending,
 	setTimer = (run: () => void, ms: number) => setTimeout(run, ms),
 	clearTimer = (timer: Timer) => clearTimeout(timer),
 }: {
 	emit: (event: MacTaskEvent) => void;
 	/** Words without punctuation, empty for a noise. */
 	words: (text: string) => string;
+	/** A task, card, plan or watch that a call-off could still end. */
+	pending: () => boolean;
 	setTimer?: (run: () => void, ms: number) => Timer;
 	clearTimer?: (timer: Timer) => void;
 }) {
@@ -269,7 +272,9 @@ export function macTaskController({
 		request?.resolve(finished && listening() ? handoff(request.id) : late);
 	};
 	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
-	const pendingCancel = () => !!sentence && macHeard(sentence) === "cancel";
+	// With nothing to cancel, "No." may just answer live voice's own question.
+	const pendingCancel = () =>
+		!!sentence && macHeard(sentence) === "cancel" && pending();
 	const mayStop = () =>
 		pendingStop() || pendingCancel() || startsStop(sentence);
 	/** The words so far cannot be judged: more of the sentence may follow. */

@@ -1031,6 +1031,7 @@ async function replay(
 		| "pendingAutomatic"
 		| "callOffCard"
 		| "callOffPlanning"
+		| "nothingPending"
 		| "splitSoundWithOnset"
 		| "splitSoundWithStop"
 		| "splitSoundSlow"
@@ -4144,6 +4145,25 @@ async function replay(
 							event.delegation_id === id,
 					)
 					.map((event) => event.content);
+			if (spokenStop === "nothingPending") {
+				const answered = async (heard: string, reply: string) => {
+					transcript(heard);
+					await Bun.sleep(2200);
+					deliver("session.output_transcript.delta", { delta: reply });
+					await until(
+						() => element("caption").textContent?.includes(reply) === true,
+						`reply to ${heard}`,
+					);
+					expect(element("caption").textContent).not.toContain("Cancelled");
+				};
+				// A "No." to live voice's own question calls nothing off.
+				deliver("session.output_transcript.delta", { delta: "This one?" });
+				await answered("No.", "Which one do you mean?");
+				await answered(" Never mind.", "All right.");
+				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
 			if (typeof spokenStop === "object" && "watch" in spokenStop) {
 				const { sound, oneOnset, pending, ends } = spokenStop.watch;
 				const planned = () => plans.map(({ task }) => task);
@@ -8669,6 +8689,20 @@ test("job marks reach neither the caption nor the live model, nor count in its l
 		agentAnswer = "Codex has the job.";
 	}
 }, 20000);
+test(
+	'a live "No." with nothing to cancel leaves the reply shown',
+	() =>
+		replay(
+			"liveVoice",
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			"nothingPending",
+		),
+	20000,
+);
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
 for (const [sample, acts] of [
