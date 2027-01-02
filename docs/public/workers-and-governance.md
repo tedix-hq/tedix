@@ -110,14 +110,7 @@ commands in the tedi's own cloud computer run without a card. When a tedi's
 cloud computer commits a change to a repository it cannot publish to, the
 refused push saves the commit on the Work Item and a Mac runner publishes it
 without a person. The Work Item then shows both Attempts: the tedi's, closed
-as handed over, and the runner's.
-
-An operator can also switch cloud publishing on for an organization. It is off
-by default. Tedix then checks the saved commit on a separate computer that is
-thrown away afterwards, and publishes it to `main` without a Mac. The Work Item
-records the commit, each check and its result, the Attempt and the time. A
-commit that does not pass goes to a Mac runner as described here. The computer
-that runs the checks holds no write access and no private scan rules. When several runners on that Mac could take
+as handed over, and the runner's. When several runners on that Mac could take
 the Work, only the first one prepares it. If no Mac runner is online, the Work
 waits until one is. Every other action the tedi takes is rated on its own:
 work with critical or unknown risk, permanent deletion and the critical
@@ -126,6 +119,13 @@ High-risk Work that a tedi runs is approved the same way. Its approval record na
 policy, not a review of that Work. High-risk Work whose own text names one of
 the critical actions still waits for a person, also when Home delegates it. For
 example, "send an email to the customer" asks before the tedi starts.
+
+An operator can also switch cloud publishing on for an organization. It is off
+by default. Tedix then checks the saved commit on a separate computer that is
+thrown away afterwards, and publishes it to `main` without a Mac. The Work Item
+records the commit, each check and its result, the Attempt and the time. A
+commit that does not pass goes to a Mac runner as described here. The computer
+that runs the checks holds no write access and no private scan rules.
 
 For tool writes, enable `governancePolicy.writeTier.autoApproveLowRisk` and
 set `governancePolicy.writeTier.trustedTools` to the permitted tool patterns.
