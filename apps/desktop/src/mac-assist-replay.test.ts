@@ -714,6 +714,7 @@ async function replay(
 		| "stopActivation"
 		| "wordEffect"
 		| "twoWindows"
+		| "lesson"
 		| "note"
 		| "desktop",
 	delayed?: {
@@ -1153,6 +1154,12 @@ async function replay(
 	const oldPlan = Promise.withResolvers<void>();
 	const stoppedPlan = Promise.withResolvers<void>();
 	const figNext = Promise.withResolvers<void>();
+	/** What each next look at the screen answers, and how often it was asked. */
+	const looks: ("failed" | "blocked" | "done" | "late")[] = [];
+	const lateLook = Promise.withResolvers<void>();
+	let looked = 0;
+	/** The next plan fails too, as in an outage. */
+	let planFails = false;
 	const plans: {
 		task: string;
 		steps: string[];
@@ -1189,6 +1196,33 @@ async function replay(
 				return result ? [result[1]!] : [];
 			},
 		);
+		if (mode === "lesson") {
+			const answer = (step: object) =>
+				Response.json({
+					choices: [{ message: { content: JSON.stringify(step) } }],
+				});
+			const click = { action: "click", x: 750, y: 600, x2: 0, y2: 0 };
+			const step = { ...click, text: "Click apple", routineEdit: true };
+			if (request.startsWith("Only look at this picture.")) {
+				looked++;
+				const said = looks.shift() ?? "blocked";
+				if (said === "late") await lateLook.promise;
+				return said === "failed" || said === "late"
+					? new Response("", { status: 500 })
+					: answer({ action: said, text: "Looked" });
+			}
+			plans.push({ task: request, steps: previousSteps });
+			if (planFails) {
+				planFails = false;
+				return new Response("", { status: 500 });
+			}
+			// Only the first reply declares it. Every later one would click.
+			return answer(
+				inputs.length
+					? { action: "done", text: "The apple is selected." }
+					: { ...step, showOnly: plans.length === 1 },
+			);
+		}
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
 		if (empty) {
 			const [action, text] = inputs.length
@@ -1541,7 +1575,11 @@ async function replay(
 			(language === "en-US" ? "" : `-${language}`);
 		focused = agent?.space;
 		await import(`./mac-assist-preload.ts?${run}`);
-		if (mode === "voiceDraft" || mode === "shortcut" || (agent && acts))
+		if (
+			mode === "voiceDraft" ||
+			mode === "shortcut" ||
+			((agent || mode === "lesson") && acts)
+		)
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
 		if (mode === "liveVoice") {
@@ -1702,6 +1740,7 @@ async function replay(
 			mode !== "voice" &&
 			mode !== "liveVoice" &&
 			mode !== "voiceDraft" &&
+			mode !== "lesson" &&
 			mode !== "typedCorrection"
 		) {
 			const schedule = globalThis.setTimeout;
@@ -2827,6 +2866,74 @@ async function replay(
 			return;
 		}
 
+		if (mode === "lesson") {
+			let utterance = 0;
+			const speak = async (text: string) => {
+				utterance++;
+				await say(started(utterance));
+				await Bun.sleep(40);
+				await say(words("final", utterance, text));
+			};
+			const pointedAt = (count: number) =>
+				until(
+					() => plans.length === count && !element("lesson").hidden,
+					`step ${count} shown`,
+				);
+			const untouched = () => {
+				expect(inputs).toHaveLength(0);
+				expect(calls("approve")).toBe(0);
+				expect(element("review").hidden).toBe(true);
+			};
+			const lesson = "How do I choose the apple?";
+			await speak(lesson);
+			await pointedAt(1);
+			looks.push("failed");
+			await speak("next");
+			await pointedAt(2);
+			looks.push("blocked");
+			await speak("weiter");
+			await pointedAt(3);
+			// More words arrive while the look is still out, and it fails late.
+			looks.push("late", "blocked");
+			await speak("siguiente");
+			await until(() => looked === 4, "late look asked");
+			await speak("no, el otro");
+			await pointedAt(4);
+			lateLook.resolve();
+			// The look and the new plan both fail: the lesson is still not over.
+			looks.push("failed");
+			planFails = true;
+			await speak("次へ");
+			await until(() => calls("done") === 5, "lesson plan failed");
+			await speak("ahora");
+			await pointedAt(6);
+			element("next").click();
+			await pointedAt(7);
+			looks.push("done");
+			await speak("I did it");
+			await pointedAt(8);
+			for (const { task } of plans) expect(task).toStartWith(lesson);
+			expect(plans[3]?.task).toContain("no, el otro");
+			untouched();
+			// Their own way out, after which a request is carried out as usual.
+			await speak("never mind");
+			await until(
+				() => element("label").textContent === "Cancelled · Listening",
+				"lesson cancelled",
+			);
+			await speak(apple);
+			if (acts) {
+				await until(() => inputs.length === 1, "ordinary request runs");
+				expect(plans.at(-1)?.task).toBe(apple);
+			} else {
+				await until(() => !element("review").hidden, "ordinary request asks");
+				expect(plans.at(-1)?.task).toBe(apple);
+				expect(inputs).toHaveLength(0);
+			}
+			element("stop").click();
+			return;
+		}
+
 		if (mode === "voiceDraft") {
 			await say(started(1), words("partial", 1, draft));
 			await Bun.sleep(150);
@@ -3030,6 +3137,12 @@ async function replay(
 	}
 }
 
+for (const acts of [undefined, "runs"] as const)
+	test(
+		`no follow-up in a lesson becomes input, ${acts ? "without" : "with"} cards`,
+		() => replay("lesson", undefined, acts),
+		20_000,
+	);
 test(
 	"delayed speech drives Control Mac without sending input to a stale target",
 	() => replay("voice"),

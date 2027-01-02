@@ -1027,7 +1027,7 @@ function send(event: object) {
 
 function finish(message?: string, ready = false) {
 	if (!session.stop()) return;
-	running = undefined;
+	running = teaching = undefined;
 	forgetCorrection();
 	correction.hidden = true;
 	correction.value = "";
@@ -1100,8 +1100,16 @@ let running:
 			show?: boolean;
 			/** The step shown to them last. */
 			step?: string;
+			/** A lesson that stopped before its end. Only new words go on with it. */
+			ended?: boolean;
 	  }
 	| undefined;
+/**
+ * The unfinished lesson. It outlasts `running`, so that words heard during a
+ * look at the screen, or after a failed one, never become input. Only Stop,
+ * cancel, a typed request or its own end leaves it.
+ */
+let teaching: typeof running;
 let tasksRun = 0;
 /** The record of the latest task, and steps taken while it was still spoken. */
 let currentRun: MacRun | undefined;
@@ -1132,6 +1140,9 @@ function interrupt(source: string, bySpeech = false) {
 	// Invalidates queued work immediately, before the IPC round trip.
 	session.interrupt(source);
 	continueButton.hidden = true;
+	if (source === "typed-correction") teaching = undefined;
+	else if (running && (teach.checked || running.show))
+		teaching = { ...running, ended: source === "mute" };
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech || stopScreenWait) {
 		running = undefined;
@@ -1281,8 +1292,11 @@ async function drive(
 		watching.stop();
 		return answered(timing, "Stopped watching.");
 	}
+	/** These words go on with a lesson: nothing they lead to sends input. */
+	const taught = !!paused && (teach.checked || !!paused.show);
 	const wait = teach.checked ? undefined : watchRequest(task);
-	if (wait) {
+	// A task to do once something shows up would act in the middle of a lesson.
+	if (wait && !(taught && typeof wait.then === "object")) {
 		if (typeof wait.then === "object") refuseAction?.();
 		const ran = tasksRun;
 		const answer = await watchFor(wait, conversing);
@@ -1332,11 +1346,18 @@ async function drive(
 			return "Task cancelled.";
 		refuseAction();
 	}
-	return runTask(task, version, timing, {
-		speechHistory,
-		spoken: conversing,
-		paused,
-	});
+	return runTask(
+		// The lesson's request stays, whatever these words turn out to mean.
+		taught ? lessonTask(paused.task, task) : task,
+		version,
+		timing,
+		{ speechHistory, spoken: conversing, paused, show: taught },
+	);
+}
+/** Room for the new words is kept, however long the request already is. */
+function lessonTask(task: string, words: string) {
+	const said = `\nWhile being shown the way, they then said: ${words.slice(0, 600)}`;
+	return task.slice(0, 3000 - said.length) + said;
 }
 function runTask(
 	task: string,
@@ -1478,6 +1499,11 @@ function runTask(
 		if (version === session.revision) {
 			forgetCorrection();
 			answer = result;
+			// A lesson that failed or was blocked is not over.
+			teaching =
+				own.show && !result.startsWith("done:")
+					? { ...own, ended: true }
+					: undefined;
 			if (running === own) running = undefined;
 			if (
 				version !== firstVersion &&
@@ -1634,6 +1660,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		teach.checked ||
 		// A correction is planned with what the task already did.
 		running ||
+		teaching ||
 		(pendingMacCommand(text) &&
 			!earlyMacCommand(text, {
 				apps,
@@ -2990,10 +3017,14 @@ async function share(task?: string) {
 					if (session.stopped || session.muted || session.revision !== v)
 						return;
 					clearCaption();
-					const paused = running;
+					const paused = running ?? teaching;
 					running = undefined;
+					const taught =
+						!!paused && (teach.checked || !!paused.show) ? paused : undefined;
+					if (taught) teaching = taught;
 					const meant = macHeard(words);
 					if (meant === "cancel") {
+						teaching = undefined;
 						forgetCorrection();
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
@@ -3005,28 +3036,25 @@ async function share(task?: string) {
 						return;
 					}
 					// "Done" says that the step was done, and is no new task.
-					if (
-						words &&
-						meant !== "noise" &&
-						paused &&
-						(teach.checked || paused.show)
-					) {
+					if (words && meant !== "noise" && taught) {
 						const said = await lookAt(
-							nextStepQuestion(paused.task, paused.step, words),
+							nextStepQuestion(taught.task, taught.step, words),
 							capturePicture(),
 						).catch(() => undefined);
 						if (session.stopped || session.muted || session.revision !== v) {
-							if (v >= session.latestCorrection) running ??= paused;
+							// Not if they cancelled or replaced it while we looked.
+							if (v >= session.latestCorrection && teaching === taught)
+								running ??= taught;
 							return;
 						}
 						if (said?.startsWith("done:")) {
-							goOn(paused, v);
+							goOn(taught, v);
 							return;
 						}
 					}
 					if (words && meant !== "noise") {
 						forgetCorrection();
-						if (direct && !teach.checked && !sharedWindow()) {
+						if (direct && !teach.checked && !taught && !sharedWindow()) {
 							const request = spokenWords(words);
 							const action =
 								/^(?:please )?open (?:my |the )?downloads(?: folder)?$/.test(
@@ -3082,14 +3110,15 @@ async function share(task?: string) {
 									timing,
 									undefined,
 									progress,
-									redirect ? paused : undefined,
+									redirect || taught ? paused : undefined,
 								));
 						if (session.stopped || session.muted || session.revision !== v) {
 							// Newer words came before this answer. The task still waits.
 							if (
 								!session.stopped &&
 								tasksRun === before &&
-								v >= session.latestCorrection
+								v >= session.latestCorrection &&
+								(!taught || teaching === taught)
 							)
 								running ??= paused;
 							return;
@@ -3107,10 +3136,10 @@ async function share(task?: string) {
 									? "Listening"
 									: "Listening locally",
 						);
-						if (paused && tasksRun === before) goOn(paused, v);
+						if (paused && !paused.ended && tasksRun === before) goOn(paused, v);
 						return response;
 					}
-					if (paused) {
+					if (paused && !paused.ended) {
 						goOn(paused, v);
 						return;
 					}

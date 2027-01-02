@@ -251,8 +251,10 @@ request whether you want to do it yourself. Control Mac then points at one step,
 waits until you did it, and points at the next. It does not click or type. The
 pointer follows the control when the page scrolls or rearranges. If the control
 disappears, the pointer goes away and Control Mac looks again. Say that you did
-it or choose **Next step** if it does not notice. The model can misread a
-request: one taken as a task asks for approval as usual. Select **Teach me** in
+it or choose **Next step** if it does not notice. Until the last step is done,
+anything else you say is also only shown, even when the look at the screen fails.
+Say “never mind” or choose **Stop** first to have something done for you. The
+model can misread a request: one taken as a task asks for approval as usual. Select **Teach me** in
 **Settings** to always be shown, without giving control. Choose **Draw** to sketch
 on the display, clear the drawing to interact, then choose **Next step**. After a personal task, edit the summary and choose **Open draft in
 Tedi chat**. Choose the recipient and send it yourself.
