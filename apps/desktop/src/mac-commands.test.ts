@@ -434,6 +434,26 @@ describe("short spoken Mac commands", () => {
 		);
 	});
 
+	test("a call-off said to Control Mac by name is read as one", () => {
+		const cases: [string, ReturnType<typeof macHeard>][] = [
+			["Tedi, stop", "stop"],
+			["Tedi stop", "stop"],
+			["Tedi... Stop.", "stop"],
+			["Hey, Tedi — stopp!", "stop"],
+			["No, Tedi, stop", "stop"],
+			["Stop, Tedi.", "stop"],
+			["Tedi; wait", "cancel"],
+			["Tedix, never mind", "cancel"],
+			["Vergiss es, Tedi", "cancel"],
+			["Tedi, stop watching", "stop_watching"],
+			["Tedi: hör bitte auf zu beobachten", "stop_watching"],
+			["Tedi, stop the music", "unclear"],
+			['Type "Tedi, stop"', "unclear"],
+		];
+		for (const [words, heard] of cases)
+			expect([words, macHeard(words)]).toEqual([words, heard]);
+	});
+
 	test("only the watching is stopped when the person says so", () => {
 		for (const text of [
 			"Stop watching.",

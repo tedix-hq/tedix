@@ -1597,7 +1597,7 @@ test("calling something off after a name posts and stops nothing", async () => {
 		"Ask Codex to cancel",
 		"Sag Codex, vergiss es",
 		"Never mind, Codex",
-		"Tedi, never mind",
+		"Ask Tedi to never mind",
 	]) {
 		const request = handoffRequest(said, agents)!;
 		expect([said, request?.do]).toEqual([said, "nothing"]);
@@ -1621,4 +1621,18 @@ test("calling something off after a name posts and stops nothing", async () => {
 	expect(
 		handoffRequest("Codex and Claude, never mind", agents),
 	).toBeUndefined();
+	// "Tedi" is also Control Mac's own name: a call-off said to it is for what
+	// Control Mac is doing. Stopping the agent's job keeps its own words.
+	for (const own of [
+		"Tedi, never mind",
+		"Tedi stop",
+		"Never mind, Tedi.",
+		"Stop, Tedi",
+		"Tedi, stop watching",
+	])
+		expect([own, handoffRequest(own, agents)]).toEqual([own, undefined]);
+	expect(handoffRequest("Stop Tedi", agents)?.do).toBe("stop");
+	expect(handoffRequest("Tedi soll den Titel ändern", agents)?.do).toBe(
+		"start",
+	);
 });

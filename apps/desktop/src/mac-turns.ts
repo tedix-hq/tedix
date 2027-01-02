@@ -25,7 +25,7 @@ const CORRECTION =
 	/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,.;:!…—–-]* \S/;
 /** Opens a correction and asks for nothing by itself. */
 const LEAD_IN =
-	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay)$/;
+	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
 const NO =
 	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
@@ -88,13 +88,20 @@ const plain = (text: string) =>
 const unquoted = (said: string) =>
 	said.replace(/"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»/gu, '""');
 
+/**
+ * Control Mac's own name in front of what is said to it. A recognizer may add
+ * nothing after it: "Tedi stop".
+ */
+const SELF =
+	/^(?:(?:(?:hey|ok|okay) )?(?:tedix|tedi)|(?:hey|ok|okay) (?:teddics|tedx))(?: |$)/;
+
 const isStopCommand = (said: string) =>
 	macCommand(said, { apps: [] })?.type === "stop";
 
 const clausesOf = (said: string) =>
 	said
 		.split(/[,.;:!?…—–]+| - /u)
-		.map((clause) => clause.trim())
+		.map((clause) => clause.trim().replace(SELF, ""))
 		.filter(Boolean);
 
 /**
@@ -137,7 +144,10 @@ export const POLITE_QUESTION =
 export const stopsWatching = (text: string) =>
 	STOP_WATCHING.test(
 		withoutAddress(
-			withoutAddress(plain(text)).replace(POLITE_QUESTION, ""),
+			withoutAddress(plain(text).replace(SELF, "")).replace(
+				POLITE_QUESTION,
+				"",
+			),
 		).replace(/,? (?:please|bitte),? /g, " "),
 	);
 

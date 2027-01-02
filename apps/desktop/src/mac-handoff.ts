@@ -426,11 +426,16 @@ export function handoffRequest(
 	);
 	if (stop) return { do: "stop", ...(stop.who && { who: stop.who }) };
 	// "Codex, never mind" and "Never mind, Codex" are no job, and "never mind"
-	// does not say which job to stop.
+	// does not say which job to stop. "Tedi, never mind" calls off what Control
+	// Mac itself is doing, unless it is to be passed on: "Ask Tedi to …".
 	const pause = "[,.:;!?…—–-]";
+	const other = `(?<who>${called.join("|")})`;
+	const leave = `(?:${pause}| )+(?:to )?(?<words>.+)`;
 	for (const pattern of [
-		`(?:(?:ask|tell|get|have|let|lass|sag|sage|bitte) )?${who}(?:${pause}| )+(?:to )?(?<words>.+)`,
-		`(?<words>.+?)${pause} ?${who}[.!?]*`,
+		`(?:ask|tell|get|have|let|lass|sag|sage|bitte) ${who}${leave}`,
+		...(called.length
+			? [`${other}${leave}`, `(?<words>.+?)${pause} ?${other}[.!?]*`]
+			: []),
 	]) {
 		const found = find(pattern);
 		if (found && callsOff(found.words!))

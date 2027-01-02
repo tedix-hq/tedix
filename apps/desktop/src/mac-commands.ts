@@ -382,14 +382,20 @@ const OPEN = [
 	/^(?:den |die |das )?(?<app>.+?) (?:öffnen|starten)$/,
 ];
 
-/** "Tedix," or "Hey Tedix,". A sound-alike only counts after a greeting. */
-const ADDRESS = String.raw`(?:tedix|(?:hey|ok|okay),? (?:tedix|teddics|tedx))[,.!]? `;
+/** What a recognizer may put after a name that is called. */
+const PAUSE = String.raw`(?:(?: ?[,.:;!?…]| ?[—–]| -)+ |[—–])`;
+/**
+ * "Tedix," or "Hey Tedix,". A sound-alike only counts after a greeting. "Tedi"
+ * is also an agent that takes jobs, so without a greeting it needs the pause:
+ * "Tedi soll …" gives it a job.
+ */
+const ADDRESS = String.raw`(?:(?:tedix|(?:hey|ok|okay),? (?:tedix|tedi|teddics|tedx))(?:${PAUSE}| )|tedi${PAUSE})`;
 const OPENERS = new RegExp(
 	`^(?:${ADDRESS}|(?:please|bitte|hey|ok|okay|no|nope|nein|nee|actually|sorry|instead|stattdessen)[,.!]? )+`,
 	"i",
 );
 const CLOSERS =
-	/(?:[,.!]? (?:please|bitte)|[,.!] (?:thanks|thank you|danke(?: schön| dir)?|tedix))+$/i;
+	/(?:[,.!]? (?:please|bitte)|[,.!] (?:thanks|thank you|danke(?: schön| dir)?)|(?:[,.:;!?…—–]| -)+ ?(?:tedix|tedi))+$/i;
 
 /** Without what people say before a request that does not change it. */
 export const withoutOpeners = (said: string) => said.replace(OPENERS, "");
