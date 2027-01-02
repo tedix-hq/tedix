@@ -18,7 +18,7 @@ import { organizations } from "./organizations";
 
 export interface TtsPolicy {
 	auto?: "off" | "always" | "inbound" | "tagged";
-	provider?: "azure-openai" | "gradium" | "kugel" | "openai";
+	provider?: "azure-openai" | "openai";
 	voiceId?: string;
 	modelId?: string;
 	languageCode?: string;

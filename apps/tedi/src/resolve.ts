@@ -109,37 +109,29 @@ async function decryptSecrets(
 }
 
 /**
- * Merge platform-default model keys from Worker env with per-tedi overrides.
+ * Merge platform Azure and Twilio settings from Worker env with per-tedi secrets.
  * Tedi secrets win when set — one spread, explicit precedence.
  */
 function mergeWithPlatformDefaults(
 	env: {
-		OPENAI_API_KEY?: string;
 		AZURE_OPENAI_RESOURCE?: string;
 		AZURE_OPENAI_BASE_URL?: string;
-		GEMINI_API_KEY?: string;
-		GOOGLE_API_KEY?: string;
 		AZURE_OPENAI_TTS_DEPLOYMENT?: string;
 		AZURE_OPENAI_TTS_VOICE?: string;
 		AZURE_OPENAI_STT_DEPLOYMENT?: string;
 		AZURE_OPENAI_STT_API_VERSION?: string;
 		AZURE_OPENAI_REALTIME_DEPLOYMENT?: string;
 		AZURE_OPENAI_REALTIME_API_VERSION?: string;
-		GRADIUM_API_KEY?: string;
-		KUGEL_API_KEY?: string;
 		TWILIO_ACCOUNT_SID?: string;
 		TWILIO_AUTH_TOKEN?: string;
 	},
 	tediSecrets: Record<string, string>,
 ): Record<string, string> {
 	const platform: Record<string, string> = {};
-	if (env.OPENAI_API_KEY) platform.OPENAI_API_KEY = env.OPENAI_API_KEY;
 	if (env.AZURE_OPENAI_RESOURCE)
 		platform.AZURE_OPENAI_RESOURCE = env.AZURE_OPENAI_RESOURCE;
 	if (env.AZURE_OPENAI_BASE_URL)
 		platform.AZURE_OPENAI_BASE_URL = env.AZURE_OPENAI_BASE_URL;
-	if (env.GEMINI_API_KEY) platform.GEMINI_API_KEY = env.GEMINI_API_KEY;
-	if (env.GOOGLE_API_KEY) platform.GOOGLE_API_KEY = env.GOOGLE_API_KEY;
 	if (env.AZURE_OPENAI_TTS_DEPLOYMENT)
 		platform.AZURE_OPENAI_TTS_DEPLOYMENT = env.AZURE_OPENAI_TTS_DEPLOYMENT;
 	if (env.AZURE_OPENAI_TTS_VOICE)
@@ -154,8 +146,6 @@ function mergeWithPlatformDefaults(
 	if (env.AZURE_OPENAI_REALTIME_API_VERSION)
 		platform.AZURE_OPENAI_REALTIME_API_VERSION =
 			env.AZURE_OPENAI_REALTIME_API_VERSION;
-	if (env.GRADIUM_API_KEY) platform.GRADIUM_API_KEY = env.GRADIUM_API_KEY;
-	if (env.KUGEL_API_KEY) platform.KUGEL_API_KEY = env.KUGEL_API_KEY;
 	if (env.TWILIO_ACCOUNT_SID)
 		platform.TWILIO_ACCOUNT_SID = env.TWILIO_ACCOUNT_SID;
 	if (env.TWILIO_AUTH_TOKEN) platform.TWILIO_AUTH_TOKEN = env.TWILIO_AUTH_TOKEN;
@@ -418,19 +408,14 @@ export async function resolveTedi(
 	descope?: { projectId?: string; baseUrl?: string },
 	apiUrl?: string,
 	platformEnv?: {
-		OPENAI_API_KEY?: string;
 		AZURE_OPENAI_RESOURCE?: string;
 		AZURE_OPENAI_BASE_URL?: string;
-		GEMINI_API_KEY?: string;
-		GOOGLE_API_KEY?: string;
 		AZURE_OPENAI_TTS_DEPLOYMENT?: string;
 		AZURE_OPENAI_TTS_VOICE?: string;
 		AZURE_OPENAI_STT_DEPLOYMENT?: string;
 		AZURE_OPENAI_STT_API_VERSION?: string;
 		AZURE_OPENAI_REALTIME_DEPLOYMENT?: string;
 		AZURE_OPENAI_REALTIME_API_VERSION?: string;
-		GRADIUM_API_KEY?: string;
-		KUGEL_API_KEY?: string;
 		TWILIO_ACCOUNT_SID?: string;
 		TWILIO_AUTH_TOKEN?: string;
 	},

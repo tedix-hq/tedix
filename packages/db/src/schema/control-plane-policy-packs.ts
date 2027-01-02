@@ -73,7 +73,7 @@ export interface PolicyPackDefinition {
 		maxOutboundCallsPerDay: number;
 		maxCallDurationMinutes: number;
 		inboundPolicy: "disabled" | "allowlist" | "open";
-		provider?: "azure-openai" | "gradium" | "kugel" | "openai";
+		provider?: "azure-openai" | "openai";
 		allowedOutboundPatterns?: string[];
 		defaultGreeting?: string;
 		ttsVoice?: string;

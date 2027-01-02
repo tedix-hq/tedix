@@ -43,24 +43,15 @@ export interface TediEnv {
 	DESCOPE_PROJECT_ID: string;
 	DESCOPE_BASE_URL?: string;
 
-	// Platform-default model keys (Worker-level secrets)
-	// Per-tedi tedi_secrets override these when BYOM is needed
-	OPENAI_API_KEY?: string;
+	// Platform Azure settings. Azure runs through the AI Gateway's stored key.
 	AZURE_OPENAI_RESOURCE?: string;
 	AZURE_OPENAI_BASE_URL?: string;
-	GEMINI_API_KEY?: string;
-	GOOGLE_API_KEY?: string;
 	AZURE_OPENAI_TTS_DEPLOYMENT?: string;
 	AZURE_OPENAI_TTS_VOICE?: string;
 	AZURE_OPENAI_STT_DEPLOYMENT?: string;
 	AZURE_OPENAI_STT_API_VERSION?: string;
 	AZURE_OPENAI_REALTIME_DEPLOYMENT?: string;
 	AZURE_OPENAI_REALTIME_API_VERSION?: string;
-	GRADIUM_API_KEY?: string;
-
-	// Platform-default KugelAudio TTS (ElevenLabs-compatible proxy, ~39ms TTFA)
-	// Falls back to main AZURE_OPENAI_* credentials for Azure TTS
-	KUGEL_API_KEY?: string;
 
 	// Platform-default Twilio credentials (Worker-level secrets)
 	// Per-tedi TWILIO_PHONE_NUMBER comes from tedi_secrets
