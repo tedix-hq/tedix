@@ -44,24 +44,35 @@ export function lines(
 	first: Glance,
 	home: Spot,
 	looksLike: (x: number, y: number) => boolean,
+	detail?: Glance,
 ) {
-	const { width, height } = first;
+	const { width: smallWidth, height: smallHeight } = first;
 	const x = Math.round(home.x);
 	const y = Math.round(home.y);
-	const repeats = (across: boolean) => {
-		const end = across ? width : height;
-		for (let at = 0; at < end; at++) {
-			if (Math.abs(at - (across ? x : y)) <= ITSELF) continue;
-			for (let beside = -2; beside <= 2; beside++)
-				if (across ? looksLike(at, y + beside) : looksLike(x + beside, at))
-					return true;
-		}
+	const isRepeat = (across: boolean, at: number) => {
+		if (Math.abs(at - (across ? x : y)) <= ITSELF) return false;
+		for (let beside = -2; beside <= 2; beside++)
+			if (across ? looksLike(at, y + beside) : looksLike(x + beside, at))
+				return true;
 		return false;
 	};
 	// Look-alikes above or below are told apart by their rows, beside by columns.
-	const rows = repeats(false);
-	const columns = repeats(true);
+	const repeats = (across: boolean, end: number) => {
+		for (let at = 0; at < end; at++) if (isRepeat(across, at)) return true;
+		return false;
+	};
+	const rows = repeats(false, smallHeight);
+	const columns = repeats(true, smallWidth);
 	if (!rows && !columns) return undefined;
+	const repeatSlots = new Map<number, boolean>();
+	const { width, height } = detail ?? first;
+	const scale = { x: width / smallWidth, y: height / smallHeight };
+	const scaled = (spot: Spot) => ({ x: spot.x * scale.x, y: spot.y * scale.y });
+	const half = detail ? THICK / 2 : THICK;
+	const halfWidth = Math.round(half * scale.x);
+	const halfHeight = Math.round(half * scale.y);
+	const partWidth = Math.round(PART * scale.x);
+	const partHeight = Math.round(PART * scale.y);
 
 	/** One part of a picture: its points, and the outlines by where they are. */
 	const part = (
@@ -83,8 +94,10 @@ export function lines(
 				if (hidden?.[i] || hidden?.[i + 1]) continue;
 				const step = picture.light[i + 1]! - picture.light[i]!;
 				if (Math.abs(step) >= OUTLINE) outlines++;
-				points.push(i);
-				steps.push(step);
+				if (!detail) {
+					points.push(i);
+					steps.push(step);
+				}
 			}
 		// A mark cut in two by the end of a part still counts as one.
 		const marks: number[] = [];
@@ -104,24 +117,40 @@ export function lines(
 		| { now: Glance; key: string; hidden?: Uint8Array; moved: boolean }
 		| undefined;
 	const read = (picture: Glance, spot: Spot, hidden?: Uint8Array) => {
-		from = { ...spot };
+		from = scaled(spot);
 		then = picture;
 		parts = [];
 		answered = undefined;
-		const x = Math.round(spot.x);
-		const y = Math.round(spot.y);
+		const x = Math.round(from.x);
+		const y = Math.round(from.y);
 		if (rows)
-			for (let left = 0; left < width; left += PART)
+			for (let left = 0; left < width; left += partWidth)
 				parts.push(
-					part(picture, left, y - THICK, PART, THICK * 2 + 1, hidden, true),
+					part(
+						picture,
+						left,
+						y - halfHeight,
+						partWidth,
+						halfHeight * 2 + 1,
+						hidden,
+						true,
+					),
 				);
 		if (columns)
-			for (let top = 0; top < height; top += PART)
+			for (let top = 0; top < height; top += partHeight)
 				parts.push(
-					part(picture, x - THICK, top, THICK * 2 + 1, PART, hidden, false),
+					part(
+						picture,
+						x - halfWidth,
+						top,
+						halfWidth * 2 + 1,
+						partHeight,
+						hidden,
+						false,
+					),
 				);
 	};
-	read(first, home);
+	read(detail ?? first, home);
 
 	/** How alike a part is at this move. Nothing if too little of it shows. */
 	const alike = (
@@ -169,7 +198,11 @@ export function lines(
 		const pair = (point: number) => {
 			const x = point % width;
 			const y = Math.floor(point / width);
-			if (Math.abs(row ? x - from.x : y - from.y) <= BODY) return undefined;
+			if (
+				Math.abs(row ? x - from.x : y - from.y) <=
+				BODY * (row ? scale.x : scale.y)
+			)
+				return undefined;
 			const oldX = x + was.x;
 			const oldY = y + was.y;
 			const newX = x + at.x;
@@ -185,6 +218,7 @@ export function lines(
 		};
 		const differs = (gain: number) => {
 			const off = new Set<number>();
+			let changed = 0;
 			for (const point of marks) {
 				const both = pair(point);
 				if (!both) continue;
@@ -192,6 +226,12 @@ export function lines(
 				const shade = then.light[before]!;
 				const seen = now.light[after]!;
 				if (Math.abs(seen - shade * gain) <= SLACK) continue;
+				// A glyph can change in several separated places. At native
+				// resolution the matching row supplies the corroboration.
+				if (detail) {
+					if (++changed >= MARK) return true;
+					continue;
+				}
 				let low = shade;
 				let high = shade;
 				// A move by part of a point gives a shade halfway to the next.
@@ -235,11 +275,19 @@ export function lines(
 		hidden: Uint8Array | undefined,
 	) => {
 		const stay = { x: 0, y: 0 };
+		// A small-picture match can drift by a pixel while the row itself is
+		// stationary. Compare the exact native pixels in that slot.
+		const stationary =
+			detail && Math.abs(dx) <= scale.x && Math.abs(dy) <= scale.y;
+		const candidate = detail && !stationary ? { x: dx, y: dy } : stay;
+		const alignX = detail ? Math.ceil(scale.x / 2) : 1;
+		const alignY = detail ? Math.ceil(scale.y / 2) : 1;
 		const changed = parts.filter((one) => {
-			if (!marked(now, one, stay, stay, hidden)) return false;
+			if (!detail && !marked(now, one, stay, stay, hidden)) return false;
+			if (stationary) return marked(now, one, stay, stay, hidden);
 			// A move is only exact to a point.
-			for (let by = -1; by <= 1; by++)
-				for (let bx = -1; bx <= 1; bx++)
+			for (let by = -alignY; by <= alignY; by++)
+				for (let bx = -alignX; bx <= alignX; bx++)
 					if (!marked(now, one, stay, { x: dx + bx, y: dy + by }, hidden))
 						return false;
 			return true;
@@ -249,13 +297,27 @@ export function lines(
 			if (!here.length) return false;
 			const line = parts.filter((one) => one.row === row && one.outlined);
 			const end = row ? height : width;
+			const ratio = row ? scale.y : scale.x;
 			for (let at = 0; at < end; at++) {
 				const by = at - Math.round(row ? from.y : from.x);
-				if (Math.abs(by) <= ITSELF) continue;
+				if (Math.abs(by) <= ITSELF * ratio) continue;
 				const other = row ? { x: 0, y: by } : { x: by, y: 0 };
-				if (here.some((one) => !marked(now, one, other, stay, hidden)))
+				if (detail) {
+					const slot = Math.round((row ? y : x) + by / ratio);
+					const key = row ? slot : -slot - 1;
+					if (!repeatSlots.has(key)) repeatSlots.set(key, isRepeat(!row, slot));
+					if (!repeatSlots.get(key)) continue;
+				}
+				if (here.some((one) => !marked(now, one, other, candidate, hidden)))
 					return true;
-				if (line.every((one) => !marked(now, one, stay, other, hidden)))
+				if (
+					(!detail ||
+						here.some(
+							(one) =>
+								one.outlined && marked(then, one, stay, other, undefined),
+						)) &&
+					line.every((one) => !marked(now, one, stay, other, hidden))
+				)
 					return true;
 			}
 			return false;
@@ -270,20 +332,23 @@ export function lines(
 		 * where it would be had it moved along to `spot`.
 		 */
 		rewritten(now: Glance, spot: Spot, hidden?: Uint8Array): boolean {
+			spot = scaled(spot);
 			const dx = Math.round(spot.x - from.x);
 			const dy = Math.round(spot.y - from.y);
-			const unlike = parts.some((one) => {
-				if (!one.outlined) return false;
-				const still = alike(now, one, 0, 0, hidden);
-				if (still === undefined || still >= ALIKE) return false;
-				// A move is only exact to a point.
-				for (let by = -1; by <= 1; by++)
-					for (let bx = -1; bx <= 1; bx++) {
-						const moved = alike(now, one, dx + bx, dy + by, hidden);
-						if (moved === undefined || moved >= ALIKE) return false;
-					}
-				return true;
-			});
+			const unlike =
+				!detail &&
+				parts.some((one) => {
+					if (!one.outlined) return false;
+					const still = alike(now, one, 0, 0, hidden);
+					if (still === undefined || still >= ALIKE) return false;
+					// A move is only exact to a point.
+					for (let by = -1; by <= 1; by++)
+						for (let bx = -1; bx <= 1; bx++) {
+							const moved = alike(now, one, dx + bx, dy + by, hidden);
+							if (moved === undefined || moved >= ALIKE) return false;
+						}
+					return true;
+				});
 			if (unlike) return true;
 			const key = `${dx},${dy}`;
 			if (

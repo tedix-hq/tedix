@@ -7,6 +7,7 @@ import { keepPointing } from "./mac-teach";
 async function point(
 	places: (Place | undefined)[],
 	ready?: (step: number) => boolean,
+	doubtful?: (step: number) => boolean,
 ) {
 	const moves: (Place | "gone")[] = [];
 	const controller = new AbortController();
@@ -18,6 +19,7 @@ async function point(
 		gone: () => void moves.push("gone"),
 		signal: controller.signal,
 		ready: ready && (() => ready(time / 100)),
+		doubtful: doubtful && (() => doubtful(time / 100)),
 		now: () => time,
 		wait: async (ms) => {
 			time += ms;
@@ -51,6 +53,8 @@ test("a target that closed takes its callout away once, and nothing moves after"
 	expect(await point([menu, ...gone, menu, menu])).toEqual([menu, "gone"]);
 	// It could never be followed, such as on a plain area: the callout stays.
 	expect(await point(gone)).toEqual([]);
+	// The first replay can already show a different row under the callout.
+	expect(await point(gone, undefined, () => true)).toEqual(["gone"]);
 	// A long interruption counts neither as target motion nor disappearance.
 	const ready = (step: number) => step === 0 || step >= 13;
 	const other = { x: 800, y: 700 };

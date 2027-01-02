@@ -680,3 +680,70 @@ test("rows that differ in a few points do not swap under a click", () => {
 		}
 	}
 });
+
+test("native row marks that vanish in the small picture still guard the click", () => {
+	const width = 1920;
+	const height = 1200;
+	const at = button(126);
+	const ids = [0, 1, 2, 3, 4, 5];
+	const draw = (rows: number[], pointer = false) => {
+		const light = new Uint8Array(width * height).fill(245);
+		const box = (x: number, y: number, w: number, h: number, shade: number) => {
+			for (let row = y; row < y + h; row++)
+				light.fill(shade, row * width + x, row * width + x + w);
+		};
+		rows.forEach((id, row) => {
+			const y = (46 + row * 20) * 4;
+			box(1212, y - 20, 96, 40, 65);
+			box(1236, y - 4, 48, 8, 249);
+			// One glyph in a label changes by only two small strokes.
+			for (const x of [95, 105, 115, 125]) box(x, y - 5, 2, 10, 40);
+			box(129, y - 5 + id, 3, 2, 40);
+			box(131, y + 4 - id, 3, 2, 40);
+		});
+		if (pointer) box(166, 496, 7, 18, 25);
+		return { width, height, light };
+	};
+	const small = (native: Glance): Glance => ({
+		width: width / 4,
+		height: height / 4,
+		light: Uint8Array.from({ length: (width * height) / 16 }, (_, i) => {
+			const x = (i % (width / 4)) * 4;
+			const y = Math.floor(i / (width / 4)) * 4;
+			let sum = 0;
+			for (let dy = 0; dy < 4; dy++)
+				for (let dx = 0; dx < 4; dx++)
+					sum += native.light[(y + dy) * width + x + dx]!;
+			return sum / 16;
+		}),
+	});
+	const planned = draw(ids);
+	const first = small(planned);
+	const run = (now: Glance) => {
+		const tracker = follow(first, at, 0, [], {
+			planned,
+			current: () => now,
+		})!;
+		tracker.next(small(now), 66);
+		const guard = macGuard(() => first);
+		const unused = {} as HTMLCanvasElement;
+		return {
+			found: tracker.place(),
+			click: guard.check(unused, unused, [at], tracker.doubtful()),
+		};
+	};
+	for (const rows of [
+		[0, 1, 2, 3, 5, 4],
+		[0, 1, 6, 2, 3, 4, 5],
+	]) {
+		const { found, click } = run(draw(rows));
+		expect(found).toBeUndefined();
+		expect(click).toBe("changed");
+	}
+	const noisy = planned.light.map((shade, i) => shade + (i % 13) - 6);
+	for (const now of [planned, draw(ids, true), { ...planned, light: noisy }]) {
+		const { found, click } = run(now);
+		expect(found?.y).toBeCloseTo(at.y, 0);
+		expect(click).toBe("same");
+	}
+});

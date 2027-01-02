@@ -17,6 +17,8 @@ export async function keepPointing(input: {
 	from: Place;
 	/** Where the target is by now, if it can be seen. */
 	place: () => Place | undefined;
+	/** A look-alike may already have replaced the target. */
+	doubtful?: () => boolean;
 	move: (to: Place) => void | Promise<void>;
 	/** Called once. Nothing is moved after it. */
 	gone: () => void;
@@ -40,6 +42,7 @@ export async function keepPointing(input: {
 			await wait(EVERY_MS);
 			continue;
 		}
+		if (input.doubtful?.()) return input.gone();
 		const here = input.place();
 		if (here) {
 			found = true;

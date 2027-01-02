@@ -284,6 +284,7 @@ export function follow(
 	place: Place,
 	at: number,
 	ours: Area[] = [],
+	identity?: { planned: Glance; current: () => Glance | undefined },
 ): Follow | undefined {
 	const { width, height } = picture;
 	let masked = covering(ours, width, height);
@@ -319,20 +320,34 @@ export function follow(
 	const other = Math.max(10, detail * 0.55);
 	let latest = first;
 	const around = surroundings(picture, home);
-	const line = lines(
-		picture,
-		home,
-		(x, y) =>
-			difference(picture, x - HALF, y - HALF, first, 2, undefined) <= other,
-	);
+	const looksLike = (x: number, y: number) =>
+		difference(picture, x - HALF, y - HALF, first, 2, undefined) <= other;
+	const line = lines(picture, home, looksLike);
+	const planned =
+		identity && identity.planned.width > width ? identity.planned : undefined;
+	const fineLine = planned && lines(picture, home, looksLike, planned);
+	const fineCover = (areas: Area[]) =>
+		planned && fineLine && covering(areas, planned.width, planned.height);
+	let fineMask = fineCover(ours);
 	let latestPicture = picture;
 	/** Where it set out on the way it is going now, and for how many pictures. */
 	let way = { ...spot, pictures: 0 };
-	// While it is on its way, how it moves says which one it is.
-	const doubtful = () =>
-		!way.pictures &&
-		!small?.active &&
-		!!line?.rewritten(latestPicture, spot, masked);
+	const doubtful = () => {
+		const now = fineLine && identity?.current();
+		// Without a native sample, sustained motion is stronger evidence than
+		// the coarse line. Keep the original native line to check look-alikes.
+		if (!planned || !fineLine || !now)
+			return (
+				!small?.active &&
+				!way.pictures &&
+				!!line?.rewritten(latestPicture, spot, masked)
+			);
+		return (
+			now.width !== planned.width ||
+			now.height !== planned.height ||
+			fineLine.rewritten(now, spot, fineMask)
+		);
+	};
 	/** It was seen to go somewhere without its surroundings. */
 	let onItsOwn = false;
 	/** How far the middle of it is from the middle of `latest`. */
@@ -619,6 +634,7 @@ export function follow(
 		doubtful,
 		cover(ours) {
 			masked = covering(ours, width, height);
+			fineMask = fineCover(ours);
 		},
 		place(ahead = 0) {
 			const here = this.course();

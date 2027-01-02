@@ -2391,20 +2391,27 @@ async function makeRoom(
 }
 function captureTimedPicture() {
 	const capturedAt = performance.timeOrigin + performance.now();
-	return { canvas: capturePicture(), capturedAt };
+	const native = document.createElement("canvas");
+	native.width = monitor.videoWidth;
+	native.height = monitor.videoHeight;
+	native.getContext("2d")!.drawImage(monitor, 0, 0);
+	return {
+		canvas: capturePicture(native),
+		capturedAt,
+		identity: glance(native, 0, native.width),
+	};
 }
-function capturePicture() {
+function capturePicture(source?: HTMLCanvasElement) {
+	const width = source?.width ?? monitor.videoWidth;
+	const height = source?.height ?? monitor.videoHeight;
+	const scale = Math.min(1, 1440 / width, 1200 / height);
+	if (source && scale === 1) return source;
 	const canvas = document.createElement("canvas");
-	const scale = Math.min(
-		1,
-		1440 / monitor.videoWidth,
-		1200 / monitor.videoHeight,
-	);
-	canvas.width = Math.round(monitor.videoWidth * scale);
-	canvas.height = Math.round(monitor.videoHeight * scale);
+	canvas.width = Math.round(width * scale);
+	canvas.height = Math.round(height * scale);
 	canvas
 		.getContext("2d")!
-		.drawImage(monitor, 0, 0, canvas.width, canvas.height);
+		.drawImage(source ?? monitor, 0, 0, canvas.width, canvas.height);
 	return canvas;
 }
 /**
@@ -2540,8 +2547,15 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 	let effect: ReturnType<typeof firstVisibleChange> | undefined;
 	let frame = 0;
 	let newest = 0;
+	// Sample native pixels only when a repeated target needs them. Keep
+	// the latest sample, not a second history of full-sized pictures.
+	let identity: Glance | undefined;
+	let plannedIdentity: Glance | undefined;
+	const currentIdentity = () =>
+		(identity ??= glance(monitor, 0, monitor.videoWidth));
 	const next: VideoFrameRequestCallback = (now, meta) => {
 		frame = monitor.requestVideoFrameCallback(next);
+		identity = undefined;
 		const picture = small();
 		if (!picture) return;
 		const at = (newest = meta.captureTime ?? now);
@@ -2602,15 +2616,27 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 			};
 		},
 		/** A plan starts from this picture. */
-		planned() {
+		planned(detail?: Glance) {
 			const picture = small();
+			plannedIdentity = detail;
 			pictures.length = 0;
 			if (picture) pictures.push({ picture, at: performance.now() });
 		},
 		/** Follows what the planned picture shows there, from then until now. */
 		target(place: Place, ours?: Area[], ready?: () => boolean) {
 			const [first, ...later] = pictures;
-			const one = first && follow(first.picture, place, first.at, ours);
+			const one =
+				first &&
+				follow(
+					first.picture,
+					place,
+					first.at,
+					ours,
+					plannedIdentity && {
+						planned: plannedIdentity,
+						current: currentIdentity,
+					},
+				);
 			if (!one) return undefined;
 			if (!ready || ready())
 				for (const { picture, at } of later) one.next(picture, at);
@@ -2724,7 +2750,7 @@ async function execute(
 			const canvas = picture.canvas;
 			wakeFrame = undefined;
 			const before = glance(monitor);
-			moving.planned();
+			moving.planned(picture.identity);
 			const frame0 = frames.planned({ revision: version });
 			const now = kept?.follow.place();
 			const encoded = timing.stage("encode");
@@ -2826,6 +2852,7 @@ async function execute(
 					void keepPointing({
 						from: request.place,
 						place: () => target.place(),
+						doubtful: () => target.doubtful(),
 						async move(to) {
 							const now = await macVoice.aim(to);
 							if (!now || watch.signal.aborted) return;
@@ -3237,8 +3264,9 @@ async function execute(
 					[],
 				);
 			if (
-				!request.fixedAppLaunch &&
-				(replaced === "otherDisplay" || replaced === "newInput")
+				target?.doubtful() ||
+				(!request.fixedAppLaunch &&
+					(replaced === "otherDisplay" || replaced === "newInput"))
 			) {
 				moving.forget(target);
 				await macVoice.drop(request.ticket);
