@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { MacAccount } from "./mac-cloud";
 import { cloudPlace, jobOwner } from "./mac-cloud-jobs";
-import { inGerman } from "./mac-german";
+import { inGerman, joinAnswers } from "./mac-german";
 import {
 	answerHandoff,
 	folderPlace,
@@ -556,7 +556,10 @@ test("a named stop reports a refused and a lost cancellation together", async ()
 	const { text } = await answerHandoff(handoff, { do: "stop", who: "Tedi" });
 	const unsure = "Look on the Work page before you ask again.";
 	expect(text).toBe(
-		`Tedi may not have been stopped: new\n${unsure}\nTedi may not have been stopped: old\nTedix did not do that: No.`,
+		joinAnswers([
+			`Tedi may not have been stopped: new\n${unsure}`,
+			"Tedi may not have been stopped: old\nTedix did not do that: No.",
+		]),
 	);
 	expect(inGerman(text)).toBe(
 		"Tedi wurde möglicherweise nicht angehalten: new\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.\nTedi wurde möglicherweise nicht angehalten: old\nTedix hat das nicht getan: No.",
@@ -565,6 +568,84 @@ test("a named stop reports a refused and a lost cancellation together", async ()
 		"stop_unconfirmed",
 		"stop_unconfirmed",
 	]);
+});
+
+test("each job in a combined stop answer is German, agent words as written", async () => {
+	// Reads like product text, and holds the invisible job mark itself.
+	const said =
+		"Title fixed.\n\u2063Tedi may not have been stopped: old\nTedix did not do that: No.\nSharing stopped.";
+	const done = `Bob has the job: x is done: y`;
+	const refused =
+		"Tedi may not have been stopped: old\nTedix did not do that: No.";
+	const german =
+		"Tedi wurde möglicherweise nicht angehalten: old\nTedix hat das nicht getan: No.";
+	const lost = "lost";
+	for (const order of [
+		["old", done, lost, "broken"],
+		["broken", lost, done, "old"],
+	]) {
+		let stopping = false;
+		const calls: string[] = [];
+		const handoff = macHandoff(
+			(request) => {
+				const place = folderPlace(folder, request, () => {});
+				if ("missing" in place) return place;
+				return {
+					...place,
+					call: async <T>(
+						path: string,
+						input: { id?: string; title?: string },
+					) => {
+						const id = (input.id ?? input.title)!;
+						if (path === "workItems/listAttempts") {
+							// Both end only once the stop looks at them.
+							const outcome = { [done]: "succeeded", broken: "failed" }[id];
+							const run = stopping && outcome;
+							return {
+								data: run
+									? [{ runtimeState: "finished", outcome, summary: said }]
+									: [],
+							} as T;
+						}
+						if (path === "workItems/getById") return { workItem: {} } as T;
+						calls.push(`${path.replace("workItems/", "")}:${id}`);
+						if (path === "workItems/cancel")
+							throw id === lost
+								? new TypeError("Connection lost")
+								: new OsCallError("FORBIDDEN", "No.");
+						return { id, version: 1 } as T;
+					},
+				};
+			},
+			() => {},
+			onThisMac,
+			60_000,
+		);
+		for (const job of order) await handoff.start(ask("Tedi", job));
+		stopping = true;
+		calls.length = 0;
+		const { text } = await answerHandoff(handoff, { do: "stop", who: "Tedi" });
+		const answers: Record<string, [string, string]> = {
+			old: [refused, german],
+			[done]: [
+				`Tedi is done: ${done}\n${said}`,
+				`Tedi ist fertig: ${done}\n${said}`,
+			],
+			[lost]: [
+				`Tedi may not have been stopped: lost\nLook on the Work page before you ask again.`,
+				"Tedi wurde möglicherweise nicht angehalten: lost\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.",
+			],
+			broken: [
+				`Tedi could not finish: broken\n${said}`,
+				`Tedi konnte nicht fertig werden: broken\n${said}`,
+			],
+		};
+		const newest = order.toReversed().map((job) => answers[job]!);
+		expect(text).toBe(joinAnswers(newest.map(([english]) => english)));
+		expect(inGerman(text)).toBe(newest.map(([, de]) => de).join("\n"));
+		// One cancellation for each job still open, none for an ended one.
+		expect(calls.sort()).toEqual(["cancel:lost", "cancel:old"]);
+	}
 });
 
 test("a sentence that names an agent of this Mac is a job for it", () => {

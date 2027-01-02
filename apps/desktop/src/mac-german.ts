@@ -527,6 +527,20 @@ const JOB: Record<string, string> = {
 
 /** Messages that carry a name, a number or another message. */
 const RULES: Rule[] = [
+	// First: a job's title and an agent's answer may read like any message below.
+	// Who does it has no colon, so the same words inside a title do not match.
+	[
+		/^([^:\n]+?) (has not started yet|is working on it|needs an answer from you|is done|could not finish|was stopped|may not have been stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
+		([who, state, rest]) => {
+			const [title, ...more] = rest!.split("\n");
+			// Only what Control Mac itself adds: an agent's answer stays as written.
+			const own =
+				state === "has not started yet" ||
+				state?.startsWith("may") ||
+				state?.startsWith("did not");
+			return `${who} ${JOB[state!]}: ${[title, ...(own ? more.map(inGerman) : more)].join("\n")}`;
+		},
+	],
 	[
 		/^([\s\S]+) Sharing stopped\.$/,
 		([a]) => `${inGerman(a!)} Freigabe beendet.`,
@@ -617,18 +631,6 @@ const RULES: Rule[] = [
 			`${who} hat den Auftrag: ${title}\nIn: ${KIND[kind!]} ${name}.`,
 	],
 	[
-		/^(.+?) (has not started yet|is working on it|needs an answer from you|is done|could not finish|was stopped|may not have been stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
-		([who, state, rest]) => {
-			const [title, ...more] = rest!.split("\n");
-			// Only what Control Mac itself adds: an agent's answer stays as written.
-			const own =
-				state === "has not started yet" ||
-				state?.startsWith("may") ||
-				state?.startsWith("did not");
-			return `${who} ${JOB[state!]}: ${[title, ...(own ? more.map(inGerman) : more)].join("\n")}`;
-		},
-	],
-	[
 		/^There is no job from here\.$/,
 		() => "Von hier aus gibt es keinen Auftrag.",
 	],
@@ -676,8 +678,24 @@ function known(text: string): string | undefined {
 	}
 }
 
+/** Invisible. It starts each job in an answer about several jobs. */
+const MARK = "\u2063";
+
+/**
+ * Several job answers as one. An agent's own lines may read like another job,
+ * so each start is marked with more of MARK than any answer holds.
+ */
+export function joinAnswers(answers: string[]): string {
+	let mark = MARK;
+	while (answers.some((answer) => answer.includes(mark))) mark += MARK;
+	return answers.map((answer) => mark + answer).join("\n");
+}
+
 /** A message in German. Words the app did not write stay unchanged. */
 export function inGerman(text: string): string {
+	const mark = /^\u2063+/.exec(text)?.[0];
+	if (mark)
+		return text.slice(mark.length).split(`\n${mark}`).map(inGerman).join("\n");
 	const whole = known(text);
 	if (whole !== undefined) return whole;
 	// A result the caller marked, shown with or without its mark.

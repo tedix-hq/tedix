@@ -6,6 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
+import { joinAnswers } from "./mac-german";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 import { OsCallError } from "./os-call";
@@ -122,7 +123,7 @@ async function handoffAnswer(
 			];
 		});
 		if (left.length === 1) return left[0]!;
-		if (left.length) return { text: left.map(({ text }) => text).join("\n") };
+		if (left.length) return { text: joinAnswers(left.map(({ text }) => text)) };
 		return { text: `Stopping ${stoppable[0]!.who}.` };
 	} catch (error) {
 		return {
