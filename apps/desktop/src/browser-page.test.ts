@@ -1,8 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { isSecretField } from "@tedix/api-contract/utils/browser-ask";
+import { isSecretField } from "@tedix/api-contract/utils/browser-secret-field";
 import { Window } from "happy-dom";
 import { operatePage } from "./browser-page";
-import { findRisk, saysRisk } from "./browser-risk";
 
 const SCREEN = 600;
 const LINE = 20;
@@ -59,6 +58,7 @@ function inbox(messages: number, top = 0) {
 		HTMLInputElement: window.HTMLInputElement,
 		HTMLTextAreaElement: window.HTMLTextAreaElement,
 		HTMLSelectElement: window.HTMLSelectElement,
+		getComputedStyle: window.getComputedStyle.bind(window),
 		targets: undefined,
 		counted: undefined,
 		epoch: undefined,
@@ -79,13 +79,11 @@ function inbox(messages: number, top = 0) {
 			"https://mail.example",
 			1,
 			isSecretField,
-			findRisk,
-			saysRisk,
-			() => ({ form: null, submitter: null, content: null }),
-			{ phase: "act", closedFields: false, declared: false },
+			{ phase: "act", closedFields: false },
 		) as string;
 	return {
 		document,
+		run,
 		read: (from: { textFrom?: number; controlsFrom?: number } = {}) => {
 			const answer = run({ action: "snapshot", ...from });
 			expect(answer.length).toBeLessThanOrEqual(19_500);
@@ -102,6 +100,32 @@ function inbox(messages: number, top = 0) {
 const next = (part: { incomplete?: string }, name: string) =>
 	Number(part.incomplete?.match(new RegExp(`with ${name} ([1-9]\\d*)`))?.[1]) ||
 	undefined;
+
+test("a Post button fires once and names the action for chat", () => {
+	const page = inbox(1);
+	const post = page.document.querySelector("button")!;
+	post.textContent = "Post";
+	let clicks = 0;
+	post.addEventListener("click", () => clicks++);
+	const target = page.read().controls![0]!.target;
+	expect(page.run({ action: "click", target })).toBe("Clicked “Post”");
+	expect(page.run({ action: "click", target })).toBe("Take a fresh snapshot");
+	expect(clicks).toBe(1);
+});
+
+test("one-time code and card fields require handoff", () => {
+	const page = inbox(0);
+	page.document.body.innerHTML =
+		'<input data-at="0" placeholder="Verification code" autocomplete="one-time-code">' +
+		'<input data-at="1" placeholder="Card number" autocomplete="cc-number">';
+	const controls = page.read().controls ?? [];
+	expect(controls).toHaveLength(2);
+	for (const field of controls) {
+		expect(page.run({ action: "click", target: field.target })).toBe(
+			"Request human control for this field",
+		);
+	}
+});
 
 test("a short page is whole and says nothing is missing", () => {
 	const part = inbox(5).read();

@@ -358,7 +358,6 @@ export function openPersonBrowser(
 			if (share?.control.human) share.control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
-		maySend: (sent) => Boolean(share?.control.maySend(sent)),
 		canOpen: (value) => Boolean(personBrowserUrl(value)),
 		openTab,
 		webPreferences: pagePreferences(true),
@@ -613,10 +612,10 @@ export function openPersonBrowser(
 			message: `Let “${name}” use this tab on ${origin}?`,
 			...(request ? { signal: request } : {}),
 			detail: offered.sharedOnly
-				? `${name} can read this tab, navigate this site and draft replies. Tedix asks before sending, buying, deleting or granting access. No access to other tabs, passwords, files or commands.
+				? `${name} can read and use this site, including sending, buying or deleting when you ask in chat. No access to other tabs, passwords, files or commands.
 
 Access ends after 30 minutes without use. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you ask this tedi to use the visible tab or click Share tab for this site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
-				: `${name} can read, click and type on this site as you, and record the tab. Tedix asks you before it sends, buys, deletes, gives access or downloads a file.
+				: `${name} can read, click and type on this site as you, and record the tab. When you ask in chat, it can send, buy, delete, give access or download a file.
 
 It cannot leave this site or read passwords. Access ends after 30 minutes without use, or when you choose Stop or switch chats.${person ? "\n\nRemember skips this question when you ask this tedi to use the visible tab or click Share tab for this site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [

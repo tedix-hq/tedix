@@ -45,7 +45,6 @@ function tab() {
 		pauseTedi() {},
 		resumeTedi() {},
 		tellTedi() {},
-		maySend: () => false,
 		canOpen: () => true,
 		openTab: () => page,
 		webPreferences: {},

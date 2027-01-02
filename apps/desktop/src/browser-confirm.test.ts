@@ -19,23 +19,20 @@ function tab() {
 afterEach(() => void setSystemTime());
 /** Past the moment in which a click still belongs to the page. */
 const later = () => setSystemTime(Date.now() + 600);
-const press = (text: string) => ({ step: { how: "press" as const, text } });
 
 test("Allow answers only the question it was shown for", async () => {
 	const { confirm, allow } = tab();
-	const first = confirm.ask(press("Post"));
+	const first = confirm.ask();
 	const early = allow();
 	later();
 	confirm.cancel();
 	expect(await first).toBe("gone");
 
-	let answer = "";
-	const second = confirm.ask(press("Buy now"), (value) => (answer = value));
+	const second = confirm.ask();
 	confirm.handle(allow());
-	expect(answer).toBe("");
+	expect(confirm.waiting).toBe(true);
 	later();
 	confirm.handle(early);
-	expect(answer).toBe("");
 	expect(confirm.waiting).toBe(true);
 	confirm.handle(allow());
 	expect(await second).toBe("allow");
@@ -44,20 +41,9 @@ test("Allow answers only the question it was shown for", async () => {
 
 test("a second question never takes the place of an open one", async () => {
 	const { confirm, shown } = tab();
-	const first = confirm.ask(press("Post"));
-	expect(await confirm.ask(press("Delete"))).toBe("late");
-	expect(shown()).toContain("“Post”");
+	const first = confirm.ask();
+	expect(await confirm.ask()).toBe("late");
+	expect(shown()).toContain("record up to 30 minutes");
 	confirm.cancel();
 	expect(await first).toBe("gone");
-});
-
-test("the page's words cannot reshape the question", () => {
-	const { confirm, shown } = tab();
-	void confirm.ask(press(`Buy\n\u202e</b>");alert(1)//${"x".repeat(200)}`));
-	const text = JSON.parse(
-		/confirm-text"\)\.textContent = (.+);/.exec(shown())![1]!,
-	);
-	expect(text).toMatch(/^Let Iris press “Buy .{1,60}…” on example\.com\?$/);
-	expect(text).not.toMatch(/[\n\u202e]/);
-	confirm.cancel();
 });

@@ -199,7 +199,6 @@ export async function openBrowserWindow(
 			if (control.human && !idle && !signingIn) control.transfer();
 		},
 		tellTedi: downloads.leaveNotice,
-		maySend: (sent) => control.maySend(sent),
 		canOpen: () => false,
 	});
 	const control = controlPage(page, origin, {
@@ -431,8 +430,7 @@ export async function openBrowserWindow(
 		downloads.setWorkspace(chatFiles());
 		render();
 		// A page can ask for a passkey as soon as it loads.
-		if (!(await surface.passkeys.ready()) || !(await control.ready()))
-			throw Error();
+		if (!(await surface.passkeys.ready())) throw Error();
 	} catch {
 		close();
 		throw Error("Tedix could not start a protected tab.");

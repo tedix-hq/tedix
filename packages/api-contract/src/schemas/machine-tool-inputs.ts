@@ -220,27 +220,6 @@ export const BrowserActionSchema = z.discriminatedUnion("action", [
 			(input) => (input.to === undefined) !== (input.toText === undefined),
 			"Give either to or toText",
 		),
-	/**
-	 * A click, or a key or drop, that the tedi knows sends, buys, deletes or
-	 * gives access. The person is always asked first. It can only add a question:
-	 * Tedix Desktop also asks by itself about the plain actions.
-	 */
-	z
-		.strictObject({
-			action: z.literal("confirm"),
-			tab,
-			target,
-			key: browserKey.optional(),
-			to: target.optional(),
-			toText: shownText.optional(),
-		})
-		.refine(
-			(input) =>
-				[input.key, input.to, input.toText].filter(
-					(value) => value !== undefined,
-				).length < 2,
-			"Give only one of key, to and toText",
-		),
 	// No CSS selector: one could test a password or a hidden token bit by bit.
 	z
 		.strictObject({

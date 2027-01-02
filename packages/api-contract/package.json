@@ -117,6 +117,7 @@
 		"./utils/workspace-file-standing": "./src/utils/workspace-file-standing.ts",
 		"./utils/image-renditions": "./src/utils/image-renditions.ts",
 		"./utils/browser-ask": "./src/utils/browser-ask.ts",
+		"./utils/browser-secret-field": "./src/utils/browser-secret-field.ts",
 		"./utils/os-screens-prompt": "./src/utils/os-screens-prompt.ts",
 		"./utils/cloud-push": "./src/utils/cloud-push.ts",
 		"./utils/dispatch-policy-effect": "./src/utils/dispatch-policy-effect.ts",

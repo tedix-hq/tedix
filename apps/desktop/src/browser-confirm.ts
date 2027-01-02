@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { CONFIRM_HEIGHT, icons } from "./browser-chrome";
-import type { RiskyStep } from "./browser-risk";
 
 const LINK = "https://controls.invalid/confirm";
 /** Shorter than the caller waits for an answer. */
 const ANSWER_MS = 90_000;
 /** A click meant for the page must not answer a question that just appeared. */
 const SETTLE_MS = 500;
-const WHY =
-	"Tedix asks before a step that may send, buy, delete, save, record or give access.";
+const WHAT = "record up to 30 minutes and save the video in Downloads";
 
-/** The row under the toolbar that asks before one step of a tedi. */
+/** The row under the toolbar that asks to record a private tab. */
 export const confirmRow = `<div class="row" id="confirm" hidden>
 <span class="banner-icon">${icons.bot}</span>
 <span class="banner-text" role="alert"><b id="confirm-text"></b><small id="confirm-why"></small></span>
@@ -19,39 +17,8 @@ export const confirmRow = `<div class="row" id="confirm" hidden>
 <a class="icon" id="confirm-dismiss" href="${LINK}?do=dismiss" aria-label="Dismiss" title="Dismiss">${icons.close}</a>
 </div>`;
 
-export type Question = {
-	step: RiskyStep | { how: "send"; to: string } | { how: "record" };
-	/** The page's own script is about to do it, not the tedi. */
-	byPage?: boolean;
-};
 /** "late" when nobody answered, "gone" when the tedi lost the tab meanwhile. */
-export type Answer = "allow" | "no" | "late" | "gone";
-
-/** The page chose these words, so they must not reshape the question. */
-const clean = (text: string, room = 60) => {
-	const line = text.replace(/[\p{C}\p{Z}\s]+/gu, " ").trim();
-	return line.length > room ? `${line.slice(0, room)}…` : line;
-};
-function doing({ step }: Question) {
-	switch (step.how) {
-		case "press":
-			return `press “${clean(step.text)}”`;
-		case "submit":
-			return `send the form with “${clean(step.text)}”`;
-		case "key":
-			return `press ${clean(step.key)} in “${clean(step.text)}”`;
-		case "drop":
-			return `drop “${clean(step.text, 30)}” on “${clean(step.onto, 30)}”`;
-		case "choose":
-			return `choose “${clean(step.text, 30)}” in “${clean(step.onto, 30)}”`;
-		case "download":
-			return `save “${clean(step.text)}” in this chat’s workspace Files`;
-		case "send":
-			return `send what this page holds to ${clean(step.to, 80)}`;
-		case "record":
-			return "record up to 30 minutes and save the video in Downloads";
-	}
-}
+type Answer = "allow" | "no" | "late" | "gone";
 
 /**
  * The questions of one tab. They show in the tab's own bar, which the page and
@@ -99,26 +66,20 @@ export function tabConfirm(host: {
 		get waiting() {
 			return Boolean(open);
 		},
-		/** `settled` runs at once with the answer, before anything else can. */
-		ask(question: Question, settled = (_answer: Answer) => {}) {
+		ask() {
 			const { promise, resolve } = Promise.withResolvers<Answer>();
 			const { name, site } = host.who();
-			if (open) {
-				settled("late");
-				return Promise.resolve<Answer>("late");
-			}
-			const what = doing(question);
+			if (open) return Promise.resolve<Answer>("late");
 			const timer = setTimeout(() => open?.settle("late"), ANSWER_MS);
 			open = {
 				id: randomUUID(),
 				settle(answer) {
 					clearTimeout(timer);
 					open = null;
-					settled(answer);
 					note = answer === "late";
 					if (note)
 						render(
-							`Nobody answered, so ${name} did not ${what}.`,
+							`Nobody answered, so ${name} did not record this tab.`,
 							`Ask ${name} in the chat to try again.`,
 						);
 					else render("", "");
@@ -127,12 +88,7 @@ export function tabConfirm(host: {
 			};
 			shownAt = Date.now();
 			note = false;
-			render(
-				question.byPage
-					? `After ${name}’s step, this page wants to ${what} on ${site}. Allow it?`
-					: `Let ${name} ${what} on ${site}?`,
-				WHY,
-			);
+			render(`Let ${name} ${WHAT} on ${site}?`, "");
 			host.bringForward?.();
 			return promise;
 		},

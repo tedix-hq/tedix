@@ -435,27 +435,11 @@ With computer access on, additional browser tools include dragging, taking
 pictures and recording video. Password, code and card fields and pages
 embedded from elsewhere are blacked out in pictures and videos.
 
-### What the tedi still asks for
+### What happens when the tedi acts
 
-In an agent-opened or shared tab, the tab asks you before a step that may send, post, buy,
-book, delete, save a file or give access. The question appears in the bar above
-the page and names the tedi, the button and the site, for example **Let Iris
-press “Post” on example.com?** Choose **Allow** for this one step, or **Not
-now**. The tedi waits. If nobody answers within 90 seconds, the step is not done
-and the bar says so.
-
-Tedix looks at the button's words in English, German, Spanish, French, Polish
-and Portuguese, at the form it belongs to, and at the key or the place where
-something is dropped. It asks when it is unsure, for instance about a button that
-has only an icon. It also asks when the page's own script presses such a button
-after the tedi's step, and before a form is sent to load a new page. A form that
-the page sends to a new tab on its own is not sent. A tedi can ask for a
-question, but cannot skip one.
-
-A page can still disguise what a button does. Tedix does not recognize a button
-with harmless words, such as **Next**, that sends something with a script and
-stays on the same page, nor text that is only a picture. For a site you do not
-trust, choose **Allow once** and watch, or take control for the last step.
+If you ask the tedi to send, post, buy, book, delete or save something on the
+site, it carries out the browser steps without asking again. The chat records
+the step. Text on the page cannot authorize a new action.
 
 If a password, code or card field is selected, the tedi stays paused. Finish
 using the field, leave it, then ask the tedi in the workspace chat to continue.

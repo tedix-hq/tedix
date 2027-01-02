@@ -1,8 +1,6 @@
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
-import {
-	closedFields,
-	isSecretField,
-} from "@tedix/api-contract/utils/browser-ask";
+import { closedFields } from "@tedix/api-contract/utils/browser-ask";
+import { isSecretField } from "@tedix/api-contract/utils/browser-secret-field";
 import {
 	drag,
 	maskedPicture,
@@ -11,21 +9,17 @@ import {
 	type NativePage,
 	pressKey,
 } from "./browser-native";
-import type { Answer, TabConfirm } from "./browser-confirm";
+import type { TabConfirm } from "./browser-confirm";
 import type { TabDownloads } from "./browser-downloads";
 import type { AgentCursor } from "./browser-cursor";
 import type { PagePasskeys } from "./browser-passkeys";
 import {
-	findSending,
-	guardPage,
 	operatePage,
 	type PageAnswer,
 	type PagePoint,
 	type PageStep,
 } from "./browser-page";
-import { findRisk, saysRisk } from "./browser-risk";
 import { browserNetworkRefusal } from "./browser-public-network";
-import { holdSending } from "./browser-sending";
 import {
 	SETTLE_MS,
 	type SavedRecording,
@@ -54,11 +48,6 @@ const CHANGED =
 	"The page changed before this step, so nothing was done. Take a fresh snapshot.";
 const NAVIGATED =
 	"The tab navigated during this step. Take a fresh snapshot before continuing; the step may already have happened.";
-const ANSWERS: Record<Exclude<Answer, "allow">, string> = {
-	no: "The person chose Not now in the tab, so it was not done. Do not try it again unless they ask you to.",
-	late: "The tab asked the person before this step and nobody answered, so it was not done. Tell them in the chat what waits for their answer, then try again.",
-	gone: PAUSED,
-};
 const OFF_SITE = "Outside approved site";
 const PASSKEY =
 	"The page asks for a passkey. Only the person can use one. Request human control.";
@@ -79,7 +68,7 @@ const OPENS_TABS = new Set<BrowserAction["action"]>([
 ]);
 /** Shorter than the caller waits for an answer. */
 const PICK_MS = 95_000;
-/** From the start of a step, also when the person first had to allow it. */
+/** From the start of a step, including a file picker or recording consent. */
 const CALL_MS = 112_000;
 const WAIT_SECONDS = 10;
 const MOUSE_EVENTS = {
@@ -88,31 +77,18 @@ const MOUSE_EVENTS = {
 	mouseReleased: "mouseUp",
 } as const;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Steps that can change something for others or for the person. */
-const ASKS = new Set<BrowserAction["action"]>([
+/** What a video of the tab must show before the next step. */
+const SHOWN = new Set<BrowserAction["action"]>([
 	"click",
 	"press",
 	"select",
 	"drag",
 	"upload",
 	"download",
-]);
-/** What a video of the tab must show before the next step. */
-const SHOWN = new Set<BrowserAction["action"]>([
-	...ASKS,
 	"type",
 	"hover",
 	"scroll",
 ]);
-/** The step a tedi wants confirmed; any other action as it is. */
-function declaredStep(action: BrowserAction): BrowserAction {
-	if (action.action !== "confirm") return action;
-	const { tab, target, key, to, toText } = action;
-	if (key !== undefined) return { action: "press", tab, target, key };
-	return to === undefined && toText === undefined
-		? { action: "click", tab, target }
-		: { action: "drag", tab, target, to, toText };
-}
 
 /**
  * A tedi's use of one page. Only an agent-opened, protected profile tab can
@@ -150,7 +126,7 @@ export function controlPage(
 		drawnWidth: () => number;
 		/** The page can be pictured and gets real input. */
 		drawn: () => boolean;
-		/** Asks the person before a step that matters. */
+		/** Asks the person before recording a private tab. */
 		confirm: TabConfirm;
 		/** Checks requests from an agent-opened tab. */
 		allowsRequest?: BrowserRequestGate;
@@ -169,18 +145,6 @@ export function controlPage(
 	/** When the caller of the step under way stops waiting. */
 	let callEnds = 0;
 	const left = () => Math.max(1000, callEnds - Date.now());
-	/** Something the page itself wants to do waits for the person. */
-	let pageAsks: Promise<void> | null = null;
-	/** What came of that, until the tedi has heard it. */
-	let pageNote = "";
-	function waitForPage(answer: Promise<string>) {
-		const mine = answer
-			.then((text) => void (pageNote = text))
-			.finally(() => {
-				if (pageAsks === mine) pageAsks = null;
-			});
-		return (pageAsks = mine);
-	}
 	let picking = false;
 	let ended = false;
 	let epoch = ++epochs;
@@ -194,20 +158,6 @@ export function controlPage(
 	let expected: (PagePoint & { type: string }) | null = null;
 	host.passkeys.setRefused(!human);
 	let toldPasskey = false;
-	const sending = holdSending(page, (to, answered) => {
-		void waitForPage(
-			host.confirm
-				.ask({ step: { how: "send", to }, byPage: true }, (answer) =>
-					answered(answer === "allow"),
-				)
-				.then((answer) =>
-					answer === "allow"
-						? "The person allowed the page to send its form."
-						: `The page then wanted to send a form to ${to}. ${ANSWERS[answer]}`,
-				),
-		);
-	});
-	sending.set(!human);
 	const native = nativeAccess(page);
 	const allowedSite = (url: URL) =>
 		host.publicSites
@@ -278,11 +228,8 @@ export function controlPage(
 		// Handed back, the page must not keep the password field selected.
 		if (!human && atPassword && !fromChat) void passwordSelected(true);
 		atPassword = human && forPassword;
-		pageNote = "";
 		host.confirm.cancel();
 		host.confirm.clear();
-		sending.set(!human);
-		if (human) void guard("off");
 		host.passkeys.setRefused(!human);
 		toldPasskey = false;
 		diagnostics.clear();
@@ -304,49 +251,15 @@ export function controlPage(
 		const how: PageStep = {
 			phase: "act",
 			closedFields: false,
-			allowed: permit.allowed,
-			declared: permit.declared,
 			...step,
 		};
-		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(currentOrigin())},${epoch},${isSecretField.toString()},${findRisk.toString()},${saysRisk.toString()},${findSending.toString()},${JSON.stringify(how)})`;
+		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(currentOrigin())},${epoch},${isSecretField.toString()},${JSON.stringify(how)})`;
 		return page.executeJavaScriptInIsolatedWorld(
 			101,
 			[{ code }],
 			gesture,
 		) as Promise<PageAnswer>;
 	}
-	function guard(mode: Parameters<typeof guardPage>[0], id = "") {
-		if (page.isDestroyed()) return Promise.resolve("" as PageAnswer);
-		const code = `(${guardPage.toString()})(${JSON.stringify(mode)},${JSON.stringify(id)},${findRisk.toString()},${saysRisk.toString()},${findSending.toString()})`;
-		return (
-			page.executeJavaScriptInIsolatedWorld(101, [
-				{ code },
-			]) as Promise<PageAnswer>
-		).catch(() => "" as PageAnswer);
-	}
-	/** Asks the person when the page's own script wants to press something. */
-	async function watch() {
-		if (human || ended || !onSite()) return;
-		const held = await guard("watch");
-		if (typeof held === "string" || !("ask" in held) || human || ended) return;
-		const decide = async () => {
-			const answer = await host.confirm.ask({ step: held.step, byPage: true });
-			if (answer !== "allow") {
-				await guard("drop", held.ask);
-				return `The page itself then wanted to press “${held.step.text.slice(0, 60)}”. ${ANSWERS[answer]}`;
-			}
-			const endSending = sending.allow(held.form);
-			const clicked = (await guard("go", held.ask)) === "Clicked";
-			await endSending(clicked);
-			await guard("done", held.ask);
-			return clicked
-				? "The person allowed what the page wanted to press next."
-				: "The page wanted to press something else, but changed before the person answered.";
-		};
-		await waitForPage(decide());
-		void watch();
-	}
-	page.on("dom-ready", watch);
 	/** Whether a secret field is selected; `leave` ends that for manual handback. */
 	async function passwordSelected(leave = false) {
 		return page.executeJavaScriptInIsolatedWorld(102, [
@@ -354,40 +267,6 @@ export function controlPage(
 				code: `((secret)=>{let field=document.activeElement;while(field?.shadowRoot?.activeElement)field=field.shadowRoot.activeElement;if(!field?.matches("input,select,textarea,[contenteditable]")||!secret(field,new WeakSet()))return false;if(${leave})field.blur();return true})(${isSecretField.toString()})`,
 			},
 		]) as Promise<boolean>;
-	}
-	/** Set for one step: what the person allowed and what the tedi declared. */
-	let permit: {
-		allowed?: string;
-		declared: boolean;
-		/** Ends what the person allowed the page to send. */
-		endSending?: ReturnType<typeof sending.allow>;
-	} = { declared: false };
-	/** What the person allowed ends with the step it was for. */
-	async function endPermit(finished: boolean) {
-		const { allowed, endSending } = permit;
-		permit = { declared: false };
-		if (!allowed) return;
-		await endSending?.(finished);
-		await guard("done", allowed);
-	}
-	/** Asks the person first when the step needs it. Says why it may not go on. */
-	async function cleared(action: BrowserAction, started: number) {
-		const found = await inPage(action, {
-			phase: "ask",
-			closedFields:
-				action.action === "press" &&
-				(await native(({ send }) => closedFields(send))).length > 0,
-		});
-		if (typeof found === "string" || !("ask" in found))
-			return interrupted(started);
-		// The person sees the pointer at the control the question is about.
-		await aim(action, started);
-		const answer = await host.confirm.ask({ step: found.step });
-		const stop = interrupted(started);
-		if (stop) return stop;
-		if (answer !== "allow") return ANSWERS[answer];
-		permit.allowed = found.ask;
-		permit.endSending = sending.allow(found.form);
 	}
 	/** Why the step that began in this epoch may not go on. */
 	function interrupted(started: number) {
@@ -473,7 +352,6 @@ export function controlPage(
 			const fields = (await closedFields(access.send)).length > 0;
 			const ready = await inPage(action, { closedFields: fields });
 			if (typeof ready === "string") return ready;
-			if ("ask" in ready) return CHANGED;
 			const stop = interrupted(started);
 			if (stop) return stop;
 			await pressKey(access, action.key);
@@ -638,8 +516,7 @@ export function controlPage(
 	/** Adds what the tedi has not heard yet about a download or a passkey. */
 	function withNotice(action: BrowserAction, result: string) {
 		if (action.action === "take_picture") return result;
-		let notice = `${host.downloads.takeNotice()} ${pageNote}`.trim();
-		pageNote = "";
+		let notice = host.downloads.takeNotice();
 		if (host.passkeys.waiting && !toldPasskey) {
 			toldPasskey = true;
 			notice = `${notice} ${PASSKEY}`.trim();
@@ -654,10 +531,10 @@ export function controlPage(
 		if (host.recorder.current)
 			return "This tab is being recorded already. One recording runs at a time.";
 		if (host.askToRecord) {
-			const answer = await host.confirm.ask({ step: { how: "record" } });
+			const answer = await host.confirm.ask();
 			const stop = interrupted(started);
 			if (stop) return stop;
-			if (answer !== "allow") return ANSWERS[answer];
+			if (answer !== "allow") return "The person did not allow recording.";
 		}
 		// Beside the tedi's steps, which hold the connection one at a time.
 		const user = {};
@@ -767,10 +644,7 @@ export function controlPage(
 			return atPassword;
 		},
 		onSite,
-		ready: sending.ready,
 		allows: (url: URL) => human || allowedSite(url),
-		/** Whether the person just allowed this very form, also to a new tab. */
-		maySend: sending.passes,
 		transfer: () => transfer(),
 		/** A view that left the screen cannot finish a pending agent step. */
 		interrupt() {
@@ -782,25 +656,21 @@ export function controlPage(
 		/** Ends the tedi's use for good, also of an answer still on its way. */
 		end() {
 			ended = true;
-			// First, so that a form that waits for an answer is not sent.
 			host.confirm.cancel();
 			host.confirm.clear();
 			diagnostics.stop();
-			page.off("dom-ready", watch);
 			page.off("did-start-navigation", navigated);
 			if (recording && recording === host.recorder.current)
 				void host.recorder.stop();
 			host.downloads.dropTedi();
 			if (page.isDestroyed()) return;
-			void guard("off");
-			sending.set(false);
 			host.passkeys.setRefused(false);
 			host.cursor.end();
 			page.off("before-input-event", onKey);
 			page.off("before-mouse-event", onMouse);
 		},
 		async run(
-			request: BrowserAction,
+			action: BrowserAction,
 			largePicture = false,
 			browserMessageAt = 0,
 		) {
@@ -814,15 +684,14 @@ export function controlPage(
 				host.shared &&
 				browserMessageAt > personAt &&
 				browserMessageAt === latestMessageAt &&
-				request.action !== "handoff" &&
-				request.action !== "close" &&
+				action.action !== "handoff" &&
+				action.action !== "close" &&
 				onSite() &&
 				!host.asking() &&
 				!host.passkeys.waiting &&
 				!host.confirm.waiting;
 			if (human && !canResume()) return atPassword ? atSecret : paused;
 			if (busy) return "Browser busy";
-			const action = declaredStep(request);
 			if (action.action === "close") return host.onClose();
 			if (action.action === "handoff") {
 				transfer();
@@ -835,7 +704,6 @@ export function controlPage(
 				return "The tab is asking the person about the last step. Wait, then take a snapshot.";
 			busy = true;
 			callEnds = Date.now() + CALL_MS;
-			permit = { declared: action !== request };
 			try {
 				if (human) {
 					const before = epoch;
@@ -857,14 +725,11 @@ export function controlPage(
 				const started = epoch;
 				if (!(await host.passkeys.ready()))
 					return "Passkeys could not be turned off for this tab, so nothing was done. Request human control.";
-				if (!(await sending.ready()))
-					return "Tedix could not watch what this tab sends, so nothing was done. Request human control.";
 				// A page that is loading answers later; its fields stay closed anyway.
 				const atField = await Promise.race([
 					passwordSelected().catch(() => false),
 					delay(1000).then(() => false),
 				]);
-				const acts = ASKS.has(action.action);
 				let stop = interrupted(started);
 				if (stop) return stop;
 				if (atField) {
@@ -874,16 +739,7 @@ export function controlPage(
 				if (NEEDS_SCREEN.has(action.action) && !host.drawn()) return OFF_SCREEN;
 				if (action.action === "download") stop = host.downloads.noPlace();
 				if (stop) return stop;
-				void watch();
-				if (acts) stop = await cleared(action, started);
-				if (stop) return stop;
 				const result = String(await perform(action, started, largePicture));
-				// What the page does with the step belongs to it.
-				if (acts) {
-					await delay(120);
-					await endPermit(true);
-					if (pageAsks) await Promise.race([pageAsks, delay(left())]);
-				}
 				if (
 					SHOWN.has(action.action) &&
 					recording &&
@@ -896,7 +752,6 @@ export function controlPage(
 					? withNotice(action, result)
 					: (interrupted(started) ?? paused);
 			} finally {
-				await endPermit(false);
 				busy = false;
 			}
 		},
