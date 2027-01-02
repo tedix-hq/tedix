@@ -294,7 +294,7 @@ export const OsWorkspaceSchema = z.object({
 	highestApprovalMode: ApprovalModeSchema.nullable()
 		.optional()
 		.describe(
-			"The loosest approval mode members may pick in this workspace's chat; null or absent means the default: auto in a private workspace, ask_for_changes in one other people can open",
+			"The loosest approval mode members may pick in this workspace's chat; null or absent means the default, auto",
 		),
 	summary: OsWorkspaceSummarySchema.nullable()
 		.optional()

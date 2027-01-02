@@ -248,14 +248,11 @@ recorded with the name of who made it.
 Open **Chat settings → Approval mode** under the message box to pick how
 often your own chat turns ask. People with build access can set the
 workspace limit under **Workspace actions → Edit workspace → Most freedom
-members may give the agent**. The initial limit is Auto in a private
-workspace and Ask for changes in a shared one. Computer access has its own
-switch in the same workspace settings.
+members may give the agent**. The initial limit is Auto. Computer access has
+its own switch in the same workspace settings.
 
 Unless your organization sets another starting mode, you start in Auto, up to
-the workspace limit: Auto in a private workspace and Ask for changes in a shared
-one whose limit nobody raised. Scheduled and app-started runs start from Ask
-every time. The workspace limit applies in all
+the workspace limit. Scheduled and app-started runs start from Ask every time. The workspace limit applies in all
 cases. Your role, the workspace's links and access to each resource still apply.
 
 | What the agent wants to do                                                                                                                                                                                                                      | Read only | Ask every time | Ask for changes | Auto                          |

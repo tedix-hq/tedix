@@ -726,6 +726,7 @@ test("a call that ran but could not save its result says so and is not sent agai
 test("code that ran out of time cannot change a file afterwards", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	await seedOutputs(ws, own);
 	// Wide margins on purpose: on a slow machine the second run must
 	// still finish well inside the limit.

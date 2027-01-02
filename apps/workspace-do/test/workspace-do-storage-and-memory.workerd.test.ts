@@ -1186,6 +1186,7 @@ test("memory policy layers change saving, limits, recall and review at once and 
 test("sandbox memory requires approval, records trusted provenance and only the owning workspace recalls it", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	const revisions = () =>
 		runInDurableObject(ws, async (_instance, state) =>
 			state.storage.sql

@@ -89,6 +89,10 @@ describe("approval modes and computer access", () => {
 
 	test("chat approval modes survive reconnect and a change governs the next running step", async () => {
 		const { own, ws } = await setup("org");
+		await fixtureSql(
+			"UPDATE os_workspaces SET highest_approval_mode = 'ask_for_changes' WHERE id = ?",
+			own.workspaceId,
+		).run();
 		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
 		const createChat = async () => {
 			const chat = await runScriptedTurn(ws, own, "Hello.", [
@@ -2194,6 +2198,7 @@ describe("approval modes and computer access", () => {
 
 	test('"Approve all like this" covers the same action later in that turn only', async () => {
 		const { own, ws } = await setup("org");
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		await ws.scriptModel(own, [
 			{
 				code: `export default async (env) => {

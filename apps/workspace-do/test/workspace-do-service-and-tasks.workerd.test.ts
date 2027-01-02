@@ -1819,13 +1819,13 @@ test.each([
 	{ mode: "auto", actorKind: "user", fromAppId: "editable", publish: false },
 	{ mode: "auto", actorKind: "service", publish: false },
 	{ mode: "auto", actorKind: "tedi", publish: false },
-	{ mode: "auto", actorKind: "user", shared: true, publish: false },
+	{ mode: "auto", actorKind: "user", shared: true, publish: true },
 	{
 		mode: "auto",
 		actorKind: "user",
 		shared: true,
-		raised: true,
-		publish: true,
+		lowered: true,
+		publish: false,
 	},
 	{ mode: "read_only", actorKind: "user", publish: false },
 ] as const)(
@@ -1835,9 +1835,9 @@ test.each([
 		const appId = crypto.randomUUID();
 		await seedEditableApp(own, appId);
 		if (!("shared" in scenario)) await privateTo(own, "u1");
-		if ("raised" in scenario)
+		if ("lowered" in scenario)
 			await fixtureSql(
-				"UPDATE os_workspaces SET highest_approval_mode = 'auto' WHERE id = ?",
+				"UPDATE os_workspaces SET highest_approval_mode = 'ask_for_changes' WHERE id = ?",
 				own.workspaceId,
 			).run();
 		const ws = workspace(own);

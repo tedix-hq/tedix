@@ -514,6 +514,7 @@ test.each(["workspace attachment", "chat attachment", "unattached Output"])(
 				: [answer],
 		);
 		const sender = { actorId: "u1", actorKind: "user" as const };
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		const attachment = {
 			outputId: resourceId,
 			...(chatOnly ? { chatOnly: true as const } : {}),

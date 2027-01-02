@@ -352,6 +352,7 @@ test("two out-of-date changes that overlap each other and the app are finished f
 test("app creation validates source before asking and registers schedules disabled", async () => {
 	await seedAppStorage();
 	const ws = workspace();
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	const db = coreSql.db;
 	const apps = () =>
 		db
@@ -541,6 +542,7 @@ test("a new app may read a sheet of its workspace once the person approves the c
 test("individual file approvals reuse creates in their continuations without duplicate cards", async () => {
 	const own = await newWorkspaceScope();
 	const { ws, run, chatEvents, decide } = workspaceChat(own);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	await ws.outputQuery(own, { op: "initialize" });
 	const files = [
 		{
@@ -799,6 +801,7 @@ test("staged Doc edits stand in the Doc as suggestions and apply together", asyn
 		scope.organizationId,
 	).run();
 	const { ws, played, chatEvents, decide } = workspaceChat(scope);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	await seedOutputs(ws);
 	const current = async () =>
 		(await readOutput(ws, scope, "out-doc"))?.currentRevisionId;

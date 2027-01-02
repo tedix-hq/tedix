@@ -1476,6 +1476,7 @@ test("a workspace approval resumes the held web read, which fetches only once ap
 
 test("filing a Work Item stages it; a comment on it depends on it, and rejecting it rejects the comment", async () => {
 	const { ws, run, chatEvents, decide } = workspaceChat(scope);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	const FILE = `export default async (env) => { const item = await env.work.create({ title: "Make the Work tab live", description: "Show live Work in the monitor app." }); const comment = await env.work.comment({ workItemId: item.id, body: "Start with the board" }); const read = await env.work.get(item.id); return { id: item.id, comment, disposition: read.disposition }; }`;
 	const { turnId, conversationId } = await run(
 		"File a Work Item to make the Work tab live",
@@ -1701,6 +1702,7 @@ test("private chat reviews an explicit project and named tedi before filing prop
 
 test("a repeating task the person does is filed as their own Work, not as a schedule", async () => {
 	const { ws, run, chatEvents, decide } = workspaceChat(scope);
+	await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 	const file = (input: string) =>
 		`export default async (env) => env.work.create(${input}).catch((e) => e.message)`;
 	const unowned = await run(

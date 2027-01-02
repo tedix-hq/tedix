@@ -2,7 +2,7 @@
  * What the agent and tedis may do in a workspace's chat: whether they may use
  * the computer of the person who sent the message, and how often they ask
  * before acting. Both workspace settings are stored on the workspace row; a
- * null value means the default, which follows the workspace's visibility.
+ * null value means the default.
  */
 
 import * as z from "zod";
@@ -34,14 +34,11 @@ export function workspaceMachineAccess(workspace: AgentAccessSettings) {
 	return workspace.machineAccess ?? workspace.visibility === "private";
 }
 
-/** Auto in a private workspace and "Ask for changes" in a shared one, unless set. */
+/** Auto, unless the workspace set a stricter limit. */
 export function workspaceHighestApprovalMode(
-	workspace: AgentAccessSettings,
+	workspace: Pick<AgentAccessSettings, "highestApprovalMode">,
 ): ApprovalMode {
-	return (
-		workspace.highestApprovalMode ??
-		(workspace.visibility === "private" ? "auto" : "ask_for_changes")
-	);
+	return workspace.highestApprovalMode ?? "auto";
 }
 
 /** The person's pick, or the workspace's highest mode when the pick is looser. */
