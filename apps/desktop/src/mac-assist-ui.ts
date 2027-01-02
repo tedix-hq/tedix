@@ -4809,10 +4809,10 @@ void macVoice.options().then((options) => {
 			customize.hidden =
 				true;
 		run.hidden = run.disabled = false;
-		run.textContent = onScreen("Open Tedix");
+		run.textContent = onScreen("Open setup");
 		run.onclick = () => void macVoice.openTedix();
 		document.getElementById("info")!.textContent = onScreen(
-			"Sign in to Tedix Cloud or choose On This Mac, then reopen Control Mac.",
+			"Set up Tedix before using Control Mac. Sign in to Tedix Cloud or choose Try on this Mac.",
 		);
 		return;
 	}
@@ -4885,13 +4885,23 @@ void macVoice.options().then((options) => {
 		);
 		run.textContent = onScreen("Run request");
 	}
+	const needsModel =
+		!cloud && !options.task && !options.model && !options.resource;
+	if (needsModel) {
+		configure();
+		hint.textContent = wording(
+			"Choose a local vision model or enter your Azure resource to continue.",
+			"Wähle ein lokales Modell mit Bilderkennung oder gib deine Azure-Ressource ein.",
+		);
+	}
 	if (options.pickWindow) {
 		capture.value = "pick";
-		if (!options.previousWindow) configure();
+		if (!needsModel && !options.previousWindow) configure();
 		return chooseCapture(options.previousWindow).then(() => {
-			if (capture.value === "pick") configure();
+			if (!needsModel && capture.value === "pick") configure();
 		});
 	}
+	if (needsModel) return;
 	if (options.model && !options.models.includes(options.model)) {
 		configure();
 		hint.textContent = wording(

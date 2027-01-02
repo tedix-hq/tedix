@@ -220,7 +220,7 @@ export function createMacAssist(
 	root: string,
 	draft?: (text: string) => Promise<string>,
 	account: () => MacAccount = () => "local",
-	openTedix?: () => void,
+	openTedix?: (destination?: "setup") => void,
 	/** Shows a page of Tedix Cloud in the main window. */
 	openOsPage?: (path: string, organization: string) => unknown,
 	/** Set by the release channel. Only a test passes another value. */
@@ -813,7 +813,7 @@ export function createMacAssist(
 		handle("openTedix", () => {
 			if (!cloud || cloud.ready || !openTedix) return;
 			close("sign-in required");
-			openTedix();
+			openTedix("setup");
 		});
 		if (!next) contents.on("will-navigate", (event) => event.preventDefault());
 		contents.setWindowOpenHandler(() => ({ action: "deny" }));

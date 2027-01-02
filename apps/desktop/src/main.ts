@@ -216,10 +216,13 @@ const macAssist = createMacAssist(
 		if (windowState.localChosen || onThisMacOnly()) return "local";
 		const view = windowState.os?.webContents;
 		const user = desktopSignIn.appSignIn;
+		// The launcher can open On This Mac without going through Welcome.
+		const local = windowState.localWindow;
+		if (user.state !== "in" && local && !local.isDestroyed()) return "local";
 		if (user.state !== "in" || !view || view.isDestroyed()) return "signed-out";
 		return { session: view.session, page: view.getURL(), email: user.email };
 	},
-	reopenTedix,
+	(destination) => (destination === "setup" ? openSetup() : reopenTedix()),
 	(path, organization) => openOsPage(path, organization),
 	undefined,
 	(): Electron.Rectangle | undefined => desktopMenu.trayBounds(),

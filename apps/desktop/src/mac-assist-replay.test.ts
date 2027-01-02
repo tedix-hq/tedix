@@ -448,10 +448,19 @@ mock.module("./mac-handoff", () => ({
 		return { text: agentAnswer };
 	},
 }));
+let noLocalModel = false;
 mock.module("./local-model-scan", () => ({
-	discoverLocalModels: async () => [
-		{ provider: "compatible", port: 8080, label: "Replay", ids: ["fixture"] },
-	],
+	discoverLocalModels: async () =>
+		noLocalModel
+			? []
+			: [
+					{
+						provider: "compatible",
+						port: 8080,
+						label: "Replay",
+						ids: ["fixture"],
+					},
+				],
 }));
 
 let activation:
@@ -991,6 +1000,12 @@ async function replay(
 		| WatchIntent
 		| "voice"
 		| "liveVoice"
+		| "setupSignedOut"
+		| "setupCloud"
+		| "setupCloudUnavailable"
+		| "setupLocal"
+		| "setupNoModel"
+		| "setupOfflineModel"
 		| "screenAlert"
 		| "noScreenAlert"
 		| "noScreenRecording"
@@ -2218,6 +2233,12 @@ async function replay(
 	profile = await mkdtemp(join(tmpdir(), "mac-assist-replay-"));
 	const preferences = join(profile, "mac-assist.json");
 	try {
+		noLocalModel = mode === "setupNoModel" || mode === "setupOfflineModel";
+		if (mode === "setupLocal" || mode === "setupOfflineModel")
+			await writeFile(
+				preferences,
+				JSON.stringify({ model: "Replay · fixture" }),
+			);
 		if (activation)
 			await writeFile(preferences, JSON.stringify({ display: "window" }));
 		overlays.length = 0;
@@ -2241,11 +2262,20 @@ async function replay(
 		)
 			jobServer = simulatedJobs();
 		if (mode === "lessonScreenHandoff") jobServer = simulatedJobs(60_000);
+		const openTedix = mock((_destination?: string) => {});
 		const controller = createMacAssist(
 			root,
 			undefined,
-			undefined,
-			undefined,
+			mode === "setupSignedOut"
+				? () => "signed-out"
+				: mode === "setupCloud" || mode === "setupCloudUnavailable"
+					? () => ({
+							session: {} as Electron.Session,
+							page: mode === "setupCloud" ? "https://os.tedix.dev/" : "",
+							email: "fixture@example.com",
+						})
+					: undefined,
+			openTedix,
 			undefined,
 			acts ? "log" : "ask",
 			mode === "typedCorrection"
@@ -2353,6 +2383,40 @@ async function replay(
 			};
 		}
 		await import(`./mac-assist-ui.ts?${run}`);
+		if (mode.startsWith("setup")) {
+			if (mode === "setupSignedOut" || mode === "setupCloudUnavailable") {
+				await until(() => !element("run").hidden, "setup action");
+				expect(element("run").textContent).toBe("Open setup");
+				expect(element("prompt").hidden).toBe(true);
+				element("run").click();
+				expect(openTedix).toHaveBeenCalledWith("setup");
+			} else if (mode === "setupNoModel" || mode === "setupOfflineModel") {
+				await until(() => !element("settings").hidden, "local model setup");
+				expect(element("home").hidden).toBe(true);
+				if (mode === "setupNoModel") {
+					expect(element("offer").hidden).toBe(false);
+					expect(element("offerGo").textContent).toBe("Get Ollama");
+				} else {
+					expect(element("hint").textContent).toContain(
+						"Your local model is offline",
+					);
+				}
+			} else {
+				await until(
+					() => !element("start").hasAttribute("disabled"),
+					"ready composer",
+				);
+				expect(element("settings").hidden).toBe(true);
+				expect(element("prompt").hidden).toBe(false);
+				expect(element("info").textContent).toContain(
+					mode === "setupCloud" ? "Tedix Cloud" : "your local model",
+				);
+			}
+			expect(calls("connect")).toBe(0);
+			expect(calls("save")).toBe(0);
+			expect(captureAttempts).toBe(0);
+			return;
+		}
 		const firstPanel = panel;
 		async function reopenEndedPanel() {
 			expect(panel).toBe(firstPanel);
@@ -10194,6 +10258,7 @@ async function replay(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
 	} finally {
+		noLocalModel = false;
 		if (watchIntent) lateLook.resolve();
 		if (mode.startsWith("lesson") || mode.endsWith("Job")) {
 			for (const job of jobHolds ?? []) job.resolve();
@@ -10228,6 +10293,22 @@ async function replay(
 		}
 	}
 }
+
+for (const [name, mode] of [
+	["opens native setup from the signed-out panel", "setupSignedOut"],
+	[
+		"opens native setup when the Cloud page didn't load",
+		"setupCloudUnavailable",
+	],
+	["shows how to get a model when local setup is incomplete", "setupNoModel"],
+	[
+		"shows what to do when the saved local model is offline",
+		"setupOfflineModel",
+	],
+	["keeps the configured local composer", "setupLocal"],
+	["keeps the signed-in Cloud composer", "setupCloud"],
+] as const)
+	test(`Control Mac setup: ${name}`, () => replay(mode));
 
 test("a plan's drawings show on its display, clear on a new picture or cancel, and stay for the final reply", () =>
 	replay("lessonDrawn"));

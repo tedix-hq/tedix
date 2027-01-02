@@ -464,10 +464,10 @@ const MESSAGES: Record<string, string> = {
 	Dismiss: "Schließen",
 	"Clear drawing": "Zeichnung löschen",
 	"Try again.": "Versuche es noch einmal.",
-	"Open Tedix": "Tedix öffnen",
+	"Open setup": "Einrichtung öffnen",
 	"Run request": "Anfrage ausführen",
-	"Sign in to Tedix Cloud or choose On This Mac, then reopen Control Mac.":
-		"Melde dich bei Tedix Cloud an oder wähle „Auf diesem Mac“, und öffne Control Mac erneut.",
+	"Set up Tedix before using Control Mac. Sign in to Tedix Cloud or choose Try on this Mac.":
+		"Richte Tedix ein, bevor du Control Mac nutzt. Melde dich bei Tedix Cloud an oder wähle „Auf diesem Mac ausprobieren“.",
 	"A program on this Mac requested control. Run shares the chosen view with the selected model. Stop declines.":
 		"Ein Programm auf diesem Mac möchte ihn steuern. „Anfrage ausführen“ teilt die gewählte Ansicht mit dem ausgewählten Modell. Stopp lehnt ab.",
 	"The window from your last request is closed. Bring the one you mean to the front and ask again.":
