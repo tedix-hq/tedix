@@ -421,7 +421,7 @@ const whose = (who: string) => [
  * the Codex job", "Brich den Auftrag von Codex ab". The command word is left
  * open, so an unfamiliar way to end a job asks which is meant and never reaches
  * the screen. A preposition before the job makes it a place, as in "Scroll to
- * the Codex job", and a negated or quoted sentence has no such command.
+ * the Codex job", and a negated or quoted sentence is no such command.
  */
 function namedJobCommand(
 	words: string,
@@ -460,6 +460,25 @@ function namedJobCommand(
 		if (found) return { who: found.groups!.who! };
 	}
 	return undefined;
+}
+
+/**
+ * What turns a command round: "don't", "never", "nicht", "niemals". A modal
+ * stays, so that "you shouldn't stop" reads as "you should stop".
+ */
+const NEGATION =
+	/(?<![\p{L}\p{N}])(?:(?<modal>should|would|may)(?:n['’]t| not)|(?:(?:bloß|ja) )?(?:don['’]t|do not|never|not|nicht(?: mehr)?|nie(?:mals)?|keinesfalls|auf keinen fall)(?: (?:ever|bloß|ja))?)(?![\p{L}\p{N}'’])/iu;
+
+/**
+ * "Don't cancel the Codex job", "Brich den Codex Auftrag nicht ab": without
+ * its negation it is a command on an agent's job, and not one for the screen.
+ */
+function negatedJobCommand(words: string, who: string) {
+	if (!NEGATION.test(words)) return undefined;
+	const meant = words.replace(NEGATION, "$<modal>").replace(/\s+/g, " ").trim();
+	// "Don't click the Codex job" is about what the screen shows.
+	if (worksScreen(meant) && !/^quit /i.test(meant)) return undefined;
+	return namedJobCommand(meant, who);
 }
 
 /**
@@ -550,6 +569,10 @@ export function handoffRequest(
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
 	if (!start) {
+		// What is to go on asks for nothing, and is not for the screen either.
+		const kept = negatedJobCommand(control.words, who);
+		if (kept && (!jobs || jobs().some((job) => jobIsFor(job, kept.who))))
+			return { do: "nothing" };
 		// "Quit the Codex job" names no app to quit.
 		const command = namedJobCommand(control.words, who);
 		if (

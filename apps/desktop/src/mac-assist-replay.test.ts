@@ -976,7 +976,7 @@ async function replay(
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueuedEditing${"W1" | "W6" | "W12" | "L1" | "Controls"}`
-		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
+		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -2025,7 +2025,8 @@ async function replay(
 		const { createMacAssist } = await import("./mac-assist");
 		if (
 			mode.startsWith("lessonSessionStop") ||
-			mode === "lessonQueuedJobEffects"
+			mode === "lessonQueuedJobEffects" ||
+			mode === "lessonQueuedNegatedJobs"
 		)
 			jobServer = simulatedJobs();
 		if (mode === "lessonScreenHandoff") jobServer = simulatedJobs(60_000);
@@ -6769,6 +6770,82 @@ async function replay(
 					return;
 				}
 				const conditional = mode === "lessonQueuedConditional";
+				if (mode === "lessonQueuedNegatedJobs") {
+					const server = jobServer!;
+					agentJobs = undefined;
+					await server.handoff!.start({
+						do: "start",
+						who: "Codex",
+						job: "sort the invoices",
+					});
+					const record: unknown[] = [];
+					const wanted: unknown[] = [];
+					/** Lets a screen request, and any card for it, play out. */
+					const settle = async () => {
+						for (let look = 0; look < 12; look++) {
+							await Bun.sleep(100);
+							if (!acts && !element("review").hidden) element("allow").click();
+						}
+					};
+					for (const [index, said] of [
+						"Don't cancel the Codex job",
+						"Never terminate Codex's job",
+						"Please do not wipe out the job you gave Codex",
+						"You shouldn't shut that Codex run down",
+						"Brich den Codex Auftrag nicht ab",
+						"Du sollst den Auftrag von Codex niemals beenden.",
+						"Würg den Codex-Auftrag bloß nicht ab",
+						"Kannst du den Codex-Auftrag bitte nicht abbrechen?",
+					].entries())
+						for (const [how, deliver] of [
+							["typed", index % 2 ? speak : typed],
+						] as const) {
+							plans.length = inputs.length = 0;
+							await deliver(said);
+							await settle();
+							record.push([how, "idle", said, plans.length, inputs.length]);
+							wanted.push([how, "idle", said, 0, 0]);
+
+							const release = await begin();
+							await deliver(said);
+							release();
+							await settle();
+							record.push([
+								how,
+								"held",
+								said,
+								[...new Set(plans.map(({ task }) => task))],
+								inputs.map(({ x }) => x),
+							]);
+							wanted.push([how, "held", said, [apple], [750]]);
+						}
+					// The command itself asks, and screen words stay screen requests.
+					for (const [said, planned] of [
+						["Cancel the Codex job", 0],
+						["Brich den Codex Auftrag ab", 0],
+						["Don't click the Codex job", 1],
+						['Type "don\'t cancel the Codex job"', 1],
+					] as const) {
+						plans.length = inputs.length = 0;
+						await typed(said);
+						await settle();
+						record.push([
+							said,
+							[...new Set(plans.map(({ task }) => task))],
+							inputs.length,
+						]);
+						wanted.push([said, planned ? [said] : [], planned]);
+					}
+					// Nothing arrives late either.
+					const sent = inputs.length;
+					await Bun.sleep(4000);
+					expect(record).toEqual(wanted);
+					expect(inputs).toHaveLength(sent);
+					expect(server.created).toEqual(["sort the invoices"]);
+					expect(server.asked).toEqual([]);
+					element("stop").click();
+					return;
+				}
 				if (mode === "lessonQueuedJobEffects") {
 					const server = jobServer!;
 					agentJobs = undefined;
@@ -11029,4 +11106,10 @@ for (const [idle, onset, acts] of [
 				onset,
 			}),
 		20000,
+	);
+for (const acts of [undefined, "runs"] as const)
+	test(
+		`a negated command on a named job leaves job and task alone, ${acts ? "without" : "with"} cards`,
+		() => replay("lessonQueuedNegatedJobs", undefined, acts),
+		90_000,
 	);

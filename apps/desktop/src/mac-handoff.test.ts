@@ -1861,8 +1861,6 @@ test("a command whose object is an agent's job asks which is meant", () => {
 		expect([text, parse(text)]).toEqual([text, { do: "which", who: "Codex" }]);
 	for (const other of [
 		"Terminate the Claude job",
-		"Don't terminate the Codex job",
-		"Den Codex Auftrag nicht abbrechen",
 		'Type "cancel the Codex job"',
 		"Scroll to the Codex job",
 		"Show the Codex job",
@@ -1871,6 +1869,42 @@ test("a command whose object is an agent's job asks which is meant", () => {
 		"Copy the job title into Codex",
 		"Cancel the job for the Codex application",
 		"Stop the download in the Codex job",
+	])
+		expect([other, parse(other)]).toEqual([other, undefined]);
+});
+
+test("a negated command on an agent's job asks for nothing", () => {
+	const parse = (text: string) =>
+		handoffRequest(text, ["Codex", "Claude Code"], () => [{ who: "Codex" }]);
+	for (const text of [
+		"Don't cancel the Codex job",
+		"Den Codex Auftrag nicht abbrechen",
+		"Never terminate Codex's job",
+		"Please do not ever wipe out the job you gave Codex",
+		"You shouldn't shut that Codex run down",
+		"I don't want you to kill the Codex job",
+		"Can you not quit the Codex job?",
+		"Nicht den Codex-Auftrag abbrechen!",
+		"Brich den Codex Auftrag nicht ab",
+		"Brich ja nicht den Auftrag von Codex ab",
+		"Du sollst den Auftrag, den du Codex gegeben hast, niemals beenden.",
+		"Würg den Codex-Auftrag bloß nicht ab",
+		"Kannst du den Codex-Auftrag bitte nicht abbrechen?",
+	])
+		expect([text, parse(text)]).toEqual([text, { do: "nothing" }]);
+	for (const other of [
+		"Don't terminate the Claude job",
+		'Type "don\'t cancel the Codex job"',
+		'"Never cancel the Codex job"',
+		"Don't click the Codex job",
+		"Don't scroll to the Codex job",
+		"Do not show the Codex job",
+		"Nicht den Codex Auftrag anzeigen",
+		"Don't forget to cancel the Codex job",
+		"Why not cancel the Codex job?",
+		"Don't cancel the Codex print job",
+		"Don't stop the download in the Codex job",
+		"Don't cancel the dialog in Codex",
 	])
 		expect([other, parse(other)]).toEqual([other, undefined]);
 });
