@@ -8825,6 +8825,8 @@ for (const [words, result, until, decoy] of [
 		{ task: "click the pear" },
 	],
 	["When the invisible timer expires, click the pear.", "cannot"],
+	["When did the download finish, can you tell me?", "question"],
+	["When will the parcel arrive, could you let me know please", "question"],
 ] as const)
 	for (const source of ["typed", "spoken"] as const)
 		for (const acts of [undefined, "runs"] as const)

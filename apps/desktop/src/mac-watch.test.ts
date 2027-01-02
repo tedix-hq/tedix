@@ -637,3 +637,29 @@ test("only decodes the newest queued JPEG and closes late images on stop", async
 	expect(shown).toEqual([3]);
 	expect(closed).toEqual([1, 3, 4]);
 });
+
+test("answers an inverted question that asks to be told, and arms no watch", () => {
+	for (const question of [
+		"When did the download finish, can you tell me?",
+		"When is the next meeting, can you tell me?",
+		"When does the shop open, could you tell me?",
+		"When was this saved, can you tell me?",
+		"When is the meeting, could you tell me please",
+		"When will the parcel arrive, would you let me know",
+		"When has the backup run, tell me, will you?",
+		"When did the report go out, please tell me?",
+	])
+		expect(watchIntent(question)).toBe("question");
+	expect(watchRequest("When the spinner is gone, can you tell me?")).toEqual({
+		until: "the spinner is gone",
+		then: "tell",
+	});
+	// Nothing marks these as a question rather than a label to wait for.
+	for (const unclear of [
+		"When did the download finish, tell me.",
+		"When did the download finish, can you stop?",
+		"When did the download finish, can you click the pear?",
+		"Wenn ist der Download fertig, kannst du mir Bescheid sagen?",
+	])
+		expect(watchIntent(unclear)).toBe("clarify");
+});

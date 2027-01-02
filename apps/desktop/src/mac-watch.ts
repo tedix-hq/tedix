@@ -336,10 +336,18 @@ export function watchIntent(
 			if (
 				(found.when && ENGLISH_INVERSION.test(clause)) ||
 				(found.wenn && GERMAN_INVERSION.test(clause))
-			)
-				return then === "tell" && /\?$/.test(syntax)
-					? ("question" as const)
-					: ("clarify" as const);
+			) {
+				// "When did it finish, can you tell me?" asks too. A bare
+				// "…, tell me" without a question mark stays ambiguous.
+				const asks =
+					then === "tell"
+						? /\?$/.test(syntax)
+						: found.when &&
+							kind === "tell" &&
+							(/\?$/.test(syntax) ||
+								!ONLY_TELL.test(withoutOpeners(unpolite(tail!))));
+				return asks ? ("question" as const) : ("clarify" as const);
+			}
 			if (task && ONLY_POLITENESS.test(task)) return undefined;
 			const range = match.indices!.groups!;
 			const until = said.slice(...range.until!);
