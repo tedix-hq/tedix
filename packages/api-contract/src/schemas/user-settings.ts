@@ -193,26 +193,8 @@ export type DecisionCardPreferences = z.infer<
 	typeof DecisionCardPreferencesSchema
 >;
 
-export const PERSONAL_DEFAULT_KEYS = [
-	"routineChat",
-	"backgroundWork",
-	"privateLearning",
-] as const;
+export const PERSONAL_DEFAULT_KEYS = ["privateLearning"] as const;
 export const PERSONAL_AGENT_DEFAULTS = {
-	routineChat: {
-		title: "Routine chat actions",
-		mode: "ask_for_changes",
-		label: "Ask for changes",
-		description:
-			"Let routine reads proceed. Changes, connected accounts and sensitive tools keep their review steps.",
-	},
-	backgroundWork: {
-		title: "Independent background work",
-		mode: "auto",
-		label: "Start eligible tasks",
-		description:
-			"Let chat start or schedule eligible tasks. Workspace access, project permissions and Work admission still apply.",
-	},
 	privateLearning: {
 		title: "Private memory learning",
 		mode: "automatic",
@@ -223,8 +205,9 @@ export const PERSONAL_AGENT_DEFAULTS = {
 } as const;
 
 export const OsUserPreferencesSchema = z.object({
+	// An object, so a stored choice this list no longer has is dropped on read.
 	autonomy: z
-		.partialRecord(z.enum(PERSONAL_DEFAULT_KEYS), z.literal(true))
+		.object({ privateLearning: z.literal(true).optional() })
 		.optional(),
 	theme: OsThemePreferenceSchema,
 	density: OsDensityPreferenceSchema,

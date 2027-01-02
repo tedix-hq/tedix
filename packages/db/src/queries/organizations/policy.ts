@@ -62,7 +62,6 @@ export async function getOrganizationAgentDefaults(
 	return {
 		readOnlyCommands: metadata?.readOnlyCommands,
 		defaultApprovalMode: metadata?.defaultApprovalMode,
-		backgroundCeiling: metadata?.workDelegation?.approvalMode,
 	};
 }
 

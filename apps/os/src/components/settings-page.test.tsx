@@ -477,11 +477,7 @@ describe("SettingsPage", () => {
 				return state();
 			},
 		);
-		const choices = [
-			"Ask for changes",
-			"Start eligible tasks",
-			"Automatic when allowed",
-		];
+		const choices = ["Automatic when allowed"];
 		const customize = "Customize organization defaults for your account";
 		async function renderDefaults(inherited: boolean) {
 			const page = await render();
@@ -497,8 +493,6 @@ describe("SettingsPage", () => {
 			await flush();
 		}
 		expect(state().preferences.autonomy).toEqual({
-			routineChat: true,
-			backgroundWork: true,
 			privateLearning: true,
 		});
 		for (const userId of ["birch", "pine"]) {

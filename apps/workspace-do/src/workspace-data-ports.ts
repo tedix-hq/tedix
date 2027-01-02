@@ -171,7 +171,6 @@ export function createWorkspaceDataPorts(host: Host) {
 			// The person sent it and nobody else can open the workspace.
 			personScope: policy ? !policy.shared : false,
 			approvalMode: policy?.mode,
-			requireRunOperator: policy?.backgroundMode === "auto",
 			answeringTediId: started?.tedi_id ?? null,
 			conversationId: turn?.conversationId,
 			agentTurnId: turn?.turnId,

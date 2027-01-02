@@ -148,7 +148,6 @@ export interface TenantDataPortDeps {
 	personScope?: boolean;
 	/** The turn's approval mode; a run started from the turn records it. */
 	approvalMode?: ApprovalMode;
-	requireRunOperator?: boolean;
 	/** The tedi answering the turn; its home project is the default for a run. */
 	answeringTediId?: string | null;
 	conversationId?: string;
@@ -454,7 +453,7 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 	}
 
 	async startRun(input: StartRunInput) {
-		return startRun(this.host, input, this.deps.requireRunOperator);
+		return startRun(this.host, input);
 	}
 
 	async readRun(input: { workItemId: string; afterSeq?: number }) {

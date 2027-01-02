@@ -14,7 +14,7 @@ import {
 	coreSql,
 } from "./storage-fence-setup";
 
-test("only the opted-in member and organization can use personal chat, background and private learning defaults", async () => {
+test("only the opted-in member and organization get private learning, and a new chat starts in Auto for both", async () => {
 	await seedCore();
 	const orgs = [crypto.randomUUID(), crypto.randomUUID()];
 	const people = ["pine", "birch"];
@@ -38,8 +38,6 @@ test("only the opted-in member and organization can use personal chat, backgroun
 		JSON.stringify({
 			...DEFAULT_OS_USER_PREFERENCES,
 			autonomy: {
-				routineChat: true,
-				backgroundWork: true,
 				privateLearning: true,
 			},
 		}),
@@ -187,18 +185,6 @@ test("only the opted-in member and organization can use personal chat, backgroun
 						/^Every hour, first time on .+: “Summarize changes\.” Ask every time: this background task requires review\.$/,
 					),
 				);
-				await fixtureSql(
-					"UPDATE organizations SET metadata=? WHERE id=?",
-					JSON.stringify({ workDelegation: { approvalMode: "read_only" } }),
-					scope.organizationId,
-				).run();
-				const refused = await action(`export default env => ${schedule}`);
-				expect(JSON.stringify(refused)).toContain("Read only is on");
-				expect(await ws.listPersonSchedules(scope, actorId)).toEqual([]);
-				await fixtureSql(
-					"UPDATE organizations SET metadata='{}' WHERE id=?",
-					scope.organizationId,
-				).run();
 				const denied = await ws.fetch(
 					new Request("https://workspace.test/subscribe", {
 						headers: {

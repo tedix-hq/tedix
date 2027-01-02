@@ -932,7 +932,7 @@ test.each([
 		const CODE = `export default async ({settings}) => [
 			await settings.read({ view: "preferences" }).catch(e => e.message),
 			await settings.updatePreferences({ theme: "dark" }).catch(e => e.message),
-			await settings.updatePreferences({ autonomy: { routineChat: true } }).catch(e => e.message),
+			await settings.updatePreferences({ autonomy: { privateLearning: true } }).catch(e => e.message),
 			...await Promise.allSettled([
 				settings.setNewChatModel({ modelRef: null }),
 				settings.requestSupport(${JSON.stringify(support)}),

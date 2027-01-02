@@ -162,8 +162,6 @@ describe("preferences", () => {
 			],
 			conversationReasoningEffort: "high",
 			autonomy: {
-				routineChat: true,
-				backgroundWork: true,
 				privateLearning: true,
 			},
 		};

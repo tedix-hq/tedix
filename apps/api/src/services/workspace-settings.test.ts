@@ -182,7 +182,7 @@ it("reads and changes only the sender's own settings, and keeps their approval r
 		...key,
 		value: {
 			...DEFAULT_OS_USER_PREFERENCES,
-			autonomy: { backgroundWork: true },
+			autonomy: { privateLearning: true },
 			decisionCards: { density: "full", decideForMe: { publish: "ask" } },
 		},
 		expectedRevision: 0,
@@ -207,14 +207,14 @@ it("reads and changes only the sender's own settings, and keeps their approval r
 	expect((await getUserConfig(db, key))?.value).toMatchObject({
 		theme: "dark",
 		notifications: { approvals: true, runFailures: true, budgetAlerts: false },
-		autonomy: { backgroundWork: true },
+		autonomy: { privateLearning: true },
 		decisionCards: { density: "compact", decideForMe: { publish: "ask" } },
 	});
 	// The rules themselves are not accepted, whatever the caller sends.
 	expect(
 		await run("robin", {
 			operation: "updatePreferences",
-			input: { autonomy: { routineChat: true } },
+			input: { autonomy: { privateLearning: true } },
 		} as unknown as WorkspaceSettingsAction),
 	).toMatchObject({ status: "refused" });
 	expect(await run("owner", read("profile"))).toMatchObject({

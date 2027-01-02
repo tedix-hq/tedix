@@ -1,6 +1,4 @@
 import type { HandOff, TurnPolicy } from "./workspace-binding-call";
-import { memberAgentDefaults } from "./member-agent-defaults";
-import { PERSONAL_AGENT_DEFAULTS } from "@tedix/api-contract/schemas/user-settings";
 import type { TurnRow } from "./workspace-chat-rows";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
@@ -51,8 +49,6 @@ interface WorkspaceChatSettings {
 	readOnlyCommands: ReadOnlyCommandPattern[];
 	/** The organization's mode for a person who picked none; null if unset. */
 	defaultApprovalMode: ApprovalMode | null;
-	backgroundCeiling: ApprovalMode;
-	personalDefaultsAllowed: boolean;
 	readAt: number;
 }
 
@@ -112,8 +108,6 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 			getOrganizationAgentDefaults(db, scope.organizationId).catch(() => ({
 				readOnlyCommands: [],
 				defaultApprovalMode: undefined,
-				backgroundCeiling: "read_only" as const,
-				unavailable: true,
 			})),
 		]);
 		const organizationMode = ApprovalModeSchema.safeParse(
@@ -130,10 +124,6 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 			defaultApprovalMode: organizationMode.success
 				? organizationMode.data
 				: null,
-			backgroundCeiling: organization.backgroundCeiling ?? "auto",
-			personalDefaultsAllowed: Boolean(
-				workspace?.status === "active" && !("unavailable" in organization),
-			),
 			readAt: Date.now(),
 		};
 		if (chatSettings?.highestApprovalMode !== settings.highestApprovalMode)
@@ -163,51 +153,23 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		conversationId: string | null,
 	) {
 		const settings = await readSettings(scope, true);
-		return personalModes(scope, userId, conversationId, settings);
+		return personalModes(userId, conversationId, settings);
 	}
 
-	async function personalModes(
-		scope: WorkspaceScope,
+	function personalModes(
 		userId: string,
 		conversationId: string | null,
 		settings: WorkspaceChatSettings,
 		newPick?: ApprovalMode,
 	) {
-		const prefs = await memberAgentDefaults(host.env, scope, userId);
 		const picked = newPick ?? pickedApprovalMode(conversationId, userId);
 		const highest = settings.highestApprovalMode;
-		const inherited = capApprovalMode(
-			picked ?? defaultApprovalMode(settings.defaultApprovalMode),
-			highest,
-		);
-		const ceiling = capApprovalMode(
-			settings.defaultApprovalMode ?? "auto",
-			highest,
-		);
-		// The person's routine-chat default only loosens: it never pulls a chat
-		// below what the organization's default already starts it in.
-		const routine = capApprovalMode(
-			PERSONAL_AGENT_DEFAULTS.routineChat.mode,
-			ceiling,
-		);
-		const mode =
-			!picked &&
-			settings.personalDefaultsAllowed &&
-			prefs?.routineChat &&
-			capApprovalMode(inherited, routine) !== routine
-				? routine
-				: inherited;
-		const background =
-			settings.personalDefaultsAllowed && prefs?.backgroundWork
-				? capApprovalMode(
-						picked ?? PERSONAL_AGENT_DEFAULTS.backgroundWork.mode,
-						capApprovalMode(settings.backgroundCeiling, ceiling),
-					)
-				: inherited;
 		return {
-			mode,
+			mode: capApprovalMode(
+				picked ?? defaultApprovalMode(settings.defaultApprovalMode),
+				highest,
+			),
 			highest,
-			...(background !== mode ? { backgroundMode: background } : {}),
 		};
 	}
 
@@ -221,21 +183,14 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		const settings = await readSettings(scope, true);
 		const privateChat = await onlyOpenableBy(scope, userId);
 		const defaults = memberChat
-			? await personalModes(
-					scope,
-					userId,
-					conversationId,
-					settings,
-					initialApprovalMode,
-				)
+			? personalModes(userId, conversationId, settings, initialApprovalMode)
 			: undefined;
 		const picked = pickedApprovalMode(conversationId, userId);
 		return {
 			privateChat,
 			machineAccess: settings.machineAccess,
 			mode: capApprovalMode(
-				defaults?.backgroundMode ??
-					defaults?.mode ??
+				defaults?.mode ??
 					picked ??
 					defaultApprovalMode(settings.defaultApprovalMode),
 				settings.highestApprovalMode,
@@ -262,13 +217,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 				throw new Error("Choose a conversation first.");
 			const mode = ApprovalModeSchema.parse(input.mode);
 			const settings = await readSettings(scope, true);
-			const effective = await personalModes(
-				scope,
-				userId,
-				conversationId,
-				settings,
-				mode,
-			);
+			const effective = personalModes(userId, conversationId, settings, mode);
 			host.conversationRow(conversationId);
 			rememberApprovalMode(host.store, conversationId, userId, mode);
 			const running = host.runningTurnIn(conversationId);
@@ -307,12 +256,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 			: await readSettings(scope).catch(() => null);
 		const defaults =
 			memberChat && settings
-				? await personalModes(
-						scope,
-						turn.actor_id,
-						turn.conversation_id,
-						settings,
-					)
+				? personalModes(turn.actor_id, turn.conversation_id, settings)
 				: undefined;
 		const picked =
 			personSent && turn
@@ -324,7 +268,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		const policy: TurnPolicy = {
 			personSent,
 			machineAccess: !resumeRead && (settings?.machineAccess ?? false),
-			backgroundMode: resumeRead ? "read_only" : defaults?.backgroundMode,
+			backgroundMode: resumeRead ? "read_only" : undefined,
 			mode: resumeRead
 				? "read_only"
 				: capApprovalMode(
