@@ -41,6 +41,13 @@ export async function startWaitingRun(runner: WorkRunner): Promise<void> {
 	const itemId = basename(path).slice(0, 36);
 	try {
 		if (runner.running.has(itemId)) return;
+		// Continuing a run can choose its tool too, so it needs the same read.
+		if (
+			!runner.gatewayStateRead &&
+			(runner.cooldownUntil() > Date.now() ||
+				!(await runner.readGatewayState()))
+		)
+			return;
 		const row = existsSync(path) ? readReceipt(path) : undefined;
 		// A run whose Attempt is still live continues it; a lapsed or new one
 		// goes through admission like a request.
@@ -83,6 +90,17 @@ export async function startRequestedWork(
 			const machine = runner.deps.machineAdmission.status();
 			if (machine.holdReason) {
 				runner.log("scheduler-admission-held", workItemId, machine.holdReason);
+				return true;
+			}
+			// A restarted runner has no agent or runner health yet, so every tool
+			// would look served and unavailable. Read both before choosing one.
+			await runner.readReceipts();
+			if (!runner.gatewayStateRead && !(await runner.readGatewayState())) {
+				runner.log(
+					"request-skipped",
+					workItemId,
+					"Runner health and agent availability are not read yet; left to the next pass",
+				);
 				return true;
 			}
 			const acceptedProject = await runner.acceptedProject();

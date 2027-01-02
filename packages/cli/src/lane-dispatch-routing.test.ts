@@ -1412,3 +1412,81 @@ it("counts runs that fail together in one agent outage as one lane pause", () =>
 		now + 61_000 + 120_000,
 	);
 });
+/** Work already placed on a multi-agent app with a saved choice, as a held request finds it. */
+function heldOnHostedTool() {
+	const f = fixture(false);
+	const model = "opencode/example/general";
+	const routes = [
+		{ executor: "t3" as const, model },
+		{ executor: "codex" as const, model: "general-example" },
+	];
+	f.control.policy = () =>
+		policyRevision({
+			routing: {
+				...organizationRouting,
+				tools: {
+					t3: { strengths: "Runs provider models", menu: [{ model }] },
+					codex: {
+						strengths: "Coding",
+						menu: [{ model: "general-example" }],
+					},
+				},
+				rules: [{ name: "general", tags: [], sizes: [], risks: [], routes }],
+			},
+		});
+	f.item.executorId = "t3";
+	f.item.metadata = {
+		idleReassignment: {
+			version: f.item.version,
+			to: "t3",
+			reason: "chosen",
+			at: new Date().toISOString(),
+			routingPick: {
+				executor: "t3",
+				model,
+				effort: null,
+				decider: "Clef",
+				reason: "Available",
+			},
+		},
+	};
+	f.control.clefPick = "codex";
+	return f;
+}
+it("reads runner health and agent availability before a held request after a restart picks a tool", async () => {
+	for (const onlyExecutor of [false, true]) {
+		const f = heldOnHostedTool();
+		f.item.metadata = { ...f.item.metadata, onlyExecutor };
+		const runner = f.create();
+		// A pass and the request start together on a new runner.
+		const handled = runner.startRequested(f.item.id);
+		await Promise.all([handled, runner.tick()]);
+		await runner.drain();
+		expect(await handled).toBe(true);
+		expect(f.control.toolChoices).toHaveLength(0);
+		expect(f.control.events).not.toContain("edit");
+		expect(f.control.launches).toEqual(["t3"]);
+	}
+});
+it("leaves a held request to the next pass while runner health cannot be read", async () => {
+	const f = heldOnHostedTool();
+	const runner = f.create();
+	const health = spyOn(runner.deps, "health").mockImplementation(() => {
+		throw new Error("Runner health unavailable");
+	});
+	expect(await runner.startRequested(f.item.id)).toBe(true);
+	expect(f.control.toolChoices).toHaveLength(0);
+	expect(f.control.events).not.toContain("edit");
+	expect(f.control.events).not.toContain("start");
+	health.mockRestore();
+	expect(await runner.startRequested(f.item.id)).toBe(true);
+	await runner.drain();
+	expect(f.control.events).not.toContain("edit");
+	expect(f.control.launches).toEqual(["t3"]);
+	// A warm runner reads nothing again and starts nothing twice.
+	const reads = spyOn(runner, "readGatewayState");
+	expect(await runner.startRequested(f.item.id)).toBe(true);
+	await runner.drain();
+	expect(reads).not.toHaveBeenCalled();
+	expect(f.control.launches).toEqual(["t3"]);
+});

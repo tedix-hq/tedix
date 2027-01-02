@@ -8,7 +8,6 @@ import {
 	proposedAcceptance,
 } from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
-import { readGatewayState } from "./tick-gateway-reads";
 import { takeOverRetainedRuns } from "./tick-takeover";
 import { admitListedWork } from "./tick-admission";
 import { tickAdmissionHost } from "./tick-admission-host";
@@ -207,7 +206,7 @@ async function runTick(
 	await runner.readReceipts();
 	await runner.leases.bridgeLeftLeases();
 	if (await holdForLogin(runner)) return;
-	if (!(await readGatewayState(tickGatewayHost(runner)))) return;
+	if (!(await runner.readGatewayState())) return;
 	const storage = await preflightRunnerStorage(
 		runner.directory,
 		runner.ownerEnv,

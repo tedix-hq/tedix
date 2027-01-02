@@ -50,7 +50,8 @@ import { extendAttemptCheckout } from "./attempt-checkout";
 import { tedixConfigDir } from "./lane-retention-config";
 import { createLaneRecovery } from "./lane-recovery";
 import { createLaneServeLifecycle } from "./lane-serve-lifecycle";
-import { runDispatchPass } from "./runner-tick";
+import { runDispatchPass, tickGatewayHost } from "./runner-tick";
+import { readGatewayState } from "./tick-gateway-reads";
 import { leftToProjectRunner } from "./runner-placement-filters";
 import type { MissingSessionReads } from "./tick-receipt-eligibility";
 import { startRequestedWork, startWaitingRun } from "./runner-request";
@@ -187,6 +188,9 @@ export class WorkRunner {
 	readonly registerSession: ReturnType<typeof createSessionRegistration>;
 	health: LocalDispatcherHealth[] = [];
 	healthCheckedAt = 0;
+	/** Set once this process read runner health and every agent's availability. */
+	gatewayStateRead = false;
+	private gatewayRead?: Promise<boolean>;
 	readonly takeoverOffset = new Map<LocalExecutor, number>();
 	takeoverCheckedAt = 0;
 	/** Since when this runner's own tool could not take Work it was given. */
@@ -572,6 +576,17 @@ export class WorkRunner {
 	}
 	tick() {
 		return runDispatchPass(this);
+	}
+	/** One read at a time, shared by the pass and by an early start. */
+	readGatewayState(): Promise<boolean> {
+		return (this.gatewayRead ??= readGatewayState(tickGatewayHost(this))
+			.then((read) => {
+				this.gatewayStateRead ||= read;
+				return read;
+			})
+			.finally(() => {
+				this.gatewayRead = undefined;
+			}));
 	}
 	/**
 	 * Starts the Work Item a person asked for in chat when its request arrives,
