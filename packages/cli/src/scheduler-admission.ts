@@ -48,6 +48,7 @@ import {
 } from "./scheduler-preemption";
 import {
 	endResumeTurn,
+	setAsideResumes,
 	newWorkHold,
 	RESUME_STEP_MS,
 	resumeProgress,
@@ -488,6 +489,28 @@ export function machineAdmission(
 				});
 			} catch {
 				return null;
+			}
+		},
+		/** Keeps this runner folder's waiting runs while it cannot try them. */
+		setAsideResumes(runnerDirectory: string) {
+			try {
+				checkStore();
+				const folder = resolve(runnerDirectory);
+				const mine = (receipt: string) => dirname(receipt) === folder;
+				const { resumes } = readState();
+				if (
+					![resumes.waiting, resumes.urgent].some((asked) =>
+						Object.keys(asked).some(mine),
+					)
+				)
+					return;
+				lock(() => {
+					const state = readState();
+					setAsideResumes(state.resumes, mine, Date.now());
+					save(state);
+				});
+			} catch {
+				// The runner asks again and the entries age out on their own.
 			}
 		},
 		/** Ends a turn `resumeTurn` gave, after the runner tried to start it. */

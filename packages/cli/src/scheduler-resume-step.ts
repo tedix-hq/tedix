@@ -190,6 +190,23 @@ export function endResumeTurn(resumes: Resumes, receipt: string) {
 	delete resumes.urgent[receipt];
 }
 
+/**
+ * Keeps the waiting runs of a runner that cannot try them now. They stay
+ * counted and hold back neither new Work nor another run.
+ */
+export function setAsideResumes(
+	resumes: Resumes,
+	mine: (receipt: string) => boolean,
+	now: number,
+) {
+	forget(resumes, now);
+	for (const asked of [resumes.waiting, resumes.urgent])
+		for (const receipt of Object.keys(asked).filter(mine))
+			asked[receipt] = now - HOLD_MS;
+	for (const receipt of Object.keys(resumes.trying).filter(mine))
+		delete resumes.trying[receipt];
+}
+
 /** Why new Work waits for interrupted runs, if it does. */
 export function newWorkHold(resumes: Resumes, now: number): string | null {
 	const waiting = fresh(resumes.waiting, now).length;

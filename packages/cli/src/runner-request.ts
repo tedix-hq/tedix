@@ -36,18 +36,22 @@ export async function serveResumeSteps(
 /** Starts the waiting run whose step came, if one of this runner's did. */
 export async function startWaitingRun(runner: WorkRunner): Promise<void> {
 	if (runner.admissionClosed) return;
-	const path = runner.deps.machineAdmission.resumeTurn(runner.directory);
+	const guard = runner.deps.machineAdmission;
+	// A new runner in a gateway cooldown cannot read health, so it tries none.
+	if (!runner.gatewayStateRead && runner.cooldownUntil() > Date.now()) {
+		guard.setAsideResumes(runner.directory);
+		return;
+	}
+	const path = guard.resumeTurn(runner.directory);
 	if (!path) return;
 	const itemId = basename(path).slice(0, 36);
+	let unread = false;
 	try {
 		if (runner.running.has(itemId)) return;
 		// Continuing a run can choose its tool too, so it needs the same read.
-		if (
-			!runner.gatewayStateRead &&
-			(runner.cooldownUntil() > Date.now() ||
-				!(await runner.readGatewayState()))
-		)
-			return;
+		unread = !runner.gatewayStateRead;
+		if (unread && !(await runner.readGatewayState())) return;
+		unread = false;
 		const row = existsSync(path) ? readReceipt(path) : undefined;
 		// A run whose Attempt is still live continues it; a lapsed or new one
 		// goes through admission like a request.
@@ -60,7 +64,9 @@ export async function startWaitingRun(runner: WorkRunner): Promise<void> {
 	} catch (error) {
 		runner.log("request-deferred", itemId, String(error));
 	} finally {
-		runner.deps.machineAdmission.endResumeTurn(path);
+		// Ending an untried turn would drop the run from the waiting list.
+		if (unread) guard.setAsideResumes(runner.directory);
+		else guard.endResumeTurn(path);
 	}
 }
 

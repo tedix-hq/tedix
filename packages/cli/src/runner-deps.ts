@@ -225,6 +225,7 @@ export const defaultDeps: RunnerDeps = {
 		resumeStep: (receipt, urgent) => admission().resumeStep(receipt, urgent),
 		resumeTurn: (directory) => admission().resumeTurn(directory),
 		endResumeTurn: (receipt) => admission().endResumeTurn(receipt),
+		setAsideResumes: (directory) => admission().setAsideResumes(directory),
 		resumeProgress: () => admission().resumeProgress(),
 		waitingResumes: () => admission().waitingResumes(),
 	},

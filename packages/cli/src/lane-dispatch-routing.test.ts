@@ -14,7 +14,7 @@ import { creditPoolReading } from "@tedix/api-contract/utils/credit-pool-pacing"
 import { pickRoute } from "@tedix/api-contract/utils/routing-score";
 import { recordRouteResult } from "./lane-route-health";
 import { machineAdmission } from "./scheduler-admission";
-import { afterEach, expect, it, spyOn } from "bun:test";
+import { afterEach, expect, it, setSystemTime, spyOn } from "bun:test";
 import {
 	mkdtempSync,
 	mkdirSync,
@@ -1489,4 +1489,62 @@ it("leaves a held request to the next pass while runner health cannot be read", 
 	await runner.drain();
 	expect(reads).not.toHaveBeenCalled();
 	expect(f.control.launches).toEqual(["t3"]);
+});
+it("keeps a waiting run a new runner cannot read health for, and recovers it once", async () => {
+	for (const unread of ["cooldown", "health read"] as const) {
+		const f = fixture(false);
+		const runner = f.create();
+		const guard = runner.deps.machineAdmission;
+		const receipt = (folder: string, n: number) => {
+			mkdirSync(folder, { recursive: true });
+			const path = join(
+				folder,
+				`${n}1111111-1111-4111-8111-111111111111-1.json`,
+			);
+			writeFileSync(
+				path,
+				JSON.stringify({ phase: "admitted", attemptId: f.control.attemptId }),
+			);
+			return path;
+		};
+		const peer = join(f.dir, "peer");
+		const first = receipt(peer, 1);
+		const own = receipt(join(f.dir), 2);
+		const other = receipt(peer, 3);
+		let now = Date.now();
+		const nextStep = () => setSystemTime(new Date((now += 30_000)));
+		setSystemTime(new Date(now));
+		expect(guard.resumeStep(first)).toBeNull();
+		expect(guard.resumeStep(own)).toContain("one every");
+		const recover = spyOn(runner.recovery, "recoverOrphan").mockImplementation(
+			async () => {
+				expect(guard.resumeStep(own)).toBeNull();
+			},
+		);
+		const blocked =
+			unread === "cooldown"
+				? spyOn(runner.deps, "gatewayCooldownUntil").mockImplementation(
+						() => Date.now() + 60_000,
+					)
+				: spyOn(runner.deps, "health").mockImplementation(() => {
+						throw new Error("Runner health unavailable");
+					});
+		nextStep();
+		await runner.startWaiting();
+		await runner.startWaiting();
+		expect(recover).not.toHaveBeenCalled();
+		expect(guard.waitingResumes().has(own)).toBe(true);
+		// Another runner's run does not wait behind one that cannot be tried.
+		expect(guard.reserve(join(peer, "new.json")).token).toBeString();
+		nextStep();
+		expect(guard.resumeStep(other)).toBeNull();
+		blocked.mockRestore();
+		nextStep();
+		await runner.startWaiting();
+		await runner.startWaiting();
+		expect(recover).toHaveBeenCalledTimes(1);
+		expect(guard.waitingResumes().size).toBe(0);
+		recover.mockRestore();
+		setSystemTime();
+	}
 });
