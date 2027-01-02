@@ -246,13 +246,15 @@ to the same live voice service as your own voice. Tedix does not save the sound.
 What is said in a film does not start a task.
 
 Ask “Show me how to export this” or “Where is the search field?” to be shown the
-way. Control Mac points at one step, waits until you did it, then points at the
-next. It does not click or type. The pointer follows the control when the page
-scrolls or rearranges. If the control disappears, the pointer goes away and
-Control Mac looks again. Say “done” or choose **Next step** if it does
-not notice. Select **Teach me** in **Settings** to always work this way, without
-giving control. Choose **Draw** to sketch on the display, clear the drawing to
-interact, then choose **Next step**. After a personal task, edit the summary and choose **Open draft in
+way, in your own language. The model that plans the step decides from your whole
+request whether you want to do it yourself. Control Mac then points at one step,
+waits until you did it, and points at the next. It does not click or type. The
+pointer follows the control when the page scrolls or rearranges. If the control
+disappears, the pointer goes away and Control Mac looks again. Say that you did
+it or choose **Next step** if it does not notice. The model can misread a
+request: one taken as a task asks for approval as usual. Select **Teach me** in
+**Settings** to always be shown, without giving control. Choose **Draw** to sketch
+on the display, clear the drawing to interact, then choose **Next step**. After a personal task, edit the summary and choose **Open draft in
 Tedi chat**. Choose the recipient and send it yourself.
 
 A local agent can run `tedix -w connect control-mac "Open Calculator" --json`.

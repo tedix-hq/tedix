@@ -630,6 +630,8 @@ export function createMacAssist(
 		const pictures = macScreen(root);
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
+		/** The task whose planner declared that the person wants to be shown. */
+		let shownTask: string | undefined;
 		let routineWindow = false;
 		let teach = false,
 			background = false,
@@ -1880,9 +1882,10 @@ export function createMacAssist(
 				};
 				revision: number;
 			};
-			const show = teach || command.input.show === true;
 			const partial = command.input.partial === true;
 			const { task, taskId: id } = command.input;
+			/** The person does the steps. Once true for a task, it stays so. */
+			let show = teach || command.input.show === true || shownTask === id;
 			if (
 				(job && job.task.trim() !== command.input.task) ||
 				!plan ||
@@ -1907,11 +1910,6 @@ export function createMacAssist(
 				return;
 			const signal = actionController.signal;
 			// Whatever happens below, the waiting steps run from here or not at all.
-			if (acts && !job && !show && !background && !watching)
-				return ends("inputMonitoringOff", {
-					message:
-						"Input Monitoring is unavailable. Control Mac cannot pause for your input.",
-				});
 			const continuingPause = !!resumedWindow;
 			reviewing = undefined;
 			if (!continuingPause && command.input.taskId !== startedTask)
@@ -2507,6 +2505,7 @@ export function createMacAssist(
 								command.input.changed && last?.taskId === command.input.taskId
 									? last.action.action
 									: undefined,
+								!job,
 							).catch((error: unknown) => {
 								decided.step = "planFailed";
 								lookAgain =
@@ -2526,6 +2525,27 @@ export function createMacAssist(
 			if (observations?.memory !== memory)
 				return ends("foregroundChanged", {
 					message: "The foreground app changed. Ask again.",
+				});
+			if ("show" in next && next.show) {
+				// Half a sentence may be shown or done. Wait for all of it.
+				if (partial)
+					return ends("partialRequest", {
+						message: "Waiting for the full request.",
+					});
+				show = true;
+				shownTask = id;
+				grant = initial = undefined;
+				acting = false;
+				if (background)
+					return ends("backgroundUnsupported", {
+						message:
+							"I can't point at something in the background. Turn off background control first.",
+					});
+			}
+			if (acts && !job && !show && !background && !watching)
+				return ends("inputMonitoringOff", {
+					message:
+						"Input Monitoring is unavailable. Control Mac cannot pause for your input.",
 				});
 			if (!next.action) {
 				// The result that led here is already remembered: send no other.

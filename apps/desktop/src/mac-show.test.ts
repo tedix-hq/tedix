@@ -1,34 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Glance } from "./mac-picture";
-import { asksToBeShown, waitForStep, wantsNextStep } from "./mac-show";
-
-test("only a request for the way is shown instead of done", () => {
-	for (const text of [
-		"Show me how to export this as a PDF.",
-		"Can you please show me where I change the font?",
-		"Where is the search field?",
-		"Where's the share button",
-		"How do I add a page?",
-		"Zeig mir mal, wie ich das exportiere.",
-		"Kannst du mir zeigen, wo ich die Schrift ändere?",
-		"Wo finde ich die Einstellungen?",
-		"Wie kann ich das drucken?",
-	])
-		expect([text, asksToBeShown(text)]).toEqual([text, true]);
-	for (const text of [
-		"Show me the news",
-		"Show me my last invoice",
-		"Export this as a PDF",
-		"Click where it says Save",
-		"Is the export done?",
-		"How many mails are there?",
-		"Zeig mir die Rechnung",
-		"Wie spät ist es?",
-	])
-		expect([text, asksToBeShown(text)]).toEqual([text, false]);
-	expect(wantsNextStep("Okay, next step.")).toBe(true);
-	expect(wantsNextStep("Next to the title, add a date")).toBe(false);
-});
+import { waitForStep } from "./mac-show";
 
 test("waits for the person and the page, not for its own arrow", async () => {
 	const picture = (change: (light: Uint8Array) => void = () => {}): Glance => {

@@ -33,13 +33,7 @@ import {
 	spokenWords,
 	stopsWatching,
 } from "./mac-turns";
-import {
-	asksToBeShown,
-	waitForStep,
-	wantsNextStep,
-	without,
-	type Area,
-} from "./mac-show";
+import { waitForStep, nextStepQuestion, without, type Area } from "./mac-show";
 import {
 	screenQuestion,
 	suggestQuestion,
@@ -1097,7 +1091,17 @@ function finish(message?: string, ready = false) {
 }
 
 /** The task on the screen, paused as soon as the person speaks. */
-let running: { task: string; sent: string[]; secrets?: string[] } | undefined;
+let running:
+	| {
+			task: string;
+			sent: string[];
+			secrets?: string[];
+			/** The person does the steps: the planner declared it. */
+			show?: boolean;
+			/** The step shown to them last. */
+			step?: string;
+	  }
+	| undefined;
 let tasksRun = 0;
 /** The record of the latest task, and steps taken while it was still spoken. */
 let currentRun: MacRun | undefined;
@@ -1318,8 +1322,7 @@ async function drive(
 				said || "I can't tell from this picture. Try asking in other words.",
 			);
 	}
-	const about =
-		teach.checked || asksToBeShown(task) ? undefined : screenQuestion(task);
+	const about = teach.checked ? undefined : screenQuestion(task);
 	if (about) {
 		const said = await lookAt(about, capturePicture()).catch(() => undefined);
 		if (said?.startsWith("done:")) return answered(timing, said);
@@ -1344,7 +1347,10 @@ function runTask(
 		correctionSteps,
 		paused,
 		spoken,
+		show,
 	}: {
+		/** The same lesson goes on. */
+		show?: boolean;
 		speechHistory?: string;
 		correctionSteps?: string[];
 		paused?: typeof running;
@@ -1373,7 +1379,12 @@ function runTask(
 				...(speechHistory ? [speechHistory] : []),
 			].slice(-8);
 		// A continued task keeps what it had typed into private fields.
-		const own = { task, sent, secrets: paused?.secrets ?? [] };
+		const own: NonNullable<typeof running> & { secrets: string[] } = {
+			task,
+			sent,
+			secrets: paused?.secrets ?? [],
+			show,
+		};
 		running = own;
 		const prior =
 			spoken && !paused && refersToPriorTurn(task) ? lastSpokenTask : undefined;
@@ -1383,6 +1394,9 @@ function runTask(
 					"Interrupted request (context only): " +
 						JSON.stringify(paused.task.slice(0, 3000)),
 					...paused.sent.slice(-8),
+					...(paused.show
+						? ["The person was being shown the way, not having it done."]
+						: []),
 					"Follow only the current request. Check the current screen and do not repeat completed steps unless explicitly requested.",
 				].join("\n"),
 			prior &&
@@ -1400,6 +1414,7 @@ function runTask(
 			startedAt: performance.now(),
 		});
 		const progress = {
+			lesson: own,
 			run,
 			taskId: crypto.randomUUID(),
 			turns: 0,
@@ -1633,7 +1648,6 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		) ||
 		noteRequest(text) ||
 		suggestQuestion(text) ||
-		asksToBeShown(text) ||
 		screenQuestion(text)
 	)
 		return;
@@ -1649,7 +1663,12 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 			text,
 			version,
 			draft.timing,
-			{ taskId: crypto.randomUUID(), turns: 0, lastDelivery: "" },
+			{
+				taskId: crypto.randomUUID(),
+				turns: 0,
+				lastDelivery: "",
+				lesson: {},
+			},
 			false,
 			undefined,
 			draft.sent,
@@ -1788,6 +1807,7 @@ async function execute(
 		sent?: string[];
 		fromKeyboard?: boolean;
 		run?: MacRun;
+		lesson: { show?: boolean; step?: string };
 	},
 	resuming = false,
 	speechHistory?: string,
@@ -1803,8 +1823,6 @@ async function execute(
 	try {
 		const { taskId } = progress;
 		const guard = macGuard();
-		// A program that asks cannot be shown anything.
-		const show = teach.checked || (!agent && asksToBeShown(task));
 		let shown = "";
 		let repeats = 0;
 		let invalid = 0;
@@ -1879,7 +1897,7 @@ async function execute(
 								: undefined,
 						taskId,
 						task,
-						show,
+						show: teach.checked || !!progress.lesson.show,
 						capturedAt: picture.capturedAt,
 						by: version === session.liveRevision ? "live" : undefined,
 						tracking: kept
@@ -1904,6 +1922,8 @@ async function execute(
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
+				progress.lesson.show = true;
+				progress.lesson.step = request.guide;
 				state("needs-you");
 				label.textContent = onScreen("Your turn · I wait until you did it");
 				document.getElementById("guide")!.textContent = request.guide;
@@ -2933,6 +2953,7 @@ async function share(task?: string) {
 				void runTask(paused.task, version, undefined, {
 					spoken: true,
 					paused,
+					show: paused.show,
 				}).then((result) => {
 					if (session.stopped || session.muted || session.revision !== version)
 						return;
@@ -2986,12 +3007,22 @@ async function share(task?: string) {
 					// "Done" says that the step was done, and is no new task.
 					if (
 						words &&
+						meant !== "noise" &&
 						paused &&
-						wantsNextStep(words) &&
-						(teach.checked || asksToBeShown(paused.task))
+						(teach.checked || paused.show)
 					) {
-						goOn(paused, v);
-						return;
+						const said = await lookAt(
+							nextStepQuestion(paused.task, paused.step, words),
+							capturePicture(),
+						).catch(() => undefined);
+						if (session.stopped || session.muted || session.revision !== v) {
+							if (v >= session.latestCorrection) running ??= paused;
+							return;
+						}
+						if (said?.startsWith("done:")) {
+							goOn(paused, v);
+							return;
+						}
 					}
 					if (words && meant !== "noise") {
 						forgetCorrection();
@@ -3037,7 +3068,12 @@ async function share(task?: string) {
 									),
 									v,
 									timing,
-									{ speechHistory: progress, spoken: true, paused },
+									{
+										speechHistory: progress,
+										spoken: true,
+										paused,
+										show: paused.show,
+									},
 								)
 							: drive(
 									words,

@@ -155,7 +155,8 @@ export function macCloud(
 		 */
 		async plan(input: ScreenContext, signal: AbortSignal) {
 			const { session, origin } = current();
-			const { timedSteps, verifiedCompletion, notes, ...legacy } = input;
+			const { timedSteps, verifiedCompletion, notes, declaresShow, ...legacy } =
+				input;
 			const stream = (request: ScreenContext) =>
 				osStream<ScreenRecord>(
 					session,
@@ -170,7 +171,7 @@ export function macCloud(
 				.next()
 				.catch((error: unknown) => {
 					if (
-						!(timedSteps || verifiedCompletion || notes) ||
+						!(timedSteps || verifiedCompletion || notes || declaresShow) ||
 						signal.aborted ||
 						!(error instanceof OsCallError) ||
 						error.code !== "BAD_REQUEST"

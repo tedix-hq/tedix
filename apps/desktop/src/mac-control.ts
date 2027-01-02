@@ -986,9 +986,13 @@ type PlannedInput = {
 	copied?: boolean;
 	timing?: StepTiming;
 };
-type ScreenPlan =
+type ScreenPlan = (
 	| (PlannedInput & { then: Promise<PlannedInput[]>; message?: undefined })
-	| { action?: undefined; message: string; region?: Area };
+	| { action?: undefined; message: string; region?: Area }
+) & {
+	/** The planner declared that the person wants to be shown. No input runs. */
+	show?: boolean;
+};
 
 function azureRetryAt(headers: Headers, now: number) {
 	const milliseconds = headers.get("retry-after-ms");
@@ -1051,6 +1055,8 @@ export function screenPlanner(
 		completionTime?: (ms: number) => void,
 		/** The input just sent to this window, if the picture changed after it. */
 		shown?: Action["action"],
+		/** A program that asks cannot be shown anything. */
+		mayShow = true,
 	): Promise<ScreenPlan> => {
 		const {
 			task,
@@ -1103,6 +1109,9 @@ export function screenPlanner(
 		if (verifiedCompletion && !show && !look) context.verifiedCompletion = true;
 		if (!show && !look) context.checksCopies = true;
 		if (memory && !local && !show && !look) context.notes = true;
+		if (mayShow && !show && !look) context.declaresShow = true;
+		/** Stays true once any reply declares it. */
+		let declared = false;
 		const acting = local && !show && !look;
 		// Make loops apparent without filling the prompt with copies of an action.
 		const steps: { step: string; count: number }[] = [];
@@ -1127,6 +1136,7 @@ export function screenPlanner(
 			copied?: boolean;
 			timing?: unknown;
 			then?: unknown[];
+			showOnly?: boolean;
 		};
 		async function requestStep(
 			context: ScreenContext,
@@ -1228,7 +1238,7 @@ export function screenPlanner(
 								(acting
 									? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
 									: "") +
-								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.checksCopies ? ", copied boolean" : ""}${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
+								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : context.declaresShow ? " Answer questions about what is on screen via done without clicking." : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: ${context.declaresShow ? "showOnly boolean, " : ""}routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.checksCopies ? ", copied boolean" : ""}${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
 						},
 						{
 							role: "user",
@@ -1399,7 +1409,8 @@ export function screenPlanner(
 				const proposed = reply.step as ModelStep | undefined;
 				if (!proposed || typeof proposed !== "object")
 					throw Error("No next action");
-				if (!memory || !context.timeline || show || look) break;
+				declared ||= !!context.declaresShow && proposed.showOnly === true;
+				if (!memory || !context.timeline || show || declared || look) break;
 				if (proposed.action === "recall") {
 					if (recallUsed || !context.timeline.recallRange)
 						return {
@@ -1496,10 +1507,13 @@ export function screenPlanner(
 			if (!checkUsed) checkAbort.abort();
 		}
 		const step = reply.step as ModelStep;
+		const showing = show || declared;
+		const shows = declared ? { show: true } : {};
 		// Use the controller's bounded correction path. Never turn a claim
 		// of completion into an input or retry it against the stale frame.
 		if (
 			acting &&
+			!declared &&
 			step.action === "done" &&
 			(typeof step.text !== "string" ||
 				/^(?:done|goal (?:reached|achieved)|task completed?)?[.!]*$/i.test(
@@ -1511,7 +1525,7 @@ export function screenPlanner(
 					"invalid: describe the visible final result or choose the next step.",
 			};
 		// The person does a shown step, and a question has no steps to check.
-		const checked = !show && !look;
+		const checked = !showing && !look;
 		const early =
 			checked && step.action === "done" && unsupportedStep(history, "done");
 		if (early) return { message: "invalid: " + early };
@@ -1528,16 +1542,19 @@ export function screenPlanner(
 				step.x2 > (local ? 999 : width) ||
 				step.y2 > (local ? 999 : height)
 			)
-				return { message: "blocked: I couldn’t locate a region to wait on." };
+				return {
+					message: "blocked: I couldn’t locate a region to wait on.",
+					...shows,
+				};
 			const region: Area = { x, y, width: right - x, height: bottom - y };
-			return { message, region };
+			return { message, region, ...shows };
 		}
 		if (
 			step.action === "done" ||
 			step.action === "blocked" ||
 			step.action === "wait"
 		)
-			return { message };
+			return { message, ...shows };
 		const action = parseAction({
 			...step,
 			x: scale(step.x, width),
@@ -1551,6 +1568,15 @@ export function screenPlanner(
 					step.action === "type"
 						? "invalid: type takes one line of text for one field"
 						: "invalid: that was not a possible action",
+				...shows,
+			};
+		// Only pointed at: nothing of it is timed, followed up or completed.
+		if (declared)
+			return {
+				action,
+				routineEdit: false,
+				then: Promise.resolve([]),
+				show: true,
 			};
 		const stuck = checked && unsupportedStep(history, action);
 		if (stuck) return { message: "invalid: " + stuck };

@@ -69,6 +69,7 @@ export function screenQuestion(text: string): string | undefined {
 	return QUESTION.test(asked) && !PROPOSAL.test(asked)
 		? `Only look at this picture. Do not act. The person asks: ${JSON.stringify(text.trim())}. ` +
 				"First decide: does this picture contain the answer? If it does not, action is blocked and text says what is missing. " +
+				"If the person wants to learn where something is or how to do something, so that it has to be pointed at, action is blocked too. " +
 				"Only if it does, action is done and text is the answer: one or two short sentences in the language of the question."
 		: undefined;
 }

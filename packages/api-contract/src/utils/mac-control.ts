@@ -118,10 +118,19 @@ function followUp(
 		additionalProperties: false,
 	};
 }
+/** Comes first, so the model decides who does it before it picks an action. */
+const showOnly = { type: "boolean" };
 function actionFormat(context: ScreenContext, timed = false) {
-	const step = stepSchema;
 	const verifiedCompletion = !!context.verifiedCompletion && !context.teach;
 	const copies = !!context.checksCopies && !context.teach;
+	const step =
+		context.declaresShow && !context.teach
+			? {
+					...stepSchema,
+					properties: { showOnly, ...stepSchema.properties },
+					required: ["showOnly", ...stepSchema.required],
+				}
+			: stepSchema;
 	if (!timed && !verifiedCompletion && !copies) return step;
 	const extra = {
 		...(copies ? { copied: { type: "boolean" } } : {}),
@@ -311,6 +320,8 @@ export interface ScreenContext {
 	checksCopies?: boolean;
 	/** The client can show drawings separately from the Mac's actions. */
 	drawings?: boolean;
+	/** This client runs no input once the reply declares `showOnly`. */
+	declaresShow?: boolean;
 	/** Older Desktop clients still send previousSteps and recent images. */
 	history?: string[];
 	timeline?: {
@@ -334,6 +345,9 @@ const typingInstructions =
 /** A declaration, so that no request wording has to be recognized. */
 const copyInstructions =
 	" On every type step, including follow-ups, set copied true when the text is taken over from something already written, such as a phrase, number, name, code, address or passage shown on screen or noted from it, and must match it character for character. Set copied false for text you write or work out yourself, such as a reply, summary, translation, calculation or reformatted value, and for words the request itself gives. Judge this by what the request asks, in any language. Set copied false on every other action. The Mac types copied text only when it reads exactly that text in the source.";
+/** A declaration, so that no request wording has to be recognized. */
+const showInstructions =
+	" showOnly says who does it, and is false for almost every request: you do the work. A command or order to do, open, bring up or find something is false, also when it says to show someone a thing, such as their messages or a document. So is a question about what is on screen or a fact to read from it. Set showOnly true only when the person wants to learn the way and do it themselves, in any language: they ask how to do something, where something is, or to be taught or walked through it. Such a question is never answered with done alone. With showOnly true no action runs: propose one click on what the person has to use next and say in text what they have to do, in at most eight words and their language. If it is not visible yet, point at the menu, tab or button that most likely leads there. Set then to [] if present, and return done when the last step is done.";
 /**
  * What was clicked is otherwise recorded only as a place in a picture, and an
  * item the request used to point at its target may be out of view afterwards.
@@ -363,6 +377,7 @@ export function screenInstructions(
 		notes,
 		checksCopies,
 		drawings,
+		declaresShow,
 		history,
 		recent,
 	}: ScreenContext,
@@ -425,6 +440,7 @@ export function screenInstructions(
 			: "To wait on a visible change, return wait with x,y and x2,y2 as the top-left and bottom-right of the smallest region that can show the expected change. Exclude unrelated animation. If you cannot locate such a region, return blocked. Drag ends at x2,y2. Scroll uses x2,y2 as signed pixel deltas, positive right and down. To keep keys down during a click or drag, put only them in text, like shift or cmd+shift. For press and hold use hold: x2 is how many milliseconds, at most 10000, and it holds the mouse at x,y or, if text names a key like right or space, that key. For repeated overlapping letter keys in a game, use hold with text like cycle a ab b - (space-separated beats, each lists all keys down, - releases all). Use 2 to 16 beats, one or two distinct lowercase letters per beat, y2 milliseconds per beat (50 to 500), x2 total milliseconds up to 30000 for cycles only. Release every key at least once per cycle. Repeat a beat to prolong it. Rests are optional. Use visible controls and adjust the rhythm based on observed progress. Set unused numbers to 0 and unused text to empty. ") +
 		routineEditSafety +
 		typingInstructions +
+		(declaresShow && !teach ? showInstructions : "") +
 		(checksCopies && !teach ? copyInstructions : "") +
 		(teach ? "" : targetNaming + relativeTargets) +
 		" Prefer direct clicks over moving. Avoid repeating ineffective actions." +

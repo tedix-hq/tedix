@@ -66,6 +66,7 @@ export const ScreenContextSchema = z.strictObject({
 	notes: z.boolean().optional(),
 	checksCopies: z.boolean().optional(),
 	drawings: z.boolean().optional(),
+	declaresShow: z.boolean().optional(),
 });
 export const ScreenReplySchema = z.object({
 	step: z.string().min(1).max(8192),
@@ -84,6 +85,7 @@ export const ScreenActionRecordSchema = z.discriminatedUnion("type", [
 		type: z.literal("step"),
 		step: z.strictObject({
 			...record,
+			showOnly: z.boolean().optional(),
 			action: z.enum([...actions, "done", "blocked", "wait", "recall"]),
 			x: z.int(),
 			y: z.int(),

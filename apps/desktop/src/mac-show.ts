@@ -1,38 +1,27 @@
 /**
  * "Show me how to export this" points at each step and waits until the person
- * did it. Nothing is clicked. The phrases follow LocalDive's agent/phrases.py
- * (Apache-2.0, revision 06b0ed2); the waiting is our own.
+ * did it. Nothing is clicked. The planner declares that in its reply, in any
+ * language, so that no request wording has to be recognized.
  */
 import { changedPoints, type Glance } from "./mac-picture";
-import { spokenWords } from "./mac-turns";
 
-const POLITE =
-	"(?:(?:hey |ok |okay )?tedix )?(?:please |bitte )?(?:(?:can|could|would) you (?:please )?|(?:kannst|könntest) du )?";
-const SHOW = new RegExp(
-	`^${POLITE}(?:${[
-		"show me (?:how|where|which|the way|the steps)",
-		"(?:walk|guide|talk) me through",
-		"teach me",
-		"where(?: is| are| s| do| can| should| would| did| to)",
-		"how (?:do|can|should|would) (?:i|we)",
-		"how to",
-		"(?:zeig|zeige)(?: mir| uns)?(?: bitte| mal)* (?:wie|wo|wohin|welche[nrsm]?|den weg|die schritte)",
-		"mir (?:bitte )?(?:zeigen|erklären) (?:wie|wo)",
-		"(?:wo|wohin)(?: ist| sind| finde| \\p{L}+ (?:ich|wir|man))",
-		"wie \\p{L}+ (?:ich|wir|man)",
-	].join("|")}) `,
-	"u",
-);
-
-/** The person wants to be shown the way, not to have it done. */
-export const asksToBeShown = (text: string) =>
-	SHOW.test(`${spokenWords(text)} `);
-
-const NEXT =
-	/^(?:ok |okay )?(?:next|next step|done|i did it|did it|got it|ok|okay|and now|what now|what next|continue|go on|weiter|nächster schritt|fertig|erledigt|gemacht|hab ich|und jetzt|was jetzt)$/;
-
-/** While being shown the way: the person did this step. */
-export const wantsNextStep = (text: string) => NEXT.test(spokenWords(text));
+/**
+ * Words heard while a step is shown: done with it, or a new request? Only the
+ * picture is looked at, so no answer to this can send input.
+ */
+export const nextStepQuestion = (
+	task: string,
+	step: string | undefined,
+	words: string,
+) =>
+	"Only look at this picture. Do not act. The person is being shown the way and does each step themselves. " +
+	`Their request: ${JSON.stringify(task.slice(0, 1500))}. ` +
+	(step
+		? `The step shown to them: ${JSON.stringify(step.slice(0, 200))}. `
+		: "") +
+	`They then said: ${JSON.stringify(words.slice(0, 500))}. ` +
+	"If they say that they did that step, or ask for the next one, in any language, action is done. " +
+	"If they say anything else, such as a new request, a correction or a question, action is blocked.";
 
 /** A part of the picture in thousandths. */
 export interface Area {

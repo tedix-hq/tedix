@@ -326,6 +326,8 @@ type TwoWindows = {
 	sheet?: boolean;
 	/** A step changes what the window shows, as opening an item does. */
 	navigates?: boolean;
+	/** How many steps are shown to the person, who goes on with Next step. */
+	shows?: number;
 };
 let two: TwoWindows | undefined;
 /** The page scripts are loaded anew for each run. */
@@ -1792,6 +1794,10 @@ async function replay(
 				return;
 			}
 			if (two) {
+				for (let shown = 0; shown < (two.shows ?? 0); shown++) {
+					await until(() => !element("lesson").hidden, "step shown", 6000);
+					element("next").click();
+				}
 				await until(() => calls("timing") === 1, "two-window task ended", 6000);
 				return {
 					sent: inputs.map(({ action, text }) => text || action),
@@ -3493,6 +3499,55 @@ test("two windows: a dropped connection before an action is planned once more an
 		expect(run.sent).toEqual(["Orchid"]);
 		expect(calls).toBe(3);
 		expect(run.status).toContain(connectionLost);
+	} finally {
+		cloudPlan = undefined;
+	}
+});
+
+test("a declared show-me task sends no input, also once the declaration is gone", { timeout: 20_000 }, async () => {
+	// A click the Mac would otherwise send without a card.
+	const click = (showOnly: boolean) => ({
+		step: {
+			showOnly,
+			action: "double_click",
+			text: "Double-click Orchid",
+			x: 51,
+			y: 24,
+			x2: 0,
+			y2: 0,
+			routineEdit: true,
+		},
+		then: Promise.resolve([
+			{ action: "press", text: "cmd+s", routineEdit: true },
+		] as unknown[]),
+	});
+	const asked: ScreenContext[] = [];
+	cloudPlan = async (context) => {
+		// The question is read off the picture first, which leaves it to be shown.
+		if (!context.teach && !context.declaresShow)
+			return {
+				step: { action: "blocked", text: "To be pointed at" },
+				then: Promise.resolve([]),
+			};
+		asked.push(context);
+		if (asked.length === 1) return click(true);
+		// Later replies declare nothing: the task stays the person's to do.
+		if (asked.length === 2) return click(false);
+		return {
+			step: { action: "done", text: "Orchid is open" },
+			then: Promise.resolve([]),
+		};
+	};
+	try {
+		const run = await twoWindows({
+			task: "Wie öffne ich den Ordner Orchid?",
+			plan: [],
+			switches: [],
+			shows: 2,
+		});
+		expect(run.sent).toEqual([]);
+		expect(asked[0]).toMatchObject({ teach: false, declaresShow: true });
+		expect(asked[1]).toMatchObject({ teach: true });
 	} finally {
 		cloudPlan = undefined;
 	}
