@@ -333,6 +333,12 @@ export function confirmedByMac(step: string | undefined) {
 const CONFIRM =
 	"return the next step, or done with the visible result if every part is finished.";
 
+/** Ends the one request to type a held text before a claim of done. */
+const RETYPE =
+	"Type it as its source shows it, or copy it there and paste it, or return blocked.";
+const NOT_TYPED =
+	"Not typed: I could not confirm a text in its source. Check what is there and copy the text yourself.";
+
 /**
  * What the recorded steps say against the planner's answer, if anything.
  * After MiniSkydive's check of the whole task following an action
@@ -1081,7 +1087,10 @@ export function screenPlanner(
 			width,
 			height,
 			capturedAt,
+			untyped,
 		} = value as {
+			/** A text was held back, and no text has been sent since. */
+			untyped?: boolean;
 			task: string;
 			frame: string;
 			history?: string[];
@@ -1490,7 +1499,7 @@ export function screenPlanner(
 					history.length
 				) {
 					// A check could not make this claim stand, so none is asked.
-					if (unsupportedStep(history, "done")) break;
+					if (untyped || unsupportedStep(history, "done")) break;
 					memory.record(
 						"plan",
 						"Proposed completion: " + String(proposed.text),
@@ -1545,6 +1554,13 @@ export function screenPlanner(
 			};
 		// The person does a shown step, and a question has no steps to check.
 		const checked = !showing && !look;
+		// No picture makes up for a text that was never typed.
+		if (checked && step.action === "done" && untyped)
+			return {
+				message: history.at(-1)?.endsWith(RETYPE)
+					? NOT_TYPED
+					: "invalid: a text was held back and not typed. " + RETYPE,
+			};
 		const early =
 			checked && step.action === "done" && unsupportedStep(history, "done");
 		if (early) return { message: "invalid: " + early };

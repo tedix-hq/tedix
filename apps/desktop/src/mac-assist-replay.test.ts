@@ -9989,6 +9989,112 @@ for (const [held, source, holds, next, typed] of [
 			}
 		});
 
+// A value held by the source check was never typed, so nothing is done.
+const claim: Turn = {
+	app: "TextEdit",
+	action: "done",
+	text: "The note is written.",
+};
+for (const [held, source, value] of [
+	["a misread value", "Cobalt Meadow 481", "Cobalt Meadow 4810"],
+	["a value with no source to read", undefined, "Vx4mark two"],
+] as const)
+	for (const marked of [false, true])
+		for (const earlier of [false, true])
+			test(`two windows: a claim of done after ${held} is held is not done${earlier ? ", also after an earlier text" : ""}${marked ? " in a private field" : ""}`, async () => {
+				privateField = marked;
+				log.mockClear();
+				windowTexts = source ? [source] : [];
+				const bodies: string[] = [];
+				const typed = earlier ? [note, "tab"] : [];
+				try {
+					const run = await twoWindows({
+						task: "Write two short notes from Safari into the open TextEdit note.",
+						plan: [
+							{ app: "Safari", action: "open_app", text: "TextEdit" },
+							...(earlier
+								? ([
+										{
+											app: "TextEdit",
+											action: "type",
+											text: note,
+											copied: false,
+										},
+										{ app: "TextEdit", action: "press", text: "tab" },
+									] as const)
+								: []),
+							copy(value),
+							// It insists, also on a new picture.
+							claim,
+							claim,
+						],
+						switches: ["ok"],
+						bodies,
+					});
+					await Bun.sleep(300);
+					expect(run.status).toContain("Not typed:");
+					expect(run.status).not.toContain("done:");
+					expect(inputs.map(({ action, text }) => text || action)).toEqual([
+						"TextEdit",
+						...typed,
+					]);
+					const told = [...bodies, ...log.mock.calls.flat()].join("\n");
+					expect(told).not.toContain(value);
+					if (marked) expect(told).not.toMatch(/(zq7|vx4)mark/i);
+				} finally {
+					privateField = false;
+					windowTexts = [];
+				}
+			});
+
+// The claim stands once the corrected value, or a composed text, went out.
+for (const [how, source, value, fixed, task] of [
+	[
+		"the corrected value",
+		"Lantern 7350",
+		"Lantern 735",
+		copy("Lantern 7350"),
+		"Write a short note from Safari into the open TextEdit note.",
+	],
+	[
+		"a composed text",
+		undefined,
+		"Vx4mark two",
+		{ app: "TextEdit", action: "type", text: note, copied: false },
+		// Names no source, so nothing is left unchecked.
+		"Write a short note into the open TextEdit note.",
+	],
+] as const)
+	for (const marked of [false, true])
+		for (const early of [false, true])
+			test(`two windows: done stands after a held value and then ${how}${early ? ", claimed once too early" : ""}${marked ? " in a private field" : ""}`, async () => {
+				privateField = marked;
+				windowTexts = source ? [source] : [];
+				try {
+					const run = await twoWindows({
+						task,
+						plan: [
+							{ app: "Safari", action: "open_app", text: "TextEdit" },
+							copy(value),
+							...(early ? [claim] : []),
+							fixed,
+							claim,
+							claim,
+						],
+						switches: ["ok"],
+					});
+					await Bun.sleep(300);
+					expect(run.status).toContain("done: The note is written.");
+					expect(inputs.map(({ action, text }) => text || action)).toEqual([
+						"TextEdit",
+						fixed.text!,
+					]);
+				} finally {
+					privateField = false;
+					windowTexts = [];
+				}
+			});
+
 // Nothing in the request's wording decides this: only the planner's declaration.
 for (const [task, copied] of [
 	["Put the exact reference shown on the left in the blank field.", true],

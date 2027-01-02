@@ -165,6 +165,8 @@ const MESSAGES: Record<string, string> = {
 		"Nicht eingegeben: Was ich gelesen habe, weicht vom Text auf dem Bildschirm ab. Prüfe die Quelle und kopiere den Text selbst.",
 	"Not typed: I could not find this text in its source. Check the source and copy it yourself.":
 		"Nicht eingegeben: Ich habe diesen Text in der Quelle nicht gefunden. Prüfe die Quelle und kopiere den Text selbst.",
+	"Not typed: I could not confirm a text in its source. Check what is there and copy the text yourself.":
+		"Nicht eingegeben: Ich konnte einen Text nicht in seiner Quelle bestätigen. Prüfe, was dort steht, und kopiere den Text selbst.",
 	"I typed the text but could not check it against its source. Check it before you use it.":
 		"Ich habe den Text eingegeben, konnte ihn aber nicht mit der Quelle abgleichen. Prüfe ihn, bevor du ihn verwendest.",
 	"The pointer was on a different control. I stopped before clicking it.":

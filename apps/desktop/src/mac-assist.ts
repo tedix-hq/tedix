@@ -1354,6 +1354,8 @@ export function createMacAssist(
 			bundle && bundle !== "-" && !refusedApps.test(bundle);
 		/** The task whose text was already sent back to be read again. */
 		let misread: string | undefined;
+		/** The task with a held text and no text sent since. */
+		let untyped: string | undefined;
 		/** The task that moved text no source could confirm. */
 		let unchecked: string | undefined;
 		/** The windows this task had in front: the only ones read as sources. */
@@ -2596,16 +2598,19 @@ export function createMacAssist(
 				// that reply is read to its end even when the task is over.
 				const first = show || job ? undefined : declare;
 				const planned = planner(
-					background
-						? {
-								...command.input,
-								task:
-									"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
-									command.input.task,
-							}
-						: remaining
-							? { ...command.input, task: remaining }
-							: command.input,
+					{
+						...(background
+							? {
+									...command.input,
+									task:
+										"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
+										command.input.task,
+								}
+							: remaining
+								? { ...command.input, task: remaining }
+								: command.input),
+						untyped: untyped === command.input.taskId,
+					},
 					first ? AbortSignal.any([controller.signal, asking.signal]) : signal,
 					false,
 					show,
@@ -2964,6 +2969,7 @@ export function createMacAssist(
 				// Copied text waits until it is found in a source. With no source
 				// to read, as within one window, it is not typed either.
 				if (copied && verdict === "unknown") {
+					untyped = taskId;
 					log("Control Mac step held back: source text not found");
 					if (misread === taskId)
 						return ends("sourceDiffers", {
@@ -2978,6 +2984,7 @@ export function createMacAssist(
 					});
 				}
 				if (verdict === "differs") {
+					untyped = taskId;
 					log("Control Mac step held back: text differs from the screen");
 					if (misread === taskId)
 						return ends("sourceDiffers", {
@@ -3932,6 +3939,11 @@ export function createMacAssist(
 				)
 					grant.expires = Date.now() + 120000;
 				if (request.unverified) unchecked = request.taskId;
+				if (
+					untyped === request.taskId &&
+					(a.action === "type" || shortcutName(a) === "cmd+v")
+				)
+					untyped = undefined;
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
 					if (
