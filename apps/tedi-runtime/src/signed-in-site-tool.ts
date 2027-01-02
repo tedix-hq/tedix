@@ -179,7 +179,9 @@ async function useSignedInSite(
 		// The names of the person's other sites stay out of a shared chat.
 		return {
 			sites: here ? sites.filter((site) => here.has(site)) : sites,
-			...(here && { note: NOT_ALLOWED_HERE }),
+			...(here && {
+				note: 'Only sites the person allowed for this chat in the cloud Browser tab are listed. A tab they shared in Tedix Desktop is not one of these: use env.machines browser_tab for it, and ask for "Hand back" if it is paused.',
+			}),
 		};
 	}
 	const address = input.action === "open" ? input.url : `https://${input.site}`;
