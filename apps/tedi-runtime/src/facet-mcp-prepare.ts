@@ -1,3 +1,4 @@
+import { automationBrowserSignIn } from "./automation-browser-sign-in";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { coreMemoryPromptBlock } from "./core-memory-prompt";
 import {
@@ -98,8 +99,18 @@ export const facetMcpPrepare = {
 		});
 		const { mcpRuntime, isolatedRequest } = mcp;
 		const platform = await platformPromise;
+		const automationSignIn = platform
+			? await automationBrowserSignIn(
+					this.env,
+					{
+						orgId: this.state.orgId,
+						tediId: this.state.tediId,
+					},
+					input,
+				)
+			: undefined;
 		const turnBinding: ActiveTurnBinding | null =
-			mcpRuntime && platform
+			platform && (mcpRuntime || automationSignIn)
 				? {
 						platform,
 						conversationId: input.conversationId,
@@ -112,6 +123,7 @@ export const facetMcpPrepare = {
 						...(input.workItemId ? { workItemId: input.workItemId } : {}),
 						...(input.homeRunId ? { homeRunId: input.homeRunId } : {}),
 						...(signInUserId ? { signInUserId } : {}),
+						...(automationSignIn ? { automationSignIn } : {}),
 					}
 				: null;
 		// Memory and skill recall need only the platform client and the turn's
@@ -133,7 +145,7 @@ export const facetMcpPrepare = {
 						Boolean(input.personChatConversationId),
 						scheduledMaintenance
 							? "maintenance"
-							: input.freshHistory
+							: input.freshHistory || automationSignIn
 								? "fresh"
 								: "conversation",
 					);

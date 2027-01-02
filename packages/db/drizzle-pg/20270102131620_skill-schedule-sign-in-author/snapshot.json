@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "637f8011-c6d2-4fb6-93e4-9321b317ea90",
+	"prevIds": ["877d71fb-da26-4f85-b66d-ced38cbd9b69"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"skill_entries",
+				"schedule_sign_in_author"
+			],
+			"writes": [
+				"s|col|public.skill_entries.schedule_sign_in_author",
+				"n|col|public.skill_entries.schedule_sign_in_author",
+				"e|col|public.skill_entries.schedule_sign_in_author"
+			],
+			"reads": ["n|tbl|public.skill_entries", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "skill_entries",
+				"name": "schedule_sign_in_author",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

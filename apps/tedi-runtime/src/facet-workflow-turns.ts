@@ -211,6 +211,7 @@ export const facetWorkflowTurns = {
 			sessionKey: input.sessionKey,
 			userMessage: modelUserText,
 			trust,
+			callerTrust: input.callerTrust,
 			conversationId: input.conversationId,
 			runId: input.runId,
 			traceId: input.traceId,
@@ -220,6 +221,7 @@ export const facetWorkflowTurns = {
 			homeConversationId: input.homeConversationId,
 			actingUserId: input.actingUserId,
 			scheduledBy: input.scheduledBy,
+			scheduledSkillSignIn: input.scheduledSkillSignIn,
 			homeWorkOrder: input.homeWorkOrder,
 			taskReference: input.taskReference,
 			trustedInstructionOrigin: input.trustedInstructionOrigin,
@@ -245,12 +247,19 @@ export const facetWorkflowTurns = {
 		// The runtime authored the completion notification, not the command output
 		// embedded in it. Fence the entire wake so stdout/stderr cannot impersonate
 		// an operator instruction while its execution metadata remains available.
-		const guardedUserText = isTrustedInstruction
+		const guardedMessage = isTrustedInstruction
 			? modelUserText
 			: wrapUntrustedInput(
 					modelUserText,
 					isComputerExecutionWake ? "computer_execution" : "mcp",
 				);
+		// A workflow can put email or page text into a turn. Only the saved
+		// instructions from the person's current revision grant it a purpose.
+		const scheduledInstructions =
+			setup.turnBinding?.automationSignIn?.scheduledInstructions;
+		const guardedUserText = scheduledInstructions
+			? `${scheduledInstructions}\n\n${guardedMessage}`
+			: guardedMessage;
 
 		if (setup.turnBinding) this.activeTurnBinding = setup.turnBinding;
 		let facetTurn: {
@@ -263,7 +272,8 @@ export const facetWorkflowTurns = {
 		try {
 			if (await terminal) return { ...RUN_TERMINAL_RESULT };
 			facetTurn = await this.runConversationFacetTurn({
-				freshHistory,
+				freshHistory:
+					freshHistory || Boolean(setup.turnBinding?.automationSignIn),
 				// Wakes and other workflow turns can use the chat model while still
 				// needing the workflow's time budget for multiple model/tool rounds.
 				workflowDeadlineAt,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
 import type { GuestTurnScope } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import {
@@ -10,10 +11,18 @@ import {
 	organizations,
 } from "@tedix/db/schema-pg/tables/access";
 import { browserSignIns } from "@tedix/db/schema-pg/tables/sign-ins";
+import {
+	skillEntries,
+	skillRuns,
+	skillSchedules,
+} from "@tedix/db/schema-pg/tables/skills";
 import { runtimeProfiles, tedis } from "@tedix/db/schema-pg/tables/tedis";
+import { workEvents, workItems } from "@tedix/db/schema-pg/tables/work";
 import { generateMasterKey } from "@tedix/db/utils/secrets-key-derivation";
 import { runtimeCorePostgres } from "../test/core-postgres";
 import { memoryStorage, tediDo } from "../test/tedi-do";
+import { automationBrowserSignIn } from "./automation-browser-sign-in";
+import { scheduledSkillSignInForInject } from "./mcp-authorization";
 import { signInSite } from "./signed-in-site";
 import { turnSignInUserId } from "./turn-trigger";
 
@@ -303,6 +312,174 @@ function fakeBrowserRun() {
 	);
 	await assert.rejects(runTool("colleague"), /no saved sign-in/);
 
+	// Walk the factory boundary: an authenticated timer run on its own tedi
+	// gets only the author's sign-in. An in-flight edit invalidates it.
+	const skillId = "daily-scan";
+	const workflowSource = "export default { async run() {} };";
+	const cron = "45 7 * * *";
+	const skillDoc = "Daily scan";
+	await db.insert(skillEntries).values({
+		id: skillId,
+		organizationId,
+		tediId,
+		title: skillDoc,
+		content: skillDoc,
+		lifecycleState: "active",
+		files: { "scripts/workflow.ts": workflowSource },
+		scheduleSignInAuthor: { userId: "person", tediId, revision: 1 },
+	});
+	await db.insert(skillSchedules).values({
+		id: "scan-timer",
+		organizationId,
+		tediId,
+		skillId,
+		cron,
+		params: {},
+		nextFireAt: now,
+	});
+	await db.insert(skillRuns).values({
+		id: "factory-run",
+		organizationId,
+		tediId,
+		skillId,
+		skillDoc,
+		workflowInstanceId: "factory-run",
+		skillRevision: 1,
+		runtimeEnvironment: "development",
+		status: "running",
+		createdBy: "schedule",
+		params: {},
+		workflowSource,
+		capabilityManifest: { schedule: { cron } },
+	});
+	const headers = {
+		"X-Tedix-Skill-Run-Id": "factory-run",
+		"X-Tedix-Workflow-Execution-Epoch": "0",
+	};
+	assert.equal(
+		scheduledSkillSignInForInject(
+			new Request("https://runtime.test", { headers }),
+		),
+		undefined,
+	);
+	const origin = scheduledSkillSignInForInject(
+		new Request("https://runtime.test", {
+			headers: { ...headers, "X-Service-Binding": "true" },
+		}),
+	);
+	assert.deepEqual(origin, { runId: "factory-run", executionEpoch: 0 });
+	const automation = (override = {}) =>
+		withCoreStore(postgres.env as never, () =>
+			automationBrowserSignIn(
+				postgres.env as never,
+				{ orgId: organizationId, tediId },
+				{
+					...binding,
+					sessionKey: later.conversationId,
+					userMessage: "Read the site",
+					scheduledSkillSignIn: origin,
+					...override,
+				},
+			),
+		);
+	const actInFactory = (
+		automationSignIn: Awaited<ReturnType<typeof automation>>,
+		args: object,
+	) =>
+		withCoreStore(postgres.env as never, () =>
+			agent
+				.browserAiTools(null, { ...binding, automationSignIn })
+				.use_signed_in_site.execute(args, {
+					toolCallId: "scan",
+					messages: [],
+				}),
+		);
+	assert.equal(await automation({ trust: "untrusted" }), undefined);
+	assert.equal(
+		await automation({
+			executionRestriction: { tools: "none", learning: "disabled" },
+		}),
+		undefined,
+	);
+	const factory = await automation();
+	assert.equal(factory?.userId, "person");
+	assert.match((await actInFactory(factory, open)).page, /Signed in: true/);
+	assert.deepEqual(events.at(-1)?.payload, {
+		site: "shop.example",
+		action: "open",
+		skillRunId: "factory-run",
+	});
+	const read = { action: "read", site: "shop.example" };
+	await actInFactory(factory, read);
+	assert.deepEqual(events.at(-1)?.payload, {
+		site: "shop.example",
+		action: "read",
+		skillRunId: "factory-run",
+	});
+	await db
+		.update(skillEntries)
+		.set({ revision: 2 })
+		.where(eq(skillEntries.id, skillId));
+	await assert.rejects(actInFactory(factory, read), /no longer allowed/);
+	assert.equal(await automation(), undefined);
+	await db
+		.update(skillEntries)
+		.set({
+			revision: 1,
+			scheduleSignInAuthor: { userId: "colleague", tediId, revision: 1 },
+		})
+		.where(eq(skillEntries.id, skillId));
+	const colleagueFactory = await automation();
+	assert.equal(colleagueFactory?.userId, "colleague");
+	await assert.rejects(
+		actInFactory(colleagueFactory, open),
+		/no saved sign-in/,
+	);
+
+	const workItemId = "read-site";
+	await db.insert(workItems).values({
+		id: workItemId,
+		orgId: organizationId,
+		title: "Read the site",
+		admissionSpecRevision: "read-site-revision-1",
+		disposition: "accepted",
+		executorType: "tedi",
+		executorId: tediId,
+		createdAt: now,
+	});
+	const workEvent = {
+		orgId: organizationId,
+		workItemId,
+		actorType: "user" as const,
+		occurredAt: now,
+	};
+	await db.insert(workEvents).values({
+		...workEvent,
+		id: "work-created",
+		actorId: "person",
+		eventType: "work.created",
+		payload: { executor: { type: "tedi", id: tediId } },
+	});
+	const home = (actingUserId: string) =>
+		automation({
+			scheduledSkillSignIn: undefined,
+			workItemId,
+			homeRunId: "home-run",
+			actingUserId,
+			callerTrust: "member",
+		});
+	const work = await home("person");
+	assert.equal(work?.userId, "person");
+	assert.equal(await home("colleague"), undefined);
+	await db.insert(workEvents).values({
+		...workEvent,
+		id: "work-edited",
+		actorId: "colleague",
+		eventType: "work.specification_updated",
+	});
+	await assert.rejects(actInFactory(work, open), /no longer allowed/);
+	run.closed.length = 0;
+
 	// Removing it stops a browser that is already open.
 	const person = { organizationId, userId: "person" };
 	const [listed] = await listBrowserSignIns(db, { ...person, now });
@@ -311,7 +488,6 @@ function fakeBrowserRun() {
 		true,
 	);
 	assert.deepEqual(run.closed, []);
-	const read = { action: "read", site: "shop.example" };
 	assert.equal((await use(later, read)).status, "refused");
 	assert.deepEqual(run.closed, ["browser-2"]);
 	assert.equal((await use(later, open)).status, "refused");

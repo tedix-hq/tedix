@@ -1,0 +1,1 @@
+ALTER TABLE "skill_entries" ADD COLUMN "schedule_sign_in_author" jsonb;

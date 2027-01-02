@@ -204,6 +204,36 @@ function skillKeepsSchedule(
 	return entry.lifecycleState !== "draft" || hasStoredSchedule;
 }
 
+/** Only the human who wrote the schedule can carry its sign-in to a new revision. */
+export function skillScheduleSignInAuthor(
+	context: BaseContext,
+	tediId: string | null | undefined,
+	revision: number,
+	existing?: SkillEntry,
+	wroteSchedule = false,
+): SkillEntry["scheduleSignInAuthor"] | undefined {
+	const userId =
+		context.authType === "user" && !context.tediId
+			? context.user?.sub
+			: context.authType === "service-binding" &&
+				  context.factoryOperatorApproval?.userId === context.descopeUserId
+				? context.factoryOperatorApproval?.userId
+				: undefined;
+	if (!userId || !tediId) return undefined;
+	const prior = existing?.scheduleSignInAuthor;
+	if (prior) {
+		if (
+			prior.userId !== userId ||
+			prior.tediId !== tediId ||
+			(prior.revision !== existing?.revision && !wroteSchedule)
+		)
+			return undefined;
+	} else if (!wroteSchedule) {
+		return undefined;
+	}
+	return { userId, tediId, revision };
+}
+
 export async function syncSkillScheduleProjection(
 	context: BaseContext,
 	entry: SkillEntry,
@@ -567,6 +597,13 @@ export async function createSkillFromInput(
 		lifecycleState: "draft",
 		sourceSkillId: input.sourceSkillId ?? null,
 		sourceRevision: input.sourceRevision ?? null,
+		scheduleSignInAuthor: skillScheduleSignInAuthor(
+			context,
+			input.tediId,
+			1,
+			undefined,
+			Boolean(schedule),
+		),
 		// Disposer separation: record the authoring agent identity so
 		// apply-time gating can mechanically reject self-approval. Null when a
 		// human/operator authored the entry.

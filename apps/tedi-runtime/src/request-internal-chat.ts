@@ -3,6 +3,7 @@ import { RuntimeRunSteeringInputSchema } from "@tedix/api-contract/schemas/kerne
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { sanitizeChatAttachments } from "./chat-attachments";
+import { revokeAutomationSignInForSteering } from "./automation-browser-sign-in";
 import {
 	type InternalChatStreamPayload,
 	internalChatStreamTrust,
@@ -174,7 +175,7 @@ export async function warmChat(
 }
 
 export async function steerRun(
-	host: Pick<RuntimeRequestHost, "ensureIdentity" | "subAgent">,
+	host: Pick<RuntimeRequestHost, "ctx" | "ensureIdentity" | "subAgent">,
 	request: Request,
 	hints: ReturnType<RuntimeRequestHost["hintsFromHeaders"]>,
 ): Promise<Response> {
@@ -196,6 +197,12 @@ export async function steerRun(
 	);
 	using _facet = releaseOnExit(facet);
 	try {
+		if (input.action === "enqueue")
+			revokeAutomationSignInForSteering(
+				host.ctx.storage,
+				input.runId,
+				input.sessionKey,
+			);
 		return Response.json({ messages: await facet.controlRunSteering(input) });
 	} catch (error) {
 		return Response.json(

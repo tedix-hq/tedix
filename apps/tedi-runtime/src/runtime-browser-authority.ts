@@ -1,11 +1,13 @@
 import {
 	GUEST_BROWSER_TOOL,
 	GUEST_SIGNED_IN_SITE_TOOL,
+	type SignedInSiteInput,
 	type GuestBrowserViewer,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
+import { automationSignInRevoked } from "./automation-browser-sign-in";
 import type { BrowserBudgetUsage } from "./browser-budget-store-do";
 import { observeChatBrowser } from "./browser-chat-view";
 import { isBrowserInteractionTool } from "./browser-interaction-program";
@@ -69,16 +71,30 @@ async function recordSignInUse(
 	host: RuntimeToolAuthorityHost,
 	site: string,
 	binding: ActiveTurnBinding | null,
+	action: SignedInSiteInput["action"],
 ): Promise<void> {
+	const automation = binding?.automationSignIn;
 	const turn = binding && (await host.resolveTurnTelemetry({ binding }));
-	if (!turn) return;
+	if (!turn) {
+		if (automation)
+			throw new Error("The run's browser history is unavailable.");
+		return;
+	}
 	await host.eventOutbox.publish({
 		id: `${turn.runId}:browser-sign-in:${crypto.randomUUID()}`,
 		tediId: turn.tediId,
 		kind: "browser.sign_in.used",
 		conversationId: turn.conversationId,
 		runId: turn.runId,
-		payload: { site },
+		payload: automation
+			? {
+					site,
+					action,
+					...(automation.workflowRunId
+						? { skillRunId: automation.workflowRunId }
+						: {}),
+				}
+			: { site },
 		runtime: { backend: "cloudflare-agents" },
 		createdAt: new Date().toISOString(),
 	});
@@ -102,12 +118,16 @@ export const runtimeBrowserAuthority = {
 		const limit = this.state.budgets?.browserBudgetDaily ?? 50;
 		const approvalRequired =
 			(this.state.toolPolicy?.browser ?? "always-allow") === "always-approve";
+		const automation = chat ? undefined : binding?.automationSignIn;
+		const userId = automation?.userId ?? binding?.signInUserId;
 		const person = chat
 			? guestSignInPerson(chat.scope)
-			: binding?.signInUserId
+			: binding && userId
 				? {
-						userId: binding.signInUserId,
-						conversation: binding.sessionKey ?? binding.conversationId,
+						userId,
+						conversation: automation
+							? JSON.stringify(["automation", binding.runId])
+							: (binding.sessionKey ?? binding.conversationId),
 					}
 				: null;
 		const signedInSite = (chatTakeover: () => Promise<void>): ToolSet =>
@@ -126,7 +146,16 @@ export const runtimeBrowserAuthority = {
 								this.state.tediId,
 								binding,
 							),
-						onOpened: (site) => recordSignInUse(this, site, binding),
+						recheckAutomation:
+							automation && binding
+								? async () =>
+										(await automation.recheck()) &&
+										!automationSignInRevoked(this.ctx.storage, binding.runId)
+								: undefined,
+						onUsed: async (site, action) => {
+							if (automation || action === "open")
+								await recordSignInUse(this, site, binding, action);
+						},
 					})
 				: {};
 		// In a chat other people can open, a tedi browses only in the browser the

@@ -27,7 +27,10 @@ import {
 } from "./durable-messages-send";
 import { isHomeWorkOrderTurn } from "./cognitive-addenda";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
-import { actingMemberForRequest } from "./mcp-authorization";
+import {
+	actingMemberForRequest,
+	scheduledSkillSignInForInject,
+} from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import { msSinceArrival, requestStartSteps } from "./object-start-marks";
 import { parseOperatorConsent } from "./operator-consent";
@@ -128,6 +131,7 @@ export async function injectTurn(
 	const callerTrust = callerTrustTierForRequest(request.headers);
 	const noFunds = request.headers.get("X-Tedix-No-Funds") === "true";
 	const actingUserId = actingMemberForRequest(request);
+	const scheduledSkillSignIn = scheduledSkillSignInForInject(request);
 	// Defense in depth: the gateway already strips these for non-members.
 	payload = stripMemberOnlyInjectFields(payload, callerTrust);
 	const text = (payload.text ?? payload.message ?? "").trim();
@@ -279,6 +283,7 @@ export async function injectTurn(
 					kind: "inject",
 					payload: admittedPayload,
 					operatorConsent,
+					...(scheduledSkillSignIn ? { scheduledSkillSignIn } : {}),
 				});
 				await host.assertChatTurnActive(runId);
 				acceptStep("acceptedMs");
@@ -458,6 +463,7 @@ export async function injectTurn(
 							noFunds,
 							...(turnModel ? { turnModel } : {}),
 							...(actingUserId ? { actingUserId } : {}),
+							...(scheduledSkillSignIn ? { scheduledSkillSignIn } : {}),
 						},
 						// Agent binding can't be auto-detected from the class name in
 						// this dispatch context (runWorkflow throws "Could not detect

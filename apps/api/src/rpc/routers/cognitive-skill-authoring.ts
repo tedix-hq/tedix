@@ -35,6 +35,7 @@ import { coerceArrayOptional } from "./cognitive-skill-normalization";
 import {
 	createSkillFromInput,
 	resolveAppId,
+	skillScheduleSignInAuthor,
 	syncSkillScheduleProjection,
 	validatedSkillSchedule,
 	assertSkillArchiveAllowed,
@@ -376,6 +377,17 @@ export const skillsImprove = authedSkills.improve
 					: {}),
 				...(input.tediId !== undefined && !existing.tediId
 					? { tediId: input.tediId }
+					: {}),
+				...(schedule
+					? {
+							scheduleSignInAuthor: skillScheduleSignInAuthor(
+								context,
+								tediId,
+								existing.revision + 1,
+								existing,
+								Boolean(editingSchedule && input.content !== undefined),
+							),
+						}
 					: {}),
 				revision: existing.revision + 1,
 			},

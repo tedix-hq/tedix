@@ -558,6 +558,19 @@ A saved sign-in lasts up to 90 days. The site can end it sooner; the tedi then
 asks you to sign in again. Some sites sign you in on a different address, or ask
 again when the browser changes. Those need you each time.
 
+### In a factory, scheduled skill or Work run
+
+A tedi can use a sign-in you saved and allowed for it when your factory or
+skill schedule fires, or when it runs Work you created and assigned to it.
+The run history records each use. Another person's automation cannot use
+your sign-in, and a change by someone else ends your sign-in access for that
+automation. Older schedules without a recorded author need you to save
+their schedule again with a change before they can use your sign-ins.
+
+The same controls under **Saved sign-ins** apply to runs already in progress:
+removing a sign-in or stopping access for a tedi takes effect on its next
+action. The tedi may still ask you to sign in again if the site requires it.
+
 ### In a workspace other people can open
 
 The cloud browser is yours alone in a shared workspace too. Only you see and

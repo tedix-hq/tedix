@@ -188,6 +188,9 @@ export const skillEntries = sqliteTable(
 
 		// Versioning
 		revision: integer("revision").notNull().default(1),
+		scheduleSignInAuthor: text("schedule_sign_in_author", {
+			mode: "json",
+		}).$type<{ userId: string; tediId: string; revision: number }>(),
 		revisionReasoning: text("revision_reasoning"),
 		supersedesId: text("supersedes_id"),
 

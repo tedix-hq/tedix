@@ -59,6 +59,9 @@ export const skillEntries = pgTable(
 		lastUsedAt: text("last_used_at"),
 		avgDurationMs: bigint("avg_duration_ms", { mode: "number" }),
 		revision: bigint("revision", { mode: "number" }).notNull().default(1),
+		scheduleSignInAuthor: jsonb("schedule_sign_in_author").$type<
+			NonNullable<(typeof d1SkillEntries.$inferSelect)["scheduleSignInAuthor"]>
+		>(),
 		revisionReasoning: text("revision_reasoning"),
 		supersedesId: text("supersedes_id"),
 		sourceSkillId: text("source_skill_id"),

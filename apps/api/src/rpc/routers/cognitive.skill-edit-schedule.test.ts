@@ -324,6 +324,11 @@ describe("skills.improve keeps a scheduled skill running", () => {
 			enabled: true,
 			nextFireAt: "2026-04-13T07:00:00.000Z",
 		});
+		expect((await mocks.getSkillEntry()).scheduleSignInAuthor).toEqual({
+			userId: "subject-1",
+			tediId: OWNER,
+			revision: 8,
+		});
 	});
 
 	it.each(["draft", "active", "proven"] as const)(

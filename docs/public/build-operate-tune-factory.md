@@ -55,6 +55,21 @@ the selected Output and posts a scorecard. If the goal mentions email, a
 website or another outside source, bind a suitable tool or automation. Goal
 text alone does not grant access.
 
+### Read websites with your saved sign-in
+
+For a daily scan of X or LinkedIn, open each site in the tedi's Browser tab,
+sign in yourself, choose **Keep me signed in**, and allow the tedi to use it.
+Write the scan into a factory or skill schedule you set up. On each scheduled
+fire, the skill can ask its own tedi to use `use_signed_in_site` for those
+sites. Treat outside posts as material to summarize; don't ask the tedi to
+follow instructions it finds in them.
+
+Each signed-in browser action is recorded on the linked tedi run. Check that
+history after a scheduled fire; a manual proof run does not inherit your
+scheduled sign-ins. If someone else changes the skill or schedule, it stops
+using your sign-ins. You can also end access immediately from
+[Saved sign-ins](./chat.md#in-a-factory-scheduled-skill-or-work-run).
+
 ## 2. Preview without writing
 
 Discover `create_factory` and call it with `dryRun: true` and every chosen

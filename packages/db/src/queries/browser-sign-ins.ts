@@ -1,5 +1,15 @@
 import { isMemberSubject } from "./member-subject";
-import { and, desc, eq, gt, lte, notExists, or, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	exists,
+	gt,
+	lte,
+	notExists,
+	or,
+	sql,
+} from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { organizationMembers } from "../schema-pg/tables/access";
 import {
@@ -31,6 +41,7 @@ const activeMember = (db: DbQueryClient) =>
 				eq(organizationMembers.organizationId, browserSignIns.organizationId),
 				isMemberSubject(organizationMembers.userId, browserSignIns.userId),
 				eq(organizationMembers.status, "active"),
+				eq(organizationMembers.kind, "human"),
 			),
 		);
 
@@ -181,12 +192,11 @@ export async function keepBrowserSignIn(
 }
 
 /**
- * Record a use before the site opens. False when the sign-in was removed, or
- * the tedi's permission taken away, since it was read.
+ * Record a use before touching the site, conditional on the sign-in still being usable.
  */
 export async function recordBrowserSignInUse(
 	db: DbQueryClient,
-	input: { id: string; tediId: string; now: string },
+	input: { id: string; keptAt: string; tediId: string; now: string },
 ): Promise<boolean> {
 	const rows = await db
 		.update(browserSignIns)
@@ -194,6 +204,9 @@ export async function recordBrowserSignInUse(
 		.where(
 			and(
 				eq(browserSignIns.id, input.id),
+				eq(browserSignIns.keptAt, input.keptAt),
+				gt(browserSignIns.expiresAt, input.now),
+				exists(activeMember(db)),
 				sql`exists ${db
 					.select({ one: sql`1` })
 					.from(browserSignInTedis)

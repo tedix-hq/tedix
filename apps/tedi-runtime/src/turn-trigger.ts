@@ -50,20 +50,21 @@ export function turnTriggerKind(input: {
 }
 
 /**
- * The person whose saved site sign-ins this turn may use: the member who sent
- * it, or the one who wrote the schedule that fired it. Nobody for delegated
- * Work, email, another agent, or anything untrusted, whoever is named on it.
+ * Direct sign-in attribution: the member who sent a turn or wrote its tedi
+ * cron. Work and skill timers must resolve their authority from durable records.
  */
 export function turnSignInUserId(
 	input: Parameters<typeof turnTriggerKind>[0] & {
 		trust?: SurfaceTrust;
 		executionRestriction?: unknown;
 		scheduledBy?: string;
+		scheduledSkillSignIn?: unknown;
 	},
 ): string | undefined {
 	if (
 		(input.trust ?? "trusted") !== "trusted" ||
 		input.executionRestriction ||
+		input.scheduledSkillSignIn ||
 		input.workItemId ||
 		input.homeRunId
 	)

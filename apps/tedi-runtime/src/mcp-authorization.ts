@@ -3,6 +3,7 @@ import {
 	requiredTediMcpToolScope,
 } from "@tedix/mcp-shared/auth/scopes";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
+import type { ChatTurnParams } from "./chat-turn-input";
 
 export const TEDI_MCP_AUTH_CONTEXT_HEADER = "X-Tedix-Mcp-Auth-Context";
 
@@ -83,4 +84,18 @@ export function skillWorkflowRunId(request: Request): string | undefined {
 		request.headers.get("X-Tedix-Skill-Run-Id")?.trim().slice(0, 512) ||
 		undefined
 	);
+}
+
+/** The inject hook has no MCP auth envelope; it is itself service-only. */
+export function scheduledSkillSignInForInject(
+	request: Request,
+): ChatTurnParams["scheduledSkillSignIn"] {
+	if (!isServiceBinding(request.headers)) return undefined;
+	const runId = request.headers.get("X-Tedix-Skill-Run-Id")?.trim();
+	const epoch = request.headers.get("X-Tedix-Workflow-Execution-Epoch");
+	if (!runId || runId.length > 512 || !epoch || !/^\d+$/.test(epoch))
+		return undefined;
+	const executionEpoch = Number(epoch);
+	if (!Number.isSafeInteger(executionEpoch)) return undefined;
+	return { runId, executionEpoch };
 }

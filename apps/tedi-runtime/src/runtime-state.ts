@@ -144,6 +144,12 @@ export interface ActiveTurnBinding {
 	 * sign-ins they saved for this tedi. See `turnSignInUserId`.
 	 */
 	signInUserId?: string;
+	automationSignIn?: {
+		userId: string;
+		workflowRunId?: string;
+		scheduledInstructions?: string;
+		recheck(): Promise<boolean>;
+	};
 	platform: HttpPlatformClient;
 }
 

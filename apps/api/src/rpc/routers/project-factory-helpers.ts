@@ -44,6 +44,7 @@ import {
 import { updateSkillEntryGated } from "./skill-governance-checks";
 import {
 	createSkillFromInput,
+	skillScheduleSignInAuthor,
 	syncSkillScheduleProjection,
 	validatedSkillSchedule,
 } from "./cognitive-skill-shared";
@@ -247,8 +248,22 @@ export function factoryStore(
 				await updateSkillEntryGated(
 					context,
 					skillId,
-					{ lifecycleState: "active", revision: existing.revision + 1 },
-					{ force: true, forceAuthority: { kind: "operator" } },
+					{
+						lifecycleState: "active",
+						revision: existing.revision + 1,
+						scheduleSignInAuthor: skillScheduleSignInAuthor(
+							context,
+							existing.tediId,
+							existing.revision + 1,
+							existing,
+						),
+					},
+					{
+						force: true,
+						forceAuthority: { kind: "operator" },
+						expectedRevision: existing.revision,
+						organizationId: orgId,
+					},
 				);
 			} catch (error) {
 				if (

@@ -275,4 +275,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20270101162245_dazzling_firestar",
 	"20270101221957_gateway-file-reads-first",
 	"20270102004154_gateway-file-reads-rest",
+	"20270102131620_skill-schedule-sign-in-author",
 ];

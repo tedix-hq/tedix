@@ -24,6 +24,8 @@ export interface McpFacetTurnInput {
 	workItemId?: string;
 	/** Trusted skill-run id for gateway cost attribution only. */
 	gatewayAttributionRunId?: string;
+	scheduledSkillSignIn?: ChatTurnParams["scheduledSkillSignIn"];
+	callerTrust?: ChatTurnParams["callerTrust"];
 	homeRunId?: string;
 	/** Set only when a person picked this tedi in the chat. */
 	personChatConversationId?: string;

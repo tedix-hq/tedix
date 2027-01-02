@@ -411,6 +411,7 @@
 		"./queries/skill-portfolio": "./src/queries/skill-portfolio.ts",
 		"./queries/governance-overview": "./src/queries/governance-overview.ts",
 		"./queries/skill-ownership": "./src/queries/skill-ownership.ts",
+		"./queries/skill-schedules/browser-sign-in": "./src/queries/skill-schedules/browser-sign-in.ts",
 		"./queries/skill-schedules/cover": "./src/queries/skill-schedules/cover.ts",
 		"./queries/skill-schedules/dispatch": "./src/queries/skill-schedules/dispatch.ts",
 		"./queries/skill-schedules/lifecycle": "./src/queries/skill-schedules/lifecycle.ts",

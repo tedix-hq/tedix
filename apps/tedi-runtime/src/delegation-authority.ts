@@ -5,6 +5,7 @@ import {
 	DelegationAuthorityEnvelopeSchema,
 } from "@tedix/api-contract/schemas/kernel-delegation";
 import { WEB_SEARCH_TOOL_NAME } from "@tedix/api-contract/schemas/web-search";
+import { GUEST_SIGNED_IN_SITE_TOOL } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { ToolSet } from "ai";
 import {
 	POPPY_CALL_TOOL_NAME,
@@ -39,6 +40,7 @@ export const COMPUTER_TOOL_CAPABILITIES = {
 } as const;
 
 const SUPERVISED_DELEGATION_EXACT_TOOLS = new Set([
+	GUEST_SIGNED_IN_SITE_TOOL,
 	"close_completed_work_item",
 	"read_steward_work",
 	"complete_steward_work",

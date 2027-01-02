@@ -102,14 +102,17 @@ interface OpenBrowser {
 
 const NOT_SAVED =
 	"There is no saved sign-in for this site that this tedi may use. The person can open the site in the Browser tab of a chat with this tedi, sign in, choose Keep me signed in and allow this tedi. Sign-ins they already saved are under Settings, Preferences.";
+const AUTOMATION_CHANGED =
+	"This run is no longer allowed to use the person's saved sign-ins.";
 
 interface SignedInSiteGates {
 	limit: number;
 	approvalRequired: boolean;
 	enforceTakeover(): Promise<void>;
 	onBudgetExhausted(usage: BrowserBudgetUsage): void;
+	recheckAutomation?(): Promise<boolean>;
 	/** Record the use with the run. The chat records its own step. */
-	onOpened(site: string): Promise<void>;
+	onUsed(site: string, action: SignedInSiteInput["action"]): Promise<void>;
 }
 
 export function signedInSiteTool(
@@ -145,7 +148,9 @@ async function useSignedInSite(
 	if (!tediId || !orgId) return refuse("This tedi's identity is not loaded.");
 	const db = coreQueryDb(host.env);
 	const owner = { organizationId: orgId, userId: person.userId };
-	if (input.action === "list")
+	if (input.action === "list") {
+		if (gates.recheckAutomation && !(await gates.recheckAutomation()))
+			return refuse(AUTOMATION_CHANGED);
 		return {
 			sites: await listBrowserSignInSitesForTedi(db, {
 				...owner,
@@ -153,6 +158,7 @@ async function useSignedInSite(
 				now: new Date().toISOString(),
 			}),
 		};
+	}
 	const address = input.action === "open" ? input.url : `https://${input.site}`;
 	const site = address ? signInSite(address, host.env) : null;
 	if (!site)
@@ -211,6 +217,10 @@ async function runOnSite(
 		return { closed: true };
 	}
 	await gates.enforceTakeover();
+	if (gates.recheckAutomation && !(await gates.recheckAutomation())) {
+		await close();
+		return refuse(AUTOMATION_CHANGED);
+	}
 	// Read again on every action: Remove, a tedi's permission, the owner's
 	// membership and the expiry all take effect on the next one.
 	const now = new Date();
@@ -255,14 +265,15 @@ async function runOnSite(
 	if (
 		!(await recordBrowserSignInUse(db, {
 			id: saved.id,
+			keptAt: saved.keptAt,
 			tediId: use.tediId,
-			now: now.toISOString(),
+			now: new Date().toISOString(),
 		}))
 	) {
 		await close();
 		return refuse(NOT_SAVED);
 	}
-	if (input.action === "open") await gates.onOpened(site);
+	await gates.onUsed(site, input.action);
 
 	const masterKey = host.env.SECRETS_MASTER_KEY;
 	const state = await openSignInState(masterKey, use, saved.encryptedState);

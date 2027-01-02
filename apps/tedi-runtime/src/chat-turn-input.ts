@@ -78,6 +78,8 @@ export interface ChatTurnParams {
 	 * id remains the durable execution and idempotency identity.
 	 */
 	gatewayAttributionRunId?: string;
+	/** Authenticated workflow provenance, never taken from tool arguments. */
+	scheduledSkillSignIn?: { runId: string; executionEpoch: number };
 	delegationBudget?: import("./delegation-budget").DelegatedTurnBudget;
 	/** Enforced execution surface selected by the Kernel work order. */
 	executionSurface?: ExecutionSurface;
