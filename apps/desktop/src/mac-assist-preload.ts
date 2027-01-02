@@ -77,6 +77,10 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.on("mac-assist:takeover", (_, revision, reason) =>
 				callback(revision, reason),
 			),
+		waitingInput: (callback: (move: boolean) => void) =>
+			ipcRenderer.on("mac-assist:waiting-input", (_, move) => callback(move)),
+		hold: (move: boolean, revision: number) =>
+			ipcRenderer.invoke("mac-assist:hold", { move, revision }),
 		continueTask: (revision: number, manual: boolean) =>
 			ipcRenderer.invoke("mac-assist:continue", { revision, manual }),
 		minimize: () => ipcRenderer.invoke("mac-assist:minimize"),

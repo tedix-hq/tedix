@@ -1021,10 +1021,16 @@ export function createMacAssist(
 							pause.input(event === "move");
 							return;
 						}
+						// Nothing acts while a task waits behind words, and only
+						// the page knows whether one does.
+						if (spokenOver) {
+							contents.send("mac-assist:waiting-input", event === "move");
+							return;
+						}
 						if (!acting) return;
 						const target = pending ?? reviewing;
 						cancel();
-						if (acts && !job && !background && watching) {
+						if (pausable()) {
 							pausedTarget = target;
 							pause.input(event === "move" && !delivering);
 						} else contents.send("mac-assist:takeover", revision);
@@ -1618,6 +1624,17 @@ export function createMacAssist(
 			return true;
 		});
 		let stepFocusRevision = 0;
+		/** Words took over from a task that has not planned again since. */
+		let spokenOver = false;
+		/** False where the person's input ends a task instead of pausing it. */
+		const pausable = () => acts && !job && !background && watching;
+		handle("hold", (value) => {
+			const request = value as { revision: number; move: boolean };
+			if (request.revision !== revision || !pausable()) return false;
+			pausedTarget = undefined;
+			pause.input(request.move);
+			return true;
+		});
 		/** `speech` is true when words interrupt, which keeps `asking`. */
 		const cancel = (speech?: unknown, cancelledRevision?: number) => {
 			if (speech !== true) {
@@ -1625,6 +1642,7 @@ export function createMacAssist(
 				asking = new AbortController();
 			}
 			pause.clear();
+			spokenOver = speech === true;
 			pausedTarget = undefined;
 			resumedWindow = undefined;
 			sequence = undefined;
@@ -1999,6 +2017,7 @@ export function createMacAssist(
 			const signal = actionController.signal;
 			// Whatever happens below, the waiting steps run from here or not at all.
 			const continuingPause = !!resumedWindow;
+			spokenOver = false;
 			reviewing = undefined;
 			if (!continuingPause && command.input.taskId !== startedTask)
 				startWindow = stepWindow = undefined;

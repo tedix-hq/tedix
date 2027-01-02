@@ -894,6 +894,7 @@ async function replay(
 		| "lessonTyped"
 		| "lessonTypedControls"
 		| "lessonTypedRunning"
+		| "lessonWaitingInput"
 		| "lessonTypedLesson"
 		| "lessonTypedJob"
 		| "lessonHeldStart"
@@ -1510,6 +1511,7 @@ async function replay(
 			if (
 				showOnly ||
 				mode === "lessonTypedRunning" ||
+				mode === "lessonWaitingInput" ||
 				mode === "lessonSessionTask" ||
 				mode === "lessonSessionOff" ||
 				mode === "lessonOffTask" ||
@@ -5690,6 +5692,163 @@ async function replay(
 				expect(inputs).toHaveLength(0);
 				return;
 			}
+			if (mode === "lessonWaitingInput") {
+				const posted = (agentJobs = []) as string[];
+				const label = () => element("label").textContent ?? "";
+				const paused = () => label().startsWith("Paused");
+				/** A task with one or two commands out, its first reply still held. */
+				const ask = async (
+					send: (words: string) => Promise<unknown>,
+					two: boolean,
+				) => {
+					inputs.length = plans.length = posted.length = 0;
+					jobHolds = [];
+					const held = (holdLesson = Promise.withResolvers<void>());
+					await speak(apple);
+					await until(() => plans.length === 1, "plan held");
+					await send("What is Codex doing?");
+					const release = () => {
+						holdLesson = undefined;
+						held.resolve();
+					};
+					if (!two) return release;
+					// The second is said once the first reply is in, and it is out.
+					release();
+					await until(() => jobHolds!.length === 1, "first out", 6000);
+					await send("Stop Codex");
+					return () => {};
+				};
+				const answer = async (reversed = false) => {
+					await until(() => jobHolds!.length > 0, "command out", 6000);
+					const order = [...jobHolds!];
+					jobHolds = undefined;
+					if (reversed) order.reverse();
+					for (const job of order) {
+						job.resolve();
+						await Bun.sleep(150);
+					}
+				};
+				const nothingSent = () => {
+					expect(inputs).toHaveLength(0);
+					expect(element("review").hidden).toBe(true);
+				};
+				const finished = async () => {
+					await ran(apple);
+					if (!acts) element("allow").click();
+					await says("The apple is selected.");
+					await Bun.sleep(200);
+					expect(inputs).toHaveLength(1);
+					expect(plans.every((plan) => plan.task === apple)).toBe(true);
+				};
+				const events = ["move\n", "input\n", "click 32 32\n"] as const;
+				for (const event of events)
+					for (const [send, two, reversed, early] of [
+						[speak, false, false, false],
+						[typed, false, false, true],
+						[speak, true, true, false],
+						[typed, true, false, false],
+					] as const) {
+						const release = await ask(send, two);
+						if (!early) release();
+						// Nothing is asked of the agent before the first reply.
+						if (!early)
+							await until(
+								() => jobHolds!.length === (two ? 2 : 1),
+								"out",
+								6000,
+							);
+						inputMonitor.write(event);
+						await until(paused, `paused by ${event.trim()}`);
+						const manual = event !== "move\n";
+						expect(element("continue").hidden).toBe(!(acts && manual));
+						if (early) release();
+						await answer(reversed);
+						if (acts && !manual) {
+							await finished();
+							continue;
+						}
+						await until(
+							() => element("caption").textContent === "Codex has the job.",
+							"command answered",
+						);
+						// Longer than a still pointer waits before going on.
+						await Bun.sleep(900);
+						nothingSent();
+						expect(posted).toEqual(two ? ["status", "stop"] : ["status"]);
+						if (!acts) {
+							expect(label()).toStartWith("Paused task cancelled");
+							continue;
+						}
+						expect(paused()).toBe(true);
+						element("continue").click();
+						await finished();
+					}
+				// A pointer that keeps moving keeps holding after the answer.
+				if (acts) {
+					const release = await ask(speak, false);
+					release();
+					await until(() => jobHolds!.length === 1, "out", 6000);
+					inputMonitor.write("move\n");
+					await until(paused, "moving");
+					const moving = setInterval(() => inputMonitor.write("move\n"), 100);
+					try {
+						await answer();
+						await Bun.sleep(900);
+						nothingSent();
+						expect(paused()).toBe(true);
+					} finally {
+						clearInterval(moving);
+					}
+					await finished();
+					// Quiet again before the answer, then moved again.
+					const again = await ask(typed, false);
+					again();
+					await until(() => jobHolds!.length === 1, "out", 6000);
+					inputMonitor.write("move\n");
+					await until(paused, "first move");
+					await until(() => !paused(), "still pointer");
+					inputMonitor.write("input\n");
+					await until(() => !element("continue").hidden, "then a key");
+					await answer();
+					await Bun.sleep(600);
+					nothingSent();
+					element("continue").click();
+					await finished();
+					// Continue pressed before the answer.
+					const early = await ask(speak, false);
+					early();
+					await until(() => jobHolds!.length === 1, "out", 6000);
+					inputMonitor.write("input\n");
+					await until(() => !element("continue").hidden, "key");
+					element("continue").click();
+					await until(() => element("continue").hidden, "continued");
+					await answer();
+					await finished();
+				}
+				// Never mind and Stop leave nothing to come back.
+				for (const off of ["never mind", "stop"] as const) {
+					const release = await ask(speak, false);
+					release();
+					await until(() => jobHolds!.length === 1, "out", 6000);
+					inputMonitor.write("input\n");
+					await until(paused, "held");
+					if (off === "stop") element("stop").click();
+					else {
+						await speak(off);
+						await until(() => label() === "Cancelled · Listening", off);
+					}
+					element("continue").click();
+					await answer();
+					// Idle: nothing waits, so input pauses nothing.
+					inputMonitor.write("input\n");
+					inputMonitor.write("move\n");
+					await Bun.sleep(900);
+					expect(paused()).toBe(false);
+					nothingSent();
+					expect(plans).toHaveLength(1);
+				}
+				return;
+			}
 			if (mode === "lessonTypedRunning") {
 				const posted = (agentJobs = []) as string[];
 				/** The task still at its first plan while the words are typed. */
@@ -6443,6 +6602,7 @@ for (const acts of [undefined, "runs"] as const)
 			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,
 		),
 		["two quick commands keep the running task", "lessonPairs"],
+		["input while a command is pending holds the task", "lessonWaitingInput"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)

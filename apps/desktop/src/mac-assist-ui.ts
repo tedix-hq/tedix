@@ -108,6 +108,10 @@ declare const macVoice: {
 	stale: (numbers: number[]) => Promise<void>;
 	draft: (text: string) => Promise<boolean>;
 	takeover: (cb: (revision: number, reason?: string) => void) => void;
+	/** Input arrived while nothing acted. */
+	waitingInput: (cb: (move: boolean) => void) => void;
+	/** True: a takeover follows. False: input ends the task here. */
+	hold: (move: boolean, revision: number) => Promise<boolean>;
 	continueTask: (revision: number, manual: boolean) => Promise<boolean>;
 	minimize: () => Promise<void>;
 	hideable: () => Promise<[string, string][]>;
@@ -940,6 +944,12 @@ async function continuePaused(manual: boolean) {
 		continueButton.hidden = true;
 		const waiting = running ?? parked;
 		if (waiting) waiting.held = false;
+		// No run is there to take up the pause of a task behind words.
+		if (waiting?.waits) {
+			dismissPause();
+			state("thinking");
+			label.textContent = wording("Listening", "Hört zu");
+		}
 	} else if (result === "held" && manual)
 		label.textContent = wording(
 			"Still paused · Bring the task's window to the front, then select Continue.",
@@ -976,17 +986,31 @@ macVoice.takeover((v, reason) => {
 	stopScreenWait?.();
 	nextStep?.();
 	decide?.(false);
-	state("needs-you");
 	continueButton.hidden = !takeover.manual;
-	label.textContent = takeover.manual
+	showHold();
+});
+/** Says why the task is held, and leaves Continue as it is. */
+function showHold() {
+	state("needs-you");
+	label.textContent = continueButton.hidden
 		? wording(
-				"Paused · Input or target changed. Select Continue.",
-				"Pausiert · Eingabe oder Ziel geändert. Wähle „Fortsetzen“.",
-			)
-		: wording(
 				"Paused · You moved the pointer",
 				"Pausiert · Du bewegst den Mauszeiger",
+			)
+		: wording(
+				"Paused · Input or target changed. Select Continue.",
+				"Pausiert · Eingabe oder Ziel geändert. Wähle „Fortsetzen“.",
 			);
+}
+macVoice.waitingInput(async (move) => {
+	const waiting = running ?? parked;
+	// Doing the steps of a lesson is what its input is for.
+	if (!waiting?.waits || waiting.held || waiting.show || teach.checked) return;
+	const version = session.revision;
+	if (await macVoice.hold(move, version)) return;
+	if (version !== session.revision || (running ?? parked) !== waiting) return;
+	waiting.held = true;
+	showHold();
 });
 let actedAt: number | undefined;
 macVoice.acted(() => {
@@ -1160,6 +1184,8 @@ let running:
 			show?: boolean;
 			/** A takeover holds it: only Continue lets it go on by itself. */
 			held?: boolean;
+			/** Words took over: whoever reads them decides whether it goes on. */
+			waits?: boolean;
 			/** The step shown to them last. */
 			step?: string;
 			/** A lesson that stopped before its end. Only new words go on with it. */
@@ -1256,6 +1282,8 @@ function interrupt(
 	)
 		teaching = { ...running, ended: source === "mute" };
 	// Speech may be about something else, and then the task goes on.
+	const behind = bySpeech ? (running ?? parked) : undefined;
+	if (behind) behind.waits = true;
 	if (!bySpeech || stopScreenWait) {
 		running = undefined;
 		forgetCorrection();
@@ -1752,6 +1780,14 @@ function runTask(
 			fromKeyboard,
 			declare: first.resolve,
 		};
+		// Input while words were read holds this run before it starts.
+		for (let wait; running === own && (wait = session.pause);) {
+			const proceed = await wait.promise;
+			if (wait !== session.pause) continue;
+			dismissPause();
+			if (!proceed) break;
+			version = session.revision;
+		}
 		const firstVersion = version;
 		let result = await execute(task, version, timing, progress, false, context);
 		// Ended before the planner was asked. Otherwise its answer stands.
@@ -1760,6 +1796,8 @@ function runTask(
 			!session.stopped &&
 			(!session.muted || fromKeyboard) &&
 			running === own &&
+			// Behind words, its next run takes the pause instead.
+			!own.waits &&
 			session.pause
 		) {
 			const wait = session.pause;
@@ -3497,8 +3535,12 @@ async function share(task?: string) {
 							// After only a takeover, this is still the request's answer.
 							return session.sameRequest(v) ? response : undefined;
 						}
+						// Input while the words were answered holds the task. A pause
+						// from before them was ended by them, and so is the task.
+						const holding = !!session.pause;
+						const dropped = !!paused?.held && !holding;
 						// One that will not go on no longer holds back a watch.
-						if (paused?.held || paused?.ended) parked = undefined;
+						if (dropped || paused?.ended) parked = undefined;
 						resumeWatch();
 						const result = withoutMark(response);
 						caption.textContent = result;
@@ -3516,8 +3558,11 @@ async function share(task?: string) {
 									: "Listening locally",
 						);
 						if (paused && tasksRun === before) {
-							if (paused.held) label.textContent = pausedTaskCancelled();
-							else if (!paused.ended) goOn(paused, v);
+							if (dropped) label.textContent = pausedTaskCancelled();
+							else if (!paused.ended) {
+								goOn(paused, v);
+								if (holding) showHold();
+							}
 						}
 						if (response === heldStart) label.textContent = heldStartLabel;
 						return response;
@@ -3851,8 +3896,9 @@ correction.addEventListener("keydown", (event) => {
 		}
 		// A task the command left alone goes on, as after spoken words.
 		const left = !replaced && tasksRun === before && paused;
-		const resume = left && !left.ended && !left.held && left;
-		const dropped = left && left.held ? pausedTaskCancelled() : undefined;
+		const cancelledByPause = !!left && !!left.held && !session.pause;
+		const resume = left && !left.ended && !cancelledByPause && left;
+		const dropped = cancelledByPause ? pausedTaskCancelled() : undefined;
 		if (left && !resume) parked = undefined;
 		if (!replaced) resumeWatch();
 		// A held start ends no session: the unanswered request is still kept.
@@ -3870,6 +3916,7 @@ correction.addEventListener("keydown", (event) => {
 		if (result === heldStart) label.textContent = heldStartLabel;
 		else if (dropped) label.textContent = dropped;
 		if (!resume) return;
+		if (session.pause) showHold();
 		const after = await runTask(resume.task, version, undefined, {
 			paused: resume,
 			show: resume.show,
