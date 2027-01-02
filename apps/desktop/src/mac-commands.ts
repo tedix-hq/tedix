@@ -395,7 +395,7 @@ const OPENERS = new RegExp(
 	"i",
 );
 const CLOSERS =
-	/(?:[,.!]? (?:please|bitte)|[,.!] (?:thanks|thank you|danke(?: schön| dir)?)|(?:[,.:;!?…—–]| -)+ ?(?:tedix|tedi))+$/i;
+	/(?:(?:[,.!]?| ?[—–]| -) (?:please|bitte)|[,.!] (?:thanks|thank you|danke(?: schön| dir)?)|(?:[,.:;!?…—–]| -)+ ?(?:tedix|tedi))+$/i;
 
 /** Without what people say before a request that does not change it. */
 export const withoutOpeners = (said: string) => said.replace(OPENERS, "");

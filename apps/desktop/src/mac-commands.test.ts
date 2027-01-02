@@ -15,7 +15,13 @@ import {
 } from "./mac-commands";
 import { requestedDestination } from "./mac-control";
 import { installedMacApps } from "./mac-installed-apps";
-import { macHeard, macTurn, spokenWords, stopsWatching } from "./mac-turns";
+import {
+	macHeard,
+	macTurn,
+	spokenWords,
+	startsStop,
+	stopsWatching,
+} from "./mac-turns";
 
 const safari = {
 	apps: ["Safari", "Notes", "Calculator", "Google Chrome", "Terminal"],
@@ -452,6 +458,41 @@ describe("short spoken Mac commands", () => {
 		];
 		for (const [words, heard] of cases)
 			expect([words, macHeard(words)]).toEqual([words, heard]);
+	});
+
+	test("punctuation and politeness do not turn a call-off into a request", () => {
+		const cases: [string, ReturnType<typeof macHeard>][] = [
+			["nevermind", "cancel"],
+			["Never-mind.", "cancel"],
+			["Never mind — thanks.", "cancel"],
+			["No, thank you.", "cancel"],
+			["Stop - please", "stop"],
+			["Stop – please.", "stop"],
+			["Please — stop.", "stop"],
+			["Stop, would you?", "stop"],
+			["Could you stop?", "stop"],
+			["Could you stop, please?", "stop"],
+			["Tedi, would you just cancel that please?", "stop"],
+			["Kannst du bitte aufhören?", "stop"],
+			["Könnten Sie das abbrechen?", "stop"],
+			["Stop watching — please", "stop_watching"],
+			["Could you stop watching?", "stop_watching"],
+			["Could you stop the dev server?", "unclear"],
+			["Could you stop Codex?", "unclear"],
+			["Could you not stop?", "unclear"],
+			["Why did you stop?", "unclear"],
+			["Could you wait?", "unclear"],
+			["Could you type stop?", "unclear"],
+			["Don't stop - please", "unclear"],
+			['"Could you stop?"', "unclear"],
+			['Type "nevermind"', "unclear"],
+			["Thanks.", "unclear"],
+		];
+		for (const [words, heard] of cases)
+			expect([words, macHeard(words)]).toEqual([words, heard]);
+		// A step waits while the words can still become a Stop.
+		for (const words of ["Could you st", "Please — st", "Stop, would you"])
+			expect([words, startsStop(words)]).toEqual([words, true]);
 	});
 
 	test("only the watching is stopped when the person says so", () => {

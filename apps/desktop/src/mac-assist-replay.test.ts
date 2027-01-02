@@ -941,6 +941,8 @@ async function replay(
 	spokenStop?:
 		| "beforeEnd"
 		| "afterEnd"
+		| "politeQuestion"
+		| "dashPlease"
 		| "noOnset"
 		| 600
 		| 1100
@@ -4175,6 +4177,7 @@ async function replay(
 						["Type the word", " stop."],
 						["Stop", " watching"],
 						["Stop", " the music"],
+						["Could you stop", " the music?"],
 					] as const) {
 						transcript(first);
 						await sentenceOver();
@@ -4191,7 +4194,15 @@ async function replay(
 					transcript(" Stop.");
 					if (spokenStop === "beforeEnd") voice(8);
 				} else {
-					transcript(spokenStop === 1100 ? "Please stop!" : " Stop.");
+					transcript(
+						spokenStop === 1100
+							? "Please stop!"
+							: spokenStop === "politeQuestion"
+								? " Could you stop?"
+								: spokenStop === "dashPlease"
+									? " Stop — please."
+									: " Stop.",
+					);
 				}
 				try {
 					await Bun.sleep(40);
@@ -5069,7 +5080,7 @@ async function replay(
 				// Calling it off while both are out drops the task for good.
 				for (const reversed of [false, true]) {
 					await pair(speak, speak);
-					await speak("never mind");
+					await speak("Nevermind.");
 					await until(
 						() => element("label").textContent === "Cancelled · Listening",
 						"cancelled",
@@ -5155,7 +5166,7 @@ async function replay(
 						held.resolve();
 					};
 				};
-				for (const words of [["No, never mind!"], [pear, "Wait."]]) {
+				for (const words of [["Never-mind."], [pear, "Wait."]]) {
 					const release = await pending();
 					// The second time, another request replaces it first.
 					for (const said of words) await typed(said);
@@ -5171,7 +5182,7 @@ async function replay(
 					await speak(apple);
 					await until(() => !element("review").hidden, "card");
 					const approved = calls("approve");
-					await typed("never mind");
+					await typed("Nevermind — thanks.");
 					await cancelled();
 					// An Allow that comes too late.
 					element("allow").click();
@@ -5193,7 +5204,7 @@ async function replay(
 				);
 				inputs.length = 0;
 				const release = await pending();
-				await typed("(cancel)");
+				await typed("(Could you stop?)");
 				release();
 				await ended();
 				return;
@@ -6502,6 +6513,8 @@ for (const [name, when] of [
 for (const [name, when] of [
 	["before the utterance ends", "beforeEnd"],
 	["after the utterance ends", "afterEnd"],
+	["said as a polite question", "politeQuestion"],
+	["with a dash before please", "dashPlease"],
 	["with no local onset, unlike quoted, unrelated or longer words", "noOnset"],
 	["600 ms after delegation, with a live reply", 600],
 	["1100 ms after delegation, without a live reply", 1100],

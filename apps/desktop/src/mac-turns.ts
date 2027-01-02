@@ -27,7 +27,7 @@ const CORRECTION =
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
 const NO =
-	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
+	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never[ -]?mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
 /** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
 const NOTE = String.raw`\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪`;
@@ -98,11 +98,29 @@ const SELF =
 const isStopCommand = (said: string) =>
 	macCommand(said, { apps: [] })?.type === "stop";
 
+/** Said around a call-off. Alone it calls nothing off. */
+const POLITENESS =
+	/^(?:please|bitte|thanks|thank you|danke(?: schön| dir)?|(?:can|could|will|would) you(?: please)?)$/;
+/** "Could you stop?" and "Kannst du bitte aufhören?" ask for a Stop. */
+const ASKED =
+	/^(?:(?:please|bitte) )?(?:(?:can|could|will|would) you|(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie)(?: (?:please|bitte|just|mal|einfach))*(?: |$)/;
+
+/** A Stop, also when it is asked for as a favour. Nothing else may follow. */
+function asksStop(clause: string) {
+	const asked = clause.replace(ASKED, "");
+	if (asked === clause) return isStopCommand(clause);
+	// German puts these verbs last only in a question.
+	return (
+		isStopCommand(asked) ||
+		/^(?:(?:das|es) )?(?:stoppen|aufhören|abbrechen|anhalten)$/.test(asked)
+	);
+}
+
 const clausesOf = (said: string) =>
 	said
 		.split(/[,.;:!?…—–]+| - /u)
 		.map((clause) => clause.trim().replace(SELF, ""))
-		.filter(Boolean);
+		.filter((clause) => clause && !POLITENESS.test(clause));
 
 /**
  * Whether the sentence only calls the task off, clause by clause: "No, stop."
@@ -110,14 +128,14 @@ const clausesOf = (said: string) =>
  */
 function calledOff(said: string): "stop" | "cancel" | undefined {
 	if (NO.test(said)) return "cancel";
-	if (isStopCommand(said)) return "stop";
+	if (asksStop(said)) return "stop";
 	const clauses = clausesOf(said);
 	let off = false;
 	for (const clause of clauses) {
-		if (NO.test(clause) || isStopCommand(clause)) off = true;
+		if (NO.test(clause) || asksStop(clause)) off = true;
 		else if (!LEAD_IN.test(clause)) return;
 	}
-	if (off) return isStopCommand(clauses.at(-1)!) ? "stop" : "cancel";
+	if (off) return asksStop(clauses.at(-1)!) ? "stop" : "cancel";
 }
 
 export function macTurn(text: string): MacTurn {
@@ -174,12 +192,14 @@ export const sentenceClosed = (text: string) =>
 export function startsStop(text: string) {
 	if (sentenceClosed(text)) return false;
 	const clauses = clausesOf(plain(text));
-	const last = clauses.pop()?.replace(/^(?:please|bitte) /, "");
+	const last = clauses
+		.pop()
+		?.replace(ASKED, "")
+		.replace(/^(?:please|bitte) /, "");
 	return (
 		!!last &&
 		clauses.every(
-			(clause) =>
-				NO.test(clause) || LEAD_IN.test(clause) || isStopCommand(clause),
+			(clause) => NO.test(clause) || LEAD_IN.test(clause) || asksStop(clause),
 		) &&
 		STOP_PHRASES.some((stop) => stop !== last && stop.startsWith(last))
 	);
