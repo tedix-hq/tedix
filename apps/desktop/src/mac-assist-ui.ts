@@ -1605,7 +1605,11 @@ async function watchFor(
 		glance: () =>
 			session.stopped || streams[0]?.getVideoTracks()[0]?.muted
 				? undefined
-				: glance(monitor, sharedWindow() ? 0 : 0.035),
+				: glance(
+						monitor,
+						sharedWindow() ? 0 : 0.035,
+						Math.min(monitor.videoWidth, 640),
+					),
 		picture: capturePicture,
 		look: (question, picture) => lookAt(question, picture),
 		show: (line) => {

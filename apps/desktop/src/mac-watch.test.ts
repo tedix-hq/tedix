@@ -181,7 +181,7 @@ test("a regional wait cannot wake after focus changes or speech or Stop interrup
 	expect(await waiting).toEqual({ type: "stopped" });
 });
 
-/** Runs a watch on a clock that jumps. `at` gives the picture of a second. */
+/** Runs a watch on a clock that jumps. Times are in seconds, including fractions. */
 async function watch(
 	at: (second: number) => Glance | undefined,
 	answer: (second: number) => string | undefined,
@@ -190,7 +190,7 @@ async function watch(
 	let time = 0;
 	const looks: number[] = [];
 	const lines: string[] = [];
-	const second = () => Math.round(time / 1000);
+	const second = () => time / 1000;
 	const watching = macWatch({
 		until: "the export is done",
 		glance: () => at(second()),
@@ -218,18 +218,44 @@ test("asks once, then only after the picture changed", async () => {
 		(second) => (second < 600 ? "wait: 40 %" : "done: The export is finished."),
 	);
 	expect(end).toEqual({ type: "seen", text: "The export is finished." });
-	expect(looks).toEqual([0, 601]);
+	expect(looks).toEqual([0, 600.25]);
+});
+
+test("checks a small change visible for less than a second without waking on capture noise", async () => {
+	const darker = picture();
+	darker.light.fill(92);
+	const lighter = picture();
+	lighter.light.fill(108);
+	const glyph = picture();
+	glyph.light[62] = 170;
+	glyph.light[162] = 170;
+	const target = (second: number) => second >= 2.13 && second < 2.73;
+	const { end, looks } = await watch(
+		(second) => {
+			if (target(second)) return glyph;
+			return Math.floor(second * 2) % 2 ? lighter : darker;
+		},
+		(second) => (target(second) ? "done: Found it." : "wait: no"),
+	);
+	expect(end).toEqual({ type: "seen", text: "Found it." });
+	expect(looks).toEqual([0, 2.5]);
 });
 
 test("something that blinks or never rests does not use up questions", async () => {
 	const blinking = await watch(
-		(second) => (second % 2 ? blank : picture(20, 6)),
+		(second) => (Math.floor(second * 2) % 2 ? blank : picture(20, 6)),
 		() => "wait: still running",
 	);
 	expect(blinking.end.type).toBe("time");
-	expect(blinking.looks.length).toBe(1);
+	expect(blinking.looks).toEqual([0]);
+	const flashing = await watch(
+		(second) => (second >= 0.25 && second < 0.5 ? dialog : blank),
+		() => "wait: still running",
+		2,
+	);
+	expect(flashing.looks).toEqual([0]);
 	const video = await watch(
-		(second) => picture(second * 2, 900),
+		(second) => picture(second * 8, 900),
 		() => "wait: still running",
 	);
 	expect(video.end.type).toBe("time");

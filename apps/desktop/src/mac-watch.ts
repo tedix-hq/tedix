@@ -653,10 +653,12 @@ export interface WatchInput<Picture> {
 }
 
 const LONGEST_MINUTES = 30;
-const EVERY_MS = 1_000;
+const EVERY_MS = 250;
+const QUIET_MS = 1_000;
 /** A page that keeps moving is looked at anyway after this. */
 const SETTLES_WITHIN_MS = 4_000;
-/** One changed digit of a small number is two points. */
+/** Ignore up to eight levels of noise in each of two glances. */
+const WATCH_DIFFERENCE = 17;
 const NEWS_POINTS = 2;
 /** A dialog or a new page, not only a number that counts up. */
 const LARGE = 0.005;
@@ -667,6 +669,9 @@ const NEXT_QUESTION_MS = 30_000;
 /** Small changes leave these for a large one. */
 const FOR_LARGE = 3;
 const REMEMBERED = 12;
+
+const watchDifference = (a: Glance, b: Glance) =>
+	changedPoints(a, b, undefined, WATCH_DIFFERENCE);
 
 export function macWatch<Picture>(input: WatchInput<Picture>) {
 	const now = input.now ?? (() => performance.now());
@@ -694,6 +699,9 @@ export function macWatch<Picture>(input: WatchInput<Picture>) {
 		let counted = started;
 		let before: Glance | undefined;
 		let changedAt: number | undefined;
+		let knownSince: number | undefined;
+		let stillSince = started;
+		let settleMs = QUIET_MS;
 		let failures = 0;
 		let line = "";
 		const show = (visible: boolean) => {
@@ -715,17 +723,31 @@ export function macWatch<Picture>(input: WatchInput<Picture>) {
 
 			const seen = input.glance();
 			show(Boolean(seen));
-			// Something that only blinks goes back to a picture that is known.
-			const change = seen
-				? Math.min(
-						Infinity,
-						...answered.map((known) => changedPoints(known, seen)),
-					)
-				: 0;
-			if (!seen || change < NEWS_POINTS) changedAt = undefined;
-			else {
-				changedAt ??= at;
-				const calm = before && changedPoints(before, seen) < NEWS_POINTS;
+			let change = Infinity;
+			if (seen) {
+				// Something that only blinks goes back to a picture that is known.
+				for (const known of answered) {
+					change = Math.min(change, watchDifference(known, seen));
+					if (change < NEWS_POINTS) break;
+				}
+			}
+			if (!seen || change < NEWS_POINTS) {
+				changedAt = undefined;
+				knownSince = seen ? (knownSince ?? at) : undefined;
+			} else {
+				if (changedAt === undefined) {
+					changedAt = stillSince = at;
+					// Confirm quickly after a quiet screen, but don't spend a
+					// question on every stable phase of ongoing motion.
+					settleMs =
+						knownSince !== undefined && at - knownSince > QUIET_MS
+							? EVERY_MS
+							: QUIET_MS;
+				} else if (before && watchDifference(before, seen) >= NEWS_POINTS) {
+					stillSince = at;
+				}
+				knownSince = undefined;
+				const calm = at - stillSince >= settleMs;
 				const large = change >= seen.light.length * LARGE;
 				if (
 					!answered.length ||
@@ -742,6 +764,7 @@ export function macWatch<Picture>(input: WatchInput<Picture>) {
 					if (signal.aborted) break;
 					if (said === undefined) {
 						if (++failures === 3) return { type: "failed" };
+						changedAt = undefined;
 						await Promise.race([pause(failures * 5_000), stopped]);
 						continue;
 					}

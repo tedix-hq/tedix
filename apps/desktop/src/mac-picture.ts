@@ -17,7 +17,12 @@ const DIFFERENT = 15;
 const GLANCE_WIDTH = 256;
 
 /** How many points of the two copies differ clearly. */
-export function changedPoints(a: Glance, b: Glance, region?: Area): number {
+export function changedPoints(
+	a: Glance,
+	b: Glance,
+	region?: Area,
+	minimumDifference = DIFFERENT,
+): number {
 	if (a.width !== b.width || a.height !== b.height) return b.width * b.height;
 	let changed = 0;
 	if (region) {
@@ -34,13 +39,13 @@ export function changedPoints(a: Glance, b: Glance, region?: Area): number {
 		);
 		for (let y = top; y < bottom; y++) {
 			for (let i = y * width + left; i < y * width + right; i++) {
-				if (Math.abs(a.light[i]! - b.light[i]!) >= DIFFERENT) changed++;
+				if (Math.abs(a.light[i]! - b.light[i]!) >= minimumDifference) changed++;
 			}
 		}
 		return changed;
 	}
 	for (let i = 0; i < a.light.length; i++)
-		if (Math.abs(a.light[i]! - b.light[i]!) >= DIFFERENT) changed++;
+		if (Math.abs(a.light[i]! - b.light[i]!) >= minimumDifference) changed++;
 	return changed;
 }
 
