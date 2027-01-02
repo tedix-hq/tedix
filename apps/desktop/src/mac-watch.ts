@@ -115,14 +115,7 @@ const STOP = [
 	`(?:stop|finish|end)(?: (?:sharing|watching|control mac|the session))? ${WHEN}`,
 	`(?:stopp?|hör auf|höre auf|beende(?: das)?),? ${WENN}`,
 ];
-const NEXT = [
-	["wait until", "(?:,? (?:and )?then|,)"],
-	[WHEN, "(?:, then| then|,)"],
-	["warte,? bis", "(?:,? (?:und )?dann|,)"],
-	[WENN, "(?:, dann| dann|,)"],
-	[AFTER, "(?:, then| then|,)"],
-	[NACHDEM, "(?:, dann| dann|,)"],
-];
+const NEXT = ["wait until", WHEN, "warte,? bis", WENN, AFTER, NACHDEM];
 /** "Tell me when the meeting is" asks for a time and waits for nothing. */
 const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
 const ENGLISH_AUX =
@@ -171,15 +164,17 @@ const whole = (patterns: string[]) =>
 	patterns.map((pattern) => new RegExp(`^${pattern}$`, "di"));
 const tells = whole(TELL.map((prefix) => `${prefix} (?<until>.+)`));
 const stops = whole(STOP.map((prefix) => `${prefix} (?<until>.+)`));
+/** `markBoundary` puts these where the condition ends. */
 const nexts = whole(
-	NEXT.map(([prefix, split]) => `${prefix} (?<until>.+?)${split} (?<task>.+)`),
+	NEXT.map((prefix) => `${prefix} (?<until>.+?)\0+ (?<task>.+)`),
 );
 const unpunctuatedCompletion = whole(
 	[WHEN, WENN, AFTER, NACHDEM].map(
 		(prefix) => `${prefix} (?<until>${TASK_COMPLETION}) (?<task>.+)`,
 	),
 );
-const watchPrefixes = [...TELL, ...STOP, ...NEXT.map(([prefix]) => prefix)].map(
+const nextPrefixes = NEXT.map((prefix) => new RegExp(`^${prefix} `, "i"));
+const watchPrefixes = [...TELL, ...STOP, ...NEXT].map(
 	(prefix) => new RegExp(`^${prefix}(?: |$)`, "i"),
 );
 
@@ -301,6 +296,155 @@ function taskKind(tail: string) {
 	return "task";
 }
 
+// Where a condition ends. A comma also sets off a part of the condition ("the
+// dialog, the blue one, appears"), so what follows it has to be able to start
+// an instruction. These words never do: they go on with a clause or noun.
+const CONTINUES = new RegExp(
+	"^(?:" +
+		"the|an?|an?other|these|those|my|your|his|her|its|our|their|it|he|she|we|they|" +
+		"and|or|but|nor|not|only|even|maybe|perhaps|who(?:m|se)?|wh(?:ich|at|en|ere|y)(?:ever)?|while|whether|how(?:ever)?|" +
+		"that|this|if|unless|because|since|although|though|until|till|as|than|once|" +
+		"all|both|each|every|either|neither|one|ones|some|any|none|no|(?:some|any|every|no)(?:thing|one|body|where)|" +
+		"in|inside|into|on|onto|at|with|within|without|by|for|from|of|off|to|towards?|near|next to|above|below|under|underneath|over|" +
+		"behind|beside|besides|between|beyond|among|around|across|against|along|alongside|opposite|outside|after|before|during|despite|like|except|via|about|" +
+		"der|die|das|den|dem|des|ein(?:e[rnms]?)?|kein(?:e[rnms]?)?|dies(?:e[rnms]?)?|es|er|sie|wir|und|oder|aber|sondern|nicht|nur|auch|sogar|vielleicht|" +
+		"welche[rnms]?|wer|was|wo|wann|wenn|weil|obwohl|falls|ob|dass|sobald|nachdem|bis|alle|beide|jede[rnms]?|" +
+		"im|am|ans|auf|mit|ohne|bei|beim|von|vom|zu|zum|zur|nach|vor|über|unter|neben|zwischen|hinter|aus|für|gegen|durch|seit|während|trotz" +
+		")(?![\\p{L}\\p{N}])",
+	"iu",
+);
+const OBJECT =
+	"(?:the|an?|it|this|them|these|those|him|her|me|us|my|your|his|its|our|their|die|den|dem|das|ein(?:e[nmr]?)?|mir|mich|ihn|es|diese[nmrs]?|meine?[nmr]?|deine?[nmr]?)(?![\\p{L}\\p{N}])";
+/** "is visible", "has loaded", "can be seen": a predicate without its subject. */
+const PREDICATE_AUX = new RegExp(
+	`^(?!do)(?:${ENGLISH_AUX}|${GERMAN_AUX})(?! (?:i|you|he|she|we|they|ich|du|ihr|sie|wir|es|${OBJECT})(?: |$))(?: |$)`,
+	"iu",
+);
+/** "appears", "goes away". A command has no such ending ("press", "focus"). */
+const ENGLISH_FINITE = /^\p{Ll}*[^\P{Ll}aisu]s(?![\p{L}\p{N}'’])/u;
+/** In a German condition the finite verb comes last. */
+const GERMAN_FINITE = new RegExp(`^\\p{L}{2,}t$|(?:^| )${GERMAN_AUX}$`, "iu");
+/** An unlisted verb with its object: "mute it", "refresh the page". */
+const VERB_OBJECT = new RegExp(
+	`^(?!\\S+(?:ly|ing|ed) )[\\p{L}\\p{M}-]+ ${OBJECT}`,
+	"iu",
+);
+const verbsOf = (pattern: RegExp) =>
+	pattern.source.slice(1, pattern.source.lastIndexOf("(?: |$)"));
+/** "appear click the pear": the comma before the action was not written. */
+const runOn = (english: string) =>
+	new RegExp(
+		`(?<!(?:^|[ ,])(?:and|or|then|to|you|i|we|they|not|never|und|oder|dann|\\p{L}+n['’]t)) (?:${english} |(?:click|tap) on |${verbsOf(DE_IMPERATIVE)} (?:auf )?)${OBJECT}`,
+		"iu",
+	);
+const RUN_ON = runOn(verbsOf(EN_ACTION));
+/** In a condition people also open and close things: "when users open the file". */
+const CONDITION_RUN_ON = runOn("(?:click|tap|press|scroll)");
+const REQUEST_INSIDE = new RegExp(
+	` (?:${REQUEST_MODAL} you|${DE_MODAL} (?:du|ihr)) `,
+	"i",
+);
+/** "the dialog" alone says nothing about it yet. */
+const BARE_NOUN = /^(?:(?:the|an?) \S+|(?:der|die|das|eine?) \p{Lu}\S*)$/u;
+const SPLIT = /(?:,? (?:(?:and|und) )?(?:then|dann)|,)(?= )/gi;
+const LEAD_IN =
+	/^(?:(?:first|next|now|just|also|zuerst|jetzt|go(?: ahead)?(?: and)?|(?!apply |reply )\p{L}+ly) )+/iu;
+/** What is typed can hold any words and commas. */
+const DICTATES = /^(?:type|enter|tippe?|gib) /i;
+
+type Head = "start" | "predicate" | "part" | "unknown";
+
+/** What the words after a comma can be. `part` ends at the next one. */
+function headOf(words: string, part: string, german: boolean): Head {
+	if (EN_REQUEST.test(words) || DE_REQUEST.test(words)) return "start";
+	const kind = taskKind(part);
+	if (kind === "tell" || kind === "stop") return "start";
+	if (PREDICATE_AUX.test(words)) return "predicate";
+	if (german && DE_ACTION.test(part)) return "start";
+	if (CONTINUES.test(words)) return "part";
+	const joined = /^\S+ (?:and|or|und|oder) (.+)$/i.exec(part);
+	const joins = joined && headOf(joined[1]!, joined[1]!, german) === "start";
+	if (/^(?:wait|warte)(?: |$)/i.test(part) || startsScreenAction(part))
+		// "open or closed" describes something; "copy or move it" does not.
+		return joined && !joins ? "unknown" : "start";
+	if (!german && ENGLISH_FINITE.test(words)) return "predicate";
+	if (QUESTION_HEAD.test(words) || VERB_OBJECT.test(words) || joins)
+		return "start";
+	return german && GERMAN_FINITE.test(part) ? "predicate" : "unknown";
+}
+
+/**
+ * Marks the delimiter between the whole condition and its task. Undefined if
+ * that place is not certain: an early one would act on a part of the condition.
+ */
+function markBoundary(syntax: string) {
+	const from = nextPrefixes
+		.map((prefix) => prefix.exec(syntax)?.[0].length)
+		.find((length) => length !== undefined);
+	if (from === undefined) return;
+	const german = /^(?:warte|wenn|sobald|nachdem)/i.test(syntax);
+	const said = unpolite(syntax);
+	const cuts = [...said.matchAll(SPLIT)]
+		.map(({ 0: mark, index }) => ({ index, end: index + mark.length }))
+		.filter(
+			({ index, end }) =>
+				index > from && !ONLY_POLITENESS.test(said.slice(end + 1)),
+		)
+		.map((cut, i, all) => {
+			const tail = withoutOpeners(said.slice(cut.end + 1));
+			const words = tail.replace(LEAD_IN, "");
+			const next = all[i + 1];
+			const part = next
+				? unpolite(words.slice(0, next.index - said.length))
+				: words;
+			// Masked quoted words before a comma name something. They ask for nothing.
+			const head =
+				next && words.startsWith("_") ? "part" : headOf(words, part, german);
+			return { ...cut, words, part, head, led: words !== tail };
+		});
+	const mark = ({ index, end }: { index: number; end: number }) =>
+		syntax.slice(0, index) + "\0".repeat(end - index) + syntax.slice(end);
+	let bare =
+		cuts[0] && BARE_NOUN.test(syntax.slice(from, cuts[0].index).trim());
+	for (const [i, cut] of cuts.entries()) {
+		const { head, words, part } = cut;
+		const later = cuts.slice(i + 1);
+		if (bare) {
+			bare = head === "part" || head === "start";
+			continue;
+		}
+		if (head === "part" || head === "predicate") continue;
+		const ahead = syntax.slice(cuts[i - 1]?.end ?? from - 1, cut.index);
+		if (CONDITION_RUN_ON.test(ahead)) return;
+		if (head === "start") {
+			if (DICTATES.test(words)) return mark(cut);
+			// "the blue button, select all, appears": not yet the task.
+			if (later.some((c) => c.head === "predicate" || RUN_ON.test(c.part)))
+				return;
+			// "shows copy, paste, and delete": actions without an object can be names.
+			if (
+				/^\S+(?: to)?$/.test(part) &&
+				later.some((c) => c.head === "part" || c.head === "unknown")
+			)
+				return;
+			return mark(cut);
+		}
+		// An unlisted verb can only be told from "bread" if nothing else is open.
+		return later.length ||
+			cut.led ||
+			cuts.slice(0, i).some((c) => c.head === "unknown") ||
+			RUN_ON.test(part) ||
+			/^\S+ (?:or|oder) /i.test(part) ||
+			(/^\S+ (?:and|und) /i.test(part) && !startsScreenAction(part))
+			? undefined
+			: mark(cut);
+	}
+	// "When exactly is the dentist, any idea?" needs an answer, not a watch.
+	return cuts[0] && /\?$/.test(syntax) && !REQUEST_INSIDE.test(syntax)
+		? mark(cuts[0])
+		: undefined;
+}
+
 /** An ambiguous label needs clarification; an inquiry needs a read-only answer. */
 export function watchIntent(
 	text: string,
@@ -311,6 +455,7 @@ export function watchIntent(
 	if (syntax === undefined) return "clarify";
 	const find = (
 		patterns: RegExp[],
+		syntax: string,
 		then?: "tell" | "stop",
 		inferred = false,
 	) => {
@@ -326,7 +471,11 @@ export function watchIntent(
 			if (inferred && !startsScreenAction(withoutOpeners(task!))) continue;
 			// A second question is part of an inquiry, not a task to run later.
 			const tail = task ?? found.until!.split(", ").slice(1).at(-1);
-			const kind = tail && taskKind(tail);
+			// "the dialog, the blue one, is visible" goes on with the condition.
+			const kind =
+				tail &&
+				(task || /\?$/.test(syntax) || !PREDICATE_AUX.test(tail)) &&
+				taskKind(tail);
 			if (kind === "question") return kind;
 			if (kind === "clarify" || /\?/.test(clause)) return "clarify" as const;
 			if (found.when && then === "tell" && ASKS_FOR_A_TIME.test(clause))
@@ -362,11 +511,12 @@ export function watchIntent(
 		}
 		return undefined;
 	};
+	const marked = markBoundary(syntax);
 	const intent =
-		find(tells, "tell") ??
-		find(stops, "stop") ??
-		find(nexts) ??
-		find(unpunctuatedCompletion, undefined, true);
+		find(tells, syntax, "tell") ??
+		find(stops, syntax, "stop") ??
+		find(unpunctuatedCompletion, syntax, undefined, true) ??
+		(marked && find(nexts, marked));
 	if (intent) return intent;
 	if (/^when /i.test(syntax) && ENGLISH_INVERSION.test(syntax.slice(5)))
 		return "question";

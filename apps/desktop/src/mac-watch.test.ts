@@ -486,6 +486,57 @@ test("reads polite conditional requests without guessing where undelimited speec
 	});
 });
 
+test("keeps a condition with its own commas whole or asks, and never waits for its first part", () => {
+	for (const [until, task] of [
+		["the dialog, the blue one, appears", "click the pear"],
+		["the download finishes, or fails", "click the pear, then press Enter"],
+		[
+			"the blue dialog, which is small, has loaded",
+			"could you click the pear?",
+		],
+		["the folder, open or closed, appears", "open the menu, scroll down"],
+		["the spinner stops, then starts", "refresh the page, then click the pear"],
+		["the status, “Done, all good”, turns green", "type milk, eggs, and bread"],
+		["it says yes, no, or maybe", "reply No, thanks"],
+	] as const)
+		for (const split of [", ", ", then ", " then "])
+			expect(watchRequest(`When ${until}${split}${task}`)).toEqual({
+				until,
+				then: { task },
+			});
+	for (const until of [
+		"der Dialog, der blaue, erscheint",
+		"der Download fertig ist, oder fehlschlägt",
+	])
+		expect(watchRequest(`Wenn ${until}, klicke auf die Birne`)).toEqual({
+			until,
+			then: { task: "klicke auf die Birne" },
+		});
+	expect(
+		watchRequest("Tell me when the dialog, the blue one, is visible"),
+	).toEqual({
+		until: "the dialog, the blue one, is visible",
+		then: "tell",
+	});
+	for (const text of [
+		// "bread" and "green" could be commands as well as more of the list.
+		"When the list shows milk, bread and eggs, click the pear",
+		"When it turns red, then green, click the pear",
+		"When the blue button, select all, appears, click the pear",
+		"When the menu shows copy, paste, and delete, click the pear",
+		// The comma before the action is missing, or there is no action yet.
+		"When the download finishes, or fails click the pear",
+		"When the upload finishes click the pear, then press Enter",
+		"When the list shows milk, bread and eggs",
+		"Wait until the dialog, the blue one, appears",
+	])
+		expect(watchIntent(text)).toBe("clarify");
+	// One step after another stays one task of a condition that is complete.
+	expect(watchRequest("When it is done click the pear, then close it")).toEqual(
+		{ until: "it is done", then: { task: "click the pear, then close it" } },
+	);
+});
+
 test("drops a click when its place changed, and asks when it keeps changing", () => {
 	/** Upright strokes, like letters. */
 	const strokes = (every: number, bright = 0): Glance => ({

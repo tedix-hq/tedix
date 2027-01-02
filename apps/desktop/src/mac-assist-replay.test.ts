@@ -8981,6 +8981,32 @@ for (const [words, result, until, decoy] of [
 	["When the invisible timer expires, click the pear.", "cannot"],
 	["When did the download finish, can you tell me?", "question"],
 	["When will the parcel arrive, could you let me know please", "question"],
+	// The fourth value is the part that an early cut would wait for.
+	[
+		"When the dialog, the blue one, appears, click the pear.",
+		{ task: "click the pear" },
+		"the dialog, the blue one, appears",
+		"the dialog",
+	],
+	[
+		"When the download finishes, or fails, click the pear.",
+		{ task: "click the pear" },
+		"the download finishes, or fails",
+		"the download finishes",
+	],
+	[
+		"Once the blue dialog, “Saved, thanks”, is visible, then click the pear, then press Enter.",
+		{ task: "click the pear, then press Enter" },
+		"the blue dialog, “Saved, thanks”, is visible",
+		"the blue dialog",
+	],
+	["When the list shows milk, bread and eggs, click the pear.", "clarify"],
+	["When the download finishes, or fails click the pear.", "clarify"],
+	[
+		"When the dialog, the blue one, appears, could you click the pear?",
+		"cancel",
+		"the dialog, the blue one, appears",
+	],
 ] as const)
 	for (const source of ["typed", "spoken"] as const)
 		for (const acts of [undefined, "runs"] as const)
