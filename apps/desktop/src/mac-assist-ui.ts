@@ -3709,6 +3709,25 @@ async function share(task?: string) {
 				hearMac(false);
 				events = undefined;
 			};
+			const answerDelegation = (
+				owner: NonNullable<typeof liveDelegation>,
+				version: number,
+				response: string,
+			) => {
+				// A pause or takeover raises the revision but replaces no request.
+				if (
+					!remote ||
+					liveDelegation !== owner ||
+					!session.sameRequest(version)
+				)
+					return;
+				liveDelegation = undefined;
+				replyToDelegation(
+					owner.id,
+					owner.channel,
+					unmarked(response).slice(0, 450),
+				);
+			};
 			// Live owns transcription while connected. Only a fresh transcript
 			// paired with an unseen delegation may enter the normal approval path.
 			const online = async (event: unknown) => {
@@ -3780,19 +3799,15 @@ async function share(task?: string) {
 						);
 					return;
 				}
-				const own = (liveDelegation = { id: delegation.id, channel });
-				const completed = turn(delegation.words);
+				const own = { id: delegation.id, channel };
+				const meant = macHeard(delegation.words);
+				// Words that ask for nothing cannot take over the task's reply.
+				if (meant !== "noise") liveDelegation = own;
+				const completed = turn(delegation.words, { meant, receipt: own });
 				const v = session.running();
 				const response = await completed;
-				// A pause or takeover raises the revision but replaces no request.
-				if (remote && liveDelegation === own && session.sameRequest(v)) {
-					liveDelegation = undefined;
-					replyToDelegation(
-						delegation.id,
-						channel,
-						unmarked(response || "Cancelled").slice(0, 450),
-					);
-				}
+				if (meant !== "noise")
+					answerDelegation(own, v, response || "Cancelled");
 			};
 			const startLive = async () => {
 				resetSpeech?.();
@@ -3840,12 +3855,17 @@ async function share(task?: string) {
 						: onScreen("Listening");
 			});
 			/** The words were not about the task on the screen, so it goes on. */
-			const goOn = (paused: NonNullable<typeof running>, version: number) => {
+			const goOn = (
+				paused: NonNullable<typeof running>,
+				version: number,
+				owner?: NonNullable<typeof liveDelegation>,
+			) => {
 				void runTask(taskOf(paused), version, undefined, {
 					spoken: true,
 					paused,
 					show: paused.show,
 				}).then((result) => {
+					if (owner) answerDelegation(owner, version, result);
 					if (session.stopped || session.muted || session.revision !== version)
 						return;
 					tell(result);
@@ -3853,7 +3873,13 @@ async function share(task?: string) {
 					label.textContent = onScreen("Listening");
 				});
 			};
-			const turn = async (input: Uint8Array | string) => {
+			const turn = async (
+				input: Uint8Array | string,
+				delegated?: {
+					meant: ReturnType<typeof macHeard>;
+					receipt: NonNullable<typeof liveDelegation>;
+				},
+			) => {
 				const draft = takeDraft();
 				const v = session.speechRevision;
 				const timing = draft?.timing ?? macTurnTiming();
@@ -3875,7 +3901,7 @@ async function share(task?: string) {
 					if (session.stopped || session.muted || session.revision !== v)
 						return;
 					clearCaption();
-					const meant = macHeard(words);
+					const meant = delegated?.meant ?? macHeard(words);
 					if (meant === "cancel") {
 						if (hasPendingJobs()) tell(pendingJobCancelled);
 						running = parked = teaching = unanswered = undefined;
@@ -4023,8 +4049,17 @@ async function share(task?: string) {
 					}
 					if (paused?.held) parked = undefined;
 					else if (paused && !paused.ended) {
-						goOn(paused, v);
+						if (delegated) {
+							const { id, channel } = delegated.receipt;
+							replyToDelegation(id, channel, "Continuing the current request.");
+						}
+						goOn(paused, v, delegated && liveDelegation);
 						return;
+					}
+					if (delegated && meant === "noise") {
+						const { id, channel } = delegated.receipt;
+						liveDelegation = undefined;
+						replyToDelegation(id, channel, lost ?? "No new request.");
 					}
 					state("listening");
 					label.textContent = onScreen("Listening");

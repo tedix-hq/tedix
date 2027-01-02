@@ -1112,6 +1112,7 @@ async function replay(
 				afterHandoff: readonly [string, ...string[]];
 				onset: boolean;
 				plan?: "card-open" | "late";
+				outcome?: "continue" | "stop";
 		  }
 		| "nothingPending"
 		| "idleNoiseReply"
@@ -5296,6 +5297,34 @@ async function replay(
 						expect(element("review").hidden).toBe(true);
 					for (const part of rest) transcript(part);
 					await sentenceOver();
+					if (spokenStop.outcome === "stop") {
+						await until(stopped, "positive Stop ends sharing");
+						assertShutdown();
+						expect(receipts("pear")).toEqual([]);
+						return;
+					}
+					if (spokenStop.outcome === "continue") {
+						if (!acts) {
+							await review();
+							expect(element("intent").textContent).toBe(pear);
+							expect(receipts("pear")).toEqual([]);
+							element("allow").click();
+						}
+						await until(
+							() => element("caption").textContent === "The apple is selected.",
+							"resumed task finishes",
+						);
+						live();
+						expect(inputs.map(({ x }) => x)).toEqual([250]);
+						expect(calls("approve")).toBe(1);
+						expect(plans.every(({ task }) => task === pear)).toBe(true);
+						expect(receipts("follow-up")).toEqual([
+							"Continuing the current request.",
+						]);
+						expect(receipts("pear")).toEqual(["done: The apple is selected."]);
+						element("stop").click();
+						return;
+					}
 					if (spokenStop.plan === "late") {
 						oldPlan.resolve();
 						await Bun.sleep(300);
@@ -10343,6 +10372,25 @@ test("live call-off after handoff also drops a plan arriving after cancellation"
 		onset: true,
 		plan: "late",
 	}));
+for (const [words, outcome] of [
+	["Don't stop.", "continue"],
+	["Nicht abbrechen.", "continue"],
+	["Stopp doch nicht.", "continue"],
+	["Please do not stop.", "continue"],
+	["Please stop.", "stop"],
+] as const)
+	for (const acts of [undefined, "runs"] as const)
+		test(
+			`delegated Stop contrast: ${words} (${acts ?? "card"})`,
+			() =>
+				replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+					afterHandoff: [words],
+					onset: true,
+					plan: acts ? undefined : "card-open",
+					outcome,
+				}),
+			8000,
+		);
 for (const [name, when] of [
 	["before the utterance ends", "beforeEnd"],
 	["after the utterance ends", "afterEnd"],
