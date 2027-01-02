@@ -941,6 +941,16 @@ const correctionScenarios = [
 	"LateTypedReplacement",
 ] as const;
 
+const afterUnmute = {
+	ClosedBox: "and then click the pear",
+	OpenBox: "Klick auch die Birne an",
+	LatePlan: 'Also click the pear labeled "too"',
+	LongHold: "Could you tap the pear in addition, please?",
+	German: "Könntest du bitte außerdem die Birne anklicken?",
+	Spoken: "And then click the pear",
+	Plain: "Click the pear.",
+} as const;
+
 async function replay(
 	scenario:
 		| WatchIntent
@@ -1033,7 +1043,7 @@ async function replay(
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
 		| "lessonReplacement"
-		| `lessonQueuedAfterMute${"Plain" | "ClosedBox" | "OpenBox" | "PendingSpeech" | "LatePlan"}`
+		| `lessonQueuedAfterMute${"Plain" | "ClosedBox" | "OpenBox" | "PendingSpeech" | "LatePlan" | `Unmuted${keyof typeof afterUnmute}`}`
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueuedEditing${(typeof correctionScenarios)[number]}`
@@ -6989,41 +6999,63 @@ async function replay(
 				}
 				if (mode.startsWith("lessonQueuedAfterMute")) {
 					const release = await begin();
-					const late = mode.endsWith("LatePlan");
+					const unmuted = mode.startsWith("lessonQueuedAfterMuteUnmuted")
+						? (mode.slice(
+								"lessonQueuedAfterMuteUnmuted".length,
+							) as keyof typeof afterUnmute)
+						: undefined;
+					const late = mode.endsWith("LatePlan") || unmuted === "LongHold";
 					const pending = mode.endsWith("PendingSpeech");
 					const open = pending || mode.endsWith("OpenBox");
 					if (pending) await speak("No, the mango instead");
-					if (late) await speak("And then click the plum");
+					if (late && !unmuted) await speak("And then click the plum");
 					if (open) await openBox();
 					const firstPlan = ipc.mock.calls.findLastIndex(
 						([channel]) => channel === "mac-assist:planStep",
 					);
+					if (unmuted === "Spoken") deaf = recognizer;
 					element("mute").click();
 					const finishPlan = async () => {
 						release();
 						await ipc.mock.results[firstPlan]!.value;
 						await Bun.sleep(250);
 					};
+					if (unmuted && !open) element("mute").click();
 					if (!late) await finishPlan();
+					if (unmuted && open) element("mute").click();
 
 					const enter = open ? send : typed;
-					if (!mode.endsWith("Plain")) {
-						await enter(
-							late ? "Und dann klick auf die Birne" : "and then click the pear",
-						);
-						await says(
-							"There’s no active request for that next step. Type what you want to do as a new request.",
-						);
+					const fresh = unmuted ? afterUnmute[unmuted] : "Click the pear.";
+					const needsContext = unmuted !== "Spoken" && !mode.endsWith("Plain");
+					const unavailable =
+						"There’s no active request for that next step. Type what you want to do as a new request.";
+					if (needsContext) {
+						const words = unmuted
+							? fresh
+							: late
+								? "Und dann klick auf die Birne"
+								: "and then click the pear";
+						if (unmuted === "LongHold") await Bun.sleep(3000);
+						await enter(words);
+						await says(unavailable);
 						if (late) await finishPlan();
+						if (unmuted === "ClosedBox") {
+							await typed(words);
+							await says(unavailable);
+						}
+						expect(element("caption").textContent).toBe(unavailable);
 						expect(plans.map(({ task }) => task)).toEqual([apple]);
 						expect(inputs).toEqual([]);
 						expect(element("review").hidden).toBe(true);
+						expect(watchChecks).toBe(0);
 					}
-					const fresh = "Click the pear.";
-					await typed(fresh);
-					await complete([apple, fresh], [250]);
+					const standalone = needsContext ? "Click the pear." : fresh;
+					await (unmuted === "Spoken" ? speak : typed)(standalone);
+					await complete([apple, standalone], [250]);
 					expect(posted).toEqual([]);
-					expect(element("mute").getAttribute("aria-pressed")).toBe("true");
+					expect(element("mute").getAttribute("aria-pressed")).toBe(
+						String(!unmuted),
+					);
 					element("stop").click();
 					return;
 				}
@@ -9698,6 +9730,15 @@ for (const acts of [undefined, "runs"] as const)
 		test(
 			`first typed follow-up after Mute: ${scenario}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonQueuedAfterMute${scenario}`, undefined, acts),
+			40_000,
+		);
+for (const acts of [undefined, "runs"] as const)
+	for (const scenario of Object.keys(
+		afterUnmute,
+	) as (keyof typeof afterUnmute)[])
+		test(
+			`first turn after unmute: ${scenario}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonQueuedAfterMuteUnmuted${scenario}`, undefined, acts),
 			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)

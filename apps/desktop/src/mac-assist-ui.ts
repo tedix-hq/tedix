@@ -1932,7 +1932,7 @@ function queuePendingTurn(words: string, version: number, typed = false) {
 		(typeof intent === "object" && waitsForTaskCompletion(intent))
 	) {
 		forgetClarification();
-		if (typed && session.muted && paused.ended) return { mutedFollowOn: true };
+		if (typed && paused.ended) return { unavailableFollowOn: true };
 		if (paused.pendingWords?.size || paused.deferredNext)
 			(paused.deferredNext ??= []).push({ version, words });
 		else
@@ -4347,7 +4347,11 @@ correction.addEventListener("keydown", (event) => {
 	// Hold the task as speech does: these words may leave it alone.
 	const cancelled = interrupt("typed-command", true);
 	const version = session.revision;
-	const { followOn, mutedFollowOn } = queuePendingTurn(task, version, true);
+	const { followOn, unavailableFollowOn } = queuePendingTurn(
+		task,
+		version,
+		true,
+	);
 	resetSpeech?.();
 	session.followSpeech();
 	clearCaption();
@@ -4378,7 +4382,7 @@ correction.addEventListener("keydown", (event) => {
 	};
 	void (async () => {
 		await Promise.all([cancelled, edit.promise]);
-		if (mutedFollowOn) {
+		if (unavailableFollowOn) {
 			if (current())
 				tell(
 					wording(
