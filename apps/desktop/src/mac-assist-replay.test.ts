@@ -754,6 +754,11 @@ async function replay(
 		| "lessonCorrectedFailure"
 		| "lessonCorrectedCapture"
 		| "lessonTyped"
+		| "lessonTypedControls"
+		| "lessonTypedRunning"
+		| "lessonTypedLesson"
+		| "lessonSessionTask"
+		| "lessonSessionWatch"
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1294,7 +1299,8 @@ async function replay(
 					mode === "lessonUnansweredJob" ||
 					mode === "lessonUnansweredWatch" ||
 					mode === "lessonPriorWatch" ||
-					mode === "lessonControls") &&
+					mode === "lessonControls" ||
+					mode === "lessonTypedLesson") &&
 				request.startsWith("How do I choose the apple?");
 			if (request === "Open the vault")
 				return answer({ action: "blocked", text: "Locked", showOnly: false });
@@ -1308,7 +1314,12 @@ async function replay(
 			}
 			// Only the lesson request declares it. Every other reply would click.
 			const showOnly = request === "How do I choose the apple?" || unanswered;
-			if (showOnly) await holdLesson?.promise;
+			if (
+				showOnly ||
+				mode === "lessonTypedRunning" ||
+				mode === "lessonSessionTask"
+			)
+				await holdLesson?.promise;
 			if (rejectHeld) {
 				rejectHeld = false;
 				return new Response("", { status: 500 });
@@ -2568,6 +2579,81 @@ async function replay(
 			if (spokenStop !== "idle") picker.value = "";
 			Object.assign(element("resource"), { value: "fixture" });
 		}
+		if (mode === "lessonSessionTask" || mode === "lessonSessionWatch") {
+			// A typed request, with no voice: its session ends by itself.
+			const posted = (agentJobs = []) as string[];
+			const field =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLInputElement>
+				>("#correction")!;
+			const typed = async (text: string) => {
+				element("revise").click();
+				await until(() => !field.hidden, "correction opens");
+				field.value = text;
+				for (const type of ["keydown", "keyup"])
+					field.dispatchEvent(
+						new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+					);
+				await until(() => field.hidden, "correction sent");
+				// The box is free again once the keyboard went back.
+				await Bun.sleep(50);
+			};
+			const run = (text: string) => {
+				Object.assign(element("prompt"), { value: text });
+				element("prompt").dispatchEvent(new browser.Event("input"));
+				element("run").click();
+			};
+			const watchWords = "When the pear appears, click the pear";
+			if (mode === "lessonSessionTask") {
+				const held = (holdLesson = Promise.withResolvers<void>());
+				run(apple);
+				await until(() => plans.length === 1, "typed request planned");
+				await typed("What is Codex doing?");
+				const again = (holdLesson = Promise.withResolvers<void>());
+				held.resolve();
+				// Answered, and the task is planned again.
+				await until(() => plans.length === 2, "task goes on");
+				await typed(watchWords);
+				holdLesson = undefined;
+				again.resolve();
+				if (!acts) {
+					await until(() => !element("review").hidden, "card", 6000);
+					element("allow").click();
+				}
+				await until(
+					() => element("caption").textContent === "The apple is selected.",
+					"task done",
+					6000,
+				);
+				expect(posted).toEqual(["status"]);
+				expect(inputs).toHaveLength(1);
+				// The watch set while it ran keeps the session open.
+				await Bun.sleep(300);
+				expect(calls("end")).toBe(0);
+				expect(element("watch").hidden).toBe(false);
+				appeared = true;
+			} else {
+				run(watchWords);
+				await until(() => !element("watch").hidden, "watching");
+				await typed("What is Codex doing?");
+				await until(() => posted.length === 1, "status");
+				await typed("Ask Codex to tidy the folder");
+				await until(() => posted.length === 2, "job");
+				await Bun.sleep(300);
+				expect(calls("end")).toBe(0);
+				expect(element("watch").hidden).toBe(false);
+				await typed("stop watching");
+				expect(posted).toEqual(["status", "start"]);
+			}
+			await until(() => calls("end") === 1, "session ended", 6000);
+			await Bun.sleep(300);
+			expect(calls("end")).toBe(1);
+			if (mode === "lessonSessionWatch") {
+				expect(plans).toHaveLength(0);
+				expect(inputs).toHaveLength(0);
+			}
+			return;
+		}
 		element("start").click();
 		await until(() => {
 			if (element("label").textContent === "Sharing stopped")
@@ -3248,7 +3334,16 @@ async function replay(
 
 		if (mode.startsWith("lesson")) {
 			let utterance = 0;
+			/** A correction reset the recognizer. */
+			let deaf: typeof recognizer | undefined;
 			const speak = async (text: string) => {
+				if (deaf) {
+					const old = deaf;
+					deaf = undefined;
+					audio();
+					await until(() => recognizer !== old, "speech starts again");
+					utterance = 0;
+				}
 				utterance++;
 				await say(started(utterance));
 				await Bun.sleep(40);
@@ -3625,6 +3720,54 @@ async function replay(
 				expect(plans.map(({ task }) => task)).toEqual([lesson]);
 				return;
 			}
+			const field =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLInputElement>
+				>("#correction")!;
+			const key = (type: "keydown" | "keyup") =>
+				field.dispatchEvent(
+					new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+				);
+			const openBox = async () => {
+				element("revise").click();
+				await until(() => !field.hidden, "correction opens");
+			};
+			const send = async (text: string) => {
+				deaf = recognizer;
+				field.value = text;
+				key("keydown");
+				key("keyup");
+				await until(() => field.hidden, "correction sent");
+				// The box is free again once the keyboard went back.
+				await Bun.sleep(50);
+			};
+			const typed = async (text: string) => {
+				await openBox();
+				await send(text);
+			};
+			const says = (text: string) =>
+				until(() => element("caption").textContent === text, text, 6000);
+			/** Status, stop and a new job, each posted once and never planned. */
+			const jobs = async (
+				posted: string[],
+				[status, stop, start]: readonly [string, string, string],
+			) => {
+				const before = plans.length;
+				const from = posted.length;
+				for (const [words, done] of [
+					[status, "status"],
+					[stop, "stop"],
+					[start, "start"],
+				] as const) {
+					const count = posted.length;
+					await typed(words);
+					await until(() => posted.length > count, `${done} posted`, 6000);
+				}
+				await Bun.sleep(300);
+				expect(posted.slice(from)).toEqual(["status", "stop", "start"]);
+				for (const { task } of plans.slice(before))
+					expect([status, stop, start]).not.toContain(task);
+			};
 			// An ordinary correction is still carried out, with what it corrects.
 			if (
 				mode === "lessonCorrectedFailure" ||
@@ -3646,23 +3789,218 @@ async function replay(
 				await failedFirst(lesson);
 				await seePear();
 				await quiet(600);
-				const field =
-					browser.document.querySelector<
-						InstanceType<typeof browser.HTMLInputElement>
-					>("#correction")!;
-				const key = (type: "keydown" | "keyup") =>
-					field.dispatchEvent(
-						new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
-					);
-				element("revise").click();
-				await until(() => !field.hidden, "correction opens");
-				field.value = apple;
-				key("keydown");
-				key("keyup");
+				await typed(apple);
 				// Typed words replace the request: nothing of it comes along.
 				await ran(apple);
 				await Bun.sleep(600);
 				expect(plans.some(({ task }) => task === "click the pear")).toBe(false);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonTypedControls") {
+				const posted = (agentJobs = []) as string[];
+				// Wording the other cases don't use, in both languages.
+				for (const [off, status, stop, start] of [
+					[
+						"stop watching",
+						"What is Codex doing?",
+						"Stop Codex",
+						"Ask Codex to tidy the folder",
+					],
+					[
+						"Please quit looking for that.",
+						"How is Codex getting on?",
+						"No, cancel Codex!",
+						"Tell Codex to sort the photos",
+					],
+					[
+						"hör auf zu warten",
+						"Was macht Codex gerade?",
+						"Beende Codex.",
+						"Lass Codex den Ordner aufräumen",
+					],
+				] as const) {
+					await armWatch();
+					const before = plans.length;
+					await jobs(posted, [status, stop, start]);
+					// A job command leaves the watch on.
+					expect(element("watch").hidden).toBe(false);
+					await typed(off);
+					await says("Stopped watching.");
+					expect(element("watch").hidden).toBe(true);
+					appeared = true;
+					await quiet(1100);
+					expect(plans).toHaveLength(before);
+				}
+				// A typed watch is set, not planned, and then acts as a spoken one.
+				appeared = false;
+				await typed(watchWords);
+				await until(() => !element("watch").hidden, "typed watch set");
+				await quiet();
+				expect(plans).toHaveLength(0);
+				// It fires while the next correction is typed: stopping it still counts.
+				await openBox();
+				await seePear();
+				await quiet(300);
+				await send("stop watching");
+				await quiet(900);
+				expect(plans).toHaveLength(0);
+				// An ordinary replacement calls off a watch seen behind the open box.
+				appeared = false;
+				await typed(watchWords);
+				await until(() => !element("watch").hidden, "typed watch set");
+				await openBox();
+				await seePear();
+				await send(apple);
+				await ran(apple);
+				await Bun.sleep(600);
+				expect(plans.every(({ task }) => task === apple)).toBe(true);
+				expect(inputs).toHaveLength(acts ? 1 : 0);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonTypedLesson") {
+				const posted = (agentJobs = []) as string[];
+				const none = (words: string[]) => {
+					for (const { task } of plans)
+						for (const said of words) expect(task).not.toContain(said);
+				};
+				const controls = [
+					"What is Codex doing?",
+					"Stop Codex",
+					"stop watching",
+				];
+				// A lesson on the screen stays through them.
+				await speak(lesson);
+				await shown();
+				for (const said of controls) {
+					await typed(said);
+					await shown();
+					await quiet(300);
+				}
+				expect(posted).toEqual(["status", "stop"]);
+				await speak("siguiente");
+				await quiet();
+				heard("siguiente", lesson);
+				none(controls);
+				// A typed job request is a new request: it ends the lesson.
+				await typed(jobWords);
+				await until(() => posted.length === 3, "job posted");
+				await quiet(600);
+				expect(posted).toEqual(["status", "stop", "start"]);
+				expect(element("lesson").hidden).toBe(true);
+				none([jobWords]);
+				// One whose first plan failed stays too.
+				posted.length = plans.length = 0;
+				await failedFirst(lesson);
+				for (const said of controls) await typed(said);
+				await until(() => posted.length === 2, "job asked and stopped");
+				await quiet(300);
+				expect(plans).toHaveLength(1);
+				await speak("siguiente");
+				await shown();
+				heard("siguiente", lesson);
+				none(controls);
+				await neverMind();
+				// A typed watch after a failed lesson is set, never planned.
+				posted.length = plans.length = 0;
+				await failedFirst(lesson);
+				appeared = false;
+				await typed(watchWords);
+				await until(() => !element("watch").hidden, "typed watch set");
+				await quiet();
+				expect(plans).toHaveLength(1);
+				// And any other words replace the lesson.
+				await typed(apple);
+				await ran(apple);
+				expect(element("watch").hidden).toBe(true);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonTypedRunning") {
+				const posted = (agentJobs = []) as string[];
+				/** The task still at its first plan while the words are typed. */
+				const during = async (words: string[]) => {
+					const held = (holdLesson = Promise.withResolvers<void>());
+					await speak(apple);
+					await until(() => plans.length > 0, "plan held");
+					for (const said of words) await typed(said);
+					holdLesson = undefined;
+					held.resolve();
+				};
+				await during(["What is Codex doing?"]);
+				await until(() => posted.length === 1, "status during a task");
+				await ran(apple);
+				expect(plans.every(({ task }) => task === apple)).toBe(true);
+				if (!acts) element("allow").click();
+				await says("The apple is selected.");
+				expect(inputs).toHaveLength(1);
+				// A new job leaves the task on the screen alone, and is posted once.
+				inputs.length = plans.length = posted.length = 0;
+				await during(["Ask Codex to tidy the folder"]);
+				await until(() => posted.length === 1, "job during a task");
+				await ran(apple);
+				expect(plans.every(({ task }) => task === apple)).toBe(true);
+				if (!acts) element("allow").click();
+				await says("The apple is selected.");
+				expect(inputs).toHaveLength(1);
+				expect(posted).toEqual(["start"]);
+				if (!acts) {
+					// With a card open: it is withdrawn and asked again, never answered.
+					inputs.length = plans.length = posted.length = 0;
+					await speak(apple);
+					await until(() => !element("review").hidden, "card");
+					const approved = calls("approve");
+					await typed("Stop Codex");
+					await until(() => posted.length === 1, "stop with a card open");
+					await until(() => !element("review").hidden, "asked again");
+					await Bun.sleep(200);
+					expect(calls("approve")).toBe(approved);
+					expect(inputs).toHaveLength(0);
+					element("allow").click();
+					await says("The apple is selected.");
+					expect(inputs).toHaveLength(1);
+				}
+				// The first plan is lost to the correction: the command is still taken
+				// and the task still goes on.
+				inputs.length = plans.length = posted.length = 0;
+				const lost = (holdLesson = Promise.withResolvers<void>());
+				await speak(apple);
+				await until(() => plans.length === 1, "plan held");
+				await typed("Stop Codex");
+				holdLesson = undefined;
+				rejectHeld = true;
+				lost.resolve();
+				await until(() => posted.length === 1, "stop after a lost plan");
+				await ran(apple);
+				expect(plans.every(({ task }) => task === apple)).toBe(true);
+				if (!acts) element("allow").click();
+				await says("The apple is selected.");
+				expect(posted).toEqual(["stop"]);
+				expect(inputs).toHaveLength(1);
+				// Muted: a command is still taken, and nothing listens again.
+				inputs.length = plans.length = posted.length = 0;
+				element("mute").click();
+				await typed("What is Codex doing?");
+				await until(() => posted.length === 1, "status while muted");
+				await Bun.sleep(200);
+				expect(inputs).toHaveLength(0);
+				expect(plans).toHaveLength(0);
+				expect(element("mute").getAttribute("aria-pressed")).toBe("true");
+				element("mute").click();
+				// Any other words still replace the task, with what it had done.
+				inputs.length = plans.length = posted.length = 0;
+				const held = (holdLesson = Promise.withResolvers<void>());
+				await speak(pear);
+				await until(() => plans.length === 1, "plan held");
+				await openBox();
+				const other = "Open the Codex settings";
+				await send(other);
+				holdLesson = undefined;
+				held.resolve();
+				await ran(other);
+				expect(plans.map(({ task }) => task)).toEqual([pear, other]);
+				expect(posted).toEqual([]);
 				element("stop").click();
 				return;
 			}
@@ -4117,6 +4455,14 @@ for (const acts of [undefined, "runs"] as const)
 		["a failed request can be corrected", "lessonCorrectedFailure"],
 		["a request can be corrected during capture", "lessonCorrectedCapture"],
 		["typed words replace a failed lesson", "lessonTyped"],
+		["typed watch and job commands act as spoken ones", "lessonTypedControls"],
+		["a typed command leaves the running task alone", "lessonTypedRunning"],
+		[
+			"typed commands keep a lesson, a new request ends it",
+			"lessonTypedLesson",
+		],
+		["typed commands keep a typed task to its end", "lessonSessionTask"],
+		["a typed watch session takes typed commands", "lessonSessionWatch"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)

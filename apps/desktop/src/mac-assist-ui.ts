@@ -997,6 +997,11 @@ correction.placeholder = wording(
 );
 let correctionEdit: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 let correctionReleaseKey: string | undefined;
+// Typed words still being read for a watch or job command. A watch from before
+// them waits: they may stop it or take the request's place.
+let correcting: { version: number; done: Promise<void> } | undefined;
+/** A typed command took a task off the screen, so its first caller ends nothing. */
+let correctionHeld = false;
 // A correction left unsent when the window lost the keyboard. It belongs to the
 // request it was typed for: whatever replaces or ends that request drops it.
 let unsentCorrection = "";
@@ -1264,6 +1269,10 @@ let watching: { stop: () => void } | undefined;
 let watchedFollowUp: (() => void) | undefined;
 /** Counts up when the person calls off what was watched for. */
 let watches = 0;
+/** Tasks of a watch that are now under way. */
+let following = 0;
+/** What was watched for showed up while the correction box held it. */
+let behindBox = 0;
 function dropWatch() {
 	watches++;
 	watchedFollowUp = undefined;
@@ -1310,7 +1319,11 @@ async function watchFor(
 			watchLine.hidden = true;
 		}
 		const result = watchResult(end, until);
+		const held = !!correctionEdit && end.type === "seen" && asked === watches;
+		if (held) behindBox++;
 		if (correctionEdit) await correctionEdit.promise;
+		if (correcting && watchRevision < correcting.version) await correcting.done;
+		if (held) behindBox--;
 		if (
 			end.type !== "seen" ||
 			asked !== watches ||
@@ -1325,7 +1338,10 @@ async function watchFor(
 		if (then === "tell" || session.muted) return result;
 		if (conversing) caption.textContent = onScreen(result);
 		const follow = async (version: number) => {
-			const outcome = await drive(then.task, version);
+			following++;
+			const outcome = await drive(then.task, version).finally(
+				() => following--,
+			);
 			if (
 				conversing &&
 				!session.stopped &&
@@ -1343,7 +1359,9 @@ async function watchFor(
 			if (session.muted || session.latestCorrection > watchRevision) return;
 			const version = session.revision;
 			void follow(version).then((outcome) => {
-				if (session.current(version) && asked === watches) tell(outcome);
+				if (!session.current(version) || asked !== watches) return;
+				if (typedSession) endTyped(outcome);
+				else tell(outcome);
 			});
 		};
 		return result;
@@ -1359,7 +1377,9 @@ async function watchFor(
 	}
 	void ended.then((result) => {
 		if (session.stopped || session.latestCorrection > watchRevision) return;
-		tell(result);
+		// Only a typed command watches beside a typed task, and may outlast it.
+		if (typedSession) endTyped(result);
+		else tell(result);
 	});
 	return "Watching. I'll tell you here.";
 }
@@ -1382,11 +1402,20 @@ async function drive(
 	refuseAction?: () => never,
 	speechHistory?: string,
 	paused?: typeof running,
-) {
+	/**
+	 * Typed in the correction box. Words that are no watch or job command take
+	 * the request's place: this drops what was asked before them.
+	 */
+	replace?: () => {
+		version: number;
+		correctionSteps: string[];
+		speechHistory: string;
+	},
+): Promise<string> {
 	/** These words go on with a lesson: nothing they lead to sends input. */
 	const taught = !!paused && (teach.checked || !!paused.show);
 	if (stopsWatching(task)) {
-		if (!watching && !watchedFollowUp)
+		if (!watching && !watchedFollowUp && !behindBox)
 			return answered(timing, "Nothing is being watched.");
 		dropWatch();
 		return answered(timing, "Stopped watching.");
@@ -1413,6 +1442,22 @@ async function drive(
 		return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
 	if (handed) return answered(timing, handed.text);
+	if (replace) {
+		const next = replace();
+		// A lesson they replace no longer holds back a watch or a job.
+		if (taught || pending)
+			return drive(
+				task,
+				next.version,
+				conversing,
+				timing,
+				undefined,
+				undefined,
+				undefined,
+				() => next,
+			);
+		return runTask(task, next.version, timing, next);
+	}
 	if (paused?.unanswered)
 		return runTask(unansweredTask(paused.task, task), version, timing, {
 			speechHistory,
@@ -1461,6 +1506,36 @@ async function drive(
 		timing,
 		{ speechHistory, spoken: conversing, paused, show: taught },
 	);
+}
+/**
+ * The task that new words follow. Nothing is planned from them until its first
+ * reply has said whether it is a lesson. Undefined: newer input came first.
+ */
+async function heldTask(current: () => boolean) {
+	let paused = running ?? teaching ?? unanswered;
+	if (paused && !paused.show && paused.declaring) {
+		const shows = await paused.declaring;
+		if (!current()) return;
+		if (shows) paused.show = true;
+		else if (shows === undefined) {
+			paused.unanswered = true;
+			// Kept through a mute, and it stays until it is answered.
+			unanswered = paused;
+			if (paused === teaching) teaching = undefined;
+		}
+		// Kept through a mute in case it was one. It was not.
+		else if (paused === teaching) paused = teaching = undefined;
+	}
+	running = undefined;
+	const taught =
+		!!paused && (teach.checked || !!paused.show) ? paused : undefined;
+	if (taught) teaching = taught;
+	return { paused, taught };
+}
+/** A typed request ends its session, unless a watch or a task still goes on. */
+function endTyped(result: string) {
+	if (watching || watchedFollowUp || running || following) tell(result);
+	else finish(result, true);
 }
 /** Room for the new words is kept, however long the request already is. */
 function followedBy(task: string, lead: string, words: string) {
@@ -2949,7 +3024,7 @@ async function share(task?: string) {
 					: undefined,
 			);
 			if (correctionEdit) await correctionEdit.promise;
-			if (!session.stopped && session.latestCorrection < 0)
+			if (!session.stopped && session.latestCorrection < 0 && !correctionHeld)
 				finish(outcome, true);
 			return;
 		}
@@ -3175,27 +3250,11 @@ async function share(task?: string) {
 						stopRequest();
 						return;
 					}
-					let paused = running ?? teaching ?? unanswered;
-					// Nothing is planned from these words until the first reply has
-					// said whether the task they follow is a lesson.
-					if (paused && !paused.show && paused.declaring) {
-						const shows = await paused.declaring;
-						if (session.stopped || session.muted || session.revision !== v)
-							return;
-						if (shows) paused.show = true;
-						else if (shows === undefined) {
-							paused.unanswered = true;
-							// Kept through a mute, and it stays until it is answered.
-							unanswered = paused;
-							if (paused === teaching) teaching = undefined;
-						}
-						// Kept through a mute in case it was one. It was not.
-						else if (paused === teaching) paused = teaching = undefined;
-					}
-					running = undefined;
-					const taught =
-						!!paused && (teach.checked || !!paused.show) ? paused : undefined;
-					if (taught) teaching = taught;
+					const held = await heldTask(
+						() => !session.stopped && !session.muted && session.revision === v,
+					);
+					if (!held) return;
+					const { paused, taught } = held;
 					// "Done" says that the step was done, and is no new task.
 					if (words && meant !== "noise" && taught) {
 						const said = await lookAt(
@@ -3531,18 +3590,23 @@ correction.addEventListener("keydown", (event) => {
 	// Keep the keyboard until release so a held Return or Escape cannot repeat in the target app.
 	correctionReleaseKey = event.key;
 	correction.readOnly = true;
-	if (event.key === "Escape") return forgetCorrection();
+	// Sent or dropped, the text is no longer an unsent one.
+	forgetCorrection();
+	if (event.key === "Escape") return;
 	const prior = lastTask;
-	const draft = speechDraft;
-	const cancelled = interrupt("typed-correction");
-	const version = session.corrected();
+	const draft = takeDraft();
+	if (running) correctionHeld = true;
+	// Hold the task as speech does: these words may leave it alone.
+	const cancelled = interrupt("typed-command", true);
+	const version = session.revision;
 	resetSpeech?.();
 	session.followSpeech();
-	dropWatch();
 	clearCaption();
-	void (async () => {
-		await Promise.all([cancelled, edit.promise, previous]);
-		if (session.stopped || version !== session.revision) return;
+	const routed = Promise.withResolvers<void>();
+	correcting = { version, done: routed.promise };
+	const current = () => !session.stopped && session.revision === version;
+	let replaced: { version: number; correctionSteps: string[] } | undefined;
+	const replace = () => {
 		const steps = [...(prior?.sent ?? []), ...(draft?.sent ?? [])].slice(-8);
 		const history = [
 			prior && "Previous request: " + prior.task,
@@ -3551,20 +3615,67 @@ correction.addEventListener("keydown", (event) => {
 		]
 			.filter(Boolean)
 			.join("\n");
-		const result = await runTask(task, version, undefined, {
-			speechHistory: history,
+		void interrupt("typed-correction");
+		const next = {
+			version: session.corrected(),
 			correctionSteps: steps,
-		});
+			speechHistory: history,
+		};
+		replaced = next;
+		session.followSpeech();
+		dropWatch();
+		routed.resolve();
+		return next;
+	};
+	void (async () => {
+		await Promise.all([cancelled, edit.promise]);
+		const held = current() ? await heldTask(current) : undefined;
+		if (!held) return routed.resolve();
+		const { paused, taught } = held;
+		const before = tasksRun;
+		const result = await drive(
+			task,
+			version,
+			true,
+			macTurnTiming(),
+			undefined,
+			undefined,
+			taught || paused?.unanswered ? paused : undefined,
+			replace,
+		).finally(() => routed.resolve());
 		if (correctionEdit) await correctionEdit.promise;
-		if (session.stopped || session.latestCorrection !== version) return;
-		if (typedSession) finish(result, true);
-		else if (session.revision === version) {
-			caption.textContent = withoutMark(result);
-			state(session.muted ? "needs-you" : "listening");
-			label.textContent = session.muted
-				? mutedStatus
-				: wording("Listening", "Hört zu");
+		if (session.stopped) return;
+		if (replaced) {
+			if (session.latestCorrection !== replaced.version) return;
+			if (typedSession) return endTyped(result);
+			if (session.revision !== replaced.version) return;
+		} else if (!current()) {
+			// Newer input came before this answer. The task still waits.
+			if (tasksRun === before && version >= session.latestCorrection)
+				running ??= paused;
+			return;
 		}
+		if (!replaced) resumeWatch();
+		// A task the command left alone goes on, as after spoken words.
+		const resume = !replaced && tasksRun === before && !paused?.ended && paused;
+		if (typedSession && !resume) return endTyped(withoutMark(result));
+		caption.textContent = withoutMark(result);
+		if (!replaced) sayAloud(caption.textContent);
+		state(session.muted ? "needs-you" : "listening");
+		label.textContent = session.muted
+			? mutedStatus
+			: wording("Listening", "Hört zu");
+		if (!resume) return;
+		const after = await runTask(resume.task, version, undefined, {
+			paused: resume,
+			show: resume.show,
+			spoken: !typedSession,
+			// Muting ends a spoken task, so one still here was typed.
+			...(session.muted && { correctionSteps: resume.sent }),
+		});
+		if (session.stopped || session.revision !== version) return;
+		if (typedSession) endTyped(after);
+		else tell(after);
 	})();
 });
 async function access(request: boolean) {
