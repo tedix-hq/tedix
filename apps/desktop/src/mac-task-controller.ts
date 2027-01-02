@@ -175,6 +175,8 @@ export function macTaskController({
 	let sentence = "";
 	/** What was heard and not yet delegated when this sentence began. */
 	let earlier = "";
+	/** This sentence began while a handed-off request could still act. */
+	let checkingFollowUp = false;
 	let sentenceTimer: Timer | undefined;
 	let sentenceEnd:
 		| ReturnType<typeof Promise.withResolvers<boolean>>
@@ -290,6 +292,7 @@ export function macTaskController({
 		if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 		sentenceTimer = undefined;
 		sentence = "";
+		checkingFollowUp = false;
 		sentenceEnd?.resolve(finished);
 		sentenceEnd = undefined;
 		const request = waiting;
@@ -307,27 +310,42 @@ export function macTaskController({
 		!sentenceClosed(sentence) &&
 		!leadsOn(earlier) &&
 		macHeard(earlier) !== "cancel";
+	const handedOff = () =>
+		delegated &&
+		liveRevision !== undefined &&
+		liveRevision >= interrupted &&
+		pending();
+	// Even the first fragment may go on to call off the request. Use the same
+	// sentence boundary for both the old action and a new live delegation.
+	const followUpOpen = () => checkingFollowUp && !!words(sentence);
 	// With nothing to cancel, "No." may just answer live voice's own question.
 	const pendingCancel = () =>
-		!!sentence && macHeard(sentence) === "cancel" && (pending() || unsent());
-	/** Words not planned yet, and a sentence after them that may take them back. */
+		!!sentence &&
+		macHeard(sentence) === "cancel" &&
+		(checkingFollowUp || pending() || unsent());
+	/** A sentence that may take back a request, even after it was handed off. */
 	const pendingDoubt = () =>
 		!!sentence &&
-		unsent() &&
-		!leadsOn(earlier) &&
+		(checkingFollowUp || (unsent() && !leadsOn(earlier))) &&
 		// A clear Stop or call-off keeps its own meaning.
 		["unclear", "redirect"].includes(macHeard(sentence)) &&
 		mayCallOff(sentence);
 	const mayStop = () =>
 		pendingStop() || pendingCancel() || pendingDoubt() || startsStop(sentence);
 	/** The words so far cannot be judged: more of the sentence may follow. */
-	const unfinished = () => mayStop() && !sentenceClosed(sentence);
+	const unfinished = () =>
+		(followUpOpen() || mayStop()) && !sentenceClosed(sentence);
 	const untilSentenceEnds = () =>
 		(sentenceEnd ??= Promise.withResolvers<boolean>()).promise;
 	/** "[noi Stop.": a Stop or not, until the note is closed or runs out. */
 	const inDoubt = () => stopInOpenNote(sentence + openNote);
 	const waitForStop = () =>
-		mayStop() || waiting || inDoubt() || possibleSpeech || unreadNote()
+		followUpOpen() ||
+		mayStop() ||
+		waiting ||
+		inDoubt() ||
+		possibleSpeech ||
+		unreadNote()
 			? untilSentenceEnds()
 			: undefined;
 	const endSentence = (finished = false) => {
@@ -384,7 +402,7 @@ export function macTaskController({
 	};
 	/** The note was closed or went on, so input need not wait for it. */
 	const clearDoubt = () => {
-		if (mayStop() || inDoubt() || unreadNote()) return;
+		if (followUpOpen() || mayStop() || inDoubt() || unreadNote()) return;
 		if (waiting && openContinuation()) return;
 		if (waiting) forgetSentence(true);
 		sentenceEnd?.resolve(true);
@@ -453,7 +471,13 @@ export function macTaskController({
 			return { type: "cancelled", id };
 		}
 		if (stopped || delegated || waiting) return late;
-		if (mayStop() || inDoubt() || unreadNote() || openContinuation())
+		if (
+			followUpOpen() ||
+			mayStop() ||
+			inDoubt() ||
+			unreadNote() ||
+			openContinuation()
+		)
 			return new Promise<MacDelegation>((resolve) => {
 				waiting = { id, resolve };
 			});
@@ -512,6 +536,7 @@ export function macTaskController({
 			);
 		},
 		waitForStop,
+		followUpOpen,
 		/** True only the first time. Nothing is current afterwards. */
 		stop() {
 			if (stopped) return false;
@@ -630,13 +655,23 @@ export function macTaskController({
 		},
 		/** New speech starts a new turn; words not yet answered are kept. */
 		newTurn(live: boolean) {
-			// A noise or more words leave an unfinished Stop, and the request
-			// that waits for it, open.
-			if (!unfinished()) endSentence(true);
+			// The onset starts a new revision, but its words may still call off
+			// the handoff it interrupted.
+			const version = revision;
+			const followsHandoff = live && (handedOff() || checkingFollowUp);
+			const continuing = unfinished();
+			const overtaken = followUpOpen() && !continuing;
+			// Keep an unfinished follow-up across a second onset. If it was
+			// closed, judge it but do not hand it off into the new revision.
+			if (!continuing) endSentence(!overtaken);
 			if (stopped) return;
+			if (version === revision && followsHandoff) checkingFollowUp = true;
 			if (
 				!waiting &&
-				(!live || liveRevision === revision || heardAfterNoteExpiry)
+				(overtaken ||
+					!live ||
+					liveRevision === revision ||
+					heardAfterNoteExpiry)
 			)
 				forgetWords();
 			delegated = false;
@@ -703,6 +738,7 @@ export function macTaskController({
 				)
 					forgetWords();
 				earlier = heard;
+				checkingFollowUp ||= handedOff();
 			}
 			sentence = (sentence + piece.said).slice(0, MAX_WORDS);
 			if (doubted) clearDoubt();
@@ -753,6 +789,7 @@ export function macTaskController({
 			if (
 				revision === cancelledRevision ||
 				liveRevision === revision ||
+				followUpOpen() ||
 				mayStop() ||
 				inDoubt() ||
 				possibleSpeech ||

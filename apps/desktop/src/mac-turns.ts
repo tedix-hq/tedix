@@ -241,7 +241,7 @@ export function mayCallOff(text: string): boolean {
 		said.search(QUOTED) >= 0 ||
 		text.includes("?") ||
 		AFTER.test(said) ||
-		keptOn(said)
+		keptOn(said, true)
 	)
 		return false;
 	let off = false;
@@ -296,15 +296,17 @@ export function mayCallOff(text: string): boolean {
 }
 
 /** Every clause says that something is to go on: "No, don't stop." */
-function keptOn(said: string) {
+function keptOn(said: string, includeCallOffs = false) {
+	const continues = (clause: string) =>
+		keepsOn(clause, AGENTS, includeCallOffs);
 	// A comma before the object can be part of a single negated request.
-	if (keepsOn(withoutAddress(said), AGENTS)) return true;
+	if (continues(withoutAddress(said))) return true;
 	const clauses = clausesOf(said);
 	return (
-		clauses.some((clause) => keepsOn(clause, AGENTS)) &&
+		clauses.some(continues) &&
 		clauses.every(
 			(clause) =>
-				keepsOn(clause, AGENTS) ||
+				continues(clause) ||
 				LEAD_IN.test(clause) ||
 				/^(?:no|nope|nein|nee)$/.test(clause),
 		)

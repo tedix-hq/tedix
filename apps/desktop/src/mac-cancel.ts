@@ -258,7 +258,11 @@ const NEGATOR =
 	/^not |(?<![\p{L}\p{N}])(?:don't|do not|never(?! mind)|no need to|nicht(?! mehr)|niemals|keinesfalls)(?![\p{L}\p{N}])/u;
 
 /** "Don't cancel", "Nicht abbrechen": what goes on is to go on. */
-export function keepsOn(clause: string, names: readonly string[]): boolean {
+export function keepsOn(
+	clause: string,
+	names: readonly string[],
+	includeCallOffs: boolean,
+): boolean {
 	const said = simple(clause)
 		.replace(/^(?:please|bitte) /, "")
 		.replace(POLITE_QUESTION, "");
@@ -271,8 +275,11 @@ export function keepsOn(clause: string, names: readonly string[]): boolean {
 	const meant = unsoftened(said.replace(NEGATOR, " "))
 		// "Nicht aufhören zu beobachten" puts the verb first.
 		.replace(/^(\S+) (zu \S+)$/, "$2 $1");
-	// "Vergiss das nicht" asks to remember it.
-	return ending(meant, names, true)?.how === "stop";
+	// A negated call-off also asks the request to go on.
+	return (
+		(includeCallOffs && !!endsHere(meant)) ||
+		ending(meant, names, true)?.how === "stop"
+	);
 }
 
 /**

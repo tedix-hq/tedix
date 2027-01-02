@@ -2779,6 +2779,13 @@ async function execute(
 			unsent = false;
 			pointing?.abort();
 			if (correctionEdit) await correctionEdit.promise;
+			// A plan can come back while live speech is taking it back. Wait
+			// before showing a card or reporting the plan's answer as well.
+			for (
+				let hold;
+				current() && session.followUpOpen() && (hold = session.waitForStop());
+			)
+				await hold;
 			if (!current()) break;
 			if (!request) return "The request was interrupted.";
 			if ("guide" in request) {
@@ -3760,7 +3767,8 @@ async function share(task?: string) {
 								clearCaption();
 							}
 							showCaption(session.heard);
-							partialSpeech(session.heard, result.apps);
+							if (!session.followUpOpen())
+								partialSpeech(session.heard, result.apps);
 						},
 					);
 				if (

@@ -84,6 +84,49 @@ test("a request runs once, and late or repeated handoffs run nothing", () => {
 	expect(session.delegate("c")).toEqual({ type: "unasked", id: "c" });
 });
 
+test("a renewed onset cannot release an earlier follow-up into a new revision", async () => {
+	for (const [first, next] of [
+		["Scratch", " that."],
+		["Open Notes.", "Open Maps."],
+	] as const) {
+		const { session, events, until } = controller();
+		const hear = (text: string) =>
+			session.livePiece(text, () => false, session.hear);
+		const onset = () =>
+			session.onset(() => {
+				session.newTurn(true);
+				session.interrupt("speech-onset");
+				session.followSpeech();
+			}, true);
+
+		hear("Choose the pear.");
+		expect(session.delegate("pear")).toMatchObject({ type: "turn" });
+		const pear = session.running();
+		onset();
+		hear(first);
+		const followUp = session.delegate("follow-up");
+		expect(followUp).toBeInstanceOf(Promise);
+		expect(session.sameRequest(pear)).toBe(false);
+		expect(session.say("I will do it.")).toBeUndefined();
+		onset();
+		hear(next);
+		until(3000);
+
+		if (first === "Scratch") {
+			expect(await followUp).toMatchObject({ type: "cancelled", unsure: true });
+			expect(events).toMatchObject([{ type: "unsureCancel" }]);
+		} else {
+			expect(await followUp).toEqual({ type: "ignore", reason: "late" });
+			expect(session.delegate("maps")).toEqual({
+				type: "turn",
+				id: "maps",
+				words: next,
+			});
+			expect(events).toEqual([]);
+		}
+	}
+});
+
 test("a missing delegation is reported once with its reason", () => {
 	const silent = controller();
 	silent.session.hear("Open Notes");
@@ -575,7 +618,9 @@ async function pendingStep(
 	expect(session.confirmOnset("Open Mail")).toBe(true);
 	session.overhear("Open Mail", () => false);
 	session.hear("Open Mail");
-	expect(session.delegate("mail")).toEqual({
+	const mail = session.delegate("mail");
+	until(now + 3000);
+	expect(await mail).toEqual({
 		type: "turn",
 		id: "mail",
 		words: "Open Mail",
@@ -663,7 +708,7 @@ test("a note that closes or goes on does not cancel the step", async () => {
 				[900, "]"],
 			],
 		],
-		[600, [[0, "Open Mail."]]],
+		[1200, [[0, "Open Mail."]]],
 		[600, []],
 		// Closed noise asks for nothing.
 		[600, [[0, "[wind blowing]"]]],

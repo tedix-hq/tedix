@@ -1107,6 +1107,11 @@ async function replay(
 		| "pendingAutomatic"
 		| "callOffCard"
 		| "callOffPlanning"
+		| {
+				afterHandoff: readonly [string, ...string[]];
+				onset: boolean;
+				plan?: "card-open" | "late";
+		  }
 		| "nothingPending"
 		| "idleNoiseReply"
 		| {
@@ -2234,11 +2239,13 @@ async function replay(
 							? `-late-${++twoRuns}`
 							: typeof spokenStop === "object" && "idle" in spokenStop
 								? `-idle-${++twoRuns}`
-								: typeof spokenStop === "object"
-									? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
-									: spokenStop
-										? `-${spokenStop}`
-										: "") +
+								: typeof spokenStop === "object" && "afterHandoff" in spokenStop
+									? `-after-handoff-${++twoRuns}`
+									: typeof spokenStop === "object"
+										? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
+										: spokenStop
+											? `-${spokenStop}`
+											: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -4917,7 +4924,7 @@ async function replay(
 				element("stop").click();
 				return;
 			}
-			if (typeof spokenStop === "object") {
+			if (typeof spokenStop === "object" && "doubt" in spokenStop) {
 				const { doubt, at } = spokenStop;
 				const planner = "Cancelled planner";
 				const cancellation = "Cancelled. Wait for a new request.";
@@ -5260,6 +5267,62 @@ async function replay(
 					return;
 				}
 				request("pear");
+				if (typeof spokenStop === "object" && "afterHandoff" in spokenStop) {
+					await until(() => plans.length === 1, "pear plan held");
+					const review = () =>
+						until(() => !element("review").hidden, "review card");
+					if (spokenStop.plan === "card-open") {
+						oldPlan.resolve();
+						await review();
+					}
+					if (spokenStop.onset) noise();
+					const [first, ...rest] = spokenStop.afterHandoff;
+					transcript(" " + first);
+					// Live voice can delegate and the old plan can arrive mid-sentence.
+					request("follow-up");
+					if (spokenStop.plan !== "late") oldPlan.resolve();
+					if (spokenStop.plan === "card-open") element("allow").click();
+					await Bun.sleep(150);
+					expect(calls("approve")).toBe(0);
+					if (spokenStop.plan !== "card-open")
+						expect(element("review").hidden).toBe(true);
+					for (const part of rest) transcript(part);
+					await sentenceOver();
+					if (spokenStop.plan === "late") {
+						oldPlan.resolve();
+						await Bun.sleep(300);
+					}
+					request("late-follow-up");
+					await until(
+						() => receipts("late-follow-up").length === 1,
+						"late reply",
+					);
+					expect(receipts("late-follow-up")[0]).toMatch(
+						/cancelled|didn't start/i,
+					);
+					expect(plans.map(({ task }) => task)).toEqual([pear]);
+					expect(inputs).toEqual([]);
+					expect(calls("approve")).toBe(0);
+					expect(element("review").hidden).toBe(true);
+					expect(receipts("pear")).toHaveLength(1);
+					expect(receipts("pear")[0]).toMatch(/cancelled|didn't start/i);
+					expect(receipts("follow-up")).toHaveLength(spokenStop.onset ? 1 : 0);
+					live();
+
+					noise();
+					transcript(" " + apple);
+					request("fresh");
+					if (!acts) {
+						await review();
+						expect(element("intent").textContent).toBe(apple);
+						element("allow").click();
+					}
+					await until(() => inputs.length === 1, "fresh request dispatches");
+					expect(plans.map(({ task }) => task)).toEqual([pear, apple]);
+					expect(inputs.map(({ x }) => x)).toEqual([750]);
+					element("stop").click();
+					return;
+				}
 				if (spokenStop === "callOffCard" || spokenStop === "callOffPlanning") {
 					const planning = spokenStop === "callOffPlanning";
 					const cancellation = "Cancelled. Wait for a new request.";
@@ -10107,6 +10170,50 @@ for (const [name, when] of [
 			),
 		30000,
 	);
+for (const afterHandoff of [
+	["Scratch", " that."],
+	["Doch nicht."],
+	["Wrong."],
+	["Kommando zurück."],
+	["Stopp,", " doch nicht."],
+	["Halt,", " doch nicht."],
+	["Ah, scrap all of it."],
+	["Besser doch nicht."],
+] as const) {
+	for (const onset of [false, true]) {
+		for (const acts of [undefined, "runs"] as const) {
+			test(
+				`live call-off after handoff: ${afterHandoff.join("")} (${onset ? "onset" : "no onset"}, ${acts ?? "card"})`,
+				() =>
+					replay(
+						"liveVoice",
+						undefined,
+						acts,
+						undefined,
+						undefined,
+						undefined,
+						{
+							afterHandoff,
+							onset,
+						},
+					),
+				8000,
+			);
+		}
+	}
+}
+test("live call-off after handoff beats Allow on a visible card", () =>
+	replay("liveVoice", undefined, undefined, undefined, undefined, undefined, {
+		afterHandoff: ["Halt,", " doch nicht."],
+		onset: false,
+		plan: "card-open",
+	}));
+test("live call-off after handoff also drops a plan arriving after cancellation", () =>
+	replay("liveVoice", undefined, "runs", undefined, undefined, undefined, {
+		afterHandoff: ["No, chuck it all."],
+		onset: true,
+		plan: "late",
+	}));
 for (const [name, when] of [
 	["before the utterance ends", "beforeEnd"],
 	["after the utterance ends", "afterEnd"],
