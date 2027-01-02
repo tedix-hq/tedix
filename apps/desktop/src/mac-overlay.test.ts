@@ -467,3 +467,41 @@ test("markers and ink stay when model drawings clear or the picture changes", as
 	expect(windows.at(-1)!.destroyed).toBe(true);
 	overlay.close();
 });
+
+test("a late ink panel load failure leaves the replacement alone", async () => {
+	windows.length = 0;
+	const firstLoad = Promise.withResolvers<void>();
+	const secondLoad = Promise.withResolvers<void>();
+	const pendingLoads = [firstLoad, secondLoad];
+	class HeldLoad extends Fake {
+		override loadURL = () => pendingLoads.shift()?.promise ?? Promise.resolve();
+	}
+	const overlay = macOverlay(HeldLoad as never, true, fakeScreens());
+	try {
+		overlay.ink(display);
+		const first = windows[0]!;
+		overlay.ink(undefined);
+		expect(first.destroyed).toBe(true);
+		overlay.ink(display);
+		expect(windows).toHaveLength(2);
+		const second = windows[1]!;
+
+		firstLoad.reject(new Error("first panel failed to load"));
+		await settle();
+		expect(second.destroyed).toBe(false);
+		expect(second.ignoresMouse).toBe(false);
+
+		secondLoad.reject(new Error("second panel failed to load"));
+		await settle();
+		expect(second.destroyed).toBe(true);
+
+		overlay.ink(display);
+		await settle();
+		expect(windows).toHaveLength(3);
+		const fresh = windows[2]!;
+		expect(fresh.visible).toBe(true);
+		expect(fresh.page.document.getElementById("ink")).not.toBeNull();
+	} finally {
+		overlay.close();
+	}
+});
