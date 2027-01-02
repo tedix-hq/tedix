@@ -81,7 +81,7 @@ export interface WatchRequest {
 	then: "tell" | "stop" | { task: string };
 }
 
-const WHEN = "(?:when|once|as soon as)";
+const WHEN = "(?:(?<when>when)|once|as soon as)";
 const WENN = "(?:wenn|sobald)";
 const TELL = [
 	`(?:tell me|let me know|notify me|alert me|warn me|give me a shout|say something) ${WHEN} (?<until>.+)`,
@@ -99,23 +99,23 @@ const NEXT = [
 ];
 /** "Tell me when the meeting is" asks for a time and waits for nothing. */
 const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
-/** "When is the meeting, …": a question puts the verb first, a condition does not. */
-const QUESTION =
-	/^(?:(?:is|are|was|were|does|did)\b|(?:do|will) (?:the|a|an|this|that|these|those|it|he|she|we|you|they|i|my|our|your|his|her|their)\b)/i;
+/** In a direct time question, an auxiliary comes before the subject. */
+const INVERTED =
+	/^(?:am|is|are|was|were|do|does|did|has|have|had|will|would|can|could|should) /i;
 /**
- * Yet "Are you sure" may be a name on the screen. It is written with a capital
- * or joined ("is-ready"), or followed by what the screen then does.
+ * An unquoted screen label can itself start with an auxiliary. Look for a
+ * separate finite display predicate after the label. In particular, a passive
+ * participle alone doesn't count: the initial auxiliary may already govern it.
  */
-const ON_SCREEN =
-	/^\p{Lu}\p{Ll}|^\p{L}+-|(?: (?:appears|disappears|erscheint|pops up|comes up|shows up|turns \S+)|(?<! (?:the|my|our|your|his|her|their)) shows)$/u;
-const isQuestion = (until: string) =>
-	QUESTION.test(until) && !ON_SCREEN.test(unpolite(until));
+const DISPLAY_PREDICATE =
+	/ (?:appears|disappears|vanishes|pops up|comes up|shows up|(?:is|are|was|were) (?:visible|in view|hidden|shown|displayed|gone)|erscheint|verschwindet|(?:wird|werden) \p{L}+)$/iu;
 /**
- * "Sag mir Bescheid, wenn das Meeting ist": only a German noun before "ist".
- * "wenn das fertig ist" says what to wait for, so the noun's capital counts.
+ * Bare "shows" and "turns" can be nouns in inverted questions. After a
+ * subjectless negation or a single pronoun with do-support, respectively,
+ * their inflected verb forms belong to a separate clause.
  */
-const ASKS_FOR_A_GERMAN_TIME =
-	/^(?:[Dd](?:er|ie|as)|[Mm]eine?|[Uu]nsere?|[Dd]eine?) \p{Lu}[\p{L}-]* (?:ist|sind)$/u;
+const DISPLAY_AFTER_DO =
+	/^(?:do|does|did) (?:not .+ shows|(?:i|you|he|she|it|we|they) turns \S+)$/i;
 const ONLY_TELL =
 	/^(?:tell me|let me know|notify me|sag(?:e)? (?:mir )?bescheid|sag(?:e)? es mir|gib (?:mir )?bescheid|melde dich)$/i;
 const ONLY_STOP = /^(?:stop|stopp?|hör auf|höre auf)$/i;
@@ -146,6 +146,16 @@ const CLOSERS = new RegExp(
  */
 const unpolite = (words: string) => words.replace(CLOSERS, "");
 
+function asksForTime(until: string) {
+	const clause = unpolite(until);
+	return (
+		ASKS_FOR_A_TIME.test(clause) ||
+		(INVERTED.test(clause) &&
+			!DISPLAY_PREDICATE.test(clause) &&
+			!DISPLAY_AFTER_DO.test(clause))
+	);
+}
+
 /** The wait that this whole sentence asks for, or nothing. */
 export function watchRequest(text: string): WatchRequest | undefined {
 	const said = withoutOpeners(
@@ -158,18 +168,14 @@ export function watchRequest(text: string): WatchRequest | undefined {
 	const find = (patterns: RegExp[]) => {
 		for (const pattern of patterns) {
 			const found = pattern.exec(said)?.groups;
-			if (
-				found?.until &&
-				!isQuestion(found.until) &&
-				!ASKS_FOR_A_TIME.test(unpolite(found.until))
-			)
+			// English "when" can introduce either a question or a condition.
+			// German "wenn" introduces a condition; "wann" doesn't match.
+			if (found?.until && !(found.when && asksForTime(found.until)))
 				return found;
 		}
 		return undefined;
 	};
 	const tell = find(tells!);
-	if (tell && ASKS_FOR_A_GERMAN_TIME.test(unpolite(tell.until!)))
-		return undefined;
 	if (tell) return { until: tell.until!, then: "tell" };
 	const stop = find(stops!);
 	if (stop) return { until: stop.until!, then: "stop" };

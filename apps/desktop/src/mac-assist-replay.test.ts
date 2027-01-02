@@ -818,8 +818,14 @@ let desktopCase: {
 	step: [action: string, text: string];
 	sent: string[];
 };
+type WatchIntent = {
+	words: string;
+	source: "typed" | "spoken";
+	result: "question" | "tell" | "stop" | "cancel" | { task: string };
+};
 async function replay(
-	mode:
+	scenario:
+		| WatchIntent
 		| "voice"
 		| "liveVoice"
 		| "screenAlert"
@@ -976,6 +982,8 @@ async function replay(
 					| "typedCommand";
 		  },
 ) {
+	const watchIntent = typeof scenario === "object" ? scenario : undefined;
+	const mode = typeof scenario === "string" ? scenario : "watchIntent";
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
 	controlName = mode === "keptApproval" ? "Apple" : "";
@@ -1426,7 +1434,7 @@ async function replay(
 				return result ? [result[1]!] : [];
 			},
 		);
-		if (mode.startsWith("lesson")) {
+		if (mode.startsWith("lesson") || watchIntent) {
 			const answer = (step: object) =>
 				Response.json({
 					choices: [{ message: { content: JSON.stringify(step) } }],
@@ -1439,6 +1447,8 @@ async function replay(
 				)
 			) {
 				watchChecks++;
+				if (appeared && watchIntent?.result === "cancel")
+					await lateLook.promise;
 				return answer({
 					action: appeared ? "done" : "wait",
 					text: "The pear is there.",
@@ -1453,6 +1463,13 @@ async function replay(
 					: answer({ action: said, text: "Looked" });
 			}
 			plans.push({ task: request, steps: previousSteps });
+			if (watchIntent)
+				return answer(
+					inputs.length ||
+						(watchIntent.result === "question" && request === watchIntent.words)
+						? { action: "done", text: "Read the display." }
+						: { ...step, x: 250, text: "Click pear" },
+				);
 			// Without a first reply, only the planner can still tell from the
 			// request it gets that the person wants to be shown.
 			const unanswered =
@@ -1866,13 +1883,18 @@ async function replay(
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`) +
 			(agentJobs && mode === "liveVoice" ? "-jobs" : "") +
+			(watchIntent ? `-${++twoRuns}` : "") +
 			(mode === "lessonSessionPairs" ? `-${typedPair}` : "");
 		focused = agent?.space;
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (
 			mode === "voiceDraft" ||
 			mode === "shortcut" ||
-			((agent || mode.startsWith("lesson") || mode.endsWith("Job")) && acts)
+			((agent ||
+				watchIntent ||
+				mode.startsWith("lesson") ||
+				mode.endsWith("Job")) &&
+				acts)
 		)
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
@@ -2060,6 +2082,83 @@ async function replay(
 			await until(() => panel.webContents.isDestroyed(), "idle Stop closed");
 			expect(restored).toEqual([30]);
 			expect(calls("share")).toBe(0);
+			return;
+		}
+		if (watchIntent) {
+			const { words: said, source, result } = watchIntent;
+			const spoken = source === "spoken";
+			if (spoken) {
+				element("start").click();
+				await until(() => processor.onaudioprocess !== null, "speech listener");
+				audio();
+				await say(started(1));
+				await Bun.sleep(40);
+				await say(words("partial", 1, said));
+				await Bun.sleep(400);
+				expect(element("review").hidden).toBe(true);
+				expect(inputs).toHaveLength(0);
+				await say(words("final", 1, said));
+			} else {
+				const prompt = Object.assign(element("prompt"), { value: said });
+				prompt.dispatchEvent(new browser.Event("input"));
+				element("run").click();
+			}
+			await until(
+				() => watchChecks > 0 || plans.length > 0,
+				"watch look or ordinary plan",
+			);
+			if (!watchChecks && result !== "question")
+				await until(
+					() => !element("review").hidden || inputs.length > 0,
+					"unexpected early approval or input",
+				);
+			if (watchChecks) await Bun.sleep(1100);
+			const before = {
+				watching: !element("watch").hidden,
+				planned: plans[0]?.task,
+				card: !element("review").hidden,
+				inputs: inputs.length,
+			};
+			appeared = true;
+			if (result === "cancel" && watchChecks) {
+				await until(() => watchChecks > 1, "second look in flight", 6000);
+				element("watch").querySelector("button")!.click();
+				lateLook.resolve();
+			}
+			if (watchChecks)
+				await until(() => element("watch").hidden, "watch ended", 6000);
+			if (typeof result === "object" && watchChecks)
+				await until(
+					() => !element("review").hidden || inputs.length > 0,
+					"watched action",
+				);
+			const whileCard = !element("review").hidden;
+			if (whileCard && !before.card) {
+				expect(inputs).toHaveLength(0);
+				element("allow").click();
+				await until(() => inputs.length === 1, "allowed action");
+			}
+			await Bun.sleep(1250);
+			expect(before).toEqual({
+				watching: result !== "question",
+				planned: result === "question" ? said : undefined,
+				card: false,
+				inputs: 0,
+			});
+			expect(element("review").hidden).toBe(true);
+			if (typeof result === "object") {
+				expect(whileCard).toBe(!acts);
+				expect(plans[0]?.task).toBe(result.task);
+				expect(inputs).toMatchObject([{ action: "click", x: 250 }]);
+			} else {
+				expect(whileCard).toBe(false);
+				expect(inputs).toHaveLength(0);
+				expect(plans.map(({ task }) => task)).toEqual(
+					result === "question" ? [said] : [],
+				);
+			}
+			if (result === "stop")
+				expect(element("status").textContent).toContain("Sharing stopped");
 			return;
 		}
 		if (
@@ -6132,6 +6231,7 @@ async function replay(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
 	} finally {
+		if (watchIntent) lateLook.resolve();
 		if (mode.startsWith("lesson") || mode.endsWith("Job")) {
 			for (const job of jobHolds ?? []) job.resolve();
 			agentJobs = agentStop = jobServer = jobHolds = undefined;
@@ -6582,6 +6682,28 @@ test("a typed question reads the selected window while a sibling has focus", () 
 	replay("readQuestion"));
 test("a typed watch reads the selected window while a sibling has focus", () =>
 	replay("readWatch"));
+for (const [words, result] of [
+	[
+		"When are you sure is visible, click the pear, please",
+		{ task: "click the pear, please" },
+	],
+	[
+		"Wenn did not finish zu sehen ist, klicke auf die Birne",
+		{ task: "klicke auf die Birne" },
+	],
+	["When Is The Meeting, do you know?", "question"],
+	["When are tonight's shows, do you know?", "question"],
+	["Tell me when are you sure is visible", "tell"],
+	["Stop when are we done vanishes", "stop"],
+	["When does not compute is gone, click the pear", "cancel"],
+] as const)
+	for (const source of ["typed", "spoken"] as const)
+		for (const acts of [undefined, "runs"] as const)
+			test(
+				`watch intent: ${words} (${source}, ${acts ? "automatic" : "cards"})`,
+				() => replay({ words, source, result }, undefined, acts),
+				12_000,
+			);
 test("an action proposed while reading an obscured window cannot reach action planning", () =>
 	replay("questionAction"));
 test("unresolved activation still requires the post-plan target check", () =>

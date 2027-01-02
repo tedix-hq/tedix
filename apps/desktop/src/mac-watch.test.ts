@@ -279,6 +279,10 @@ test("understands who waits for what", () => {
 	// A name or a quoted word is still something to wait for or to write.
 	expect(until("Tell me when the title is Tedix")?.then).toBe("tell");
 	expect(until("Sag mir Bescheid, wenn das fertig ist")?.then).toBe("tell");
+	expect(until("Sag mir Bescheid, wenn das FERTIG ist")?.then).toBe("tell");
+	expect(until("Wait until the show starts, mute it")?.then).toEqual({
+		task: "mute it",
+	});
 	expect(until("When the pear appears, “please”.")?.then).toEqual({
 		task: "“please”",
 	});
@@ -293,6 +297,15 @@ test("understands who waits for what", () => {
 		"are-you-sure pops up",
 		"are you sure appears",
 		"did not finish shows",
+		"are you sure is visible",
+		"did not finish is shown",
+		"did not finish is gone",
+		"are you sure vanishes",
+		"are the results final is displayed",
+		"are the results final IS HIDDEN",
+		"does not apply shows",
+		"will-retry is visible",
+		"“are we there” shows",
 	]) {
 		expect(until(`When ${name}, click it.`)).toEqual({
 			until: name,
@@ -300,10 +313,31 @@ test("understands who waits for what", () => {
 		});
 		expect(until(`Tell me when ${name}, please.`)?.then).toBe("tell");
 	}
+	for (const condition of [
+		"are you sure angezeigt wird",
+		"did not finish zu sehen ist",
+		"are you sure verschwindet",
+		"ist das so sichtbar wird",
+		"“kommt es an” eingeblendet wird",
+	]) {
+		expect(until(`Wenn ${condition}, klicke auf die Birne.`)).toEqual({
+			until: condition,
+			then: { task: "klicke auf die Birne" },
+		});
+		expect(until(`Sag mir Bescheid, wenn ${condition}.`)?.then).toBe("tell");
+	}
 	for (const other of [
 		"When is lunch, please.",
 		"When do we eat, please.",
 		"When are the shows, do you know?",
+		"When Is The Meeting, do you know?",
+		"Tell me when Is The Meeting, please.",
+		"When are tonight's shows, do you know?",
+		"When are all shows, do you know?",
+		"When are the notices shown, do you know?",
+		"When are the turns green, do you know?",
+		"When did the cinema add new shows, do you know?",
+		"When will rehearsals start, do you know?",
 		"When did the show start, do you know?",
 		"Tell me when the meeting is",
 		"Tell me when the meeting is, please.",
@@ -321,7 +355,7 @@ test("understands who waits for what", () => {
 		"Wenn du kurz Zeit hast, bitte schön, danke!",
 		"Hey Tedix, when you can, please and thank you, Tedix.",
 		"Sag mir, wann das Meeting ist, bitte.",
-		"Sag mir Bescheid, wenn das Meeting ist, danke?",
+		"Sag mir Bescheid, wann die nächste Vorstellung ist.",
 		"When is lunch, do you know?",
 		"Tell me what this says",
 		"Stop",
