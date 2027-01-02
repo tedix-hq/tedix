@@ -8,6 +8,7 @@ const WORK = "11111111-1111-4111-8111-111111111111";
 function candidate(
 	path = "docs/a.md",
 	message = `Fix\n\nWork-Item: ${WORK}`,
+	session = `Agent-Session: tedi:${WORK}`,
 ): Candidate {
 	return {
 		main: "a".repeat(40),
@@ -18,7 +19,7 @@ function candidate(
 			{
 				sha: "b".repeat(40),
 				parents: 1,
-				message,
+				message: `${message}\n${session}`,
 				author: "t",
 				workItems: [...message.matchAll(/^Work-Item: (.*)$/gm)].map(
 					(match) => match[1]!,
@@ -68,7 +69,7 @@ describe("cloud publication", () => {
 			"package.json",
 		])
 			expect(
-				refuseCandidate(candidate(path), WORK, protectedPattern),
+				refuseCandidate(candidate(path), WORK, WORK, protectedPattern),
 				path,
 			).toBeTruthy();
 		for (const message of [
@@ -81,11 +82,24 @@ describe("cloud publication", () => {
 				refuseCandidate(
 					candidate("docs/a.md", message),
 					WORK,
+					WORK,
 					protectedPattern,
 				),
 				message,
 			).toBeTruthy();
-		expect(refuseCandidate(candidate(), WORK, protectedPattern)).toBeNull();
+		for (const session of ["", "Agent-Session: tedi:another"])
+			expect(
+				refuseCandidate(
+					candidate("docs/a.md", `Fix\n\nWork-Item: ${WORK}`, session),
+					WORK,
+					WORK,
+					protectedPattern,
+				),
+				session,
+			).toBeTruthy();
+		expect(
+			refuseCandidate(candidate(), WORK, WORK, protectedPattern),
+		).toBeNull();
 	});
 
 	it("pushes nothing unless authority and every check say yes", async () => {

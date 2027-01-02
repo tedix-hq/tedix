@@ -13,7 +13,7 @@ const REMOTE = "https://github.com/tedix-hq/tedix";
 
 const RESTORE = String.raw`
 const fs = require("node:fs"), cp = require("node:child_process");
-const [sha, base, dir, bundle, output, remote] = process.argv.slice(1);
+const [sha, base, dir, bundle, output, remote, session] = process.argv.slice(1);
 const env = {...process.env, GIT_CONFIG_NOSYSTEM:"1", GIT_CONFIG_GLOBAL:"/dev/null", GIT_TERMINAL_PROMPT:"0"};
 function git(args, extra = {}, cwd = dir) {
  const r = cp.spawnSync("git", ["-c","core.hooksPath=/dev/null","-c","core.quotePath=false",...args], {cwd, env:{...env,...extra}, maxBuffer: 16777216});
@@ -32,7 +32,11 @@ const main = text(["rev-parse","origin/main"]);
 git(["checkout","--quiet","-B","main",main]);
 for (const commit of text(["rev-list","--reverse",base + ".." + sha]).split("\n").filter(Boolean)) {
  const [name,email,date] = text(["show","-s","--format=%cn%x00%ce%x00%cI",commit]).split("\0");
- git(["cherry-pick","--allow-empty-message",commit], {GIT_COMMITTER_NAME:name, GIT_COMMITTER_EMAIL:email, GIT_COMMITTER_DATE:date});
+ const committer = {GIT_COMMITTER_NAME:name, GIT_COMMITTER_EMAIL:email, GIT_COMMITTER_DATE:date};
+ git(["cherry-pick","--allow-empty-message",commit], committer);
+ // The repository's scan wants a session beside Work-Item; a tedi commits without one.
+ if (!/^agent-session:/im.test(text(["show","-s","--format=%B","HEAD"])))
+  git(["commit","--amend","--no-edit","--allow-empty","--allow-empty-message","--trailer","Agent-Session: " + session], committer);
 }
 const head = text(["rev-parse","HEAD"]);
 const commits = text(["rev-list","--reverse",main + ".." + head]).split("\n").filter(Boolean).map(commit => ({
@@ -65,7 +69,11 @@ if (packed.status !== 0) process.exit(1);
 fs.writeFileSync(output, JSON.stringify({main, head, tree: text(["rev-parse","HEAD^{tree}"]), pack: packed.stdout.toString("base64"), commits, files}));
 `;
 
+/** The session the publisher names on a commit: the stored Attempt, not the tedi's word. */
+export const publisherSession = (attemptId: string) => `tedi:${attemptId}`;
+
 export function restoreCommand(input: {
+	attemptId: string;
 	commitSha: string;
 	baseSha: string;
 }): string[] {
@@ -79,6 +87,7 @@ export function restoreCommand(input: {
 		BUNDLE_PATH,
 		CANDIDATE_PATH,
 		REMOTE,
+		publisherSession(input.attemptId),
 	];
 }
 

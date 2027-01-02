@@ -70,6 +70,7 @@ export async function publishSavedCommit(
 			const problem = refuseCandidate(
 				checked.candidate,
 				workItemId,
+				before.handoff.attemptId,
 				protectedPattern,
 			);
 			if (problem) return refused(problem);

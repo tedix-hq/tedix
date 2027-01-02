@@ -36,6 +36,19 @@ const LEASE_MS = 10 * 60_000;
 const POLL_MS = 15_000;
 const RESTORE_TIMEOUT_MS = 10 * 60_000;
 const CHECK_TIMEOUT_MS = 30 * 60_000;
+/**
+ * The gate the checks named as failed. Repository code wrote the log, so only a
+ * short plain name is copied out of it.
+ */
+function failedGate(log: string): string {
+	const names = [...log.matchAll(/^pre-push-verdict: .*"gate":"([^"]*)"/gm)];
+	const name = names
+		.at(-1)?.[1]
+		?.replace(/[^\w ./()-]/g, "")
+		.slice(0, 80);
+	return name ? ` (${name})` : "";
+}
+
 /** A Workflow step keeps at most 1 MiB. */
 const MAX_CANDIDATE_BYTES = 900_000;
 
@@ -167,6 +180,7 @@ export class CloudPublishWorkflow extends WorkflowEntrypoint<
 			const problem = refuseCandidate(
 				candidate,
 				input.workItemId,
+				input.attemptId,
 				protectedPattern,
 			);
 			done("branch, paths and Work-Item trailers", !problem);
@@ -196,7 +210,7 @@ export class CloudPublishWorkflow extends WorkflowEntrypoint<
 				return refused(
 					exit === null
 						? "The repository checks did not finish."
-						: "The repository checks failed or did not all run.",
+						: `The repository checks failed or did not all run${failedGate(log.text)}.`,
 				);
 			return {
 				ok: true,

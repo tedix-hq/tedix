@@ -1,5 +1,7 @@
 /** Pure rules for a saved commit; nothing here trusts what the tedi's computer said. */
 
+import { publisherSession } from "./container-scripts";
+
 export const MAX_COMMITS = 10;
 export const MAX_FILES = 40;
 export const MAX_FILE_BYTES = 256 * 1024;
@@ -40,6 +42,7 @@ export interface Candidate {
 export function refuseCandidate(
 	candidate: Candidate,
 	workItemId: string,
+	attemptId: string,
 	protectedPattern: string,
 ): string | null {
 	const { commits, files } = candidate;
@@ -61,6 +64,11 @@ export function refuseCandidate(
 			named[0] !== workItemId
 		)
 			return "Every commit needs exactly one Work-Item trailer naming this Work Item.";
+		const sessions = [
+			...commit.message.matchAll(/^agent-session:[ \t]*(.*)$/gim),
+		].map((match) => match[1]!.trim());
+		if (sessions.length !== 1 || sessions[0] !== publisherSession(attemptId))
+			return "A commit names an Agent-Session that is not this Attempt.";
 		if (/^ops-overlay:/im.test(commit.message))
 			return "The change needs an ops overlay.";
 	}
