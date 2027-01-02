@@ -169,19 +169,24 @@ export const getByIdProcedure = authedOs.getById
 				}),
 			),
 		);
+		const transport = parseOwnerToolCallPayload(request.payload)?.target
+			.transport;
 		if (
 			detail.status !== "pending" ||
 			detail.review.decisionMode !== "approve_or_reject" ||
 			detail.review.timeout.expired ||
 			detail.approvalBlocker ||
 			detail.actionType !== "mcp.tool_call" ||
-			parseOwnerToolCallPayload(request.payload)?.target.transport !== "mcp"
+			(transport !== "mcp" && transport !== "external") ||
+			context.authType !== "user" ||
+			context.tediId ||
+			context.externalAgentPrincipalId ||
+			context.ownerHostSessionId ||
+			context.browserAgentSeat
 		)
 			return detail;
 
-		// The connection blocker above already requires an actual signed-in
-		// person with connection access. Check the same decision authority and
-		// designated approver that resolve uses before offering the control.
+		// Use the same decision authority and designated approver as resolve.
 		try {
 			await assertApprovalReviewAuthority(context, request);
 			resolveApprovalPrincipal(context, request);
