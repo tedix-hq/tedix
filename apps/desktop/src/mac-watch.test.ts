@@ -250,11 +250,34 @@ test("understands who waits for what", () => {
 		until: "die Seite geladen ist",
 		then: { task: "scrolle nach unten" },
 	});
+	// Openers go; what is waited for or written stays whole.
 	expect(
-		until("No, Hey Tedix, please tell me when it says thank you, thanks."),
-	).toEqual({ until: "it says thank you", then: "tell" });
+		until("No, Hey Tedix, please tell me when it says no, thanks."),
+	).toEqual({ until: "it says no, thanks", then: "tell" });
+	for (const task of [
+		"type No, thank you",
+		"reply No, thanks",
+		"type Sorry, Tedix",
+		"type Yes, please",
+		"type “No, thanks”",
+		"書いて、ありがとう",
+		"thank you",
+	])
+		expect(until(`When the pear appears, ${task}.`)).toEqual({
+			until: "the pear appears",
+			then: { task },
+		});
+	expect(until("Wenn die Birne erscheint, schreibe Nein, danke.")).toEqual({
+		until: "die Birne erscheint",
+		then: { task: "schreibe Nein, danke" },
+	});
+	// Politeness still does not turn telling or stopping into a task.
+	expect(until("When the build is green, tell me, thanks.")?.then).toBe("tell");
+	expect(until("When the build is green, stop, please.")?.then).toBe("stop");
 	for (const other of [
 		"Tell me when the meeting is",
+		"Tell me when the meeting is, please.",
+		"Tell me when the meeting starts, thank you.",
 		"Tell me what this says",
 		"Stop",
 		"Open the export folder",

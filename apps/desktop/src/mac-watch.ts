@@ -4,7 +4,7 @@
  * it after a real change. That a changed picture starts the next look is the
  * idea of MiniSkydive's screen watch (Apache-2.0); the code is our own.
  */
-import { withoutAddress } from "./mac-commands";
+import { withoutAddress, withoutOpeners } from "./mac-commands";
 import { changedPoints, type Glance } from "./mac-picture";
 import type { Area } from "./mac-show";
 
@@ -107,9 +107,17 @@ const whole = (patterns: string[]) =>
 	patterns.map((pattern) => new RegExp(`^${pattern}$`, "i"));
 const [tells, stops, nexts] = [TELL, STOP, NEXT].map(whole) as RegExp[][];
 
+/**
+ * Without "please" or "thanks" at the end, only to recognise a phrase. What is
+ * waited for or done keeps every word: "type No, thank you".
+ */
+const unpolite = (words: string) =>
+	// An opening "please" belongs to a task, so only the end is looked at.
+	withoutAddress(`: ${words}`).slice(2);
+
 /** The wait that this whole sentence asks for, or nothing. */
 export function watchRequest(text: string): WatchRequest | undefined {
-	const said = withoutAddress(
+	const said = withoutOpeners(
 		text
 			.normalize("NFC")
 			.replace(/\s+/g, " ")
@@ -119,7 +127,8 @@ export function watchRequest(text: string): WatchRequest | undefined {
 	const find = (patterns: RegExp[]) => {
 		for (const pattern of patterns) {
 			const found = pattern.exec(said)?.groups;
-			if (found?.until && !ASKS_FOR_A_TIME.test(found.until)) return found;
+			if (found?.until && !ASKS_FOR_A_TIME.test(unpolite(found.until)))
+				return found;
 		}
 		return undefined;
 	};
@@ -130,11 +139,12 @@ export function watchRequest(text: string): WatchRequest | undefined {
 	const next = find(nexts!);
 	if (!next) return undefined;
 	const task = next.task!;
+	const asked = unpolite(task);
 	return {
 		until: next.until!,
-		then: ONLY_TELL.test(task)
+		then: ONLY_TELL.test(asked)
 			? "tell"
-			: ONLY_STOP.test(task)
+			: ONLY_STOP.test(asked)
 				? "stop"
 				: { task },
 	};
