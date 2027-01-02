@@ -201,12 +201,29 @@ export function workspaceMachine(deps: {
 				throw new CallNotApplied(MACHINE_UNAVAILABLE);
 			return deps.combineBackgroundResults(input);
 		},
-		async list() {
-			return (await list()).map(({ machineName, online, machineTools }) => ({
-				machine: machineName,
-				online,
-				tools: machineTools,
-			}));
+		async list(filter?: { tool?: "browser_tab" }) {
+			const machines = await list();
+			return machines
+				.filter(
+					(m) =>
+						!filter?.tool ||
+						(m.ownedBySender && m.machineTools.includes(filter.tool)),
+				)
+				.map(({ machineName, online, machineTools }) => ({
+					machine: machineName,
+					online,
+					tools: filter?.tool ? [filter.tool] : machineTools,
+				}));
+		},
+		/** Opening and reading a local tab use the same direct request as handback. */
+		browserReadRequested(input: MachineCallInput) {
+			return (
+				input?.tool === "browser_tab" &&
+				Boolean(deps.browserMessageAt?.()) &&
+				["open", "navigate", "list", "snapshot"].includes(
+					String((input.input as { action?: unknown } | undefined)?.action),
+				)
+			);
 		},
 		/** True when the sender's own runner reports from this machine. */
 		async isOwn(machine: unknown) {

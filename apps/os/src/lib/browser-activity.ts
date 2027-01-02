@@ -4,6 +4,7 @@ import type { ChatStep } from "./workspace-chat-state-types";
 
 const actions = {
 	open: ["Opened a page", "open a page"],
+	navigate: ["Navigated to a page", "navigate to a page"],
 	list: ["Checked open tabs", "check tabs"],
 	snapshot: ["Read the page", "read the page"],
 	read: ["Read the page", "read the page"],
@@ -171,7 +172,8 @@ function history(calls: Iterable<Call>): BrowserEntry[] {
 				: undefined) ??
 			(tabKey ? sites.get(tabKey) : undefined);
 		if (tabKey && status === "ok") {
-			if (action === "open" && site) sites.set(tabKey, site);
+			if ((action === "open" || (desktop && action === "navigate")) && site)
+				sites.set(tabKey, site);
 			if (action === "close" || response.navigated === true)
 				sites.delete(tabKey);
 		}

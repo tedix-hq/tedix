@@ -7,12 +7,18 @@ const { controlPage } = await import("./browser-control");
 const origin = "https://example.test";
 const snapshot = { action: "snapshot", tab: "shared" } as const;
 
-function tab(startWithPersonAt?: number) {
+function tab(startWithPersonAt?: number, publicSites?: true) {
 	let attached = false;
 	let selectedSecret = false;
 	let asking = false;
+	let address = origin;
 	const page = Object.assign(new EventEmitter(), {
-		getURL: () => origin,
+		getURL: () => address,
+		isLoadingMainFrame: () => false,
+		async loadURL(url: string) {
+			page.emit("did-start-navigation", { isMainFrame: true });
+			address = url;
+		},
 		isDestroyed: () => false,
 		debugger: Object.assign(new EventEmitter(), {
 			isAttached: () => attached,
@@ -32,6 +38,7 @@ function tab(startWithPersonAt?: number) {
 	});
 	const control = controlPage(page as unknown as Electron.WebContents, origin, {
 		shared: true,
+		publicSites,
 		startWithPersonAt,
 		onTransfer() {},
 		onClose: () => "Closed",
@@ -56,6 +63,7 @@ function tab(startWithPersonAt?: number) {
 	}
 	return {
 		control,
+		address: page.getURL,
 		input,
 		selectSecret: (next: boolean) => (selectedSecret = next),
 		ask: (next: boolean) => (asking = next),
@@ -63,6 +71,31 @@ function tab(startWithPersonAt?: number) {
 }
 
 afterEach(() => setSystemTime());
+
+test("only a protected agent tab can change sites, and human control still pauses it", async () => {
+	const next = {
+		action: "navigate",
+		tab: "opened",
+		url: "https://example.org",
+	} as const;
+	const manual = tab();
+	expect(await manual.control.run(next)).toContain("approved site");
+	expect(manual.address()).toBe(origin);
+
+	const opened = tab(undefined, true);
+	expect(await opened.control.run(next)).toContain("Take a fresh snapshot");
+	expect(opened.address()).toBe(next.url);
+	expect(await opened.control.run(snapshot)).toBe("Snapshot read");
+	for (const url of ["https://127.0.0.1", "https://os.tedix.dev"]) {
+		await opened.control.run({ ...next, url });
+		expect(opened.address()).toBe(next.url);
+	}
+	opened.control.transfer();
+	expect(await opened.control.run({ ...next, url: origin })).toContain(
+		"Paused",
+	);
+	expect(opened.address()).toBe(next.url);
+});
 
 test("page input takes control and only a newer chat message can resume", async () => {
 	setSystemTime(1_000);

@@ -20,7 +20,10 @@ import {
 	readBrowserDock,
 	readBrowserWorkspace,
 } from "./browser-dock-document";
-import { preparePersonSession } from "./browser-identity";
+import {
+	preparePersonSession,
+	protectBrowserProfile,
+} from "./browser-identity";
 import { browserNetworkRefusal } from "./browser-public-network";
 import { recentAddresses } from "./browser-recents";
 import { browserPerson } from "./desktop-browser-permissions";
@@ -33,7 +36,7 @@ import {
 import { openBrowserWindow } from "./browser-window";
 import { browserChatDestination, isOsPage } from "./navigation";
 import { sharedBrowserConnection } from "./shared-browser-connection";
-import { desktopChannel, desktopName } from "./channel";
+import { desktopChannel, desktopName, isolatedDesktop } from "./channel";
 import { canNotify } from "./mac-notifications";
 import { browserNotice, setBrowserNotice } from "./browser-notice";
 import type { WorkspaceFiles } from "./workspace-files";
@@ -174,11 +177,16 @@ export function startDesktopBrowser(
 			updateSelection(key);
 		return tab;
 	}
-	function personAction(parent: BrowserWindow, action: string) {
+	function prepareDefaultProfile() {
+		preparePersonSession(defaultProfile.partition);
+		if (isolatedDesktop) return protectBrowserProfile(defaultProfile.partition);
+	}
+	async function personAction(parent: BrowserWindow, action: string) {
 		const pullRequest =
 			/^pull-request:([a-z\d-]+\/[\w.-]+\/pull\/[1-9]\d*)$/i.exec(action);
 		if (pullRequest) {
-			preparePersonSession(defaultProfile.partition);
+			await prepareDefaultProfile();
+			if (parent.isDestroyed()) return;
 			openPersonTab(parent, defaultProfile, {
 				from: { url: `https://github.com/${pullRequest[1]}` },
 				background: false,
@@ -191,8 +199,9 @@ export function startDesktopBrowser(
 				action === "default"
 					? defaultProfile
 					: { name: "Private", partition: randomUUID() };
-			// A Tedi can also open a private profile. Only configure profiles started here.
-			preparePersonSession(profile.partition);
+			if (profile === defaultProfile) await prepareDefaultProfile();
+			else preparePersonSession(profile.partition);
+			if (parent.isDestroyed()) return;
 			return void openPersonTab(parent, profile);
 		}
 		const [command, keyText] = action.split(":");
@@ -229,12 +238,20 @@ export function startDesktopBrowser(
 			tab.setChat(chat, server?.listening ? "ready" : "unavailable");
 		}
 		openChat = chat?.chat ?? null;
-		if (openChat && url && !chat?.sharedOnly && !destinations.has(openChat)) {
+		if (openChat && url && !destinations.has(openChat)) {
 			const destination = browserChatDestination(url);
 			if (destination) destinations.set(openChat, destination);
 		}
 		for (const tab of tabs.values())
-			if (!matchesAgentBrowserChat(chat, tab.organization, tab.chat, tab.tedi))
+			if (
+				!matchesAgentBrowserChat(
+					chat,
+					tab.organization,
+					tab.chat,
+					tab.tedi,
+					tab.browser.signedIn,
+				)
+			)
 				tab.browser.close();
 	}
 	/** The workspace of each chat that was open here, by the chat's key. */
@@ -400,7 +417,10 @@ export function startDesktopBrowser(
 				!state.settingsView?.getVisible() &&
 				zoom === contents.getZoomFactor()
 			) {
-				for (const action of data.actions) personAction(parent, action);
+				for (const action of data.actions)
+					void personAction(parent, action).catch(() =>
+						log("Could not open browser tab"),
+					);
 				offerChat(data.chat, url);
 				offerWorkspace(data.workspace, data.chat);
 				// A docked tab is a view of this window, placed inside its content.
@@ -539,7 +559,7 @@ export function startDesktopBrowser(
 			browserMessageAt,
 		} = call;
 		const sameChat = (open: BrowserChat | null) =>
-			matchesAgentBrowserChat(open, organization, chat, tedi);
+			matchesAgentBrowserChat(open, organization, chat, tedi, isolatedDesktop);
 		const chatIsOpen = async () => sameChat(await readOpenChat());
 		if (request.action !== "open") {
 			// An empty list can find a remembered foreground tab, or ask once in
@@ -560,8 +580,9 @@ export function startDesktopBrowser(
 					? [...tabs.values()].some((tab) => tab.chat === chat)
 					: tabs.has(request.tab)) && (await chatIsOpen());
 			const reachable = [
-				...(mayUseAgentTab ? [...tabs] : []).map(
-					([id, { browser, organization, chat, tedi }]) => ({
+				...(mayUseAgentTab ? [...tabs] : [])
+					.filter(([, { browser }]) => !browser.signedIn || browserMessageAt)
+					.map(([id, { browser, organization, chat, tedi }]) => ({
 						organization,
 						chat,
 						tedi,
@@ -570,8 +591,7 @@ export function startDesktopBrowser(
 						paused: browser.paused,
 						run: browser.run,
 						sharedByPerson: false,
-					}),
-				),
+					})),
 				...[...personTabs.values()].flatMap(({ share }) =>
 					share ? [{ ...share, sharedByPerson: true }] : [],
 				),
@@ -601,6 +621,9 @@ export function startDesktopBrowser(
 		if (refusal) return { error: refusal };
 		const parent = state.mainWindow;
 		const binding = await readOpenChat();
+		const signedIn = Boolean(
+			isolatedDesktop && binding?.workspaceId && browserMessageAt,
+		);
 		if (signal.aborted) return { error: "Browser request cancelled." };
 		if (
 			!parent ||
@@ -609,7 +632,8 @@ export function startDesktopBrowser(
 			parent.isMinimized() ||
 			state.settingsView?.getVisible() ||
 			!binding ||
-			!sameChat(binding)
+			!sameChat(binding) ||
+			(binding.sharedOnly && !signedIn)
 		) {
 			// The socket carries an opaque key. Never navigate to an unverified
 			// chat or reveal its site, identity or contents on the lock screen.
@@ -658,13 +682,17 @@ export function startDesktopBrowser(
 		const tab = randomUUID();
 		let browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		try {
+			if (signedIn) await prepareDefaultProfile();
+			if (signal.aborted || parent.isDestroyed())
+				return { error: "Browser request cancelled." };
 			browser = await openBrowserWindow(
 				parent,
 				request.url,
 				() => tabs.delete(tab),
 				binding.tedi.name,
 				chatIsOpen,
-				() => filesIn(binding.workspaceId),
+				() => (binding.sharedOnly ? null : filesIn(binding.workspaceId)),
+				signedIn,
 			);
 			if (!(await chatIsOpen()) || signal.aborted || parent.isDestroyed()) {
 				browser.close();

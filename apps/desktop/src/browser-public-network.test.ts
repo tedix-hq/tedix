@@ -96,6 +96,17 @@ test("agent tabs require the open chat's exact key and computer access", () => {
 			"agent",
 		),
 	).toBe(false);
+	const browserOnly = {
+		...open,
+		sharedOnly: true,
+		workspaceId: "workspace",
+	} as const;
+	expect(
+		matchesAgentBrowserChat(browserOnly, "org", open.chat, "agent", true),
+	).toBe(true);
+	expect(
+		matchesAgentBrowserChat(browserOnly, "org", open.chat, "other", true),
+	).toBe(false);
 	expect(matchesAgentBrowserChat(null, "org", open.chat, "agent")).toBe(false);
 });
 

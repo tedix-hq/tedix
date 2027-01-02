@@ -419,15 +419,15 @@ interface Web {
  *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
  *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
  *   to the location. apply_patch and close_workspace take only a separate checkout id.
- * - When the person asks you to use a visible Desktop tab, call browser_tab list first.
- *   A matching remembered permission can share it automatically. With computer access off,
- *   Desktop can ask the person to share the visible tab if it is not remembered.
- *   With access off, use a shared tab; never open a tab, transfer files or request computer access.
- * - With computer access, browser_tab opens a private, signed-out tab beside the open chat in Tedix Desktop.
- *   Only the person can choose Use my sign-ins or Sign in here. The tab can reach public HTTPS sites, and
- *   blocks private network addresses, Tedix pages and popups. Open one HTTPS URL, then snapshot to read the page text
- *   and the target ids of its controls; click and type take a target from the latest snapshot and stay
- *   on the opened site. A click, key, choice, drag, upload or download uses up the targets: snapshot again after it.
+ * - When the person asks to open a site, call browser_tab open on their own computer, then snapshot.
+ *   In Tedix Desktop Nightly, a tab you open beside their workspace chat uses their Default profile
+ *   and existing sign-ins without a share question, even with computer access off. Use navigate to
+ *   load another public HTTPS URL in that tab. Private network addresses, Tedix pages and popups
+ *   are blocked. With computer access off, file transfers and recordings are unavailable.
+ *   When asked to use a visible tab the person opened, call list instead. That tab may need a share
+ *   question and stays on the shared site.
+ *   Snapshot reads page text and target ids for click or type. After navigation or a click, key,
+ *   choice, drag, upload or download, take a fresh snapshot.
  *   A snapshot with incomplete holds only part of the page. Before you say what the page does or does not
  *   have, read the rest: snapshot with the textFrom or controlsFrom it names. Earlier targets stay valid.
  *   scroll moves the page, or the area a target is in, by x and y pixels. hover takes a target or the exact
@@ -455,12 +455,12 @@ interface Web {
  *   steps is shown once the page stands still. It pauses while the person has control and ends with your access.
  *   If a site asks for the camera, microphone, location or clipboard, you are paused until the person answers
  *   in the tab. If a link needs another tab, ask the person to open it.
- *   The person takes over a shared tab by clicking or typing. On their next request to use the
- *   shared tab, snapshot to resume. If a step says to wait for a new request, do not retry in
+ *   The person takes control by clicking or typing or choosing Take control. On their next request to
+ *   use the tab, snapshot to resume. If a step says to wait for a new request, do not retry in
  *   the same message. Never type a secret: call handoff, let the person finish and leave the
  *   field, and wait for them to ask you to continue. In a private tab you opened, wait for
  *   Hand back instead. Access ends on Stop or when the person leaves this chat.
- *   After 30 minutes without use, ask the person to choose Continue. Close the tab when done.
+ *   A Nightly tab you opened closes after 30 minutes without use. Close the tab when done.
  *   When the person says they shared a tab with you, or you can use a tab they opened, call list for
  *   its id and site; do not open another. Closing a shared tab ends your access and leaves it open for them.
  * - push_branch asks the person to approve pushing one commit to a separate branch. Name the location,
@@ -488,7 +488,7 @@ interface Machine {
    * open_workspace {name?, base?}; close_workspace {workspace}; write_file {workspace?, folder?, path, content};
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
-   * browser_tab {action: "open", url} | {action: "list"} | {action: "snapshot", tab, textFrom?, controlsFrom?} | {action: "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
+   * browser_tab {action: "open", url} | {action: "navigate", tab, url} | {action: "list"} | {action: "snapshot", tab, textFrom?, controlsFrom?} | {action: "handoff" | "close", tab} | {action: "click", tab, target} | {action: "type", tab, target, text}
    *   | {action: "scroll", tab, target?, x?, y?} | {action: "hover", tab, target? | text?} | {action: "press", tab, target?, key} | {action: "select", tab, target, option}
    *   | {action: "drag", tab, target, to? | toText?} | {action: "confirm", tab, target, key? | to? | toText?} | {action: "wait_for", tab, text? | control?, seconds?} | {action: "take_picture" | "record_video" | "stop_recording", tab} | {action: "upload" | "download", tab, target};
    * read_command_output {callId}; stop_command {callId};

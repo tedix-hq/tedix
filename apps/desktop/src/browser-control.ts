@@ -24,6 +24,7 @@ import {
 	type PageStep,
 } from "./browser-page";
 import { findRisk, saysRisk } from "./browser-risk";
+import { browserNetworkRefusal } from "./browser-public-network";
 import { holdSending } from "./browser-sending";
 import {
 	SETTLE_MS,
@@ -51,6 +52,8 @@ const SHARED_AT_SECRET =
 	"Paused for human control. Only the person can use the selected password, code or card field. Ask them to finish and leave the field before asking you to continue in chat.";
 const CHANGED =
 	"The page changed before this step, so nothing was done. Take a fresh snapshot.";
+const NAVIGATED =
+	"The tab navigated during this step. Take a fresh snapshot before continuing; the step may already have happened.";
 const ANSWERS: Record<Exclude<Answer, "allow">, string> = {
 	no: "The person chose Not now in the tab, so it was not done. Do not try it again unless they ask you to.",
 	late: "The tab asked the person before this step and nobody answered, so it was not done. Tell them in the chat what waits for their answer, then try again.",
@@ -112,8 +115,8 @@ function declaredStep(action: BrowserAction): BrowserAction {
 }
 
 /**
- * A tedi's use of one page. It is locked to one site. On a shared tab, a newer
- * message can resume the tedi after the person takes control.
+ * A tedi's use of one page. Only an agent-opened, protected profile tab can
+ * change sites. A newer message can resume a paused workspace tab.
  */
 export function controlPage(
 	page: Electron.WebContents,
@@ -127,6 +130,8 @@ export function controlPage(
 		onInput?: () => void;
 		/** A person's own tab can resume from a new chat message. */
 		shared?: true;
+		/** This agent-opened tab can navigate across public HTTPS sites. */
+		publicSites?: true;
 		/** A remembered share found by list starts with the person's last input. */
 		startWithPersonAt?: number;
 		/** A step begins that may open a tab, as a person's click may. */
@@ -147,7 +152,7 @@ export function controlPage(
 		drawn: () => boolean;
 		/** Asks the person before a step that matters. */
 		confirm: TabConfirm;
-		/** A private agent partition also checks all browser requests. */
+		/** Checks requests from an agent-opened tab. */
 		allowsRequest?: BrowserRequestGate;
 		/** A new tab has no earlier consent to record. */
 		askToRecord?: boolean;
@@ -204,13 +209,36 @@ export function controlPage(
 	});
 	sending.set(!human);
 	const native = nativeAccess(page);
-	const onSite = () => URL.parse(page.getURL())?.origin === origin;
+	const allowedSite = (url: URL) =>
+		host.publicSites
+			? url.protocol === "https:" && !browserNetworkRefusal(url.href)
+			: url.origin === origin;
+	const currentOrigin = () =>
+		host.publicSites ? (URL.parse(page.getURL())?.origin ?? "") : origin;
+	const onSite = () => {
+		const url = URL.parse(page.getURL());
+		return url !== null && allowedSite(url);
+	};
 	const diagnostics = tabDiagnostics(
 		page,
-		origin,
+		currentOrigin,
 		() => !ended && !human && onSite(),
 		host.allowsRequest,
 	);
+	let navigationEpoch = 0;
+	function navigated(
+		event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+	) {
+		if (!event.isMainFrame || event.isSameDocument) return;
+		if (host.publicSites) {
+			navigationEpoch = ++epochs;
+			epoch = navigationEpoch;
+			host.confirm.cancel();
+			host.cursor.hide();
+			diagnostics.clear();
+		}
+	}
+	page.on("did-start-navigation", navigated);
 	// The tedi's keys do not pass here; its mouse steps do.
 	function personInput() {
 		if (host.shared) personAt = Math.max(Date.now(), latestMessageAt);
@@ -280,7 +308,7 @@ export function controlPage(
 			declared: permit.declared,
 			...step,
 		};
-		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(origin)},${epoch},${isSecretField.toString()},${findRisk.toString()},${saysRisk.toString()},${findSending.toString()},${JSON.stringify(how)})`;
+		const code = `(${operatePage.toString()})(${JSON.stringify(action)},${JSON.stringify(currentOrigin())},${epoch},${isSecretField.toString()},${findRisk.toString()},${saysRisk.toString()},${findSending.toString()},${JSON.stringify(how)})`;
 		return page.executeJavaScriptInIsolatedWorld(
 			101,
 			[{ code }],
@@ -364,7 +392,8 @@ export function controlPage(
 	/** Why the step that began in this epoch may not go on. */
 	function interrupted(started: number) {
 		if (ended) return "The person ended your access to this tab.";
-		if (started !== epoch) return paused;
+		if (started !== epoch)
+			return epoch === navigationEpoch ? NAVIGATED : paused;
 		return onSite() ? undefined : OFF_SITE;
 	}
 	/** Shows the person the element first. Says why the step may not go on. */
@@ -675,6 +704,26 @@ export function controlPage(
 	) {
 		if (OPENS_TABS.has(action.action)) host.onAct();
 		switch (action.action) {
+			case "navigate": {
+				if (!host.publicSites)
+					return JSON.stringify({
+						error:
+							"This tab stays on its approved site. Open a new tab instead.",
+					});
+				const refusal = browserNetworkRefusal(action.url);
+				if (refusal) return JSON.stringify({ error: refusal });
+				try {
+					await page.loadURL(action.url);
+					return JSON.stringify({
+						origin: currentOrigin(),
+						notice: "Navigated. Take a fresh snapshot.",
+					});
+				} catch {
+					return JSON.stringify({
+						error: "The address could not be loaded. Take a fresh snapshot.",
+					});
+				}
+			}
 			case "console":
 				return diagnostics.console(action.text);
 			case "network":
@@ -718,7 +767,8 @@ export function controlPage(
 			return atPassword;
 		},
 		onSite,
-		allows: (url: URL) => human || url.origin === origin,
+		ready: sending.ready,
+		allows: (url: URL) => human || allowedSite(url),
 		/** Whether the person just allowed this very form, also to a new tab. */
 		maySend: sending.passes,
 		transfer: () => transfer(),
@@ -737,6 +787,7 @@ export function controlPage(
 			host.confirm.clear();
 			diagnostics.stop();
 			page.off("dom-ready", watch);
+			page.off("did-start-navigation", navigated);
 			if (recording && recording === host.recorder.current)
 				void host.recorder.stop();
 			host.downloads.dropTedi();
@@ -778,6 +829,8 @@ export function controlPage(
 				return "Waiting for human control to finish";
 			}
 			if (!onSite()) return OFF_SITE;
+			if (host.publicSites && page.isLoadingMainFrame())
+				return "The page is loading. Take a fresh snapshot once it opens.";
 			if (host.confirm.waiting)
 				return "The tab is asking the person about the last step. Wait, then take a snapshot.";
 			busy = true;
@@ -838,7 +891,10 @@ export function controlPage(
 				)
 					await recording.step(left());
 				if (ended) return "The person ended your access to this tab.";
-				return started === epoch ? withNotice(action, result) : paused;
+				return started === epoch ||
+					(epoch === navigationEpoch && action.action === "navigate")
+					? withNotice(action, result)
+					: (interrupted(started) ?? paused);
 			} finally {
 				await endPermit(false);
 				busy = false;

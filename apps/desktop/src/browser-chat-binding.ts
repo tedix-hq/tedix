@@ -6,10 +6,12 @@ export function matchesAgentBrowserChat(
 	organization: string,
 	chat: string,
 	tedi: string,
+	allowBrowserOnly = false,
 ) {
 	return (
 		open !== null &&
-		!open.sharedOnly &&
+		(!open.sharedOnly ||
+			(allowBrowserOnly && open.workspaceId !== undefined)) &&
 		open.organization === organization &&
 		open.chat === chat &&
 		open.tedi.id === tedi

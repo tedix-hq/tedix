@@ -587,18 +587,18 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 		async list(filter?: { tool?: "browser_tab" }) {
 			if (deps.machineUnavailable && filter?.tool !== "browser_tab")
 				throw new CallNotApplied(deps.machineUnavailable);
-			const machines = await machinePort().list();
-			return filter?.tool === "browser_tab"
-				? machines
-						.filter((m) => m.tools.includes("browser_tab"))
-						.map((m) => ({ ...m, tools: ["browser_tab"] }))
-				: machines;
+			return machinePort().list(
+				filter?.tool === "browser_tab" ? filter : undefined,
+			);
 		},
 		combineBackgroundResults: commandSummary.combineBackgroundResults,
 		call: async (input: MachineCall) => {
 			if (deps.machineUnavailable && input?.tool !== "browser_tab")
 				throw new CallNotApplied(deps.machineUnavailable);
 			const port = machinePort();
+			// The API rechecks machine ownership and Desktop checks the chat.
+			// The tab still asks before consequential site actions.
+			if (port.browserReadRequested(input)) return port.call(input);
 			const retry = input?.retryOnReconnect === true;
 			if (retry && deps.computerReadsAsk)
 				throw new CallNotApplied(MACHINE_RETRY_PRIVATE_WORKSPACE);

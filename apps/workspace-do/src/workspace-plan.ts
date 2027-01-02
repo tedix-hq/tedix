@@ -606,7 +606,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						machineUnavailable:
 							policy.personSent && !policy.machineAccess
 								? COMPUTER_ACCESS_OFF +
-									" Browser sharing works separately. When the person asks for anything in a browser, a tab, a website or with their sign-ins, first use env.machine.list({tool: 'browser_tab'}) and env.machine.call with tool browser_tab and input {action: 'list'} on the sender’s computer. List can share the visible tab with a remembered permission. If no tab is shared, ask the person to open the site beside this chat and choose Share tab. Never ask for computer access for this. Draft before sending and use confirm for any submission."
+									" Desktop browsing works separately. When the person asks to open a site, use env.machine.list({tool: 'browser_tab'}) to find their own computer, then call browser_tab with {action: 'open', url} and snapshot the tab. Desktop Nightly uses the person's Default profile without a share question. Use list when they ask for an existing tab. Never ask for computer access for browsing. Draft before sending and use confirm for any submission."
 								: null,
 						localFolder,
 						smallModel: chatOnly ? "chat_only" : abilities !== null,

@@ -134,17 +134,16 @@ const browserKey = z
 	.refine((key) => !/(?:Control|Meta)\+(?:.*\+)?[cvx]$/i.test(key), {
 		message: "Copy, cut and paste are not available",
 	});
+const browserUrl = z
+	.url({ protocol: /^https$/ })
+	.max(2048)
+	.refine((value) => {
+		const url = URL.parse(value);
+		return url && !url.username && !url.password;
+	});
 export const BrowserActionSchema = z.discriminatedUnion("action", [
-	z.strictObject({
-		action: z.literal("open"),
-		url: z
-			.url({ protocol: /^https$/ })
-			.max(2048)
-			.refine((value) => {
-				const url = URL.parse(value);
-				return url && !url.username && !url.password;
-			}),
-	}),
+	z.strictObject({ action: z.literal("open"), url: browserUrl }),
+	z.strictObject({ action: z.literal("navigate"), tab, url: browserUrl }),
 	z.strictObject({ action: z.literal("list") }),
 	z.strictObject({
 		action: z.literal("console"),

@@ -22,6 +22,7 @@ type Done =
 type Observer = {
 	start: (event: Electron.OnBeforeRequestListenerDetails) => void;
 	finish: (event: Done) => void;
+	allowsRequest?: BrowserRequestGate;
 };
 export type BrowserRequestGate = (
 	event: Electron.OnBeforeRequestListenerDetails,
@@ -30,11 +31,7 @@ export type BrowserRequestGate = (
 // Electron permits one listener per event in each browser partition. A saved
 // sign-in partition can serve several tabs, each with a separate control grant.
 const partitions = new WeakMap<Electron.Session, Map<number, Observer>>();
-function observe(
-	page: Electron.WebContents,
-	observer: Observer,
-	allowsRequest?: BrowserRequestGate,
-) {
+function observe(page: Electron.WebContents, observer: Observer) {
 	const { session, id } = page;
 	const web = session.webRequest;
 	const tabs = partitions.get(session) ?? new Map<number, Observer>();
@@ -45,18 +42,23 @@ function observe(
 			event: Electron.OnBeforeRequestListenerDetails,
 			reply: (answer: Electron.CallbackResponse) => void,
 		) => {
-			// Apply the private partition's policy even to requests from workers
-			// and frames without a WebContents ID.
-			let cancel = Boolean(allowsRequest);
+			const tab = tabs.get(event.webContentsId ?? -1);
+			// A private agent partition also covers its workers. The persistent
+			// profile's proxy covers workers without a WebContents ID.
+			const gate =
+				tab?.allowsRequest ??
+				(!session.isPersistent() && tabs.size === 1
+					? tabs.values().next().value?.allowsRequest
+					: undefined);
+			let cancel = Boolean(gate);
 			try {
-				cancel = allowsRequest ? !allowsRequest(event) : false;
-				if (!cancel) tabs.get(event.webContentsId ?? -1)?.start(event);
+				cancel = gate ? !gate(event) : false;
+				if (!cancel) tab?.start(event);
 			} finally {
 				reply({ cancel });
 			}
 		};
-		if (allowsRequest) web.onBeforeRequest(start);
-		else web.onBeforeRequest(filter, start);
+		web.onBeforeRequest(start);
 		const finish = (event: Done) =>
 			tabs.get(event.webContentsId ?? -1)?.finish(event);
 		web.onCompleted(filter, finish);
@@ -77,7 +79,7 @@ function observe(
 /** One control grant, never a profile or the person's DevTools history. */
 export function tabDiagnostics(
 	page: Electron.WebContents,
-	origin: string,
+	currentOrigin: () => string,
 	active: () => boolean,
 	allowsRequest?: BrowserRequestGate,
 ) {
@@ -101,7 +103,7 @@ export function tabDiagnostics(
 		if (
 			!active() ||
 			event.frame !== page.mainFrame ||
-			event.frame.origin !== origin
+			event.frame.origin !== currentOrigin()
 		)
 			return;
 		const message = safeMessage(event.message);
@@ -111,7 +113,9 @@ export function tabDiagnostics(
 	}
 
 	const observer: Observer = {
+		allowsRequest,
 		start(event) {
+			const origin = currentOrigin();
 			pending.delete(event.id);
 			if (
 				!active() ||
@@ -124,6 +128,7 @@ export function tabDiagnostics(
 			pending.set(event.id, performance.now());
 		},
 		finish(event) {
+			const origin = currentOrigin();
 			const { method, id } = event;
 			const start = pending.get(id);
 			pending.delete(id);
@@ -156,7 +161,7 @@ export function tabDiagnostics(
 			if (requests.length > LIMIT) requests.shift();
 		},
 	};
-	const remove = observe(page, observer, allowsRequest);
+	const remove = observe(page, observer);
 	function stop() {
 		clear();
 		page.off("console-message", log);

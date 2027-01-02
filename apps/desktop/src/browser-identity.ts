@@ -1,6 +1,35 @@
-import { session, type Session } from "electron";
+import { app, session, type Session } from "electron";
+import { startPublicBrowserProxy } from "./browser-public-network";
 
 const prepared = new WeakSet<Session>();
+const protectedProfiles = new WeakMap<Session, Promise<void>>();
+
+/** Proxy settings apply to Chromium's entire profile, including its workers. */
+export function protectBrowserProfile(partition: string) {
+	const browser = session.fromPartition(partition);
+	const running = protectedProfiles.get(browser);
+	if (running) return running;
+	const ready = (async () => {
+		const proxy = await startPublicBrowserProxy(() => {});
+		try {
+			await browser.setProxy({
+				mode: "fixed_servers",
+				proxyRules: proxy.proxyRules,
+				proxyBypassRules: "<-loopback>",
+			});
+			await browser.closeAllConnections();
+		} catch (error) {
+			proxy.close();
+			throw error;
+		}
+		app.once("will-quit", proxy.close);
+	})().catch((error) => {
+		protectedProfiles.delete(browser);
+		throw error;
+	});
+	protectedProfiles.set(browser, ready);
+	return ready;
+}
 
 // Scope the Chromium identity to the browser partition. Changing
 // app.userAgentFallback would also change Tedix windows and agent sessions.

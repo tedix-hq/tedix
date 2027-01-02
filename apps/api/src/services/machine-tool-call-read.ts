@@ -1,5 +1,7 @@
 import { isMachineChatTurn } from "@tedix/api-contract/schemas/machine-tool-names";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
+import { browserChatKey } from "./browser-chat-key";
+import { readStoredMachineToolInput } from "./machine-claim-round";
 import type { MachineToolRequester } from "./machine-change-records";
 import { commandRecoveryWindow } from "./machine-command-recovery";
 import { toMachineToolCall } from "./machine-tool-call-model";
@@ -12,6 +14,7 @@ export async function readMachineToolCallFor(
 		orgId: string;
 		requester: MachineToolRequester & { admin: boolean };
 		callId: string;
+		workspaceBrowser?: { personId: string; chat: string };
 	},
 ) {
 	const call = await readQueuedMachineCall(deps, {
@@ -27,6 +30,24 @@ export async function readMachineToolCallFor(
 		(!own && (isMachineChatTurn(call.tool) || !params.requester.admin))
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "Machine tool call not found");
+	if (call.tool === "browser_tab") {
+		const stored = readStoredMachineToolInput(call.input);
+		const scope = params.workspaceBrowser;
+		if (
+			stored.approvedMachineOwner &&
+			stored.browserMessageAt &&
+			(!own ||
+				scope?.personId !== stored.approvedMachineOwner ||
+				stored.commandSession !==
+					(await browserChatKey(deps.env, {
+						...scope,
+						orgId: params.orgId,
+						requester: params.requester,
+						kind: "workspace",
+					})))
+		)
+			throw createError(ErrorCodes.NOT_FOUND, "Machine tool call not found");
+	}
 	return toMachineToolCall(
 		commandRecoveryWindow(call)
 			? { ...call, status: "pending", finishedAt: null }

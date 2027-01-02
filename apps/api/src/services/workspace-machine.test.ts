@@ -815,10 +815,70 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		[workspaceId],
 	);
 	expect(await read({}, named)).toEqual(isolated);
+	const open = {
+		...list,
+		browserMessageAt: 1_800_000_000_000,
+		call: {
+			...list.call,
+			input: { action: "open", url: "https://example.org" },
+		},
+	};
+	expect(
+		await use({ ...scope, ...open, call: { ...open.call, machine: "Desk" } }),
+	).toMatchObject({ status: "refused" });
+	const opened = await use({ ...scope, ...open });
+	if (opened.status !== "queued") throw Error(JSON.stringify(opened));
+	const claim = (reporterAccount: string) =>
+		withCoreStore(env, () =>
+			runMachineClaimRound(
+				coreDb(env),
+				{
+					orgId: "org-1",
+					machineName: "Studio",
+					reporterId: "reporter-1",
+					reporterAccount,
+					limit: 10,
+				},
+				{ bindings: env },
+			),
+		);
+	expect(await claim("user:kai")).not.toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ callId: opened.callId }),
+		]),
+	);
+	expect(await claim("user:robin")).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				callId: opened.callId,
+				commandSession: isolated?.chat,
+				browserMessageAt: open.browserMessageAt,
+				input: open.call.input,
+			}),
+		]),
+	);
+	expect(
+		await use({ ...scope, op: "read", callId: opened.callId }),
+	).toMatchObject({
+		status: "call",
+	});
 	await sql("UPDATE os_workspaces SET machine_access = true WHERE id = $1", [
 		workspaceId,
 	]);
 	expect(await read({}, named)).toMatchObject({ chat: commandSession });
+	const readBrowserResult = {
+		...scope,
+		browserConversation: undefined,
+		tediId: named.tediId,
+		op: "read",
+		callId: queued.callId,
+	};
+	expect(
+		await use({ ...readBrowserResult, conversationId: "chat-1" }),
+	).toMatchObject({ status: "call" });
+	expect(
+		await use({ ...readBrowserResult, conversationId: "chat-2" }),
+	).toMatchObject({ status: "refused" });
 	for (const agent of [
 		{ externalAgentPrincipalId: "agent-1" },
 		{ tediId: "tedi-research" },

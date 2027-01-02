@@ -59,6 +59,7 @@ export function machineRpc(
 				...acting,
 				op: "read",
 				callId,
+				...(deps.conversationId ? { conversationId: deps.conversationId } : {}),
 				...(deps.privateRead ? { privateRead: deps.privateRead } : {}),
 			});
 			if (result.status === "call") return result.call;

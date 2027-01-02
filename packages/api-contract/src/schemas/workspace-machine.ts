@@ -81,6 +81,7 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		...WorkspaceMachineRequestBase,
 		op: z.literal("read"),
 		callId: z.uuid(),
+		conversationId: z.string().min(1).optional(),
 		privateRead: z.literal(true).optional(),
 	}),
 ]);

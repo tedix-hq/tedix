@@ -381,12 +381,30 @@ asks once.
 
 A tedi never answers for you. When a site asks while a tedi uses the tab, the
 tedi stops, even if you allowed the site before. It goes on after your answer,
-unless you used the page meanwhile. In a shared tab, ask the tedi in the
-workspace chat to continue. In a private tab opened by a tedi, choose
-**Hand back**. A tab that a page opened for a tedi is yours until you share it.
+unless you used the page meanwhile. In a shared or signed-in Nightly tab, ask
+the tedi in the workspace chat to continue. In a private tab opened by a tedi,
+choose **Hand back**. A tab that a page opened for a tedi is yours until you share it.
 
 Some things do not work in a tab, such as notifications from a site and sharing
 your screen. The tab says so and offers **Open in system browser**.
+
+## Ask a tedi to open a website
+
+In Tedix Desktop Nightly, open a workspace chat and ask a tedi to open a site.
+For example, “Open linkedin.com and read the page.” On your connected Mac, the
+tedi opens a visible tab beside the chat with the sign-ins from your **Default**
+browser profile. It can open another public HTTPS address in that tab without
+asking you to share it. This also works in a shared workspace with computer
+access off. Other people in a shared chat can see the tedi's replies.
+
+Choose **Take control** to pause the tedi or **Stop** to close the tab. If a site
+needs a password, code or card details, enter them yourself. The tedi still asks
+before steps that may send, buy or delete, as described below. The tab closes
+after 30 minutes without use, or when you leave the chat.
+
+The Nightly **Default** profile uses public HTTPS only and blocks Tedix pages
+and private network addresses. To open a local development site yourself,
+choose a **Private** tab.
 
 ## Let a tedi use a browser tab you opened
 
@@ -419,7 +437,7 @@ embedded from elsewhere are blacked out in pictures and videos.
 
 ### What the tedi still asks for
 
-With either choice, the tab asks you before a step that may send, post, buy,
+In an agent-opened or shared tab, the tab asks you before a step that may send, post, buy,
 book, delete, save a file or give access. The question appears in the bar above
 the page and names the tedi, the button and the site, for example **Let Iris
 press “Post” on example.com?** Choose **Allow** for this one step, or **Not
@@ -483,11 +501,6 @@ is. While it records, the tab shows a red dot and a **Stop** button. The
 recording pauses while you have control and ends when the tedi's access ends.
 
 A new chat can take a tab once you have sent its first message.
-
-A tedi can also ask to open a tab itself. Tedix Desktop then asks you on the
-Mac, and shows the site and the name the request gives. It cannot verify that
-name, so allow the tab only if you expect the request. Tedix's own pages are
-refused here too, also when another site redirects to them.
 
 ## Ask about a page in your browser tab
 

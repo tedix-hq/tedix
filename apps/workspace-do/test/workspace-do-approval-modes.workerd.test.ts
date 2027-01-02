@@ -2320,6 +2320,7 @@ describe("approval modes and computer access", () => {
 						lastSeenAt: "2026-11-20T10:00:00.000Z",
 						cliVersion: null,
 						machineTools: ["browser_tab"],
+						ownedBySender: true,
 						online: true,
 					},
 				],
@@ -2334,6 +2335,39 @@ describe("approval modes and computer access", () => {
 		expect(await off.ws.readMachineCalls(off.own)).toMatchObject([
 			{ op: "list", browserConversation: expect.any(String) },
 		]);
+		const browserCallId = crypto.randomUUID();
+		await off.ws.scriptMachine(off.own, [
+			{ status: "queued", callId: browserCallId, callStatus: "pending" },
+			{
+				status: "call",
+				call: {
+					callId: browserCallId,
+					machine: "Studio",
+					tool: "browser_tab",
+					status: "done",
+					result: '{"tab":"test-tab","origin":"https://example.org"}',
+					createdAt: "2026-11-20T10:00:00.000Z",
+				},
+			},
+		]);
+		const opened = await run(
+			off.ws,
+			off.own,
+			`export default async (env) => env.machine.call({machine:"Studio",tool:"browser_tab",input:{action:"open",url:"https://example.org"}})`,
+		);
+		expect(opened.held).toEqual([]);
+		expect(opened.text).toContain("test-tab");
+		expect(await off.ws.readMachineCalls(off.own)).toContainEqual(
+			expect.objectContaining({
+				op: "call",
+				browserConversation: expect.any(String),
+				browserMessageAt: expect.any(Number),
+				call: expect.objectContaining({
+					tool: "browser_tab",
+					input: { action: "open", url: "https://example.org" },
+				}),
+			}),
+		);
 
 		const on = await setup("org");
 		await fixtureSql(

@@ -481,7 +481,11 @@ export async function queueMachineToolCall(
 			replyConversationId,
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,
-			approvedMachineOwner: approval?.approverId,
+			// Fence sender-bound browser calls again when a runner claims them.
+			approvedMachineOwner:
+				input.tool === "browser_tab" && params.browserMessageAt
+					? params.workspacePerson
+					: approval?.approverId,
 			sharedBrowserOwner:
 				input.tool === "browser_tab" ? params.workspacePerson : undefined,
 			approvedOnCard:

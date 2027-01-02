@@ -57,7 +57,7 @@ const toolbar = `<!doctype html><meta http-equiv="Content-Security-Policy" conte
 <div id="share-actions">
 <a class="action" id="control" href="https://controls.invalid/control">Take control</a>
 <a class="action primary" id="continue" href="https://controls.invalid/continue" hidden>Continue</a>
-<a class="action" href="https://controls.invalid/close" title="End the Tedi’s access and close this private tab">Stop</a>
+<a class="action" href="https://controls.invalid/close" title="End the Tedi’s access and close this tab">Stop</a>
 </div>
 </div>
 <div class="row" id="sign-in" hidden>
@@ -76,10 +76,19 @@ export async function openBrowserWindow(
 	chatIsOpen: () => Promise<boolean>,
 	/** The Files of the verified chat's own workspace. */
 	chatFiles: () => WorkspaceFiles | null,
+	/** The Default profile proxy must be ready before this tab is created. */
+	signedIn = false,
 ) {
 	const { origin, host: site } = new URL(url);
-	const surface = createBrowserSurface(parent, randomUUID(), onClose);
+	const surface = createBrowserSurface(
+		parent,
+		signedIn ? DEFAULT_TAB_PARTITION : randomUUID(),
+		onClose,
+	);
 	const { chrome, page, close, place } = surface;
+	const address = () => URL.parse(page.getURL());
+	const currentOrigin = () =>
+		signedIn ? (address()?.origin ?? origin) : origin;
 	const guest = page.session;
 	page.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 	let message = "";
@@ -111,6 +120,7 @@ export async function openBrowserWindow(
 		if (idle || surface.closed) return;
 		clearTimeout(timer);
 		timer = setTimeout(() => {
+			if (signedIn) return close();
 			idle = true;
 			tediBeforeIdle = !control.human;
 			if (tediBeforeIdle) control.transfer();
@@ -157,7 +167,10 @@ export async function openBrowserWindow(
 		onRow() {
 			if (!surface.closed) layoutToolbar();
 		},
-		tedi: () => (control.human ? null : { name, origin, files: chatFiles() }),
+		tedi: () =>
+			control.human
+				? null
+				: { name, origin: currentOrigin(), files: chatFiles() },
 	});
 	const confirm = tabConfirm({
 		update(code) {
@@ -166,7 +179,7 @@ export async function openBrowserWindow(
 		onRow() {
 			if (!surface.closed) layoutToolbar();
 		},
-		who: () => ({ name, site }),
+		who: () => ({ name, site: address()?.host || site }),
 	});
 	const requests = siteRequests(page, {
 		update(code) {
@@ -190,6 +203,7 @@ export async function openBrowserWindow(
 		canOpen: () => false,
 	});
 	const control = controlPage(page, origin, {
+		...(signedIn ? { publicSites: true, shared: true } : {}),
 		confirm,
 		askToRecord: true,
 		allowsRequest({ url: target, resourceType }) {
@@ -234,7 +248,7 @@ export async function openBrowserWindow(
 		pickFiles(multiple) {
 			return pickBrowserFiles(
 				surface,
-				`The Tedi using this tab asks for a file. ${origin} receives what you pick.`,
+				`The Tedi using this tab asks for a file. ${currentOrigin()} receives what you pick.`,
 				multiple,
 			);
 		},
@@ -248,7 +262,7 @@ export async function openBrowserWindow(
 		if (!loaded || surface.closed) return;
 		requests.renderSite();
 		const { human } = control;
-		const host = URL.parse(page.getURL())?.host || site;
+		const host = address()?.host || site;
 		const onSite = control.onSite();
 		message = idle
 			? IDLE
@@ -260,11 +274,16 @@ export async function openBrowserWindow(
 						? "Only you can fill this field. Sign in, then hand back."
 						: human
 							? `You have control. ${name} is paused.`
-							: usingSaved
-								? `${name} can use your sign-in on ${site} until you stop or leave this chat.`
+							: usingSaved || signedIn
+								? `${name} can use your sign-in on ${host} until you stop or leave this chat.`
 								: `${name} is using this private tab. It started signed out to protect your accounts.`;
 		showSignIn =
-			!idle && !signingIn && !usingSaved && onSite && !requests.asking;
+			!signedIn &&
+			!idle &&
+			!signingIn &&
+			!usingSaved &&
+			onSite &&
+			!requests.asking;
 		layoutToolbar();
 		void chrome
 			.executeJavaScript(
@@ -388,23 +407,22 @@ export async function openBrowserWindow(
 		}
 	});
 	try {
-		const proxy = await startPublicBrowserProxy((host) => {
-			if (
-				!surface.closed &&
-				(host === site || host === URL.parse(page.getURL())?.hostname)
-			)
-				refused(PRIVATE_BROWSER_REFUSED);
-		});
-		if (surface.closed) {
-			proxy.close();
-			throw Error();
+		if (!signedIn) {
+			const proxy = await startPublicBrowserProxy((host) => {
+				if (!surface.closed && (host === site || host === address()?.hostname))
+					refused(PRIVATE_BROWSER_REFUSED);
+			});
+			if (surface.closed) {
+				proxy.close();
+				throw Error();
+			}
+			surface.onClosed(proxy.close);
+			await guest.setProxy({
+				mode: "fixed_servers",
+				proxyRules: proxy.proxyRules,
+				proxyBypassRules: "<-loopback>",
+			});
 		}
-		surface.onClosed(proxy.close);
-		await guest.setProxy({
-			mode: "fixed_servers",
-			proxyRules: proxy.proxyRules,
-			proxyBypassRules: "<-loopback>",
-		});
 		await chrome.loadURL(
 			"data:text/html;charset=utf-8," + encodeURIComponent(toolbar),
 		);
@@ -413,7 +431,8 @@ export async function openBrowserWindow(
 		downloads.setWorkspace(chatFiles());
 		render();
 		// A page can ask for a passkey as soon as it loads.
-		if (!(await surface.passkeys.ready())) throw Error();
+		if (!(await surface.passkeys.ready()) || !(await control.ready()))
+			throw Error();
 	} catch {
 		close();
 		throw Error("Tedix could not start a protected tab.");
@@ -443,14 +462,23 @@ export async function openBrowserWindow(
 			place(slot, mini);
 			surface.show();
 		},
-		origin,
+		get origin() {
+			return currentOrigin();
+		},
+		signedIn,
 		get paused() {
 			return idle || signingIn || control.human;
 		},
 		get recording() {
 			return Boolean(recorder.current);
 		},
-		async run(action: BrowserAction, largePicture?: boolean) {
+		async run(
+			action: BrowserAction,
+			largePicture?: boolean,
+			browserMessageAt?: number,
+		) {
+			if (signedIn && !browserMessageAt)
+				return "Wait for the person to ask in this chat.";
 			if (action.action === "close") {
 				close();
 				return "Closed";
@@ -460,13 +488,13 @@ export async function openBrowserWindow(
 				return "Wait for the tab to finish opening with the person's sign-ins.";
 			if (!surface.visible)
 				return "This tab is out of view. Show Browser beside the chat so the person can see the Tedi use it.";
-			if (!control.human) used();
+			if (!control.human || signedIn) used();
 			if (action.action === "snapshot" && refusedRequest && !control.human) {
 				const reason = refusedRequest;
 				refusedRequest = undefined;
 				return reason;
 			}
-			return control.run(action, largePicture);
+			return control.run(action, largePicture, browserMessageAt);
 		},
 	};
 }

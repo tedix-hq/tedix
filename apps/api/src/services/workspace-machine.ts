@@ -77,7 +77,7 @@ function commandOrigin(request: {
  * the guest tedi are read live here on every call, and the machine and tool
  * rules are the ones every other caller gets.
  *
- * Without computer access, only the sender’s explicitly shared browser tabs are reachable. Where other people can
+ * Without computer access, only browser tabs on the sender's own computer are reachable. Where other people can
  * open the workspace, only a machine whose runners all sign in as the sender
  * is listed or called; a machine nobody is known to own is refused there.
  *
@@ -127,6 +127,8 @@ export async function useWorkspaceMachine(
 				if (
 					!checked.ok ||
 					![
+						"open",
+						"navigate",
 						"list",
 						"snapshot",
 						"click",
@@ -142,8 +144,13 @@ export async function useWorkspaceMachine(
 					].includes(String(checked.input.action))
 				)
 					return refused(
-						"Use a tab the person shares in this chat. File access and opening other tabs are unavailable.",
+						"Only browser steps without file access are available in this chat.",
 					);
+				if (
+					["open", "navigate"].includes(String(checked.input.action)) &&
+					!request.browserMessageAt
+				)
+					return refused("Wait for the person to ask in this chat.");
 			} else if (request.op !== "list" && request.op !== "read")
 				return refused(COMPUTER_ACCESS_OFF);
 		}
@@ -206,8 +213,12 @@ export async function useWorkspaceMachine(
 			return refused("The automatic file read requires a private workspace.");
 		// A listing also says which machines are the sender's own, so the
 		// store knows where a read-only command may run without asking.
+		const senderBrowser =
+			request.op === "call" &&
+			request.call.tool === "browser_tab" &&
+			(browser || request.browserMessageAt !== undefined);
 		const owners =
-			browser || shared || request.op === "list"
+			browser || senderBrowser || shared || request.op === "list"
 				? await listMachineOwners(deps.db, { orgId })
 				: new Map<string, string | null>();
 		const yours = (machineName: string) =>
@@ -253,8 +264,8 @@ export async function useWorkspaceMachine(
 			}
 			case "call": {
 				const name = request.call.machine;
-				if (browser && !yours(name))
-					return refused("Share a tab on your own computer.");
+				if (senderBrowser && !yours(name))
+					return refused("Use a browser tab on your own computer.");
 				if (request.retryOnReconnect && shared)
 					return refused(MACHINE_RETRY_PRIVATE_WORKSPACE);
 				if (shared && owners.has(name.toLowerCase()) && !yours(name))
@@ -425,6 +436,16 @@ export async function useWorkspaceMachine(
 						orgId,
 						requester,
 						callId: request.callId,
+						workspaceBrowser:
+							request.conversationId === undefined
+								? undefined
+								: {
+										personId: member.userId,
+										chat: workspaceChatName({
+											...request,
+											conversationId: request.conversationId,
+										}),
+									},
 					}),
 				};
 		}
