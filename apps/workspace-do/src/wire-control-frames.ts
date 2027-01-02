@@ -11,7 +11,6 @@ import type { AuthorKind, UsageTotals, WireEvent } from "./wire-events";
 /** A person's approval mode in this workspace and the loosest they may pick. */
 export interface ApprovalModeState {
 	mode: ApprovalMode;
-	backgroundMode?: ApprovalMode;
 	highest: ApprovalMode;
 }
 

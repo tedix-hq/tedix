@@ -137,14 +137,11 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 	}
 
 	function pickedApprovalMode(conversationId: string | null, userId: string) {
-		// Keep the person's old workspace-wide pick as the default for unconfigured chats.
-		return (
-			(conversationId
-				? host.store.get<ApprovalMode>(
-						`approval-mode:${conversationId}:${userId}`,
-					)
-				: undefined) ?? host.store.get<ApprovalMode>(`approval-mode:${userId}`)
-		);
+		return conversationId
+			? host.store.get<ApprovalMode>(
+					`approval-mode:${conversationId}:${userId}`,
+				)
+			: undefined;
 	}
 
 	async function approvalDefaults(
@@ -268,7 +265,6 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		const policy: TurnPolicy = {
 			personSent,
 			machineAccess: !resumeRead && (settings?.machineAccess ?? false),
-			backgroundMode: resumeRead ? "read_only" : undefined,
 			mode: resumeRead
 				? "read_only"
 				: capApprovalMode(

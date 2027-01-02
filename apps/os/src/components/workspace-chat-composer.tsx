@@ -781,11 +781,7 @@ export function Composer({
 					open={preparingBackgroundTask}
 					onOpenChange={setPreparingBackgroundTask}
 					draft={message}
-					mode={
-						draftMode ??
-						state.approvalMode?.backgroundMode ??
-						state.approvalMode?.mode
-					}
+					mode={draftMode ?? state.approvalMode?.mode}
 					workspaceId={workspaceId}
 					onStart={(backgroundTask) => {
 						if (!sendSubmission({ text: message, files: [], backgroundTask }))

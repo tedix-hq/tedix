@@ -126,6 +126,40 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 		await this.alarmRun;
 	}
 
+	/**
+	 * Applies the mode a test seeded as the sender's pick for the chat, so a
+	 * test need not pick one through the socket first. A pick the test made
+	 * itself afterwards is left alone.
+	 */
+	override async sendTurn(
+		...[scope, input, displayText]: Parameters<
+			ProductionWorkspaceDO["sendTurn"]
+		>
+	) {
+		const kv = this.ctx.storage.kv;
+		const seeded =
+			input.actorKind === "user"
+				? kv.get<string>(`test:approval-mode:${input.actorId}`)
+				: undefined;
+		if (!seeded) return super.sendTurn(scope, input, displayText);
+		const conversationId =
+			input.conversationId ?? input.newConversationId ?? crypto.randomUUID();
+		const key = `approval-mode:${conversationId}:${input.actorId}`;
+		const applied = `test:applied-${key}`;
+		const current = kv.get<string>(key);
+		if (current === undefined || current === kv.get<string>(applied)) {
+			kv.put(key, seeded);
+			kv.put(applied, seeded);
+		}
+		return super.sendTurn(
+			scope,
+			input.conversationId
+				? input
+				: { ...input, newConversationId: conversationId },
+			displayText,
+		);
+	}
+
 	override async alarm(info?: AlarmInvocationInfo) {
 		// workerd supplies invocation info; runDurableObjectAlarm calls without it.
 		if (info && this.ctx.storage.kv.get("test:manualAlarms")) return;

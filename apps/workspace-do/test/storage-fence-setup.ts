@@ -70,9 +70,10 @@ export function workspace(workspaceScope = scope): Stub {
 	) as unknown as Stub;
 }
 
+/** The mode u1's chats use in this workspace until a test picks another; the test worker applies it. */
 export function seedWorkspaceApprovalPreference(ws: Stub, mode: ApprovalMode) {
 	return runInDurableObject(ws, (_instance, state) => {
-		state.storage.kv.put("approval-mode:u1", mode);
+		state.storage.kv.put("test:approval-mode:u1", mode);
 	});
 }
 

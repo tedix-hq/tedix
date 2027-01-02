@@ -118,7 +118,7 @@ export function createWorkspaceDataPorts(host: Host) {
 		actorKind: ActorKind,
 		turn?: { conversationId: string; turnId: string },
 		policy?: Pick<TurnPolicy, "shared"> &
-			Partial<Pick<TurnPolicy, "mode" | "personSent" | "backgroundMode">>,
+			Partial<Pick<TurnPolicy, "mode" | "personSent">>,
 	) {
 		// The person who started the turn, also when a guest tedi answers it.
 		const started = turn ? host.turn(turn.turnId) : undefined;

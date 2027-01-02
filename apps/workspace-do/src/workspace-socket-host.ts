@@ -138,7 +138,6 @@ export interface WorkspaceSocketHost {
 	) => Promise<{
 		mode: ApprovalMode;
 		highest: ApprovalMode;
-		backgroundMode?: ApprovalMode;
 	}>;
 	readonly localChatModels: (
 		scope: WorkspaceScope,

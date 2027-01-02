@@ -82,12 +82,8 @@ export function createWorkspaceBindingInvoker(
 				};
 		}
 
-		const chatPolicy = await host.turnPolicy(scope, turn.turnId);
+		const policy = await host.turnPolicy(scope, turn.turnId);
 		const backgroundTask = isBackgroundBindingCall(binding, method);
-		const policy =
-			backgroundTask && chatPolicy.backgroundMode
-				? { ...chatPolicy, mode: chatPolicy.backgroundMode }
-				: chatPolicy;
 		if (!decided) host.stagedCalls.expireStaged(turn.conversationId);
 		let ownComputer = false;
 		const target = bindings(

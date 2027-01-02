@@ -231,7 +231,6 @@ function handleHello(
 			message.approvalMode?.conversationId === core.conversationId
 				? {
 						mode: message.approvalMode.mode,
-						backgroundMode: message.approvalMode.backgroundMode,
 						highest: message.approvalMode.highest,
 					}
 				: core.state.approvalMode,
@@ -294,7 +293,6 @@ function handle(
 				approvalMode: {
 					mode: message.mode,
 					highest: message.highest,
-					backgroundMode: message.backgroundMode,
 				},
 			};
 			publish(core);

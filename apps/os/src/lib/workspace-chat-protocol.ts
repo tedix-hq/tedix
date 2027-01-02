@@ -203,7 +203,6 @@ export type WorkspaceChatClientMessage =
 export type ApprovalModeState = {
 	mode: ApprovalMode;
 	highest: ApprovalMode;
-	backgroundMode?: ApprovalMode;
 };
 
 type WorkspaceChatAuthorIdentity = {
