@@ -307,6 +307,7 @@ function simulatedJobs() {
 	const runs = new Map<string, { id: string; runtimeState: string }>();
 	const server = {
 		handoff: undefined as ReturnType<typeof macHandoff> | undefined,
+		created: [] as string[],
 		/** Jobs whose stop reached Tedix. */
 		asked: [] as string[],
 		/** Jobs whose run Tedix took a stop for. */
@@ -329,6 +330,7 @@ function simulatedJobs() {
 					title?: string;
 					id?: string;
 				};
+				if (path === "workItems/create") server.created.push(id);
 				// A second job of the same words is another job.
 				if (path === "workItems/create" && runs.has(id))
 					return { id: `${id} (2)`, version: 1 } as T;
@@ -951,7 +953,7 @@ async function replay(
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
 		| "lessonReplacement"
-		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification"}`
+		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1933,7 +1935,11 @@ async function replay(
 		if (activation)
 			await writeFile(preferences, JSON.stringify({ display: "window" }));
 		const { createMacAssist } = await import("./mac-assist");
-		if (mode.startsWith("lessonSessionStop")) jobServer = simulatedJobs();
+		if (
+			mode.startsWith("lessonSessionStop") ||
+			mode === "lessonQueuedJobEffects"
+		)
+			jobServer = simulatedJobs();
 		const controller = createMacAssist(
 			root,
 			undefined,
@@ -5946,7 +5952,9 @@ async function replay(
 					await says("The requested steps are done.");
 					await Bun.sleep(200);
 					expect(inputs.map(({ x }) => x)).toEqual(targets);
-					expect([...new Set(plans.map(({ task }) => task))]).toEqual(tasks);
+					expect([...new Set(plans.map(({ task }) => task))]).toEqual([
+						...new Set(tasks),
+					]);
 					expect(element("review").hidden).toBe(true);
 				};
 				if (
@@ -6046,6 +6054,138 @@ async function replay(
 					return;
 				}
 				const conditional = mode === "lessonQueuedConditional";
+				if (mode === "lessonQueuedJobEffects") {
+					const server = jobServer!;
+					agentJobs = undefined;
+					const next = "And then click the pear";
+					const tasks = [apple, `${apple}\nWhen that is finished: ${next}`];
+					let release = await begin();
+					await typed("Ask Codex to sort the invoices");
+					await speak(next);
+					expect(server.created).toEqual([]);
+					release();
+					await complete(tasks, [750, 250]);
+					expect(server.created).toEqual(["sort the invoices"]);
+					expect(server.asked).toEqual([]);
+
+					release = await begin();
+					await speak("Stop Codex");
+					await typed(next);
+					expect(server.asked).toEqual([]);
+					release();
+					await complete(tasks, [750, 250]);
+					expect(server.created).toEqual(["sort the invoices"]);
+					expect(server.asked).toEqual(["sort the invoices"]);
+					expect(server.stopped).toEqual(["sort the invoices"]);
+					element("stop").click();
+					return;
+				}
+				if (
+					mode === "lessonQueuedSpokenJobs" ||
+					mode === "lessonQueuedTypedJobs"
+				) {
+					const send = mode === "lessonQueuedSpokenJobs" ? speak : typed;
+					const status = "What is Codex doing?";
+					const stop = "Stop Codex";
+					const start = "Ask Codex to delete the apple file";
+					const next = "And then click the pear";
+					const outcomes: string[][] = [];
+					for (const words of [
+						[stop, next],
+						[status, next],
+						[start, next],
+						[status, stop],
+						[stop, status],
+						[next, stop],
+						[start, "And then select the pear", status, stop],
+					]) {
+						const release = await begin();
+						for (const word of words) await send(word);
+						expect(posted).toEqual([]);
+						release();
+						const after = words.find((word) => word.startsWith("And then"));
+						await complete(
+							after
+								? [apple, `${apple}\nWhen that is finished: ${after}`]
+								: [apple, apple],
+							after ? [750, 250] : [750],
+						);
+						outcomes.push([...posted]);
+					}
+					expect(outcomes).toEqual([
+						["stop"],
+						["status"],
+						["start"],
+						["status", "stop"],
+						["stop", "status"],
+						["stop"],
+						["start", "status", "stop"],
+					]);
+
+					// The newer answer cannot resume the screen task before the
+					// earlier stop answers, and a refusal remains visible afterward.
+					let release = await begin();
+					const warning = "Codex may not have been stopped: Fixture refused.";
+					agentStop = Promise.resolve(refusedStop(warning));
+					jobHolds = [];
+					await send(stop);
+					await send(next);
+					await send(status);
+					release();
+					await until(() => jobHolds?.length === 2, "both job commands sent");
+					const [stopReply, statusReply] = jobHolds;
+					jobHolds = undefined;
+					statusReply!.resolve();
+					await Bun.sleep(400);
+					expect(inputs).toHaveLength(0);
+					expect(plans.map(({ task }) => task)).toEqual([apple]);
+					expect(element("review").hidden).toBe(true);
+					stopReply!.resolve();
+					await complete(
+						[apple, `${apple}\nWhen that is finished: ${next}`],
+						[750, 250],
+					);
+					expect(posted).toEqual(["stop", "status"]);
+					expect(element("stop-note").textContent).toContain(warning);
+					element("stop-note").querySelector("button")!.click();
+					agentStop = undefined;
+
+					// A replacement acts alone, and its answer is not overwritten
+					// by the late status. Mentioning Codex in a screen task posts nothing.
+					const replacement = "Open the Codex settings";
+					release = await begin();
+					jobHolds = [];
+					await send(status);
+					await send(next);
+					await send(replacement);
+					release();
+					await until(() => jobHolds?.length === 1, "earlier status sent");
+					await complete([apple, replacement], [750]);
+					jobHolds[0]!.resolve();
+					jobHolds = undefined;
+					await Bun.sleep(400);
+					expect(posted).toEqual(["status"]);
+					expect(inputs.map(({ x }) => x)).toEqual([750]);
+					expect(element("caption").textContent).toBe(
+						"The requested steps are done.",
+					);
+
+					// Session Stop cancels undispatched jobs, even a start and
+					// a job stop waiting together, and says they were not sent.
+					release = await begin();
+					await send(start);
+					await send(stop);
+					await send("Stop");
+					await until(() => calls("end") === 1, "session stopped");
+					release();
+					await Bun.sleep(400);
+					element("allow").click();
+					expect(posted).toEqual([]);
+					expect(inputs).toHaveLength(0);
+					expect(plans.map(({ task }) => task)).toEqual([apple]);
+					expect(element("status").textContent).toContain("were not sent");
+					return;
+				}
 				const first = conditional
 					? "As soon as you've completed it, click the pear"
 					: "And then click the pear";
@@ -6082,7 +6222,7 @@ async function replay(
 						],
 						[750, 250, 500],
 					);
-					expect(posted).toEqual(["status"]);
+					expect(posted).toEqual(["status", "status"]);
 				}
 				if (conditional) {
 					for (const how of [typed, speak]) {
@@ -7961,6 +8101,9 @@ for (const acts of [undefined, "runs"] as const)
 		"Unpunctuated",
 		"Additive",
 		"Clarification",
+		"SpokenJobs",
+		"TypedJobs",
+		"JobEffects",
 	] as const)
 		test(
 			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,

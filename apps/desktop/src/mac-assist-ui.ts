@@ -1221,7 +1221,7 @@ let running:
 			declaring?: Promise<boolean | undefined>;
 			firstReplyPending?: boolean;
 			/** Words received while the first plan was out, until routed. */
-			pendingWords?: Map<number, string>;
+			pendingWords?: Map<number, { words: string; dispatching?: boolean }>;
 			/**
 			 * What was asked after this and has not started: it goes on in this
 			 * task's place, also when other words take the turn that would run it.
@@ -1646,6 +1646,27 @@ const clarifyWatch = wording(
 	"I’m not watching yet, and I didn’t run that step. Restate it as “Once [condition], then [action]”. Put screen text in quotes.",
 	"Ich warte noch nicht und habe den Schritt nicht ausgeführt. Wiederhole ihn als „Sobald [Bedingung], dann [Aktion]“. Setze Bildschirmtext in Anführungszeichen.",
 );
+async function askHandoff(
+	task: string,
+	holdStart: boolean,
+	waitingTask: typeof running,
+	warn: () => boolean,
+) {
+	const asked = ++handoffs;
+	unheard.add(asked);
+	const command = macVoice
+		.handoff(task, holdStart, asked)
+		.catch(() => undefined);
+	const commands = waitingTask && (waitingTask.commands ??= new Set());
+	commands?.add(command);
+	const reply = await command;
+	commands?.delete(command);
+	unheard.delete(asked);
+	// An ended session hears of its stops through `showLateStops`.
+	if (reply && "stops" in reply && reply.stops && !session.stopped)
+		noteStops({ asked, ...reply.stops }, warn());
+	return reply;
+}
 async function drive(
 	task: string,
 	version: number,
@@ -1704,18 +1725,22 @@ async function drive(
 		return tasksRun === ran ? answered(timing, answer) : answer;
 	}
 	let reply: Awaited<ReturnType<typeof macVoice.handoff>> | undefined;
-	let asked = 0;
 	if (!refuseAction) {
-		asked = ++handoffs;
-		unheard.add(asked);
-		const command = macVoice
-			.handoff(task, taught || pending, asked)
-			.catch(() => undefined);
-		const commands = waitingTask && (waitingTask.commands ??= new Set());
-		commands?.add(command);
-		reply = await command;
-		commands?.delete(command);
-		unheard.delete(asked);
+		const turn = waitingTask?.pendingWords?.get(version);
+		if (turn) turn.dispatching = true;
+		reply = await askHandoff(
+			task,
+			taught || pending,
+			waitingTask,
+			() =>
+				version !== session.revision ||
+				!!waitingTask ||
+				!!watching ||
+				!!watchedFollowUp ||
+				following > 0,
+		);
+		if (reply || version === session.revision)
+			waitingTask?.pendingWords?.delete(version);
 	}
 	const handed = reply && "held" in reply ? undefined : reply;
 	// Typed or spoken, a job start in a lesson is only more words of the lesson.
@@ -1729,19 +1754,8 @@ async function drive(
 		// goes on by itself, and the next words are still read with it.
 		if (!taught) paused!.ended = true;
 	}
-	const overtaken = version !== session.revision;
-	// An ended session hears of its stops through `showLateStops`.
-	if (handed?.stops && !session.stopped)
-		noteStops(
-			{ asked, ...handed.stops },
-			// A watch's task replaces the caption too.
-			overtaken ||
-				!!waitingTask ||
-				!!watching ||
-				!!watchedFollowUp ||
-				following > 0,
-		);
-	if (overtaken || session.stopped) return handed?.text ?? "Task cancelled.";
+	if (version !== session.revision || session.stopped)
+		return handed?.text ?? "Task cancelled.";
 	// An answer may arrive out of order. The latest turn owns resuming the
 	// task, but must leave it parked while an earlier command is still out.
 	if (handed && waitingTask?.commands?.size) {
@@ -1822,6 +1836,19 @@ const replacementLost = wording(
 	"I didn't run your new request or continue the previous task. Please ask again.",
 	"Ich habe die neue Anfrage nicht ausgeführt und die vorige Aufgabe nicht fortgesetzt. Bitte frage noch einmal.",
 );
+const pendingJobNotSent = wording(
+	"At least one earlier job command could not be confirmed. Check Work before asking again.",
+	"Mindestens ein früherer Job-Befehl konnte nicht bestätigt werden. Prüfe die Aufgaben, bevor du erneut fragst.",
+);
+const pendingJobCancelled = wording(
+	"Job commands still waiting for the first plan were not sent.",
+	"Job-Befehle, die noch auf den ersten Plan warteten, wurden nicht gesendet.",
+);
+const hasPendingWords = () =>
+	[
+		...((running ?? parked ?? teaching ?? unanswered)?.pendingWords?.values() ??
+			[]),
+	].some((turn) => !turn.dispatching);
 
 /** Record the new turn before waiting for the first reply or an earlier command. */
 function queuePendingTurn(words: string, version: number) {
@@ -1849,30 +1876,57 @@ function queuePendingTurn(words: string, version: number) {
 		intent
 	)
 		return {};
-	(paused.pendingWords ??= new Map()).set(version, words);
-	return { pending: paused.pendingWords };
+	(paused.pendingWords ??= new Map()).set(version, { words });
+	return {};
 }
 
 /**
  * The task that new words follow. Nothing is planned from them until its first
  * reply has said whether it is a lesson. Undefined: newer input came first.
  */
-async function heldTask(version: number, current: () => boolean) {
+async function heldTask(
+	version: number,
+	current: () => boolean,
+	followOn?: boolean,
+) {
 	let paused = running ?? parked ?? teaching ?? unanswered;
 	const earlier = [...(paused?.pendingWords ?? [])].filter(
 		([revision]) => revision < version,
 	);
+	let replacement = false;
+	let notice: string | undefined;
 	if (paused && earlier.length) {
 		const commands = await Promise.all(
-			earlier.map(([, words]) => macVoice.isHandoff(words).catch(() => false)),
+			earlier.map(([, turn]) =>
+				macVoice.isHandoff(turn.words).catch(() => undefined),
+			),
 		);
+		const shows = commands.some(Boolean) ? await paused.declaring : undefined;
 		if (
 			(!current() && !session.sameRequest(version)) ||
 			paused !== (running ?? parked ?? teaching ?? unanswered)
 		)
 			return;
-		for (const [revision] of earlier) paused.pendingWords?.delete(revision);
-		if (!commands.every(Boolean)) {
+		const task = paused;
+		const replies = earlier.flatMap(([revision, turn], index) => {
+			if (!task.pendingWords?.delete(revision)) return [];
+			if (!commands[index]) {
+				replacement = true;
+				return [];
+			}
+			if (turn.dispatching) return [];
+			// Only the shared job router can recognize these words as a command.
+			// Never plan them on screen or start a job from an unanswered lesson.
+			return [
+				askHandoff(
+					turn.words,
+					shows !== false || !!task.show || teach.checked,
+					task,
+					() => true,
+				),
+			];
+		});
+		if (replacement) {
 			// The earlier words may have replaced this task. Its plan, grant and
 			// queued steps must not go on just because the newer words are a command.
 			if (running === paused) running = undefined;
@@ -1881,8 +1935,18 @@ async function heldTask(version: number, current: () => boolean) {
 			if (unanswered === paused) unanswered = undefined;
 			clearCaption();
 			showCaption(replacementLost);
+			paused = undefined;
+		}
+		if (replies.length && followOn) {
+			const settled = await Promise.all(replies);
 			if (!current()) return;
-			return { paused: undefined, taught: undefined, lost: replacementLost };
+			if (settled.some((reply) => !reply || "held" in reply))
+				notice = pendingJobNotSent;
+		} else {
+			for (const reply of replies)
+				void reply.then((said) => {
+					if ((!said || "held" in said) && current()) tell(pendingJobNotSent);
+				});
 		}
 	}
 	if (!current()) return;
@@ -1905,7 +1969,16 @@ async function heldTask(version: number, current: () => boolean) {
 	const taught =
 		!!paused && (teach.checked || !!paused.show) ? paused : undefined;
 	if (taught) teaching = taught;
-	return { paused, taught };
+	if (followOn && paused?.commands?.size) {
+		await Promise.all(paused.commands);
+		if (!current()) return;
+	}
+	return {
+		paused,
+		taught,
+		lost: replacement ? replacementLost : undefined,
+		notice,
+	};
 }
 /** A typed request ends its session, unless a watch or a task still goes on. */
 function endTyped(result: string) {
@@ -3675,6 +3748,7 @@ async function share(task?: string) {
 					clearCaption();
 					const meant = macHeard(words);
 					if (meant === "cancel") {
+						if (hasPendingWords()) tell(pendingJobCancelled);
 						running = parked = teaching = unanswered = undefined;
 						forgetClarification();
 						forgetCorrection();
@@ -3687,11 +3761,11 @@ async function share(task?: string) {
 						stopRequest();
 						return;
 					}
-					const { followOn, pending } =
+					const { followOn } =
 						words && meant !== "noise" ? queuePendingTurn(words, v) : {};
-					const held = await heldTask(v, () => session.current(v));
+					const held = await heldTask(v, () => session.current(v), followOn);
 					if (!held) return;
-					const { paused, taught, lost } = held;
+					const { paused, taught, lost, notice } = held;
 					// "Done" says that the step was done, and is no new task.
 					if (words && meant !== "noise" && taught) {
 						const said = await lookAt(
@@ -3788,7 +3862,6 @@ async function share(task?: string) {
 							// After only a takeover, this is still the request's answer.
 							return session.sameRequest(v) ? response : undefined;
 						}
-						pending?.delete(v);
 						// Input while the words were answered holds the task. A pause
 						// from before them was ended by them, and so is the task.
 						const holding = !!session.pause;
@@ -3796,7 +3869,7 @@ async function share(task?: string) {
 						// One that will not go on no longer holds back a watch.
 						if (dropped || paused?.ended) parked = undefined;
 						resumeWatch();
-						const result = [lost, withoutMark(response)]
+						const result = [lost, notice, withoutMark(response)]
 							.filter(Boolean)
 							.join(" ");
 						showCaption(result);
@@ -3821,7 +3894,7 @@ async function share(task?: string) {
 							}
 						}
 						if (response === heldStart) label.textContent = heldStartLabel;
-						return lost ? result : response;
+						return lost || notice ? result : response;
 					}
 					if (paused?.held) parked = undefined;
 					else if (paused && !paused.ended) {
@@ -3832,7 +3905,11 @@ async function share(task?: string) {
 					label.textContent = onScreen(
 						cloud ? "Listening" : "Listening locally",
 					);
-					if (lost) return lost;
+					if (lost) {
+						const result = [lost, notice].filter(Boolean).join(" ");
+						tell(result);
+						return result;
+					}
 					// A sound that was written down is not a request to repeat.
 					if (words) return;
 					showCaption(
@@ -3983,12 +4060,17 @@ async function share(task?: string) {
 	}
 }
 
-function stopRequest() {
+function stopRequest(cancelledPending = hasPendingWords()) {
 	if (session.stopped || !sharing) return macVoice.stop();
 	stoppedBy = "You pressed Stop.";
-	finish("Stopped · Microphone off", true, true);
+	const message = "Stopped · Microphone off";
+	finish(
+		cancelledPending ? `${onScreen(message)}\n${pendingJobCancelled}` : message,
+		true,
+		true,
+	);
 }
-document.querySelector("#stop")!.addEventListener("click", stopRequest);
+document.querySelector("#stop")!.addEventListener("click", () => stopRequest());
 document.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") stopRequest();
 });
@@ -4035,6 +4117,7 @@ document.addEventListener("keyup", (event) => {
  * session that ends does so when the keyboard has gone back.
  */
 function callOffTyped(meant: "stop" | "cancel", released: Promise<void>) {
+	const cancelledPending = hasPendingWords();
 	void interrupt("typed-correction");
 	// Nothing from before these words is taken up again.
 	session.corrected();
@@ -4048,11 +4131,20 @@ function callOffTyped(meant: "stop" | "cancel", released: Promise<void>) {
 		liveDelegation = undefined;
 		replyToDelegation(id, channel, cancelledTurn);
 	}
-	if (meant === "stop") void released.then(stopRequest);
+	if (meant === "stop") void released.then(() => stopRequest(cancelledPending));
 	else if (typedSession)
 		// A typed request is all there is to its session.
-		void released.then(() => finish("Task cancelled.", true, true));
+		void released.then(() =>
+			finish(
+				cancelledPending
+					? `${onScreen("Task cancelled.")} ${pendingJobCancelled}`
+					: "Task cancelled.",
+				true,
+				true,
+			),
+		);
 	else {
+		if (cancelledPending) tell(pendingJobCancelled);
 		state(session.muted ? "needs-you" : "listening");
 		label.textContent = session.muted
 			? mutedStatus
@@ -4092,7 +4184,7 @@ correction.addEventListener("keydown", (event) => {
 	// Hold the task as speech does: these words may leave it alone.
 	const cancelled = interrupt("typed-command", true);
 	const version = session.revision;
-	const { followOn, pending } = queuePendingTurn(task, version);
+	const { followOn } = queuePendingTurn(task, version);
 	resetSpeech?.();
 	session.followSpeech();
 	clearCaption();
@@ -4123,9 +4215,9 @@ correction.addEventListener("keydown", (event) => {
 	};
 	void (async () => {
 		await Promise.all([cancelled, edit.promise]);
-		const held = await heldTask(version, current);
+		const held = await heldTask(version, current, followOn);
 		if (!held) return routed.resolve();
-		const { paused, taught, lost } = held;
+		const { paused, taught, lost, notice } = held;
 		const before = tasksRun;
 		const timing = macTurnTiming();
 		const result = await (
@@ -4166,7 +4258,6 @@ correction.addEventListener("keydown", (event) => {
 				running ??= paused;
 			return;
 		}
-		pending?.delete(version);
 		// A task the command left alone goes on, as after spoken words.
 		const left = !replaced && tasksRun === before && paused;
 		const cancelledByPause = !!left && !!left.held && !session.pause;
@@ -4174,7 +4265,7 @@ correction.addEventListener("keydown", (event) => {
 		const dropped = cancelledByPause ? pausedTaskCancelled() : undefined;
 		if (left && !resume) parked = undefined;
 		if (!replaced) resumeWatch();
-		const text = [lost, withoutMark(result)].filter(Boolean).join(" ");
+		const text = [lost, notice, withoutMark(result)].filter(Boolean).join(" ");
 		// A held start ends no session: the unanswered request is still kept.
 		if (typedSession && !resume && result !== heldStart)
 			return endTyped([text, dropped].filter(Boolean).join(" "));
@@ -4355,7 +4446,7 @@ if (new URLSearchParams(location.search).has("shortcut")) {
 	settingsButton.onclick = () => {
 		if (!customize.disabled) configure();
 	};
-	closeButton.onclick = stopRequest;
+	closeButton.onclick = () => stopRequest();
 }
 void macVoice.options().then((options) => {
 	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
