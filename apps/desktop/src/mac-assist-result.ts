@@ -55,6 +55,8 @@ export function turnResult(
 	return result.startsWith("done:") ? "reportedDone" : "other";
 }
 
+export const stoppedByPerson = "Stopped · Microphone off";
+
 /** Only these fixed descriptions go to tedix.log. Results can include screen content. */
 export function sessionEndReason(result: unknown) {
 	if (typeof result !== "string") return "session ended";

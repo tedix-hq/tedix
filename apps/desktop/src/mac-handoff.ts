@@ -1258,6 +1258,20 @@ export function macHandoff(
 				.filter(here)
 				.reverse()
 				.map(({ job }) => ({ ...job })),
+		/** A posted job that can keep going without this Control Mac session. */
+		hasContinuingJobs: () =>
+			jobs.some(
+				(entry) =>
+					entry.posted &&
+					here(entry) &&
+					!entry.job.stopAsked &&
+					!entry.job.onHold &&
+					!entry.job.held &&
+					(entry.job.state === "running" ||
+						entry.job.state === "waiting" ||
+						entry.job.state === "retrying" ||
+						entry.job.state === "stop_unconfirmed"),
+			),
 		/** One job as it is now, if its owner is still here after the read. */
 		async check(id: string): Promise<HandedJob | undefined> {
 			const entry = mine(id);

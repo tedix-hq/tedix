@@ -21,6 +21,7 @@ import {
 	approvalDeclined,
 	frameTimedOut,
 	reviewTimedOut,
+	stoppedByPerson,
 	turnResult,
 	typingAdjustment,
 } from "./mac-assist-result";
@@ -226,6 +227,7 @@ declare const macVoice: {
 		recent?: string[];
 		result?: string;
 		recap?: string;
+		continuingJobs?: boolean;
 		report?: MacReport;
 		previousWindow?: string;
 		cloud: boolean;
@@ -297,7 +299,12 @@ function wording(en: string, de: string) {
 	return german ? de : en;
 }
 /** Messages stay English inside; only what goes on screen is translated. */
-const onScreen = (text: string) => (german ? inGerman(text) : unmarked(text));
+const onScreen = (text: string) => {
+	if (!german) return unmarked(text);
+	if (text.startsWith(`${stoppedByPerson}\n`))
+		return `${inGerman(stoppedByPerson)}${text.slice(stoppedByPerson.length)}`;
+	return inGerman(text);
+};
 const shownStep = (step: string) => (german ? stepInGerman(step) : step);
 const withoutMark = (result: string) =>
 	onScreen(result).replace(/^(done|blocked):\s*/, "");
@@ -4237,9 +4244,10 @@ async function share(task?: string) {
 function stopRequest(cancelledPending = hasPendingJobs()) {
 	if (session.stopped || !sharing) return macVoice.stop();
 	stoppedBy = "You pressed Stop.";
-	const message = "Stopped · Microphone off";
 	finish(
-		cancelledPending ? `${onScreen(message)}\n${pendingJobCancelled}` : message,
+		cancelledPending
+			? `${stoppedByPerson}\n${pendingJobCancelled}`
+			: stoppedByPerson,
 		true,
 		true,
 	);
@@ -4640,7 +4648,13 @@ void macVoice.options().then((options) => {
 		// Keep the outcome visible when the full report is folded.
 		if (options.report) showReport(runList, options.report, wording, german);
 		result.hidden = false;
-		result.textContent = withoutMark(options.result).split("\n")[0] ?? "";
+		const firstLine = withoutMark(options.result).split("\n", 1)[0] ?? "";
+		result.textContent = options.continuingJobs
+			? `${firstLine}. ${wording(
+					"A handed-off job may still be running. To stop it, start Control Mac again and say “Stop the job”, or use Work in Tedix.",
+					"Ein übergebener Auftrag läuft möglicherweise weiter. Um ihn anzuhalten, starte Control Mac erneut und sage „Stoppe den Auftrag“ oder nutze die Aufgaben in Tedix.",
+				)}`
+			: firstLine;
 		result.title = german
 			? withoutMark(options.result)
 			: unmarked(options.result);

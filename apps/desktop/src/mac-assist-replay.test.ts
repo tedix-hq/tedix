@@ -349,7 +349,10 @@ const { inGerman, joinAnswers } = await import("./mac-german");
  */
 let jobServer: ReturnType<typeof simulatedJobs> | undefined;
 function simulatedJobs(pollMs = 20) {
-	const runs = new Map<string, { id: string; runtimeState: string }>();
+	const runs = new Map<
+		string,
+		{ id: string; runtimeState: string; outcome?: string }
+	>();
 	const server = {
 		handoff: undefined as ReturnType<typeof macHandoff> | undefined,
 		created: [] as string[],
@@ -358,6 +361,9 @@ function simulatedJobs(pollMs = 20) {
 		asked: [] as string[],
 		/** Jobs whose run Tedix took a stop for. */
 		stopped: [] as string[],
+		finish(id: string, outcome: "succeeded" | "cancelled") {
+			runs.set(id, { id: `${id}-run`, runtimeState: "finished", outcome });
+		},
 		held: new Map<string, ReturnType<typeof Promise.withResolvers<boolean>>>(),
 		hold(title: string) {
 			const held = Promise.withResolvers<boolean>();
@@ -383,7 +389,7 @@ function simulatedJobs(pollMs = 20) {
 					return { id: `${id} (2)`, version: 1 } as T;
 				if (path === "workItems/listAttempts")
 					return {
-						data: [{ ...runs.get(id)!, outcome: null, summary: null }],
+						data: [{ outcome: null, summary: null, ...runs.get(id)! }],
 					} as T;
 				if (path === "workItems/getById")
 					return {
@@ -1057,6 +1063,7 @@ async function replay(
 		| "lessonSessionKeep"
 		| "lessonSessionOff"
 		| "lessonScreenHandoff"
+		| `lessonStopReceipt${"Running" | "Finished" | "Unconfirmed" | "Stopped"}`
 		| "lessonOffTask"
 		| "lessonOffWatch"
 		| "lessonOffLesson"
@@ -2215,7 +2222,8 @@ async function replay(
 			mode.startsWith("lessonSessionStop") ||
 			mode === "lessonQueuedJobEffects" ||
 			mode === "lessonQueuedJobSelection" ||
-			mode === "lessonQueuedNegatedJobs"
+			mode === "lessonQueuedNegatedJobs" ||
+			mode.startsWith("lessonStopReceipt")
 		)
 			jobServer = simulatedJobs();
 		if (mode === "lessonScreenHandoff") jobServer = simulatedJobs(60_000);
@@ -2332,8 +2340,7 @@ async function replay(
 		}
 		await import(`./mac-assist-ui.ts?${run}`);
 		const firstPanel = panel;
-		async function runAgain() {
-			const before = inputs.length;
+		async function reopenEndedPanel() {
 			expect(panel).toBe(firstPanel);
 			expect(panel.webContents.isDestroyed()).toBe(false);
 			// FakeWindow.loadFile records navigation; start the new document as
@@ -2347,6 +2354,10 @@ async function replay(
 				() => !element("start").hasAttribute("disabled"),
 				"same panel ready",
 			);
+		}
+		async function runAgain() {
+			const before = inputs.length;
+			await reopenEndedPanel();
 			expect(element("home").hidden).toBe(false);
 			expect(element("transfer").hasAttribute("open")).toBe(false);
 			expect(inputs.length).toBe(before);
@@ -6081,6 +6092,68 @@ async function replay(
 				expect(calls("approve")).toBe(0);
 				expect(element("review").hidden).toBe(true);
 			};
+			if (mode.startsWith("lessonStopReceipt")) {
+				const server = jobServer!;
+				const title = "sort the spare icons";
+				const finished = mode === "lessonStopReceiptFinished";
+				const unconfirmed = mode === "lessonStopReceiptUnconfirmed";
+				const stopped = mode === "lessonStopReceiptStopped";
+				const who = unconfirmed ? "Tedi" : "Codex";
+				const de = language === "de-DE";
+				const jobState = () => server.handoff!.jobs()[0]?.state;
+				await speak(`Ask ${who} to ${title}`);
+				await until(
+					() => server.created.length === 1 && jobState() === "running",
+					"job posted and running",
+				);
+				if (finished) server.finish(title, "succeeded");
+				if (unconfirmed || stopped) {
+					const release = server.hold(title);
+					await speak(de ? `Stopp ${who}, bitte.` : `Could you stop ${who}?`);
+					await until(() => server.asked.length === 1, "explicit job Stop");
+					release(unconfirmed);
+					await until(
+						() =>
+							element("caption").textContent?.includes(
+								de
+									? unconfirmed
+										? "möglicherweise nicht"
+										: "wird angehalten"
+									: unconfirmed
+										? "may not have been stopped"
+										: "Stopping",
+							) === true,
+						"explicit job Stop answered",
+					);
+					if (stopped) server.finish(title, "cancelled");
+				}
+				if (finished || stopped)
+					await until(
+						() => jobState() === (finished ? "done" : "stopped"),
+						"terminal job state observed",
+					);
+				const asked = [...server.asked];
+				if (unconfirmed) await speak("Please stop.");
+				else element("stop").click();
+				await until(() => calls("end") === 1, "session Stop");
+				await reopenEndedPanel();
+				const result = element("last-result").textContent ?? "";
+				const advice = de ? "Stoppe den Auftrag" : "Stop the job";
+				const continuing = de
+					? "läuft möglicherweise weiter"
+					: "may still be running";
+				expect(result).toContain(de ? "Gestoppt" : "Stopped");
+				expect(result.split(advice)).toHaveLength(finished || stopped ? 1 : 2);
+				expect(result.includes(continuing)).toBe(!finished && !stopped);
+				expect(server.asked).toEqual(asked);
+				expect(server.calls).not.toContain("workItems/cancel");
+				expect(jobState()).toBe(
+					finished ? "done" : stopped ? "stopped" : "running",
+				);
+				expect(plans).toHaveLength(0);
+				untouched();
+				return;
+			}
 			const lesson = "How do I choose the apple?";
 			/** Nothing was sent or asked for a while. */
 			const quiet = async (ms = 400) => {
@@ -10823,6 +10896,21 @@ test("in German a finished, a stopped and a refused task show German only", asyn
 }, 20000);
 test("Stop with no task running returns to the app the person came from", () =>
 	replay("idleStop"));
+for (const locale of ["en-US", "de-DE"] as const)
+	for (const state of [
+		"Running",
+		"Finished",
+		"Unconfirmed",
+		"Stopped",
+	] as const)
+		test(`session Stop receipt: ${state} job (${locale})`, async () => {
+			language = locale;
+			try {
+				await replay(`lessonStopReceipt${state}`);
+			} finally {
+				language = "en-US";
+			}
+		}, 15000);
 test("the shortcut opens a capsule ready to type and hands the keyboard back to act", () =>
 	replay("shortcut", undefined, "runs"));
 

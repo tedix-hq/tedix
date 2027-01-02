@@ -13,6 +13,7 @@ import { controlMacApproval, controlMacKeys } from "./channel";
 import {
 	approvalExpired,
 	sessionEndReason,
+	stoppedByPerson,
 	typingAdjustment,
 } from "./mac-assist-result";
 import { macSpeech, macSpeechFrames } from "./mac-listener";
@@ -339,6 +340,7 @@ export function createMacAssist(
 			window: BrowserWindow;
 			result: string;
 			recap: string;
+			continuingJobs?: boolean;
 			report?: MacReport;
 			selection?: { id: string; title: string };
 			late?: Promise<NumberedStops | undefined>[];
@@ -4611,6 +4613,7 @@ export function createMacAssist(
 				retryText,
 				result: next?.result,
 				recap: next?.recap,
+				continuingJobs: next?.continuingJobs,
 				report: next?.report,
 				previousWindow: next?.selection?.id,
 				cloud: !!cloud,
@@ -4679,6 +4682,9 @@ export function createMacAssist(
 						window,
 						late,
 						...ready,
+						continuingJobs:
+							ready.result.split("\n", 1)[0] === stoppedByPerson &&
+							handoff.hasContinuingJobs(),
 						selection:
 							selected && source
 								? { id: source.id, title: source.name }
