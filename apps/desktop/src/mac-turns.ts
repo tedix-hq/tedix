@@ -30,29 +30,38 @@ export type MacTurn =
 
 // A recognizer may end the sentence right after the opening word.
 const AFTER =
-	/^(?:and then|then|and|also|next|after that|afterwards|und dann|dann|und|danach|anschließend|außerdem|als nächstes)[,.;:!…—–-]* \S/;
+	/^(?:and then|then|and|also|next|after that|afterwards|und dann|dann|und|danach|anschließend|außerdem|als nächstes)[,.;:!…—–-]* (?=\S)/;
 const CORRECTION =
 	/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,.;:!…—–-]* \S/;
 /** Opens a correction and asks for nothing by itself. */
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
 
+const TURN_PREAMBLE =
+	/^(?:(?:ok(?:ay)?|alright|now|jetzt|gut|bitte|please)[,.;:!…—–-]* )+/u;
 const ADDITIVE_ADVERB =
 	"(?:also|additionally|in addition|auch|außerdem|ebenfalls|obendrein|zusätzlich)";
 const ADDITIVE_LEAD = new RegExp(
-	`^(?:${ADDITIVE_ADVERB}|plus|on top of that)[,.;:…—–-]* `,
+	`^(?:${ADDITIVE_ADVERB}|furthermore|moreover|plus|on top of that)[,.;:!…—–-]* `,
 	"u",
 );
 // German "noch" can mean "still" or "again" rather than adding an object.
 // "On top of that" inside a command needs a pause to distinguish it from a location.
 const ADDITIVE_MIDDLE = new RegExp(
-	String.raw`^(?:(?:please|bitte) )?(?:(?:${ADDITIVE_ADVERB}|noch(?! (?:einmal|mal|immer)\b))[, ]+|on top of that, )+`,
+	String.raw`^(?:(?:please|bitte)[, ]+)?(?:(?:${ADDITIVE_ADVERB}|noch(?! (?:einmal|mal|immer)\b))[, ]+|on top of that, )+`,
 	"u",
 );
 const ADDITIVE_END = new RegExp(
-	`(?:^|[ ,]+)(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?)$|[ ,]+on top of that$`,
+	`(?:[ ,]+(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?))+$|[ ,]+on top of that$`,
 	"u",
 );
+const TARGET_NAME =
+	/(?:^| )(?:(?:label(?:l)?ed|named|called|namens|beschriftet mit|with (?:the )?(?:label|name)|mit (?:dem namen|der beschriftung)) )/u;
+const QUOTED_TARGET_NAME = new RegExp(`${TARGET_NAME.source}""`, "gu");
+const REPLACEMENT =
+	/^(?:not|never|nicht|nie|niemals|instead|stattdessen)\b|(?:^| )(?:(?:instead of|rather than|anstatt|statt) |(?:instead|stattdessen)$)|[,;] (?:but rather|sondern) /u;
+const GERMAN_REQUEST =
+	/^(?:(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie) /u;
 
 /** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
 const NOTE = String.raw`\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪`;
@@ -246,39 +255,75 @@ function keptOn(said: string) {
 	);
 }
 
-function additiveTurn(said: string): "after" | "replace" | undefined {
-	const request = unquoted(said)
+function actionObject(request: string) {
+	const action = withoutAddress(request)
 		.replace(POLITE_QUESTION, "")
-		.replace(/^(?:please|bitte)[,.]? /u, "");
-	const action = request.replace(ADDITIVE_LEAD, "");
-	// Read additive modifiers by their position around an imperative, never
-	// inside its quoted target or the payload of a dictation.
-	const verb = action.split(/[ ,]/u, 1)[0]!;
-	if (!startsScreenAction(verb) && verb !== "nimm") return;
-	if (/^(?:type|enter|tipp(?:e)?|gib)$/u.test(verb)) return;
-	const object = withoutAddress(action)
-		.slice(verb.length)
-		.replace(/^[, ]+/u, "");
-	const target = object.replace(ADDITIVE_MIDDLE, "");
-	if (action === request && target === object && !ADDITIVE_END.test(object))
-		return;
+		.replace(TURN_PREAMBLE, "");
+	let verb: string;
+	let object: string;
+	let tapping = false;
+	if (GERMAN_REQUEST.test(request)) {
+		// A German modal puts the action at the end, with any particle attached.
+		const infinitive = /^(.*) (\p{L}+en)$/u.exec(action);
+		if (!infinitive) return;
+		object = infinitive[1]!;
+		verb = infinitive[2]!.replace(/^(?:an|auf|aus|ein|zu)/u, "").slice(0, -2);
+		tapping = infinitive[2] === "antippen";
+	} else {
+		const head = /^(?:double[- ](?=(?:click|tap)\b))?(\p{L}+)[, ]+/u.exec(
+			action,
+		);
+		if (!head) return;
+		verb = head[1]!;
+		object = action.slice(head[0].length);
+		if (/^(?:klick|tipp)e?$/u.test(verb) && object.endsWith(" an")) {
+			object = object.slice(0, -3);
+			tapping = verb.startsWith("tipp");
+		}
+	}
+	if (!startsScreenAction(verb) && !/^(?:nimm|markiere?)$/u.test(verb)) return;
+	// The contents of a dictation are payload. "Tippe auf …" names a target.
+	if (/^(?:type|enter|gib)$/u.test(verb)) return;
 	if (
-		/^(?:not|never|nicht|nie|niemals|instead|stattdessen)\b/u.test(target) ||
-		/[,;] (?:but rather|sondern) | (?:instead|stattdessen)$/u.test(object)
+		/^tippe?$/u.test(verb) &&
+		!tapping &&
+		!/^auf /u.test(object.replace(ADDITIVE_MIDDLE, ""))
 	)
-		return "replace";
-	if (target) return "after";
+		return;
+	return object;
+}
+
+function additiveTurn(request: string): "after" | "replace" | undefined {
+	const sequence = AFTER.exec(request)?.[0];
+	const clause = request
+		.slice(sequence?.length ?? 0)
+		.replace(TURN_PREAMBLE, "");
+	const lead = ADDITIVE_LEAD.exec(clause)?.[0];
+	const action = clause.slice(lead?.length ?? 0).replace(TURN_PREAMBLE, "");
+	if (CORRECTION.test(action)) return "replace";
+	const object = actionObject(action);
+	if (!object) return sequence ? "after" : undefined;
+
+	// Explicitly named targets consume the unquoted words that follow them.
+	// A quoted name has an end, so words after it are still part of the request.
+	const modifiers = object
+		.replace(QUOTED_TARGET_NAME, ' ""')
+		.split(TARGET_NAME, 1)[0]!;
+	const target = modifiers.replace(ADDITIVE_MIDDLE, "");
+	if (REPLACEMENT.test(target)) return "replace";
+	if (
+		sequence ||
+		(target && (lead || target !== modifiers || ADDITIVE_END.test(target)))
+	)
+		return "after";
 }
 
 export function macTurn(text: string): MacTurn {
 	const said = plain(text);
 	if (calledOff(said)) return "stop";
-	const additive = additiveTurn(said);
-	if (additive === "replace") return additive;
+	const intent = additiveTurn(unquoted(said).replace(TURN_PREAMBLE, ""));
 	// "Next tab" is a new command, even when a review is still open.
-	return (AFTER.test(said) || additive === "after") && !keyCommand(text)
-		? "after"
-		: "replace";
+	return intent === "after" && !keyCommand(text) ? "after" : "replace";
 }
 
 /** The last result can explain a reference without becoming a new request. */
