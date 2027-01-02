@@ -1,5 +1,4 @@
 import {
-	ANY_WORK,
 	ASKS_FOR,
 	beginsStop,
 	ending,
@@ -216,9 +215,9 @@ const AGENTS = Object.values(WORK_EXECUTOR_LABELS).flatMap((label) => [
 
 /** Thanks alone takes nothing back. */
 const THANKS = /(?<![\p{L}])(?:thanks?|danke?|cheers|merci)(?![\p{L}])/u;
-/** The clause ends in a word that points back at what was just said. */
-const POINTS_BACK =
-	/(?:^| )(?:it|that|this|everything|all of it|thing|es|das|alles|damit)(?: (?:all|again|then|now|please|bitte|wieder))*$/u;
+/** A colloquial withdrawal needs both a withdrawal verb and a back-reference. */
+const WITHDRAW_BACK_REFERENCE =
+	/^(?:(?:no|nein|just|einfach) )*(?:scratch|scrap|chuck|disregard|streich(?:e|t)?) (?:(?:just|einfach|mal|doch) )*(?:(?:all of )?(?:it|that|this)|everything|the (?:whole )?thing|es|das|alles)(?: (?:all|again|then|now|wieder))*$/u;
 /** Names something else to do in place of the request. */
 const REPLACES =
 	/(?<![\p{L}])(?:instead|rather|another|other|stattdessen|sondern|andere[nrs]?)(?![\p{L}])/u;
@@ -255,10 +254,9 @@ const CALLOFF_ASIDE =
 	/^(?:(?:oh|ah|ach|oops|ups|um|uh|äh|ähm|bitte|please)(?: |$))+/u;
 
 /**
- * Whether words said after a request, and before it was handed over, may take
- * it back. No list of call-offs can be complete, so this reads their shape:
- * they refuse, point back to the request, or judge it without naming another
- * target. Screen actions and replacements still go through as requests.
+ * Whether words said after a request may take it back. A pronoun identifies
+ * what the person means; the rest of the clause must indicate a withdrawal,
+ * refusal or rejection. An action on the same object is still a request.
  */
 export function mayCallOff(text: string): boolean {
 	const said = plain(text);
@@ -304,9 +302,7 @@ export function mayCallOff(text: string): boolean {
 					RETRACT_SPEECH.test(clause))) ||
 			(!something && refuses && few) ||
 			(!something &&
-				few &&
-				names.some((word) => !ANY_WORK.has(word)) &&
-				POINTS_BACK.test(clause)) ||
+				WITHDRAW_BACK_REFERENCE.test(clause.replace(TURN_PREAMBLE, ""))) ||
 			(names.length > 0 &&
 				SPEAKER.test(clause) &&
 				!ASKS_FOR.test(clause) &&
@@ -480,6 +476,17 @@ export const spokenWords = (text: string) =>
 	plain(text)
 		.replace(/[\p{P}\s]+/gu, " ")
 		.trim();
+
+/** A short spoken action can use the earlier task to identify its object. */
+export function spokenPronounAddition(text: string): boolean {
+	if (text.includes("?")) return false;
+	const clause = plain(text).replace(TURN_PREAMBLE, "");
+	return (
+		/^\p{L}+ (?:it|that|this|es|das)(?: (?:please|bitte))?$/u.test(clause) &&
+		named(clause).length === 1 &&
+		!mayCallOff(clause)
+	);
+}
 
 /** Only explicit corrections and continuations inherit unfinished work. */
 export function spokenRedirect(text: string) {

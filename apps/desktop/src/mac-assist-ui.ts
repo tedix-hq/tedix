@@ -28,6 +28,7 @@ import type { SpeechEvent } from "./mac-listener";
 import {
 	macHeard,
 	macTurn,
+	spokenPronounAddition,
 	spokenRedirect,
 	refersToPriorTurn,
 	spokenWords,
@@ -1902,7 +1903,9 @@ function queuePendingTurn(words: string, version: number, typed = false) {
 	const paused = running ?? parked ?? teaching ?? unanswered;
 	if (!paused) return {};
 	if (
-		(!intent && macTurn(words) === "after") ||
+		(!intent &&
+			(macTurn(words) === "after" ||
+				(!typed && !paused.ended && spokenPronounAddition(words)))) ||
 		(typeof intent === "object" && waitsForTaskCompletion(intent))
 	) {
 		forgetClarification();

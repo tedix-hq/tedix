@@ -1112,7 +1112,7 @@ async function replay(
 				afterHandoff: readonly [string, ...string[]];
 				onset: boolean;
 				plan?: "card-open" | "late";
-				outcome?: "continue" | "stop";
+				outcome?: "addition" | "continue" | "stop";
 		  }
 		| "nothingPending"
 		| "idleNoiseReply"
@@ -1653,6 +1653,15 @@ async function replay(
 	const lateTask = late && !late.idle ? `${pear}. ${late.off.join(" ")}` : "";
 	if (lateTask) coordinates.set(lateTask, 250);
 	if (late?.during) coordinates.set(`${pear}. ${late.off[0]}`, 250);
+	const afterHandoff =
+		typeof spokenStop === "object" && "afterHandoff" in spokenStop
+			? spokenStop
+			: undefined;
+	const followOn =
+		afterHandoff?.outcome === "addition"
+			? `${pear}\nWhen that is finished: ${afterHandoff.afterHandoff.join("")}`
+			: undefined;
+	if (followOn) coordinates.set(followOn, 250);
 	replace(globalThis, "fetch", async (url: string, init?: RequestInit) => {
 		if (coveredClick && plans.length < 2)
 			expect(toolbarCovers(500, 75)).toBe(plans.length === 0);
@@ -2084,15 +2093,17 @@ async function replay(
 		}
 		if (delayed || request === pear) await oldPlan.promise;
 		if (request === peach) await stoppedPlan.promise;
+		const followOnStep = request === followOn && inputs.length === 1;
 		const selected =
 			(request === lateTask && inputs.some(({ x }) => x === 250)) ||
-			previousSteps.filter(
-				(entry) =>
-					entry.includes("\nSelected.") &&
-					(mode !== "typedCorrection" ||
-						request !== lime ||
-						entry.startsWith("click at 30%")),
-			).length;
+			(!followOnStep &&
+				previousSteps.filter(
+					(entry) =>
+						entry.includes("\nSelected.") &&
+						(mode !== "typedCorrection" ||
+							request !== lime ||
+							entry.startsWith("click at 30%")),
+				).length);
 		if (mode === "typedCorrection" && request === apple && selected)
 			return Response.json({
 				choices: [
@@ -2119,7 +2130,7 @@ async function replay(
 				}
 			: {
 					action: delayed?.step ?? (request === fig ? "type" : "click"),
-					x: coordinates.get(request),
+					x: followOnStep ? 500 : coordinates.get(request),
 					y: coveredClick ? 75 : 600,
 					x2: 0,
 					y2: 0,
@@ -4486,12 +4497,15 @@ async function replay(
 					if (!acts) {
 						await until(() => !element("review").hidden, "continuation review");
 						expect(element("intent").textContent).toBe(task);
+						expect(inputs).toEqual([]);
+						expect(calls("approve")).toBe(0);
 						element("allow").click();
 					}
 					await until(() => receipts("late").length > 0, "continuation reply");
 					expect(plans[0]?.task).toBe(task);
 					expect(plans.every((plan) => plan.task === task)).toBe(true);
 					expect(inputs.map(({ x }) => x)).toEqual([250]);
+					expect(calls("approve")).toBe(1);
 					element("stop").click();
 					return;
 				}
@@ -5322,6 +5336,30 @@ async function replay(
 							"Continuing the current request.",
 						]);
 						expect(receipts("pear")).toEqual(["done: The apple is selected."]);
+						element("stop").click();
+						return;
+					}
+					if (spokenStop.outcome === "addition") {
+						for (const [index, x] of [250, 500].entries()) {
+							if (!acts) {
+								await review();
+								expect(element("intent").textContent).toBe(followOn!);
+								expect(inputs).toHaveLength(index);
+								element("allow").click();
+							}
+							await until(() => inputs.length > index, "follow-on input");
+							expect(inputs[index]?.x).toBe(x);
+						}
+						await until(
+							() => receipts("follow-up").length === 1,
+							"follow-on reply",
+						);
+						expect([...new Set(plans.map(({ task }) => task))]).toEqual([
+							pear,
+							followOn!,
+						]);
+						expect(inputs).toHaveLength(2);
+						expect(calls("approve")).toBe(2);
 						element("stop").click();
 						return;
 					}
@@ -10150,6 +10188,14 @@ for (const [name, late] of [
 	],
 	["two call-offs in a row", { off: ["No.", "Never mind."], pause: 1900 }],
 	["words that may call it off", { off: ["Scratch that."], unsure: true }],
+	["withdrawing with a German verb", { off: ["Streich das."], unsure: true }],
+	["adding a summary", { off: ["Summarize that."], onset: true, keep: true }],
+	["adding an explanation", { off: ["Explain that."], keep: true }],
+	[
+		"adding a translation",
+		{ off: ["Übersetze", "das."], onset: true, during: true, keep: true },
+	],
+	["adding a previously unseen verb", { off: ["Proofread it."], keep: true }],
 	[
 		"German words that may call it off, with a new onset",
 		{ off: ["Doch", "nicht."], onset: true, unsure: true },
@@ -10344,6 +10390,7 @@ for (const [name, when] of [
 	);
 for (const afterHandoff of [
 	["Scratch", " that."],
+	["Bin that."],
 	["Doch nicht."],
 	["Wrong."],
 	["Kommando zurück."],
@@ -10374,6 +10421,21 @@ for (const afterHandoff of [
 		}
 	}
 }
+for (const [first, ...rest] of [
+	["Summarize", " that."],
+	["Entzerre das."],
+] as const)
+	for (const acts of [undefined, "runs"] as const)
+		test(
+			`live pronoun addition after handoff: ${[first, ...rest].join("")} (${acts ?? "card"})`,
+			() =>
+				replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+					afterHandoff: [first, ...rest],
+					onset: true,
+					outcome: "addition",
+				}),
+			12000,
+		);
 test("live call-off after handoff beats Allow on a visible card", () =>
 	replay("liveVoice", undefined, undefined, undefined, undefined, undefined, {
 		afterHandoff: ["Halt,", " doch nicht."],
