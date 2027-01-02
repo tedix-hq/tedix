@@ -1901,7 +1901,6 @@ test("a negated command on an agent's job asks for nothing", () => {
 		"Do not show the Codex job",
 		"Nicht den Codex Auftrag anzeigen",
 		"Don't forget to cancel the Codex job",
-		"Why not cancel the Codex job?",
 		"Don't cancel the Codex print job",
 		"Don't stop the download in the Codex job",
 		"Don't cancel the dialog in Codex",
@@ -1921,6 +1920,9 @@ test("words around an ending and an agent's job keep it off the screen", () => {
 		"Cancel the Codex job before it finishes",
 		"Open Mail and cancel the Codex job",
 		"Cancel the Codex job, not the other one",
+		"The Codex job, cancel it",
+		"Stop Codex from working on the job",
+		"Why don't you cancel the Codex job?",
 		"Call the second Codex job off, would you",
 		"Brich bitte den zweiten Codex Auftrag ab",
 		"Kannst du den Codex-Auftrag vielleicht abbrechen?",
@@ -1929,6 +1931,7 @@ test("words around an ending and an agent's job keep it off the screen", () => {
 	// The ending is of something else, or the words only tell, ask or quote.
 	for (const other of [
 		"Go to the end of the Codex job",
+		"Drop the Codex job into the folder",
 		"Stop the music when the Codex job is done",
 		"Open the cancelled Codex job",
 		"Has the Codex job stopped",

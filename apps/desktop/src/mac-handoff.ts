@@ -437,10 +437,13 @@ const NAME_ENDS =
 /** "Würg den Auftrag bloß nicht ab": the German negation comes after the job. */
 const NEGATED_AFTER =
 	/^(?: (?:bloß|ja|bitte|doch|jetzt|schon|mal))* (?:nicht|nie|niemals|not|never|auf keinen)(?![\p{L}])/iu;
+/** "Why don't you cancel …?" asks for it, for all its "don't". */
+const ASKED_NOT_TO =
+	/^(?:(?:can|could|won|would)(?:['’]t|n['’]t) you|why (?:don['’]t you|not)) /iu;
 /** Ways to end a job. Some are whole only with the part said later. */
 const ENDS_JOB: ReadonlyArray<readonly [verbs: string, part?: string]> = [
 	[
-		"stopp?e?|stopping|cancel|cancell?ing|abort|aborting|halt|halting|kill|killing|terminate|terminating|end|ending|quit|quitting|close|closing|forget|nuke|axe|scrap|scrapping|discard|discarding|interrupt|withdraw|revoke|retract|get rid of|getting rid of|put a stop to|put an end to|beende|stoppst",
+		"stopp?e?|stopping|cancel|cancell?ing|abort|aborting|halt|halting|kill|killing|terminate|terminating|end|ending|quit|quitting|close|closing|forget|nuke|axe|scrap|scrapping|discard|discarding|interrupt|withdraw|revoke|retract|get rid of|getting rid of|put a stop to|put an end to|pull the plug on|pulling the plug on|drop|dropping|beende|stoppst",
 	],
 	["call|calling", "off"],
 	["shut|shutting", "down|off"],
@@ -458,20 +461,34 @@ const ENDED_LAST =
  * not the job.
  */
 function endsNamedJob(words: string, who: string): { who: string } | undefined {
-	const clauses = words
-		.replace(QUOTED, ' "" ')
-		.split(
-			/[,;.!?…—–]+| - |(?<![\p{L}\p{N}])(?:and|und|then|dann)(?![\p{L}\p{N}])/iu,
-		);
 	const lead = `(?:${LEAD} )*?`;
 	const jobs = [
 		`${who}(?:['’]s|['’])?(?:[ -]${KIND}){0,2}?[ -]${JOB_NOUN}`,
 		// After the job, a name may only describe another thing: "the job for
 		// the Codex application".
 		...whose(who).map((owner) => `${JOB_NOUN}${owner}${NAME_ENDS}`),
+		// "Stop Codex from working on the job"
+		`${who} (?:from )?\\p{L}+ing(?: on| with)? (?:${WHICH} )*?${JOB_NOUN}`,
 	];
+	// "The Codex job, cancel it" names the job first.
+	const turned = jobs.reduce(
+		(said, job) =>
+			said.replace(
+				new RegExp(
+					`^(?<thing>(?:${WHICH} )*?${job}),? (?<ask>${lead}\\p{L}+) (?:it|that|them)(?![\\p{L}])`,
+					"iu",
+				),
+				"$<ask> $<thing>",
+			),
+		words,
+	);
+	const clauses = turned
+		.replace(QUOTED, ' "" ')
+		.split(
+			/[,;.!?…—–]+| - |(?<![\p{L}\p{N}])(?:and|und|then|dann)(?![\p{L}\p{N}])/iu,
+		);
 	for (const clause of clauses.map((part) =>
-		part.replace(/\s+/g, " ").trim(),
+		part.replace(/\s+/g, " ").trim().replace(ASKED_NOT_TO, ""),
 	)) {
 		for (const job of jobs) {
 			const object = `${job}(?![\\p{L}\\p{N}'’-])(?<tail>.*)$`;
@@ -482,6 +499,8 @@ function endsNamedJob(words: string, who: string): { who: string } | undefined {
 				).exec(clause)?.groups;
 				if (!found || PART_OF_IT.test(found.tail!)) continue;
 				if (NEGATED_AFTER.test(found.tail!)) continue;
+				// "Drop the Codex job into the folder" drags it there.
+				if (/^ (?:into|onto|on to)(?![\p{L}])/iu.test(found.tail!)) continue;
 				if (
 					part &&
 					!new RegExp(`(?<![\\p{L}])(?:${part})(?![\\p{L}])`, "iu").test(clause)
