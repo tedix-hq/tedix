@@ -1047,6 +1047,8 @@ async function replay(
 					after?: number;
 					/** Nothing was asked for before the words, nor for them. */
 					idle?: boolean;
+					/** The words are held for asking, not taken for a call-off. */
+					unsure?: boolean;
 				};
 		  }
 		| "splitSoundWithOnset"
@@ -4221,8 +4223,11 @@ async function replay(
 					pause = 1400,
 					after = 1500,
 					idle,
+					unsure,
 				} = spokenStop.late;
-				const cancellation = "Cancelled. Wait for a new request.";
+				const cancellation = unsure
+					? "I didn't start that. Say it again if you still want it."
+					: "Cancelled. Wait for a new request.";
 				const newOnset = () => {
 					voice(8);
 					voice(4, 0.1);
@@ -4311,12 +4316,22 @@ async function replay(
 					voice(8);
 				}
 				if (sound) {
+					// A typed command is over, so only a new onset opens a turn.
+					if (sound[0].endsWith(".")) voice(4, 0.1);
 					transcript(sound[0]);
-					await Bun.sleep(500);
+					// A closed sentence ends once it has been quiet for a while.
+					await Bun.sleep(sound[0].endsWith(".") ? 1500 : 500);
+					if (sound[0].endsWith(".")) voice(8);
 					if (!oneOnset) voice(4, 0.1);
 					await Bun.sleep(20);
 					transcript(sound[1]);
 					await Bun.sleep(2500);
+				}
+				if (sound?.[1] === " Scratch that.") {
+					expect(element("caption").textContent).toBe(
+						"I didn't start that. Say it again if you still want it.",
+					);
+					expect(planned()).not.toContain(pear);
 				}
 				oldPlan.resolve();
 				const notice =
@@ -9331,6 +9346,11 @@ for (const [name, late] of [
 		{ off: ["Hold on."], pause: 5600 },
 	],
 	["two call-offs in a row", { off: ["No.", "Never mind."], pause: 1900 }],
+	["words that may call it off", { off: ["Scratch that."], unsure: true }],
+	[
+		"German words that may call it off, with a new onset",
+		{ off: ["Doch", "nicht."], onset: true, unsure: true },
+	],
 	["the next request after an idle no", { off: ["No."], idle: true }],
 	[
 		"the next request after an idle no with a new onset",
@@ -9630,6 +9650,11 @@ for (const [name, watch, acts] of [
 for (const [name, watch, acts] of [
 	["closed note", { sound: ["[wind", " pitter patter]"] }, "runs"],
 	["silence", {}],
+	[
+		"request held in doubt",
+		{ sound: ["Choose the pear.", " Scratch that."] },
+		"runs",
+	],
 ] as const)
 	test(
 		`a live watch still fires after a ${name} (${acts ?? "card"})`,

@@ -8,6 +8,7 @@ import {
 	closesOpenNote,
 	leadsOn,
 	macHeard,
+	mayCallOff,
 	readPiece,
 	sentenceClosed,
 	startsStop,
@@ -21,6 +22,7 @@ export type MacTaskEvent =
 	| { type: "spokenStop" }
 	/** The person called the task off; live voice may send no request for it. */
 	| { type: "spokenCancel"; revision: number }
+	| { type: "unsureCancel"; revision: number }
 	| { type: "stopInDoubt"; revision: number }
 	| { type: "abandonedNote"; revision: number }
 	| {
@@ -74,7 +76,8 @@ export type MacTakeover =
 
 export type MacDelegation =
 	| { type: "ignore"; reason: "duplicate" | "late" }
-	| { type: "cancelled"; id: string }
+	/** `unsure`: the words were held for asking, not taken for a call-off. */
+	| { type: "cancelled"; id: string; unsure?: boolean }
 	/** Nobody said anything: the session heard the Mac itself. */
 	| { type: "unasked"; id: string }
 	| { type: "turn"; id: string; words: string };
@@ -130,6 +133,8 @@ export function macTaskController({
 	let revision = 0;
 	/** A cancelled turn can answer late delegations until fresh speech. */
 	let cancelledRevision = -1;
+	/** The last cancellation held words that may not have been a call-off. */
+	let unsureCancel = false;
 	/** The revision the last interrupt made. A takeover does not move it. */
 	let interrupted = 0;
 	let stopped = false;
@@ -293,8 +298,16 @@ export function macTaskController({
 	// With nothing to cancel, "No." may just answer live voice's own question.
 	const pendingCancel = () =>
 		!!sentence && macHeard(sentence) === "cancel" && (pending() || unsent());
+	/** Words not planned yet, and a sentence after them that may take them back. */
+	const pendingDoubt = () =>
+		!!sentence &&
+		unsent() &&
+		!leadsOn(earlier) &&
+		// A clear Stop or call-off keeps its own meaning.
+		["unclear", "redirect"].includes(macHeard(sentence)) &&
+		mayCallOff(sentence);
 	const mayStop = () =>
-		pendingStop() || pendingCancel() || startsStop(sentence);
+		pendingStop() || pendingCancel() || pendingDoubt() || startsStop(sentence);
 	/** The words so far cannot be judged: more of the sentence may follow. */
 	const unfinished = () => mayStop() && !sentenceClosed(sentence);
 	const untilSentenceEnds = () =>
@@ -317,6 +330,9 @@ export function macTaskController({
 		// A lone "Don't" may still lead on to what it negates.
 		if (!stopped && !muted && pendingCancel() && !leadsOn(sentence))
 			return cancelSpeech("spokenCancel");
+		// Not planned and not taken for a call-off: the person is asked again.
+		if (!stopped && !muted && pendingDoubt() && !leadsOn(sentence))
+			return cancelSpeech("unsureCancel");
 		forgetSentence(finished && !stop);
 		if (stop) emit({ type: "spokenStop" });
 	};
@@ -330,7 +346,7 @@ export function macTaskController({
 		cancelSpeech("stopInDoubt", () => endSentence(finished));
 	};
 	const cancelSpeech = (
-		type: "spokenCancel" | "stopInDoubt" | "abandonedNote",
+		type: "spokenCancel" | "unsureCancel" | "stopInDoubt" | "abandonedNote",
 		finish = forgetSentence,
 	) => {
 		const request = waiting;
@@ -345,10 +361,13 @@ export function macTaskController({
 		const next = onset?.note ? onset : undefined;
 		interrupt("stop-in-doubt");
 		onset = next;
-		cancelledRevision = latestCorrection = speechRevision = revision;
+		cancelledRevision = speechRevision = revision;
+		// Words in doubt drop only what waits. A watch made earlier still acts.
+		if (type !== "unsureCancel") latestCorrection = revision;
 		forgetWords();
 		delegated = true;
-		request?.resolve({ type: "cancelled", id: request.id });
+		unsureCancel = type === "unsureCancel";
+		if (request) request.resolve(cancelled(request.id));
 		emit({ type, revision });
 	};
 	/** The note was closed or went on, so input need not wait for it. */
@@ -383,7 +402,8 @@ export function macTaskController({
 		!stopped &&
 		(!muted || fromKeyboard) &&
 		revision === version &&
-		version !== cancelledRevision;
+		// After words in doubt, only their own delegation is refused.
+		(version !== cancelledRevision || unsureCancel);
 	// Cancelling a step must still let speech confirm the next onset.
 	const listening = () => !stopped && !muted && revision === speechRevision;
 	const late = { type: "ignore", reason: "late" } as const;
@@ -407,9 +427,13 @@ export function macTaskController({
 		start();
 		return true;
 	};
+	const cancelled = (id: string): MacDelegation => ({
+		type: "cancelled",
+		id,
+		...(unsureCancel && { unsure: true }),
+	});
 	const delegate = (id: string): MacDelegation | Promise<MacDelegation> => {
-		if (!stopped && revision === cancelledRevision)
-			return { type: "cancelled", id };
+		if (!stopped && revision === cancelledRevision) return cancelled(id);
 		// Nothing came after the dropped note, so this asks for its words.
 		if (!stopped && droppedNote === revision && nothingPending()) {
 			cancelSpeech("abandonedNote");

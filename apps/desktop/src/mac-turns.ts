@@ -1,10 +1,15 @@
 import {
+	ANY_WORK,
+	ASKS_FOR,
 	beginsStop,
 	ending,
 	endsHere,
 	keepsOn,
+	NEGATED,
+	named,
 	POLITE_QUESTION,
 	QUOTED,
+	SPEAKER,
 } from "./mac-cancel";
 import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import { keyCommand, once, withoutAddress } from "./mac-commands";
@@ -153,6 +158,77 @@ const AGENTS = Object.values(WORK_EXECUTOR_LABELS).flatMap((label) => [
 	label,
 	label.split(" ", 1)[0]!,
 ]);
+
+/** Thanks alone takes nothing back. */
+const THANKS = /(?<![\p{L}])(?:thanks?|danke?|cheers|merci)(?![\p{L}])/u;
+/** The clause ends in a word that points back at what was just said. */
+const POINTS_BACK =
+	/(?:^| )(?:it|that|this|everything|all of it|thing|es|das|alles|damit)(?: (?:all|again|then|now|please|bitte|wieder))*$/u;
+/** Names something else to do in place of the request. */
+const REPLACES =
+	/(?<![\p{L}])(?:instead|rather|another|other|stattdessen|sondern|andere[nrs]?)(?![\p{L}])/u;
+/** Work on what is there. "Send it" adds to a request. */
+const MORE_WORK =
+	/^(?:(?:please|bitte) )?(?:send|submit|delete|save|print|share|confirm|run|play|start|sende|schick|lösche?|speichere?|drucke?|teile)(?![\p{L}])/u;
+
+/**
+ * Whether words said after a request, and before it was handed over, may take
+ * it back. No list of call-offs can be complete, so this reads their shape:
+ * they name next to nothing to work on, and they refuse ("don't bother"),
+ * point back ("scratch that"), tell of the speaker ("I changed my mind") or
+ * stand by a known call-off ("oh, never mind that"). Anything named after that
+ * is a correction, and is planned with the request.
+ */
+export function mayCallOff(text: string): boolean {
+	const said = plain(text);
+	// Quoted words are text to write, and a question takes nothing back.
+	// "And then send it" says that it adds to the request.
+	if (
+		said.search(QUOTED) >= 0 ||
+		/\?\s*$/u.test(text) ||
+		AFTER.test(said) ||
+		keptOn(said)
+	)
+		return false;
+	let off = false;
+	/** Something was named: "the blue one, not that" says which. */
+	let something = false;
+	for (const clause of clausesOf(said)) {
+		const names = named(clause);
+		const refuses = NEGATED.test(clause);
+		if (!refuses) {
+			// "Click it", "instead the plum": an action or a replacement.
+			if (
+				startsScreenAction(clause) ||
+				MORE_WORK.test(clause) ||
+				REPLACES.test(clause)
+			)
+				return false;
+			if (THANKS.test(clause)) continue;
+		}
+		const end = ending(clause);
+		const few = names.length <= 1;
+		const takesBack =
+			(!!end && end.what !== "watch") ||
+			(!something && refuses && few) ||
+			(!something &&
+				few &&
+				names.some((word) => !ANY_WORK.has(word)) &&
+				POINTS_BACK.test(clause)) ||
+			(names.length > 0 &&
+				SPEAKER.test(clause) &&
+				!ASKS_FOR.test(clause) &&
+				!CORRECTION.test(clause) &&
+				!/^(?:i mean|ich meine)(?![\p{L}])/u.test(clause));
+		if (takesBack) off = true;
+		// Something named after a call-off replaces what was called off.
+		else if (off && names.length) return false;
+		// "Schon gut, vergiss es" has a word to spare before; a detail has more.
+		else if (!few) return false;
+		something ||= names.length > 0;
+	}
+	return off;
+}
 
 /** Every clause says that something is to go on: "No, don't stop." */
 function keptOn(said: string) {

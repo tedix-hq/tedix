@@ -1088,6 +1088,7 @@ let liveDelegation:
 	| { id: string; channel: RTCDataChannel | undefined }
 	| undefined;
 const cancelledTurn = "Cancelled. Wait for a new request.";
+const notStarted = "I didn't start that. Say it again if you still want it.";
 /** Held words also called off what was watched for: say so. */
 const cancelledWatch =
 	"Cancelled, and stopped watching. Wait for a new request.";
@@ -1301,11 +1302,12 @@ function onTaskEvent(event: MacTaskEvent) {
 	if (event.type === "spokenStop") return stopRequest();
 	if (
 		event.type === "spokenCancel" ||
+		event.type === "unsureCancel" ||
 		event.type === "stopInDoubt" ||
 		event.type === "abandonedNote"
 	) {
 		void interrupt(
-			event.type === "spokenCancel"
+			event.type === "spokenCancel" || event.type === "unsureCancel"
 				? "spoken-cancel"
 				: event.type === "stopInDoubt"
 					? "stop-in-doubt"
@@ -1314,8 +1316,15 @@ function onTaskEvent(event: MacTaskEvent) {
 			event.revision,
 		);
 		lastTask = undefined;
-		const told = hasWatch() ? cancelledWatch : cancelledTurn;
-		dropWatch();
+		// Words in doubt drop the request that waits, and no watch already made.
+		const unsure = event.type === "unsureCancel";
+		const told = unsure
+			? notStarted
+			: hasWatch()
+				? cancelledWatch
+				: cancelledTurn;
+		if (unsure) resumeWatch();
+		else dropWatch();
 		lesson.hidden = true;
 		forgetClarification();
 		clearCaption();
@@ -3739,7 +3748,11 @@ async function share(task?: string) {
 				if (!remote || events !== channel || delegation.type === "ignore")
 					return;
 				if (delegation.type === "cancelled")
-					return replyToDelegation(delegation.id, channel, cancelledTurn);
+					return replyToDelegation(
+						delegation.id,
+						channel,
+						delegation.unsure ? notStarted : cancelledTurn,
+					);
 				if (delegation.type === "unasked") {
 					if (mixed)
 						replyToDelegation(

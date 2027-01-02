@@ -1358,3 +1358,53 @@ test("only a closed idle call-off is left out of the next request", () => {
 		expect(events).toEqual([]);
 	}
 });
+
+// Each of these lets an earlier request run, or drops one that still stands.
+test("words that may take a request back hold it; the rest goes with it", async () => {
+	const after = async (...later: string[]) => {
+		const { session, events, elapse } = controller(false);
+		const quiet = () => false;
+		const heard = (words: string) => {
+			session.overhear(words, quiet);
+			session.hear(words);
+		};
+		heard("Open the notes.");
+		elapse();
+		for (const words of later) {
+			session.newTurn(true);
+			heard(" " + words);
+		}
+		const handoff = session.delegate("a");
+		while (elapse() !== undefined);
+		return { told: await handoff, events: events.map(({ type }) => type) };
+	};
+	const held = {
+		told: { type: "cancelled", id: "a", unsure: true },
+		events: ["unsureCancel"],
+	};
+	for (const words of [
+		"Ah, scrap all of it.",
+		"Besser doch nicht.",
+		"I changed my mind.",
+		"Don't bother, thanks.",
+		"Um, chuck it all.",
+	])
+		expect({ words, ...(await after(words)) }).toMatchObject({
+			words,
+			...held,
+		});
+	for (const words of [
+		"Thank you so much.",
+		"Yes, go ahead.",
+		"Send it.",
+		"The blue one, not that.",
+		"Never mind that. Open the calendar.",
+		"Type “scratch that”.",
+		"Is that right?",
+	])
+		expect({ words, ...(await after(words)) }).toEqual({
+			words,
+			told: { type: "turn", id: "a", words: "Open the notes. " + words },
+			events: [],
+		});
+});

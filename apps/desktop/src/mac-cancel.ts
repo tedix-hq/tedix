@@ -309,12 +309,12 @@ const GRAMMAR = list(
 	why how am is are was were be been being has have had having can could will
 	would shall should may might must not no none never cannot and or but so if
 	then than as because of to in on at by for from with without about into onto
-	out up down off over under away back again through against around along any
+	out up down off over under after away back again through against around along any
 	some all every everything anything nothing something someone thing things
 	stuff one each both whole entire same other more most much many just only
 	also too very really quite well still yet already anymore ever maybe perhaps
 	actually instead rather now later today soon here there please thanks thank
-	ok okay yes yeah nope hey let lets
+	ok okay yes yeah nope hey let lets oh ah um uh hm ahead ach äh ähm
 	ein eine einen einem einer eines der die das den dem des dies diese diesen
 	dieser dieses es er sie ihn ihm ihr ihre ihren ich mich mir sich mein meine meinen
 	wir uns unser unsere du dich dir dein deine deinen man wer was wie wo wann
@@ -330,7 +330,7 @@ const GRAMMAR = list(
 	lassen`,
 );
 /** Verbs that stand for any work: "do it", "stop working on that". */
-const ANY_WORK = list(
+export const ANY_WORK = list(
 	`do does did done doing make makes made making work works worked working say
 	says said saying tell told telling ask asked asking go goes going went gone
 	get gets got getting need needs needed want wants wanted mean means meant
@@ -340,10 +340,10 @@ const ANY_WORK = list(
 );
 const ENDS = new Set(VERBS.filter(({ off }) => !off).map(({ verb }) => verb));
 /** "I changed my mind" tells something. "I want the title fixed" asks for it. */
-const SPEAKER = /^(?:i|we|ich|wir)(?![\p{L}\p{N}])/u;
-const ASKS_FOR =
+export const SPEAKER = /^(?:i|we|ich|wir)(?![\p{L}\p{N}])/u;
+export const ASKS_FOR =
 	/(?<![\p{L}\p{N}])(?:need|want|like|love|prefer|should|must|have to|can|could|will|would|let|brauchen?|möchten?|will|wollen|hätten?|soll(?:en|te|ten)?|muss|müssen|kann|können|würden?)(?![\p{L}\p{N}])/u;
-const NEGATED =
+export const NEGATED =
 	/(?<![\p{L}\p{N}])(?:not|\p{L}+n't|cannot|never(?! mind)|no need|nicht(?! mehr)|nie|niemals|keinesfalls)(?![\p{L}\p{N}])/u;
 /** "Auf keinen Fall" keeps a job going as well as "nicht". */
 const NEGATED_STOP = new RegExp(
@@ -356,7 +356,7 @@ export const QUOTED =
 	/"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»|(?<![\p{L}\p{N}])['‘‚`][^'’‘`]*['’‘`](?![\p{L}\p{N}])/gu;
 
 /** The words that name something, after the first, which says what to do. */
-const named = (clause: string) =>
+export const named = (clause: string) =>
 	clause
 		.split(/[\s/]+/)
 		.map((word) =>
