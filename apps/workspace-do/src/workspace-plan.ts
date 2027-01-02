@@ -509,7 +509,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						withoutMemory,
 					)
 				: null,
-			!local && input.actorKind === "user"
+			!local &&
+			(input.actorKind === "user" ||
+				(input.actorKind === "service" && input.scheduledTask?.personCreated))
 				? loadReferencedSkills(scope, input.text)
 				: [],
 			local ? [] : loadPendingApprovals(scope, conversationId, input.actorKind),
