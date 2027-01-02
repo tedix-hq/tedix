@@ -1097,6 +1097,7 @@ async function replay(
 		| "callOffCard"
 		| "callOffPlanning"
 		| "nothingPending"
+		| "idleNoiseReply"
 		| {
 				/** A request, then these words, and only then is it asked for. */
 				late: {
@@ -4374,6 +4375,38 @@ async function replay(
 				await answered("No.", "Which one do you mean?");
 				await answered(" Never mind.", "All right.");
 				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
+			if (spokenStop === "idleNoiseReply") {
+				const caption = () => element("caption").textContent;
+				const reply = (delta: string, times = {}) =>
+					deliver("session.output_transcript.delta", { delta, ...times });
+				const noise = () => {
+					const before = calls("cancel-actions");
+					voice(4, 0.1);
+					voice(8);
+					expect(calls("cancel-actions")).toBe(before + 1);
+				};
+				noise();
+				const heard = "Was that a bump?";
+				reply(heard, { end_ms: 900 });
+				await until(() => caption() === heard, "reply without a transcript");
+
+				noise();
+				expect(caption()).toBe("");
+				reply(" Old fragment.", { start_ms: 1800, end_ms: 2000 });
+				reply(" Untimed fragment.");
+				await Bun.sleep(0);
+				expect(caption()).toBe("");
+				const fresh = "I heard it again.";
+				reply(fresh, { start_ms: 3100, end_ms: 3600 });
+				await until(() => caption() === fresh, "fresh timed reply");
+				reply(" All quiet now.");
+				await Bun.sleep(0);
+				expect(caption()).toBe(`${fresh} All quiet now.`);
+				expect(plans).toHaveLength(0);
+				expect(inputs).toHaveLength(0);
 				element("stop").click();
 				return;
 			}
@@ -11735,6 +11768,21 @@ for (const [idle, onset, acts] of [
 				idle: [...idle],
 				onset,
 			}),
+		20000,
+	);
+for (const acts of [undefined, "runs"] as const)
+	test(
+		`idle live voice keeps a fresh reply after a transcriptless onset, ${acts ? "without" : "with"} cards`,
+		() =>
+			replay(
+				"liveVoice",
+				undefined,
+				acts,
+				undefined,
+				undefined,
+				undefined,
+				"idleNoiseReply",
+			),
 		20000,
 	);
 for (const acts of [undefined, "runs"] as const)

@@ -163,8 +163,8 @@ export function macTaskController({
 	let earlierUntil: number | undefined;
 	/** A new turn whose words have not been written down yet. */
 	let awaitingWords = false;
-	/** That turn's transcript has held sound notes and no words. */
-	let onlySound = false;
+	/** The latest transcript held words rather than a sound note. */
+	let transcriptHasWords = false;
 	let replied = false;
 	/** A reply came before that turn, so a fragment may be the rest of it. */
 	let mayResume = false;
@@ -632,8 +632,7 @@ export function macTaskController({
 			)
 				forgetWords();
 			delegated = false;
-			// A second onset with still no words keeps the note already heard.
-			if (!awaitingWords) onlySound = false;
+			if (!awaitingWords) transcriptHasWords = false;
 			awaitingWords = live;
 			mayResume = replied;
 			earlierUntil = saidUntil;
@@ -679,11 +678,12 @@ export function macTaskController({
 			noted = piece.note || !!piece.open;
 			// A sound note neither extends a pending Stop nor opens its sentence again.
 			if (piece.note) {
-				noteOnly = onlySound = true;
+				noteOnly = true;
+				transcriptHasWords = false;
 				if (doubted) clearDoubt();
 				return;
 			}
-			if (words(piece.said)) onlySound = false;
+			if (words(piece.said)) transcriptHasWords = true;
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			if (!sentence) {
 				// A call-off that had nothing to cancel is no part of what follows.
@@ -766,7 +766,7 @@ export function macTaskController({
 			if (awaitingWords) {
 				// A sound may never get words, so its answer need not wait for them.
 				// Without a time, an earlier reply cannot be told from this one.
-				if (!onlySound || !nothingPending()) return;
+				if (transcriptHasWords || !nothingPending()) return;
 				if (mayResume && start === undefined) return;
 				awaitingWords = false;
 				said = "";

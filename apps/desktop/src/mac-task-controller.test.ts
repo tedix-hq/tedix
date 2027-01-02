@@ -116,6 +116,7 @@ test("the reply after a sound note is shown, the rest of an earlier one is not",
 		["(wind", " blowing)"],
 		[" *cough*", " ♪"],
 		["[keyboard clat"],
+		["[Tür fällt zu]"],
 	]) {
 		const idle = () => {
 			const { session, events, elapse } = controller(false);
@@ -154,22 +155,66 @@ test("the reply after a sound note is shown, the rest of an earlier one is not",
 		).toMatchObject({ text: "Was that the door?" });
 	}
 
-	// With no note there may be words still to be written down.
-	const unwritten = controller(false).session;
-	unwritten.newTurn(true);
-	expect(unwritten.say("Sure.")).toBeUndefined();
-	// A note of an earlier turn says nothing about this one.
-	unwritten.overhear(" [noise]", () => false);
-	unwritten.hear("Open Notes");
-	unwritten.delegate("notes");
-	unwritten.newTurn(true);
-	expect(unwritten.say("Sure.")).toBeUndefined();
-
 	// A card or task that words could still call off keeps the reply hidden.
 	const waiting = controller(() => true).session;
 	waiting.newTurn(true);
 	waiting.overhear(" [noise]", () => false);
 	expect(waiting.say("Sure.")).toBeUndefined();
+});
+
+test("an idle onset needs no transcript for a fresh reply", () => {
+	for (const timed of [false, true]) {
+		const { session, events, until } = controller(false);
+		session.newTurn(true);
+		session.interrupt("speech-onset");
+		session.followSpeech();
+		if (timed) {
+			// A repeated onset and punctuation still bring no words.
+			session.newTurn(true);
+			session.overhear("…", () => false);
+		}
+		expect(
+			session.say("I heard something", timed ? { start: 800, end: 1200 } : {}),
+		).toEqual({ text: "I heard something", missed: false });
+		until(1400);
+		expect(session.say(" nearby.")).toEqual({
+			text: "I heard something nearby.",
+			missed: false,
+		});
+		// A delayed input transcript still takes the turn and can be delegated.
+		expect(session.hear("Open Calendar")).toBe("first");
+		expect(session.delegate("calendar")).toMatchObject({
+			type: "turn",
+			words: "Open Calendar",
+		});
+		expect(events).toEqual([]);
+	}
+});
+
+test("an onset with no transcript keeps stale replies and pending work quiet", () => {
+	const { session } = controller(false);
+	session.say("Earlier answer", { start: 0, end: 900 });
+	session.newTurn(true);
+	expect(
+		session.say(" still going", { start: 1900, end: 2200 }),
+	).toBeUndefined();
+	expect(session.say(" and going", { start: 3000, end: 3300 })).toBeUndefined();
+	expect(session.say(" untimed")).toBeUndefined();
+	expect(session.say("New answer", { start: 4301, end: 4500 })).toEqual({
+		text: "New answer",
+		missed: false,
+	});
+
+	let busy = true;
+	const pending = controller(() => busy).session;
+	pending.newTurn(true);
+	expect(pending.say("untimed")).toBeUndefined();
+	expect(pending.say("timed", { start: 900, end: 1100 })).toBeUndefined();
+	busy = false;
+	expect(pending.say("Free now", { start: 3500, end: 4000 })).toEqual({
+		text: "Free now",
+		missed: false,
+	});
 });
 
 test("continuing sound holds a possible Stop for at most three seconds", async () => {
