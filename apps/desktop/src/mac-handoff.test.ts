@@ -1908,3 +1908,34 @@ test("a negated command on an agent's job asks for nothing", () => {
 	])
 		expect([other, parse(other)]).toEqual([other, undefined]);
 });
+
+test("words around an ending and an agent's job keep it off the screen", () => {
+	const parse = (text: string) =>
+		handoffRequest(text, ["Codex"], () => [{ who: "Codex" }]);
+	// Which one, manners, what follows, a second step and the verb put last.
+	for (const text of [
+		"Cancel every Codex job",
+		"Cancel Codex's current task",
+		"Would you mind killing the Codex coding job?",
+		"I want the Codex job cancelled",
+		"Cancel the Codex job before it finishes",
+		"Open Mail and cancel the Codex job",
+		"Cancel the Codex job, not the other one",
+		"Call the second Codex job off, would you",
+		"Brich bitte den zweiten Codex Auftrag ab",
+		"Kannst du den Codex-Auftrag vielleicht abbrechen?",
+	])
+		expect([text, parse(text)]).toEqual([text, { do: "which", who: "Codex" }]);
+	// The ending is of something else, or the words only tell, ask or quote.
+	for (const other of [
+		"Go to the end of the Codex job",
+		"Stop the music when the Codex job is done",
+		"Open the cancelled Codex job",
+		"Has the Codex job stopped",
+		"Remind me to stop the Codex job",
+		"Click Stop on the Codex job",
+		"Close the Codex job window",
+		'Write "cancel every Codex job"',
+	])
+		expect([other, parse(other)]).toEqual([other, undefined]);
+});

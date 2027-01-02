@@ -10,6 +10,7 @@ import {
 	ending,
 	jobActivityQuestion,
 	POLITE_QUESTION,
+	QUOTED,
 	saidToAgent,
 } from "./mac-cancel";
 import { withoutAddress, withoutOpeners, worksScreen } from "./mac-commands";
@@ -416,17 +417,113 @@ const whose = (who: string) => [
 	`,? ${who} (?:has|is \\p{L}+|hat|macht)(?: it| gerade)?,?`,
 ];
 
+/** What may come before the word that ends a job: manners, wishes, "can you". */
+const LEAD =
+	"(?:please|kindly|just|maybe|perhaps|possibly|actually|now|also|then|so|okay|ok|hey|simply|really|quickly|immediately|instead|go ahead|help|try|make sure|and|let['’]?s|let|us|me|i(?:['’]d)?|we(?:['’]d)?|you(?:['’]d)?|would|could|can|will|shall|should|may|might|must|needs|mind|be|kind|enough|as|to|like|want|need|love|prefer|rather|better|have|got|wanna|do|did|is|it|possible|if|for|bitte|mal|doch|einfach|vielleicht|jetzt|sofort|schon|noch|und|dann|du|kannst|könntest|würdest|sie|können|könnten|würden|ich|wir|will|möchten?|hätten?|gerne?|dass|lass|uns|sollst|sollte|soll|musst|make|get|wieder)";
+/** What may stand between that word and the job: which one of them. */
+const WHICH =
+	"(?:the|that|this|these|those|a|an|my|our|your|all|every|each|both|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|latest|previous|next|current|running|new|newest|old|older|oldest|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|meinen|meine|unseren|alle|allen|beide|beiden|jeden|jede|anderen|andere|ersten|zweiten|dritten|letzten|laufenden|laufende|aktuellen|aktuelle|neuen|neuesten|alten|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)";
+/** A word between an agent's name and "job": "coding", not a printer's queue. */
+const KIND =
+	"(?!(?:print|printer|druck|from|to|the|a|in|on|of|and|or|with|for|is|has)(?![\\p{L}]))\\p{L}+";
+const JOB_NOUN =
+	"(?:jobs?|agents?|tasks?|runs?|auftrag|aufträge|agenten|aufgaben?|lauf)";
+/** "The Codex job window" is a thing on the screen, not the job. */
+const PART_OF_IT =
+	/^[ -](?:window|tab|title|name|button|log|page|list|description|card|row|panel|file|output|dialog|notification|link|entry|icon|menu|view|history|summary|comment|label|column|timer)s?(?![\p{L}])/iu;
+/** Whose it is has been said: nothing follows that the name could describe. */
+const NAME_ENDS =
+	"(?=$| (?:on|before|after|if|when|while|already|now|today|tonight|right|again|immediately|for|please|bitte|jetzt|sofort|schon|off|down|out|up|ab|an|auf|weg|gegeben|to|stopped|cancell?ed|abbrechen|stoppen|beenden)(?![\\p{L}]))";
+/** "Würg den Auftrag bloß nicht ab": the German negation comes after the job. */
+const NEGATED_AFTER =
+	/^(?: (?:bloß|ja|bitte|doch|jetzt|schon|mal))* (?:nicht|nie|niemals|not|never|auf keinen)(?![\p{L}])/iu;
+/** Ways to end a job. Some are whole only with the part said later. */
+const ENDS_JOB: ReadonlyArray<readonly [verbs: string, part?: string]> = [
+	[
+		"stopp?e?|stopping|cancel|cancell?ing|abort|aborting|halt|halting|kill|killing|terminate|terminating|end|ending|quit|quitting|close|closing|forget|nuke|axe|scrap|scrapping|discard|discarding|interrupt|withdraw|revoke|retract|get rid of|getting rid of|put a stop to|put an end to|beende|stoppst",
+	],
+	["call|calling", "off"],
+	["shut|shutting", "down|off"],
+	["brich|breche|würge?", "ab"],
+	["wipe|wiping", "out"],
+];
+/** "I want it cancelled", "den Auftrag bitte abbrechen": the verb comes last. */
+const ENDED_LAST =
+	"(?:(?:to be )?(?:stopped|cancell?ed|aborted|halted|killed|terminated|ended|abgebrochen|gestoppt|beendet)|to (?:stop|end)|stop|abbrechen|abzubrechen|abbricht|abbrichst|stoppen|stoppst|stoppt|beenden|beendest|anhalten)";
+
+/**
+ * Whether a part of the sentence says to end an agent's job: a word that ends
+ * and the job as what it ends, with anything after it. So "every", "the second"
+ * or "before it finishes" changes nothing, and "the video in the Codex job" is
+ * not the job.
+ */
+function endsNamedJob(words: string, who: string): { who: string } | undefined {
+	const clauses = words
+		.replace(QUOTED, ' "" ')
+		.split(
+			/[,;.!?…—–]+| - |(?<![\p{L}\p{N}])(?:and|und|then|dann)(?![\p{L}\p{N}])/iu,
+		);
+	const lead = `(?:${LEAD} )*?`;
+	const jobs = [
+		`${who}(?:['’]s|['’])?(?:[ -]${KIND}){0,2}?[ -]${JOB_NOUN}`,
+		// After the job, a name may only describe another thing: "the job for
+		// the Codex application".
+		...whose(who).map((owner) => `${JOB_NOUN}${owner}${NAME_ENDS}`),
+	];
+	for (const clause of clauses.map((part) =>
+		part.replace(/\s+/g, " ").trim(),
+	)) {
+		for (const job of jobs) {
+			const object = `${job}(?![\\p{L}\\p{N}'’-])(?<tail>.*)$`;
+			for (const [verbs, part] of ENDS_JOB) {
+				const found = new RegExp(
+					`^${lead}(?:${verbs})(?: off| down| out)? (?:${WHICH} )*?${object}`,
+					"iu",
+				).exec(clause)?.groups;
+				if (!found || PART_OF_IT.test(found.tail!)) continue;
+				if (NEGATED_AFTER.test(found.tail!)) continue;
+				if (
+					part &&
+					!new RegExp(`(?<![\\p{L}])(?:${part})(?![\\p{L}])`, "iu").test(clause)
+				)
+					continue;
+				return { who: found.who! };
+			}
+			const last = new RegExp(
+				`^${lead}(?:${WHICH} )*?${job} (?:(?:${LEAD}|${WHICH}) )*?${ENDED_LAST}(?![\\p{L}])`,
+				"iu",
+			).exec(clause)?.groups;
+			// "The Codex job stopped" tells; a wish or a German verb asks for it.
+			if (
+				last &&
+				(/(?:abbrechen|abzubrechen|abbricht|abbrichst|stoppen|stoppst|stoppt|beenden|beendest|anhalten)$/iu.test(
+					clause,
+				) ||
+					/(?<![\p{L}])(?:want|needs?|like|have|get|make|should|must|möchten?|will|dass)(?![\p{L}])/iu.test(
+						clause,
+					))
+			)
+				return { who: last.who! };
+		}
+	}
+	return undefined;
+}
+
 /**
  * Whether the words are one command whose object is an agent's job: "Terminate
  * the Codex job", "Brich den Auftrag von Codex ab". The command word is left
  * open, so an unfamiliar way to end a job asks which is meant and never reaches
  * the screen. A preposition before the job makes it a place, as in "Scroll to
  * the Codex job", and a negated or quoted sentence is no such command.
+ * `ends` says a word that ends the job was said, so the words are not for the
+ * screen even where they also open or click something.
  */
 function namedJobCommand(
 	words: string,
 	who: string,
-): { who: string } | undefined {
+): { who: string; ends?: true } | undefined {
+	const ends = endsNamedJob(words, who);
+	if (ends) return { ...ends, ends: true };
 	const said = words
 		.replace(
 			/(?<![\p{L}\p{N}])(?:please|bitte|just|mal|einfach|doch|for (?:me|us)|für (?:mich|uns)|right (?:now|away)|now|jetzt|sofort|immediately)(?![\p{L}\p{N}])/giu,
@@ -477,8 +574,8 @@ function negatedJobCommand(words: string, who: string) {
 	if (!NEGATION.test(words)) return undefined;
 	const meant = words.replace(NEGATION, "$<modal>").replace(/\s+/g, " ").trim();
 	// "Don't click the Codex job" is about what the screen shows.
-	if (worksScreen(meant) && !/^quit /i.test(meant)) return undefined;
-	return namedJobCommand(meant, who);
+	const command = namedJobCommand(meant, who);
+	return worksScreen(meant) && !command?.ends ? undefined : command;
 }
 
 /**
@@ -569,17 +666,15 @@ export function handoffRequest(
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
 	if (!start) {
+		// "Quit the Codex job" names no app to quit, and "… and open Mail" does
+		// not make the rest a screen instruction.
+		const command = namedJobCommand(control.words, who);
 		// What is to go on asks for nothing, and is not for the screen either.
-		const kept = negatedJobCommand(control.words, who);
+		// "Cancel the Codex job, not the other one" is a command all the same.
+		const kept = !command && negatedJobCommand(control.words, who);
 		if (kept && (!jobs || jobs().some((job) => jobIsFor(job, kept.who))))
 			return { do: "nothing" };
-		// "Quit the Codex job" names no app to quit.
-		const command = namedJobCommand(control.words, who);
-		if (
-			worksScreen(control.words) &&
-			!(command && /^quit /i.test(control.words))
-		)
-			return;
+		if (worksScreen(control.words) && !command?.ends) return;
 		// A name alone doesn't make an instruction about a job. Look for a
 		// command on its job, a direct job-control question, a question about its
 		// activity, or "kill", which can end either the app or the job and must
