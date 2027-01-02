@@ -270,6 +270,7 @@ function negatedRetraction(clause: string) {
 	return (
 		affirmative !== clause &&
 		(WITHDRAWAL.test(affirmative) ||
+			WITHDRAW_BACK_REFERENCE.test(affirmative.replace(TURN_PREAMBLE, "")) ||
 			DISMISSAL.test(affirmative) ||
 			HESITATION.test(affirmative) ||
 			RETRACT_SPEECH.test(affirmative))

@@ -10261,7 +10261,11 @@ for (const acts of [undefined, "runs"] as const) {
 			8000,
 		);
 	}
-	for (const off of [["Don't let it go."], ["Das nehme ich nicht zurück."]]) {
+	for (const off of [
+		["Don't let it go."],
+		["Don't scratch that."],
+		["Das nehme ich nicht zurück."],
+	]) {
 		test(
 			`live continuation keeps its effect: ${off[0]} (${acts ?? "card"})`,
 			() =>
