@@ -5,6 +5,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
@@ -20,7 +21,12 @@ import {
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 	machineAttemptWorkspace,
 } from "@tedix/api-contract/schemas/machine-grants";
-import { registerAttemptCheckout, setAttemptStepLog } from "./attempt-checkout";
+import {
+	endAttemptCheckout,
+	extendAttemptCheckout,
+	registerAttemptCheckout,
+	setAttemptStepLog,
+} from "./attempt-checkout";
 import { GATES } from "../../../scripts/lint-repo";
 import { needsContainer } from "./attempt-container";
 import { isOwnCheckout } from "./attempt-mark";
@@ -52,6 +58,41 @@ function git(cwd: string, ...args: string[]) {
 	if (!ran.success) throw new Error(ran.stderr.toString());
 	return ran.stdout.toString().trim();
 }
+
+test("a renewal in flight neither fails nor undoes a later registration or close", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-registration-"));
+	roots.push(root);
+	const id = machineAttemptWorkspace(ATTEMPT);
+	const directory = join(root, "machine-workspaces", id);
+	mkdirSync(directory, { recursive: true });
+	const record = join(directory, "attempt.json");
+	const saved = () => JSON.parse(readFileSync(record, "utf8"));
+	const register = (session: string, expiresAt: number) =>
+		registerAttemptCheckout(root, {
+			attemptId: ATTEMPT,
+			workItemId: "work-1",
+			session,
+			checkout: root,
+			expiresAt,
+		});
+	const renew = (expiresAt: number) =>
+		extendAttemptCheckout(root, ATTEMPT, expiresAt);
+	await register("tedi:first", 1_000);
+	await Promise.all([renew(3_000), renew(2_000)]);
+	expect(saved().expiresAt).toBe(3_000);
+	await Promise.all([renew(9_000), register("tedi:second", 4_000)]);
+	expect(saved()).toMatchObject({ session: "tedi:second", expiresAt: 4_000 });
+	expect(statSync(record).mode & 0o777).toBe(0o600);
+	await Promise.all([renew(9_000), endAttemptCheckout(root, id)]);
+	expect(existsSync(record)).toBe(false);
+	// A write that fails leaves nothing behind and does not hold up the next.
+	mkdirSync(record);
+	await expect(register("tedi:third", 1_000)).rejects.toThrow();
+	expect(readdirSync(directory)).toEqual(["attempt.json"]);
+	rmSync(record, { recursive: true });
+	await register("tedi:third", 1_000);
+	expect(saved().session).toBe("tedi:third");
+});
 
 /** A runner's source clone, its lane checkout and the registration of one Attempt. */
 async function lane(expiresAt = Date.now() + 60_000, project?: string) {

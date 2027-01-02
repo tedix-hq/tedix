@@ -66,9 +66,48 @@ const attemptDirectory = (configDir: string, id: string) =>
 	join(configDir, "machine-workspaces", id);
 
 async function writeWhole(path: string, value: string) {
-	const next = `${path}.${process.pid}.next`;
-	await writeFile(next, value, { mode: 0o600 });
-	await rename(next, path);
+	// Each write has its own file, so none renames or truncates another's.
+	const next = `${path}.${process.pid}.${crypto.randomUUID()}.next`;
+	try {
+		await writeFile(next, value, { flag: "wx", mode: 0o600 });
+		await rename(next, path);
+	} catch (error) {
+		await rm(next, { force: true }).catch(() => {});
+		throw error;
+	}
+}
+
+const registrationTurns = new Map<string, Promise<unknown>>();
+
+/**
+ * Changes one registration at a time, in the order asked, so a renewal still
+ * in flight cannot undo a later registration, end time or close.
+ */
+function inRegistrationTurn<T>(
+	directory: string,
+	work: () => Promise<T>,
+): Promise<T> {
+	const turn = (registrationTurns.get(directory) ?? Promise.resolve()).then(
+		work,
+	);
+	const settled = turn
+		.catch(() => {})
+		.then(() => {
+			if (registrationTurns.get(directory) === settled)
+				registrationTurns.delete(directory);
+		});
+	registrationTurns.set(directory, settled);
+	return turn;
+}
+
+function writeRegistration(
+	directory: string,
+	registration: AttemptRegistration,
+) {
+	return writeWhole(
+		join(directory, REGISTRATION),
+		JSON.stringify(RegistrationSchema.parse(registration)),
+	);
 }
 
 /** Says which Attempt a workspace belongs to and until when. The runner calls it. */
@@ -76,15 +115,12 @@ export async function registerAttemptCheckout(
 	configDir: string,
 	registration: AttemptRegistration,
 ) {
-	await writeWhole(
-		join(
-			attemptDirectory(
-				configDir,
-				machineAttemptWorkspace(registration.attemptId),
-			),
-			REGISTRATION,
-		),
-		JSON.stringify(RegistrationSchema.parse(registration)),
+	const directory = attemptDirectory(
+		configDir,
+		machineAttemptWorkspace(registration.attemptId),
+	);
+	await inRegistrationTurn(directory, () =>
+		writeRegistration(directory, registration),
 	);
 }
 
@@ -98,21 +134,23 @@ export async function extendAttemptCheckout(
 	attemptId: string,
 	expiresAt: number,
 ) {
-	const text = await readFile(
-		join(
-			attemptDirectory(configDir, machineAttemptWorkspace(attemptId)),
-			REGISTRATION,
-		),
-		"utf8",
-	).catch(() => undefined);
-	if (text === undefined) return;
-	const registration = RegistrationSchema.parse(JSON.parse(text));
-	if (
-		registration.attemptId !== attemptId ||
-		registration.expiresAt >= expiresAt
-	)
-		return;
-	await registerAttemptCheckout(configDir, { ...registration, expiresAt });
+	const directory = attemptDirectory(
+		configDir,
+		machineAttemptWorkspace(attemptId),
+	);
+	await inRegistrationTurn(directory, async () => {
+		const text = await readFile(join(directory, REGISTRATION), "utf8").catch(
+			() => undefined,
+		);
+		if (text === undefined) return;
+		const registration = RegistrationSchema.parse(JSON.parse(text));
+		if (
+			registration.attemptId !== attemptId ||
+			registration.expiresAt >= expiresAt
+		)
+			return;
+		await writeRegistration(directory, { ...registration, expiresAt });
+	});
 }
 
 /** Opens the Attempt's log before the turn starts, preserving any existing steps. */
@@ -155,11 +193,13 @@ export async function appendAttemptStepLog(path: string, text: string) {
 /** Withdraws the registration, then ends whatever still runs in the sandbox. */
 export async function endAttemptCheckout(configDir: string, id: string) {
 	const directory = attemptDirectory(configDir, id);
-	const registered = await lstat(join(directory, REGISTRATION)).catch(
-		() => undefined,
-	);
-	if (!registered) return;
-	await rm(join(directory, REGISTRATION), { force: true });
+	const withdrawn = await inRegistrationTurn(directory, async () => {
+		const path = join(directory, REGISTRATION);
+		if (!(await lstat(path).catch(() => undefined))) return false;
+		await rm(path, { force: true });
+		return true;
+	});
+	if (!withdrawn) return;
 	const place = realpathSync(directory);
 	// Only a workspace whose sandbox was made can have left something behind.
 	if (!(await lstat(attemptTemp(place)).catch(() => undefined))) return;
