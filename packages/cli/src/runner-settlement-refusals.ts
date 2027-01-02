@@ -29,6 +29,43 @@ export function ownerUpdateRefusal(error: unknown) {
 	);
 }
 
+const PAUSED_HOLD_RECHECK_MS = 15 * 60_000;
+
+/**
+ * A paused run Tedix will not settle over an owner update its agent never
+ * read. Nobody may answer for that agent, so the Attempt stays unsettled: say
+ * so once on the Work, then look again seldom enough to pick up a cancelled
+ * request without asking every minute.
+ */
+export async function holdPausedCloseout(
+	host: SettlementHost,
+	receipt: Receipt,
+	path: string,
+) {
+	receipt.recheckAt = Date.now() + PAUSED_HOLD_RECHECK_MS;
+	host.log(
+		"settlement-held",
+		receipt.itemId,
+		`Attempt ${receipt.attemptId} is paused and stopped; Tedix will not settle it while an owner update is unacknowledged`,
+	);
+	if (!receipt.pausedHoldPosted)
+		try {
+			await host.call([
+				"work",
+				"comment",
+				receipt.itemId,
+				"--body",
+				`Attempt ${receipt.attemptId} was stopped while paused, but Tedix refused to settle it: an owner update on this Work is unacknowledged. The paused agent never read it, so the runner did not acknowledge it. The Attempt stays unsettled and this runner does not resume it; it checks again every 15 minutes. To end it, the Work's accountable owner can cancel the open request "Acknowledge the owner update before closeout" (tedix work interaction-list, then interaction-cancel). Otherwise it ends when its paused hold expires.`,
+				"--idempotency-key",
+				`paused-hold:${receipt.attemptId}`,
+			]);
+			receipt.pausedHoldPosted = true;
+		} catch (error) {
+			host.log("paused-hold-note-failed", receipt.itemId, String(error));
+		}
+	host.save(path, receipt);
+}
+
 /** Retry delivery on the next settlement pass with the same Attempt key. */
 async function postCredentialBlocker(
 	host: SettlementHost,

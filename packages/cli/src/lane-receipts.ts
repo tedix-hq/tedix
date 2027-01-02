@@ -204,6 +204,8 @@ export interface Receipt {
 	credentialPushRetried?: boolean;
 	/** The lapsed-credential blocker is already on the Work. */
 	credentialBlockerPosted?: boolean;
+	/** The Work was told why this paused run's settlement is held. */
+	pausedHoldPosted?: boolean;
 	waitingForLanding?: string;
 	/** Why the last finished run left `unpushedCommits` off origin/main. */
 	unpushedReason?: string;

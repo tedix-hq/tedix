@@ -14,6 +14,11 @@ afterEach(cleanupRunnerFixtures);
 const attemptId = "fictional-attempt";
 const stopId = "fictional-stop";
 const session = "codex:33333333-3333-4333-8333-000000000001";
+const ownerUpdateRefused = new CliReadError(
+	"NOT_READY: acknowledge its owner-update Interactions before closeout",
+	"CONFLICT",
+	409,
+);
 
 /** A run paused for urgent Work, as the server and this runner each hold it. */
 function paused() {
@@ -54,6 +59,7 @@ function paused() {
 	);
 	const server = {
 		stop: false,
+		stopSender: "user",
 		applied: false,
 		versionChanged: false,
 		freeSlot: false,
@@ -90,7 +96,9 @@ function paused() {
 		return {
 			accepted: 0,
 			pending:
-				server.stop && !server.applied ? [{ id: stopId, kind: "stop" }] : [],
+				server.stop && !server.applied
+					? [{ id: stopId, kind: "stop", senderType: server.stopSender }]
+					: [],
 		};
 	};
 	f.deps.inspectPush = async () => undefined;
@@ -115,6 +123,32 @@ function paused() {
 		save: (row: Record<string, unknown>) => saveReceipt(f.dir, row, claimed),
 		settles: () => f.events.filter((event) => event.verb === "settle"),
 		heartbeats: () => f.events.filter((event) => event.verb === "heartbeat"),
+		comments: () =>
+			f.events.filter(
+				({ verb, args }) =>
+					verb === "comment" && args.join(" ").includes("owner update"),
+			),
+		acknowledgments: () =>
+			f.events.filter(
+				({ args }) =>
+					args.includes("interaction-list") ||
+					args.includes("interaction-respond"),
+			),
+		starts: () =>
+			f.events.filter(
+				({ verb, args }) => verb === "start" && args[4] === "work",
+			),
+		/** Makes the held settlement due again, as 15 minutes passing would. */
+		async retry() {
+			saveReceipt(
+				f.dir,
+				{ ...readReceipt(f.dir, claimed), recheckAt: 0 },
+				claimed,
+			);
+			const restarted = f.restart();
+			await restarted.tick();
+			await restarted.drain();
+		},
 	};
 }
 
@@ -180,14 +214,8 @@ describe("a Stop on a paused run", () => {
 
 	it.each([
 		["a passing fault", new CliReadError("fetch failed")],
-		[
-			"an unacknowledged owner update",
-			new CliReadError(
-				"NOT_READY: acknowledge its owner-update Interactions before closeout",
-				"CONFLICT",
-				409,
-			),
-		],
+		// A server older than this runner refuses even a person's Stop.
+		["an unacknowledged owner update", ownerUpdateRefused],
 	])(
 		"retries a settlement refused for %s without a heartbeat",
 		async (_, e) => {
@@ -242,6 +270,96 @@ describe("a Stop on a paused run", () => {
 
 		expect(p.settles()).toHaveLength(refused);
 		expect(p.receipt()).toMatchObject({ phase: "deferred" });
+	});
+});
+
+describe("a paused run Tedix will not settle over an unread owner update", () => {
+	async function held() {
+		const p = paused();
+		// A tedi's Stop: Tedix still requires the update to be acknowledged.
+		p.server.stop = true;
+		p.server.stopSender = "tedi";
+		p.f.control.settlementError = ownerUpdateRefused;
+		await p.pass();
+		return p;
+	}
+
+	it("holds it, says why once, and does not retry at once", async () => {
+		const p = await held();
+		await p.pass();
+		const restarted = p.f.restart();
+		await restarted.tick();
+		await restarted.drain();
+
+		expect(p.settles()).toHaveLength(1);
+		expect(p.receipt()).toMatchObject({
+			phase: "settling",
+			outcome: "cancelled",
+			held: true,
+			note: "Stopped by a tedi",
+		});
+		expect(p.receipt().recheckAt).toBeGreaterThan(Date.now() + 14 * 60_000);
+
+		await p.retry();
+		expect(p.settles()).toHaveLength(2);
+		const [comment, ...more] = p.comments();
+		expect(more).toEqual([]);
+		expect(comment!.args.join(" ")).toContain(
+			"Acknowledge the owner update before closeout",
+		);
+		expect(p.acknowledgments()).toEqual([]);
+		expect(p.heartbeats()).toEqual([]);
+		expect(p.server.resumes).toBe(0);
+	});
+
+	it("settles it once the owner cancels the request", async () => {
+		const p = await held();
+		p.f.control.settlementError = undefined;
+		await p.retry();
+
+		expect(p.receipt()).toMatchObject({
+			phase: "settled",
+			outcome: "cancelled",
+		});
+		expect(p.acknowledgments()).toEqual([]);
+		expect(p.starts()).toEqual([]);
+	});
+
+	it("neither settles nor restarts it after Tedix expires the Attempt", async () => {
+		const p = await held();
+		p.attempt.outcome = "expired";
+		p.attempt.expiresAt = new Date(Date.now() - 1000).toISOString();
+		await p.retry();
+		await p.pass();
+
+		expect(p.settles()).toHaveLength(1);
+		expect(p.receipt()).toMatchObject({
+			phase: "deferred",
+			outcome: "expired",
+			held: true,
+		});
+		expect(p.starts()).toEqual([]);
+		expect(p.server.resumes).toBe(0);
+	});
+
+	// The control: a run that finished did read its Work, so the runner answers.
+	it("still answers a late update for a run that was not paused", async () => {
+		const p = paused();
+		const { paused: _, ...row } = p.receipt();
+		p.save({ ...row, phase: "settling", outcome: "succeeded" });
+		Object.defineProperty(p.f.control, "settlementError", {
+			get: () => (p.settles().length === 1 ? ownerUpdateRefused : undefined),
+		});
+		await p.pass();
+
+		expect(
+			p.f.events.some(({ args }) => args.includes("interaction-list")),
+		).toBe(true);
+		expect(p.settles()).toHaveLength(2);
+		expect(p.receipt()).toMatchObject({
+			phase: "settled",
+			outcome: "succeeded",
+		});
 	});
 });
 

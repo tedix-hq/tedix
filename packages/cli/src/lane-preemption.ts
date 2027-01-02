@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { WorkAttemptMessageSenderTypeSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type * as z from "zod";
 import type { WorkAttempt } from "./lane-receipts";
 import { inspectLanePush } from "./lane-landing";
 import { alive } from "./lane-processes";
@@ -122,19 +124,28 @@ async function pauseForUrgentWork(runner: WorkRunner, live: Receipt) {
 	);
 }
 
+type SenderType = z.infer<typeof WorkAttemptMessageSenderTypeSchema>;
+type Stop = { id: string; senderType: SenderType };
+
+const STOP_SENDERS: Record<SenderType, string> = {
+	user: "a person",
+	tedi: "a tedi",
+	external_agent: "an agent",
+};
+
 /**
- * Ends a paused run a person stopped. The Stop raises the Work version, so the
+ * Ends a paused run someone stopped. The Stop raises the Work version, so the
  * Attempt cannot resume, and nothing else settles it before its hold lapses.
  * Only its holder can: the run's own settlement records it cancelled, with no
  * run slot and no heartbeat, and retries from the saved receipt.
  */
-async function settleStopped(runner: WorkRunner, row: Receipt, stopId: string) {
+async function settleStopped(runner: WorkRunner, row: Receipt, stop: Stop) {
 	const path = runner.path({ id: row.itemId, version: row.version });
 	// `paused` stays on the receipt: a paused Attempt refuses heartbeats.
 	row.phase = "settling";
 	row.outcome = "cancelled";
 	row.held = true;
-	row.note = "Stopped by a person";
+	row.note = `Stopped by ${STOP_SENDERS[stop.senderType]}`;
 	runner.save(path, row);
 	runner.deps.machineAdmission.answerPreemption(path, false);
 	runner.log(
@@ -143,7 +154,7 @@ async function settleStopped(runner: WorkRunner, row: Receipt, stopId: string) {
 		`Attempt ${row.attemptId} was stopped while paused; settling it cancelled`,
 	);
 	await runner.deps
-		.createStepSender(runner.options.scope)(row, [], [stopId])
+		.createStepSender(runner.options.scope)(row, [], [stop.id])
 		.catch((error: unknown) =>
 			runner.log("preemption-stop-note-failed", row.itemId, String(error)),
 		);
@@ -153,10 +164,13 @@ async function settleStopped(runner: WorkRunner, row: Receipt, stopId: string) {
 }
 
 /**
- * The ID of a person's Stop waiting on this exact Attempt. Only its holder may
- * make this empty step report, and the server takes it while the run is paused.
+ * The Stop waiting on this exact Attempt. Only its holder may make this empty
+ * step report, and the server takes it while the run is paused.
  */
-async function queuedStop(runner: WorkRunner, row: Receipt) {
+async function queuedStop(
+	runner: WorkRunner,
+	row: Receipt,
+): Promise<Stop | undefined> {
 	const send = runner.deps.createStepSender(runner.options.scope);
 	const reply = await send(row, [], []);
 	if (!isRecord(reply) || !Array.isArray(reply.pending)) return;
@@ -165,8 +179,12 @@ async function queuedStop(runner: WorkRunner, row: Receipt) {
 			isRecord(message) &&
 			message.kind === "stop" &&
 			typeof message.id === "string"
-		)
-			return message.id;
+		) {
+			const sender = WorkAttemptMessageSenderTypeSchema.safeParse(
+				message.senderType,
+			);
+			return { id: message.id, senderType: sender.data ?? "user" };
+		}
 }
 
 /**
@@ -180,14 +198,14 @@ async function resumePaused(runner: WorkRunner, row: Receipt) {
 	const control = runner.deps.createAttemptControl(runner.options.scope);
 	const readStop = async () => {
 		try {
-			return { id: await queuedStop(runner, row) };
+			return { stop: await queuedStop(runner, row) };
 		} catch (error) {
 			runner.log("preemption-stop-read-failed", row.itemId, String(error));
 			return { error };
 		}
 	};
 	const before = await readStop();
-	if (before.id) return settleStopped(runner, row, before.id);
+	if (before.stop) return settleStopped(runner, row, before.stop);
 	if (!runner.deps.machineAdmission.canResume(path)) return;
 	let attempt: WorkAttempt | undefined;
 	try {
@@ -202,7 +220,7 @@ async function resumePaused(runner: WorkRunner, row: Receipt) {
 		if (!isAttemptRefusal(error, "heartbeat")) return;
 		// A Stop that arrived since the read above is why the Work changed.
 		const after = await readStop();
-		if (after.id) return settleStopped(runner, row, after.id);
+		if (after.stop) return settleStopped(runner, row, after.stop);
 		// Keep the receipt until a passing fault clears and the Stop is known.
 		if (transientReadFailure(after.error) || isRateLimitError(after.error))
 			return;

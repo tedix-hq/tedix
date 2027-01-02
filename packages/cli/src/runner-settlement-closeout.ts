@@ -26,6 +26,7 @@ import {
 } from "./runner-settlement-receipt";
 import {
 	acknowledgeLateOwnerUpdates,
+	holdPausedCloseout,
 	ownerUpdateRefusal,
 } from "./runner-settlement-refusals";
 
@@ -144,7 +145,7 @@ export async function closeoutAttempt(
 				return await closeout();
 			} catch (error) {
 				// A paused run's agent read nothing: only Tedix may close it out
-				// past the update, after a person's Stop.
+				// past the update, after a person's Stop. Held below otherwise.
 				if (!ownerUpdateRefusal(error) || receipt.paused) throw error;
 				delete receipt.oneOffSession;
 				host.save(path, receipt);
@@ -306,15 +307,17 @@ export async function closeoutAttempt(
 			host.leases.missingSession(receipt);
 			return;
 		}
+		if (!settled && receipt.paused && ownerUpdateRefusal(error)) {
+			await holdPausedCloseout(host, receipt, path);
+			return;
+		}
 		// A custody refusal repeats on every retry, so a retained settlement
 		// only lets the Attempt expire without its reason (26-27 Dec 2026).
 		if (
 			!settled &&
 			error instanceof CliReadError &&
 			(error.message.includes("Recovered commits require custody") ||
-				((receipt.laneResult ||
-					// A Stop stays a Stop: retry it rather than settle it failed.
-					(ownerUpdateRefusal(error) && !receipt.paused)) &&
+				((receipt.laneResult || ownerUpdateRefusal(error)) &&
 					/\bNOT_READY:/.test(error.message)))
 		)
 			throw new LaneResultRefusedError(
