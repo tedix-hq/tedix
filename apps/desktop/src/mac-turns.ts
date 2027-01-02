@@ -1,4 +1,4 @@
-import { keyCommand, macCommand } from "./mac-commands";
+import { keyCommand, macCommand, STOP_PHRASES } from "./mac-commands";
 
 /**
  * What new words mean while a task is still running. The rules follow
@@ -53,6 +53,12 @@ const unquoted = (said: string) =>
 const isStopCommand = (said: string) =>
 	macCommand(said, { apps: [] })?.type === "stop";
 
+const clausesOf = (said: string) =>
+	said
+		.split(/[,.;:!?…—–]+| - /u)
+		.map((clause) => clause.trim())
+		.filter(Boolean);
+
 /**
  * Whether the sentence only calls the task off, clause by clause: "No, stop."
  * stops like "Stop.", while "No, the blue one." asks for something.
@@ -60,10 +66,7 @@ const isStopCommand = (said: string) =>
 function calledOff(said: string): "stop" | "cancel" | undefined {
 	if (NO.test(said)) return "cancel";
 	if (isStopCommand(said)) return "stop";
-	const clauses = said
-		.split(/[,.;:!?…—–]+| - /u)
-		.map((clause) => clause.trim())
-		.filter(Boolean);
+	const clauses = clausesOf(said);
 	let off = false;
 	for (const clause of clauses) {
 		if (NO.test(clause) || isStopCommand(clause)) off = true;
@@ -103,6 +106,38 @@ export function spokenRedirect(text: string) {
 	if (macTurn(text) === "after") return "continue";
 	if (CORRECTION.test(plain(text)) || refersToPriorTurn(text)) return "correct";
 }
+
+/** The recognizer closed the sentence. Trailing dots only mark a pause. */
+export const sentenceClosed = (text: string) =>
+	/(?<![.…])[.!?]["'”’»“)\]]*\s*$/u.test(text);
+
+/**
+ * The words stop in the middle of a Stop, as " St" before "op.": what came
+ * before only calls off, and the last word can still grow into a Stop.
+ */
+export function startsStop(text: string) {
+	if (sentenceClosed(text)) return false;
+	const clauses = clausesOf(plain(text));
+	const last = clauses.pop()?.replace(/^(?:please|bitte) /, "");
+	return (
+		!!last &&
+		clauses.every(
+			(clause) =>
+				NO.test(clause) || LEAD_IN.test(clause) || isStopCommand(clause),
+		) &&
+		STOP_PHRASES.some((stop) => stop !== last && stop.startsWith(last))
+	);
+}
+
+/**
+ * A negation or a dictation lead-in, such as "Please don't" or "Type the
+ * word". A "stop" after a pause still belongs to it.
+ */
+export const leadsOn = (text: string) =>
+	!sentenceClosed(text) &&
+	/(?:^| )(?:don't|do not|not|never|type|write|say|enter|dictate|the (?:word|words|phrase|text)|nicht|nie|niemals|tippe|schreibe?|sage?|das wort|den text)$/u.test(
+		plain(text),
+	);
 
 /**
  * What the session controller does with a recognizer's whole sentence while a

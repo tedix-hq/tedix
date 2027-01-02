@@ -2501,6 +2501,13 @@ async function replay(
 					expect(inputs).toHaveLength(0);
 					expect(calls("end")).toBe(1);
 				};
+				/** A sound the microphone takes for new speech, with no words. */
+				const noise = () => {
+					voice(8);
+					voice(4, 0.1);
+					voice(8);
+				};
+				if (spokenStop === "followUp") noise();
 				transcript(pear);
 				if (
 					typeof spokenStop === "string" &&
@@ -2556,8 +2563,14 @@ async function replay(
 						: spokenStop === "sound"
 							? 2000
 							: 600;
+				if (spokenStop === "followUp") noise();
 				const afterRequest = Bun.sleep(gap);
-				await until(() => plans.length === 1, "live delegated plan");
+				// An ordinary request does not wait for the sentence to end.
+				await until(
+					() => plans.length === 1,
+					"live delegated plan",
+					spokenStop === "followUp" ? 600 : undefined,
+				);
 				oldPlan.resolve();
 				await until(() => !element("review").hidden, "pear review");
 				const sound =
@@ -2610,6 +2623,21 @@ async function replay(
 						await sentenceOver();
 						live();
 						expect(element("review").hidden).toBe(false);
+					}
+					// A pause, with a new speech onset after it, inside a sentence.
+					for (const [first, rest] of [
+						["Please don't", " stop."],
+						["Type the word", " stop."],
+						["Stop", " watching"],
+						["Stop", " the music"],
+					] as const) {
+						transcript(first);
+						await sentenceOver();
+						live();
+						noise();
+						transcript(rest);
+						await sentenceOver();
+						live();
 					}
 					transcript(" Stop.");
 				} else if (spokenStop === "beforeEnd" || spokenStop === "afterEnd") {
@@ -3197,7 +3225,7 @@ for (const [name, when] of [
 				undefined,
 				when,
 			),
-		20000,
+		40000,
 	);
 test("a fresh ordinary live follow-up keeps the pending task", () =>
 	replay(

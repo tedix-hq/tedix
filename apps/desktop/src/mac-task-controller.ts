@@ -4,7 +4,7 @@
  * already went out. It touches no screen, page or IPC, and grants nothing: the
  * main process still decides what may run.
  */
-import { macHeard } from "./mac-turns";
+import { leadsOn, macHeard, sentenceClosed, startsStop } from "./mac-turns";
 
 /** Live voice heard or answered something and no request arrived. */
 export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
@@ -68,7 +68,10 @@ export type MacDelegation =
 
 /** This long without more words or voice, and a live sentence is over. */
 export const SENTENCE_END_MS = 1200;
-/** How long sound alone can keep a sentence open after its last words. */
+/**
+ * How long sound alone can keep a sentence open after its last words, and how
+ * long a "Stop" the recognizer has not closed waits for the rest.
+ */
 const SENTENCE_LIMIT_MS = 3000;
 /** How long after the last word a request may still arrive unremarked. */
 export const DELEGATION_WAIT_MS = 5000;
@@ -124,11 +127,13 @@ export function macTaskController({
 	// The sentence being spoken, whether or not a request may still come of it.
 	let sentence = "";
 	let sentenceTimer: Timer | undefined;
-	let liveOnset = false;
 	let sentenceEnd:
 		| ReturnType<typeof Promise.withResolvers<boolean>>
 		| undefined;
-	let waitingHandoff = false;
+	/** A request that arrived while the words could still be a Stop. */
+	let waiting:
+		| { id: string; resolve: (delegation: MacDelegation) => void }
+		| undefined;
 
 	const clearGapTimer = () => {
 		if (gapTimer !== undefined) clearTimer(gapTimer);
@@ -144,17 +149,29 @@ export function macTaskController({
 		if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 		sentenceTimer = undefined;
 		sentence = "";
-		liveOnset = waitingHandoff = false;
 		sentenceEnd?.resolve(finished);
 		sentenceEnd = undefined;
+		const request = waiting;
+		waiting = undefined;
+		// Taken now: speech that ended this sentence may replace the words next.
+		request?.resolve(finished && listening() ? handoff(request.id) : late);
 	};
 	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
+	const mayStop = () => pendingStop() || startsStop(sentence);
+	/** The words so far cannot be judged: more of the sentence may follow. */
+	const unfinished = () => mayStop() && !sentenceClosed(sentence);
 	const untilSentenceEnds = () =>
 		(sentenceEnd ??= Promise.withResolvers<boolean>()).promise;
 	const waitForStop = () =>
-		pendingStop() || waitingHandoff ? untilSentenceEnds() : undefined;
+		mayStop() || waiting ? untilSentenceEnds() : undefined;
 	const endSentence = (finished = false) => {
 		const stop = !stopped && !muted && pendingStop();
+		if (finished && !stop && leadsOn(sentence)) {
+			// Keep "Please don't" so that a "stop" after the pause is read with it.
+			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
+			sentenceTimer = setTimer(() => forgetSentence(), DELEGATION_WAIT_MS);
+			return;
+		}
 		forgetSentence(finished && !stop);
 		if (stop) emit({ type: "spokenStop" });
 	};
@@ -177,7 +194,7 @@ export function macTaskController({
 		if (!request) return { type: "unasked", id };
 		delegated = true;
 		// After a completed handoff, a standalone Stop need not have a local onset.
-		forgetSentence();
+		if (!leadsOn(sentence)) forgetSentence();
 		clearGapTimer();
 		return { type: "turn", id, words: request };
 	};
@@ -307,10 +324,11 @@ export function macTaskController({
 		},
 		/** New speech starts a new turn; words not yet answered are kept. */
 		newTurn(live: boolean) {
-			endSentence();
+			// A noise or more words leave an unfinished Stop, and the request
+			// that waits for it, open.
+			if (!unfinished()) endSentence(true);
 			if (stopped) return;
-			liveOnset = live;
-			if (!live || liveRevision === revision) forgetWords();
+			if (!waiting && (!live || liveRevision === revision)) forgetWords();
 			delegated = false;
 			awaitingWords = live;
 			earlierUntil = saidUntil;
@@ -345,6 +363,11 @@ export function macTaskController({
 			if (stopped || muted) return;
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			sentence = (sentence + delta).slice(0, MAX_WORDS);
+			// "Stop" with no full stop may go on: "Stop … watching".
+			if (pendingStop() && !sentenceClosed(sentence)) {
+				sentenceTimer = setTimer(() => endSentence(true), SENTENCE_LIMIT_MS);
+				return;
+			}
 			const wait = (remaining: number) => {
 				const delay = Math.min(SENTENCE_END_MS, remaining);
 				sentenceTimer = setTimer(() => {
@@ -378,12 +401,7 @@ export function macTaskController({
 		 */
 		say(delta: string, { start, end }: MacSpokenAt = {}) {
 			saidUntil = end ?? saidUntil;
-			if (
-				liveRevision === revision ||
-				awaitingWords ||
-				pendingStop() ||
-				waitingHandoff
-			)
+			if (liveRevision === revision || awaitingWords || mayStop() || waiting)
 				return;
 			if (start !== undefined) {
 				if (
@@ -409,15 +427,13 @@ export function macTaskController({
 		delegate(id: string): MacDelegation | Promise<MacDelegation> {
 			if (seen.has(id)) return { type: "ignore", reason: "duplicate" };
 			seen.add(id);
-			if (stopped || delegated || waitingHandoff) return late;
-			// A handoff can land between deltas of the same word. A local onset
-			// or a possible Stop means we still need the rest of the utterance.
-			if (sentence && (liveOnset || pendingStop())) {
-				waitingHandoff = true;
-				return untilSentenceEnds().then((finished) =>
-					finished && listening() ? handoff(id) : late,
-				);
-			}
+			if (stopped || delegated || waiting) return late;
+			// Only a possible Stop needs the rest of the sentence first. Any
+			// other request goes on at once.
+			if (mayStop())
+				return new Promise<MacDelegation>((resolve) => {
+					waiting = { id, resolve };
+				});
 			return handoff(id);
 		},
 		/** The delegated request now runs at this revision. */

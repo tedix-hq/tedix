@@ -150,6 +150,58 @@ test("a handoff between Stop fragments waits 1200 ms from the final delta", asyn
 	expect(await handoff).toEqual({ type: "ignore", reason: "late" });
 });
 
+test("a noise or more words neither drop nor delay a handed-off request", async () => {
+	const { session, events, elapse } = controller();
+	const quiet = () => false;
+	const say = (delta: string) => {
+		session.overhear(delta, quiet);
+		session.hear(delta);
+	};
+	session.newTurn(true);
+	say("Open Notes");
+	expect(session.delegate("at-once")).toMatchObject({ words: "Open Notes" });
+
+	// The handoff waits only while the words can still become a Stop.
+	session.newTurn(true);
+	say("St");
+	const handoff = session.delegate("split");
+	session.newTurn(true);
+	say("art a timer");
+	expect(elapse()).toBe(1200);
+	expect(await handoff).toMatchObject({ words: "Start a timer" });
+	expect(events).toEqual([]);
+});
+
+test("a pause inside a sentence does not turn its end into Stop", () => {
+	const { session, events, elapse } = controller();
+	const say = (delta: string) => {
+		session.newTurn(true);
+		session.overhear(delta, () => false);
+	};
+	for (const [first, rest] of [
+		["Please don't", " stop."],
+		["Type the word", " stop."],
+		["Stop", " watching"],
+		["Stop", " the music"],
+	] as const) {
+		say(first);
+		// A lead-in is judged after 1200 ms; an unclosed Stop waits longer.
+		if (first !== "Stop") elapse();
+		say(rest);
+		elapse();
+	}
+	expect(events).toEqual([]);
+	say("Stop");
+	expect(elapse()).toBe(3000);
+	expect(events).toEqual([{ type: "spokenStop" }]);
+});
+
+test("input waits while a Stop is still being written down", () => {
+	const { session } = controller();
+	session.overhear(" St", () => false);
+	expect(session.waitForStop()).toBeDefined();
+});
+
 test("the rest of an old reply neither captions nor drops the next request", () => {
 	const { session, events } = controller();
 	const at = (start: number) => ({ start, end: start + 200 });

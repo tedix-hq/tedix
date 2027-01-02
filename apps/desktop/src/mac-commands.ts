@@ -160,8 +160,24 @@ const APP_NAMES: Record<string, string> = {
 	uhr: "Clock",
 };
 
-const STOP =
-	/^(?:stop|stop it|stop now|stop that|stop sharing|end (?:the )?session|cancel|cancel that|stopp|halt|hör auf|abbrechen|abbruch|anhalten)$/;
+export const STOP_PHRASES = [
+	"stop",
+	"stop it",
+	"stop now",
+	"stop that",
+	"stop sharing",
+	"end session",
+	"end the session",
+	"cancel",
+	"cancel that",
+	"stopp",
+	"halt",
+	"hör auf",
+	"abbrechen",
+	"abbruch",
+	"anhalten",
+];
+const STOP = new RegExp(`^(?:${STOP_PHRASES.join("|")})$`);
 const BACK = /^(?:go back|back|geh zurück|gehe zurück|zurück)$/;
 const UNDO =
 	/^(?:undo|undo that|undo it|rückgängig|rückgängig machen|mach das rückgängig|mache das rückgängig)$/;
