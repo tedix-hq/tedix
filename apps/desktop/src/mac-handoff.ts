@@ -22,7 +22,11 @@ export type HandoffAnswer = {
 };
 
 /** An outcome with the number of the question that asked for the stop. */
-export type NumberedStops = StopOutcome & { asked: number };
+export type NumberedStops = StopOutcome & {
+	asked: number;
+	/** Jobs whose refusal, up to `asked`, the person dismissed. */
+	dismissed?: string[];
+};
 
 export type StopOutcome = {
 	/**

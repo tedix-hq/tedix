@@ -1385,7 +1385,10 @@ let handoffs = 0;
  * keeps its answer. Otherwise it only updates a warning already there, or is
  * held in case the session ends by itself.
  */
-function noteStops({ asked, failed, stopped }: NumberedStops, warn = true) {
+function noteStops(
+	{ asked, failed, stopped, dismissed = [] }: NumberedStops,
+	warn = true,
+) {
 	const about = (id: string) => {
 		const job = stopJobs.get(id) ?? { refused: 0, stopped: 0, dismissed: 0 };
 		stopJobs.set(id, job);
@@ -1398,6 +1401,12 @@ function noteStops({ asked, failed, stopped }: NumberedStops, warn = true) {
 			delete job.line;
 			delete job.captionOnly;
 		}
+	}
+	// Also the newest refusal, so that dismissing here again keeps it.
+	for (const id of dismissed) {
+		const job = about(id);
+		job.dismissed = Math.max(job.dismissed, asked);
+		job.refused = Math.max(job.refused, asked);
 	}
 	for (const line of failed) {
 		const job = about(line.job);
@@ -1438,9 +1447,14 @@ function showStops() {
 }
 /** What `noteStops` has heard, for a page that has not. */
 const knownStops = (): NumberedStops[] =>
-	[...stopJobs].flatMap(([id, { refused, stopped, line }]) => [
+	[...stopJobs].flatMap(([id, { refused, stopped, dismissed, line }]) => [
 		...(stopped ? [{ asked: stopped, failed: [], stopped: [id] }] : []),
-		...(line ? [{ asked: refused, failed: [line], stopped: [] }] : []),
+		// A shown line is newer than a dismissal, or was only in the caption.
+		...(line
+			? [{ asked: refused, failed: [line], stopped: [] }]
+			: dismissed
+				? [{ asked: dismissed, failed: [], stopped: [], dismissed: [id] }]
+				: []),
 	]);
 /** Stops of the session that ended by itself. */
 async function showLateStops() {

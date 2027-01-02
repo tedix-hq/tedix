@@ -925,6 +925,7 @@ async function replay(
 		| `lessonVoiceEnd${VoiceEnd}${"" | "Muted"}`
 		| `lessonCaptionStop${CaptionEnd}`
 		| `lessonSessionStopRetry${"" | "Mixed" | "Overtaken" | "Dismissed" | "AfterEnd" | "ScreenLost"}`
+		| `lessonSessionStopDismissed${"Before" | "After" | "Newer" | "Again" | "Stop" | "Session"}`
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -3135,7 +3136,9 @@ async function replay(
 					await server.handoff!.start({ do: "start", who, job });
 				const again = `${title} (2)`;
 				// Two Codex jobs of the same words, the second one the newest.
-				const twins = /Retry(Mixed|Overtaken|Dismissed)$/.test(mode);
+				const twins =
+					/Retry(Mixed|Overtaken|Dismissed)$/.test(mode) ||
+					mode.startsWith("lessonSessionStopDismissed");
 				if (twins)
 					await server.handoff!.start({
 						do: "start",
@@ -3337,6 +3340,77 @@ async function replay(
 					goOn();
 					await finished();
 					await ends([...failed, ...failed]);
+				} else if (mode.startsWith("lessonSessionStopDismissed")) {
+					// One request holds the older job's answer and the newest one's
+					// refusal. The newest is then refused on its own and dismissed.
+					const codex = failed[0]!;
+					const claude = `Claude Code may not have been stopped: ${other}\nTedix did not do that: No.`;
+					releaseAgain!(true);
+					await Bun.sleep(100);
+					next(again, true);
+					await warns("Stop the job", [codex]);
+					element("stop-note").querySelector("button")!.click();
+					if (mode === "lessonSessionStopDismissedStop") {
+						element("stop").click();
+						await until(() => calls("end") === 1, "stopped by the person");
+						release(true);
+						await Bun.sleep(100);
+						await ends([]);
+						goOn();
+						return;
+					}
+					// After the dismissal: a newer refusal of the same job, or a
+					// third job's warning.
+					let shown: string[];
+					if (mode === "lessonSessionStopDismissedNewer") {
+						next(again, true);
+						await warns("Stop the job", [codex]);
+						shown = [codex];
+					} else {
+						next(other, true);
+						await warns("Stop Claude Code", [claude]);
+						shown = [claude];
+					}
+					// The task waits for the answer that is out, so a newer request
+					// takes its place and ends the session.
+					(await replacing())();
+					await finished();
+					await until(() => calls("end") === 1, "session ended", 6000);
+					const early = mode === "lessonSessionStopDismissedBefore";
+					if (early) {
+						release(true);
+						await Bun.sleep(200);
+						shown = [...shown, codex];
+					}
+					const shares = calls("share");
+					const page = await endedPage();
+					/** The lines shown, also after any delayed change. */
+					const says = async (lines: string[]) => {
+						await Bun.sleep(1000);
+						expect(page.note()).toBe(lines.join("\n"));
+					};
+					await says(shown);
+					if (mode === "lessonSessionStopDismissedSession") {
+						Object.assign(page.part("prompt"), { value: plum });
+						holdLesson = Promise.withResolvers<void>();
+						page.part("run").removeAttribute("disabled");
+						page.part("run").click();
+						await until(() => calls("share") > shares, "newer session");
+						release(true);
+						await says([]);
+						holdLesson.resolve();
+						holdLesson = undefined;
+						page.part("stop").click();
+					} else if (mode === "lessonSessionStopDismissedAgain") {
+						// Dismissing here too keeps the earlier dismissal.
+						page.part("stop-note").querySelector("button")!.click();
+						release(true);
+						await says([codex]);
+					} else if (!early) {
+						release(true);
+						await says([...shown, codex]);
+					}
+					await page.close();
 				} else if (
 					mode === "lessonSessionStopRetryAfterEnd" ||
 					mode === "lessonSessionStopRetryScreenLost"
@@ -7588,6 +7662,12 @@ for (const acts of [undefined, "runs"] as const)
 				"RetryDismissed",
 				"RetryAfterEnd",
 				"RetryScreenLost",
+				"DismissedBefore",
+				"DismissedAfter",
+				"DismissedNewer",
+				"DismissedAgain",
+				"DismissedStop",
+				"DismissedSession",
 			] as const
 		).map(
 			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,
