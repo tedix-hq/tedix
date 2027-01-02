@@ -509,6 +509,8 @@ export function macHandoff(
 		const { job, place } = entry;
 		entry.cancelSent = true;
 		delete job.held;
+		// The run this Stop was decided on, if one had started.
+		const decided = entry.run?.id;
 		try {
 			await place.call("workItems/cancel", {
 				id: job.id,
@@ -532,6 +534,8 @@ export function macHandoff(
 				here(entry) &&
 				job.state === "running" &&
 				run &&
+				// A newer run is left for the person to ask about again.
+				(!decided || run.id === decided) &&
 				run.runtimeState !== "paused"
 			)
 				return stopInstead(run);

@@ -154,8 +154,8 @@ function handoffRace(
 	const leases = new Map<string, "live" | "lapsed">();
 	/** Attempts Tedix took a stop for: one each, and only the newest. */
 	const stops = new Set<string>();
-	/** Runs once as the next stop reaches Tedix, after the Mac's read. */
-	const beforeStop: { now?: () => void } = {};
+	/** Runs once as the next stop or cancel reaches Tedix, after the Mac's read. */
+	const beforeWrite: { now?: () => unknown } = {};
 	const entered = Promise.withResolvers<void>();
 	const reply = Promise.withResolvers<void>();
 	const handoff = macHandoff(
@@ -191,9 +191,10 @@ function handoffRace(
 							? failing.now
 							: undefined;
 					if (rejection && !rejection.afterWrite) throw rejection.error;
-					if (action === "stopAttempt") {
-						beforeStop.now?.();
-						delete beforeStop.now;
+					if (action === "stopAttempt" || action === "cancel") {
+						const arrive = beforeWrite.now;
+						delete beforeWrite.now;
+						await arrive?.();
 					}
 					const newest = (runs.get(id) as { id?: string } | undefined)?.id;
 					const named = input.attemptId ?? newest;
@@ -229,7 +230,7 @@ function handoffRace(
 		limited,
 		leases,
 		stops,
-		beforeStop,
+		beforeWrite,
 		entered: entered.promise,
 		release: () => reply.resolve(),
 		switchTo: (next?: JobOwner) => {
@@ -759,9 +760,9 @@ test("a run that ended while its stop was refused is not cancelled", async () =>
 });
 
 test("a run that starts before the stop arrives is left alone until asked again", async () => {
-	const { said, sent, run, runs, stops, beforeStop } = await followed();
+	const { said, sent, run, runs, stops, beforeWrite } = await followed();
 	await run(live("one"));
-	beforeStop.now = () => runs.set("delayed", live("two"));
+	beforeWrite.now = () => runs.set("delayed", live("two"));
 	expect(await said("Stop Tedi")).toBe(
 		"Tedi may not have been stopped: delayed\nTedix did not do that: Refused.",
 	);
@@ -771,6 +772,42 @@ test("a run that starts before the stop arrives is left alone until asked again"
 	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
 	expect([...stops]).toEqual(["two"]);
 	expect(sent()).toEqual(["stopAttempt:delayed", "stopAttempt:delayed"]);
+});
+
+test.each([
+	["running", leaseEnds(-300)],
+	["failed", ended("one", "failed", "Crashed.")],
+])(
+	"a refused cancellation decided on a %s run leaves a newer one alone",
+	async (_, first) => {
+		const { said, sent, run, runs, stops, leases, beforeWrite, dispositions } =
+			await followed();
+		await run(first);
+		leases.set("delayed", "live");
+		// The watch has read the new run too before the refusal arrives.
+		beforeWrite.now = () => run({ ...leaseEnds(-300), id: "two" });
+		expect(await said("Stop Tedi")).toBe(
+			"Tedi may not have been stopped: delayed\nTedix did not do that: Refused.",
+		);
+		expect(sent()).toEqual(["cancel:delayed"]);
+		expect([...stops]).toEqual([]);
+		expect(dispositions.get("delayed")).toBe("accepted");
+		expect(runs.get("delayed")).toMatchObject({ id: "two" });
+		// Asked again, the stop is for the new run.
+		expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+		expect([...stops]).toEqual(["two"]);
+	},
+);
+
+test("a stop asked before any run reaches the first one that starts", async () => {
+	const { said, sent, runs, stops, leases, beforeWrite } = await followed();
+	beforeWrite.now = () => {
+		runs.set("delayed", live("one"));
+		leases.set("delayed", "live");
+	};
+	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+	expect(sent()).toEqual(["cancel:delayed", "stopAttempt:delayed"]);
+	expect([...stops]).toEqual(["one"]);
 });
 
 test("nothing is sent, told or left unhandled for another account", async () => {
