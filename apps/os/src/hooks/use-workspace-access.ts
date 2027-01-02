@@ -322,8 +322,19 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 	);
 	const context = useQuery({
 		...operationalContextQueryOptions(),
-		enabled: props.visibility === "org",
+		enabled: props.visibility === "org" || Boolean(data?.isOwner),
 	}).data;
+	// The server decides who may: the member who created it, or its owner.
+	const setVisibility = useMutation({
+		mutationFn: (visibility: "org" | "private") =>
+			osApi.osWorkspaces.workspaces.update({ workspaceId, visibility }),
+		onMutate: clearAccessNotice,
+		onSuccess: () =>
+			Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.workspaces() }),
+				refresh(),
+			]),
+	});
 	// Only an organization workspace names the organization.
 	const organization =
 		(props.visibility === "org" ? context?.organization.name : null) ??
@@ -350,6 +361,7 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 		pending !== null ||
 		remove.isPending ||
 		setRole.isPending ||
+		setVisibility.isPending ||
 		updateLink.isPending;
 	const chooseAccess = (choice: AccessChoice) => {
 		setStagedRole(null);
@@ -453,6 +465,8 @@ export function useWorkspaceAccess(props: WorkspaceAccessProps) {
 			preview,
 			editingLinkId,
 			publicToggle,
+			setVisibility,
+			everyone: context?.organization.name ?? "your organization",
 		},
 	};
 }

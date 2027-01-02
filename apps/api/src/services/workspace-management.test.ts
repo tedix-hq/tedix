@@ -189,10 +189,39 @@ it("refuses what the sender could not do in Tedix OS", async () => {
 	await expect(
 		manage({ method: "list" }, { userId: "gone", workspaceId: TEAM }),
 	).rejects.toThrow("active person");
-	for (const extra of [{ visibility: "org" }, { ownerUserId: "kai" }])
-		await expect(
-			manage({ method: "update", workspaceId: PLAN, name: "P", ...extra }),
-		).rejects.toThrow();
+	await expect(
+		manage({
+			method: "update",
+			workspaceId: PLAN,
+			name: "P",
+			...{ ownerUserId: "kai" },
+		}),
+	).rejects.toThrow();
+});
+
+it("makes a workspace private for the member who created it, and opens it again", async () => {
+	const { manage } = await fixture();
+	const toPrivate = {
+		method: "update",
+		workspaceId: TEAM,
+		visibility: "private",
+	} as const;
+	// An admin who did not create it cannot hide it from everyone else.
+	expect(
+		await manage(toPrivate, { userId: "ada", workspaceId: TEAM }),
+	).toMatchObject({ status: "refused" });
+	expect(await manage(toPrivate, { workspaceId: TEAM })).toMatchObject({
+		value: { workspace: { id: TEAM, visibility: "private" }, onlyYou: true },
+	});
+	expect(
+		await manage(
+			{ method: "get", workspaceId: TEAM },
+			{ userId: "kai", workspaceId: KAIS },
+		),
+	).toMatchObject({ status: "refused" });
+	expect(
+		await manage({ method: "update", workspaceId: TEAM, visibility: "org" }),
+	).toMatchObject({ value: { workspace: { visibility: "org" } } });
 });
 
 it("a chat others can open never names or creates a private workspace", async () => {

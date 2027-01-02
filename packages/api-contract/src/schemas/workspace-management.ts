@@ -5,8 +5,9 @@ import { OsWorkspaceVisibilitySchema } from "./os-workspaces";
 
 /**
  * What the agent answering a chat may do with the sender's workspaces.
- * Sharing, ownership, agent access and memory rules are left out on purpose: a
- * person decides those in Tedix OS. Permanent deletion always asks first.
+ * Inviting people, links, ownership, agent access and memory rules are left out
+ * on purpose: a person decides those in Tedix OS. Permanent deletion and
+ * opening a workspace to every member always ask first.
  */
 const workspaceId = z.uuid();
 const projectId = z.uuid();
@@ -33,10 +34,15 @@ export const WorkspaceManagementActionSchema = z.discriminatedUnion("method", [
 			workspaceId,
 			name: nameSchema.optional(),
 			description: description.nullable().optional(),
+			/** private: only the sender and people they invited; org: every member. */
+			visibility: OsWorkspaceVisibilitySchema.optional(),
 		})
 		.refine(
-			(input) => input.name !== undefined || input.description !== undefined,
-			"Give a new name or description.",
+			(input) =>
+				input.name !== undefined ||
+				input.description !== undefined ||
+				input.visibility !== undefined,
+			"Give a new name, description or visibility.",
 		),
 	z.strictObject({
 		method: z.literal("setFavorite"),
@@ -88,7 +94,11 @@ export interface ManagedWorkspace {
 }
 
 export type WorkspaceManagementValue =
-	| { workspace: ManagedWorkspace }
+	| {
+			workspace: ManagedWorkspace;
+			/** After a change to private: whether the sender alone can open it now. */
+			onlyYou?: boolean;
+	  }
 	| {
 			/** `favorite` is the sender's own mark, left out where others can read it. */
 			workspaces: Array<ManagedWorkspace & { favorite?: boolean }>;

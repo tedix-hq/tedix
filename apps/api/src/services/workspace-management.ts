@@ -137,8 +137,28 @@ async function run(
 				...(action.description !== undefined
 					? { description: action.description || null }
 					: {}),
+				...(action.visibility ? { visibility: action.visibility } : {}),
 			});
-			return { workspace: managed(workspace) };
+			if (action.visibility !== "private")
+				return { workspace: managed(workspace) };
+			// People invited by name and open links keep their access.
+			const access =
+				workspaceId === current.id
+					? permissions
+					: await loadOsWorkspacePermissionRows(db, {
+							organizationId,
+							workspaceId,
+							collaborators: false,
+						});
+			return {
+				workspace: managed(workspace),
+				onlyYou: workspaceOnlyOpenableBy({
+					userId,
+					workspace,
+					edges: access.edges,
+					links: access.links,
+				}),
+			};
 		}
 		case "setFavorite": {
 			const { preference } = await os.workspacePreferences.setFavorite({

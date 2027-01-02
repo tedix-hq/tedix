@@ -84,10 +84,12 @@ describe.each([
 			`archive({ workspaceId: "${TARGET}" })`,
 			`unlinkProject({ workspaceId: "${TARGET}", projectId: "${PROJECT}" })`,
 			`create({ name: "Everyone", visibility: "org" })`,
+			`update({ workspaceId: "${TARGET}", visibility: "org" })`,
 		])
 			expect((await run(ws, own, call)).held).toHaveLength(1);
-		// Only the names for the two cards were read; nothing changed.
+		// Only the names for the three cards were read; nothing changed.
 		expect(await actions(ws, own)).toEqual([
+			{ method: "get", workspaceId: TARGET },
 			{ method: "get", workspaceId: TARGET },
 			{ method: "get", workspaceId: TARGET },
 		]);
@@ -124,10 +126,9 @@ describe.each([
 		});
 	});
 
-	test("sharing and ownership are refused before anything runs", async () => {
+	test("ownership and sharing rules are refused before anything runs", async () => {
 		const { own, ws } = await setup();
 		for (const call of [
-			`update({ workspaceId: "${TARGET}", visibility: "org" })`,
 			`update({ workspaceId: "${TARGET}", name: "Plan", ownerUserId: "u2" })`,
 			`update({ workspaceId: "${TARGET}", name: "Plan", sharingPolicy: "admins" })`,
 		]) {

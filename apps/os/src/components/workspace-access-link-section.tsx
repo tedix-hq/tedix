@@ -69,6 +69,8 @@ export function LinkSection({
 	preview,
 	editingLinkId,
 	publicToggle,
+	setVisibility,
+	everyone,
 }: ReturnType<typeof useWorkspaceAccess>["linkSection"]) {
 	return (
 		<section
@@ -145,6 +147,36 @@ export function LinkSection({
 				>
 					Everyone in {organization} can build here without a link. Links and
 					invites are for people outside {organization}.
+				</Text>
+			) : null}
+			{data?.isOwner && visibility && access !== "public" ? (
+				<div className="flex flex-wrap items-center gap-2" data-visibility>
+					{isPrivate ? (
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							Only you and people you invite can open this workspace.
+						</Text>
+					) : null}
+					<Button
+						size="sm"
+						variant="secondary"
+						loading={setVisibility.isPending}
+						disabled={busy}
+						onClick={() => setVisibility.mutate(isPrivate ? "org" : "private")}
+					>
+						{isPrivate ? <UsersThree size={14} /> : <Lock size={14} />}{" "}
+						{isPrivate ? `Share with everyone in ${everyone}` : "Make private"}
+					</Button>
+					{isPrivate ? null : (
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							Other members can no longer open it. People you invited keep their
+							access.
+						</Text>
+					)}
+				</div>
+			) : null}
+			{setVisibility.isError ? (
+				<Text role="label" tone="error" className="m-0" aria-live="polite">
+					{errorText(setVisibility.error, "Couldn't change who can open it.")}
 				</Text>
 			) : null}
 			{stagedRole ? (

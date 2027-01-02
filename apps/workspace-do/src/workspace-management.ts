@@ -48,7 +48,8 @@ function fenced(value: WorkspaceManagementValue) {
 	});
 	if ("workspaces" in value)
 		return { ...value, workspaces: value.workspaces.map(workspace) };
-	if ("workspace" in value) return { workspace: workspace(value.workspace) };
+	if ("workspace" in value)
+		return { ...value, workspace: workspace(value.workspace) };
 	if ("deleted" in value)
 		return {
 			...value,
