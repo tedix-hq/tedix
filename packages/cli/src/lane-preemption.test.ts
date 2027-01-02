@@ -207,6 +207,14 @@ describe("a Stop on a paused run", () => {
 			await restarted.drain();
 
 			expect(p.heartbeats()).toEqual([]);
+			// Nobody answers an update for an agent that never read it.
+			expect(
+				p.f.events.filter(
+					({ args }) =>
+						args.includes("interaction-list") ||
+						args.includes("interaction-respond"),
+				),
+			).toEqual([]);
 			// A refusal never turns the Stop into a failed run.
 			for (const { args } of p.settles())
 				expect(args[args.indexOf("--outcome") + 1]).toBe("cancelled");

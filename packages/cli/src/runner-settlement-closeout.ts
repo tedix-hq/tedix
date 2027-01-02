@@ -143,7 +143,9 @@ export async function closeoutAttempt(
 			try {
 				return await closeout();
 			} catch (error) {
-				if (!ownerUpdateRefusal(error)) throw error;
+				// A paused run's agent read nothing: only Tedix may close it out
+				// past the update, after a person's Stop.
+				if (!ownerUpdateRefusal(error) || receipt.paused) throw error;
 				delete receipt.oneOffSession;
 				host.save(path, receipt);
 				await acknowledgeLateOwnerUpdates(host, receipt);

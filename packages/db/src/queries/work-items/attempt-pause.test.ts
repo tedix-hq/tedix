@@ -1,7 +1,10 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import type { DbQueryClient } from "../../query-client";
 import { createMigratedPostgres } from "../../test/test-postgres";
+import { sendWorkAttemptMessage } from "./attempt-messages";
 import { pauseWorkItemAttempt, resumeWorkItemAttempt } from "./attempt-pause";
+import { settleWorkItemAttempt } from "./attempt-settlement";
+import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 
 const NOW = "2026-10-01T00:00:00.000Z";
@@ -148,5 +151,92 @@ describe("pausing and resuming an Attempt", () => {
 				)
 			).rows,
 		).toEqual([{ runtime_state: "waiting" }]);
+	});
+});
+
+/** The owner's updates on a run, as the Work page composer sends them. */
+async function ownerUpdates(
+	db: DbQueryClient,
+	engine: Awaited<ReturnType<typeof fixture>>["engine"],
+) {
+	await engine.exec(`
+		INSERT INTO users (id,email) VALUES ('owner','owner@example.test');
+		INSERT INTO organization_members (id,organization_id,user_id,email,role,status)
+		VALUES ('member','org','owner','owner@example.test','owner','active');
+		UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='owner' WHERE id='${WORK}';
+	`);
+	return (body: string) =>
+		addWorkItemComment(db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			workItemId: WORK,
+			authorId: "owner",
+			authorType: "user",
+			body,
+			createdAt: PAUSED_AT,
+			opensOwnerUpdate: true,
+		});
+}
+
+const stop = (db: DbQueryClient, type: "user" | "tedi" = "user") =>
+	sendWorkAttemptMessage(db, {
+		...target,
+		kind: "stop",
+		body: "",
+		sender: { type, id: type === "user" ? "owner" : "worker" },
+		at: PAUSED_AT,
+	});
+
+const settle = (
+	db: DbQueryClient,
+	outcome: "cancelled" | "succeeded",
+	settledAt = RESUMED_AT,
+) =>
+	settleWorkItemAttempt(db, {
+		...target,
+		executor: HOLDER,
+		outcome,
+		settledAt,
+	});
+
+describe("settling a run with an unread owner update", () => {
+	it("ends a paused run a person stopped, leaving every update unread", async () => {
+		const { engine, db } = await fixture();
+		const update = await ownerUpdates(db, engine);
+		await update("Before the pause");
+		await pause(db);
+		await stop(db);
+		await update("After the Stop");
+		// Only a cancellation: the run cannot claim a result it never updated.
+		await expect(settle(db, "succeeded")).rejects.toMatchObject({
+			code: "NOT_READY",
+		});
+		await expect(settle(db, "cancelled")).resolves.toMatchObject({
+			attempt: { outcome: "cancelled" },
+			workItem: { disposition: "accepted", dispatchState: "held" },
+		});
+		expect(
+			(
+				await engine.query(
+					"SELECT (SELECT count(*)::int FROM work_interactions WHERE status='open') AS open, (SELECT count(*)::int FROM work_interaction_responses) AS answers",
+				)
+			).rows,
+		).toEqual([{ open: 2, answers: 0 }]);
+	});
+
+	it.each([
+		["a paused run nobody stopped", true, null],
+		["a paused run another agent stopped", true, "tedi"],
+		["a running run a person stopped", false, "user"],
+	] as const)("still waits for %s", async (_, paused, sender) => {
+		const { engine, db } = await fixture();
+		const update = await ownerUpdates(db, engine);
+		await update("Please read");
+		if (paused) await pause(db);
+		if (sender) expect(await stop(db, sender)).not.toBeNull();
+		// Inside the first lease, which a running run still holds.
+		await expect(
+			settle(db, "cancelled", "2026-10-01T00:30:00.000Z"),
+		).rejects.toThrow(/owner-update/);
 	});
 });

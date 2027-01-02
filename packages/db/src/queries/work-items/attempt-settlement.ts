@@ -43,7 +43,8 @@ import { childReportStatements } from "./child-delegation-report";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { getScopedWorkItem, WorkFactoryError } from "./factory-state";
 import { buildHandInStatements } from "./hand-in-statements";
-import { unacknowledgedOwnerUpdates } from "./owner-updates";
+import { hasPersonStop, unacknowledgedOwnerUpdates } from "./owner-updates";
+import { isPausedWorkAttempt } from "./attempt-pause-transition";
 import {
 	assertTediCommit,
 	buildPublishReviewStatements,
@@ -175,7 +176,14 @@ export async function settleWorkItemAttempt(
 			reason: currentWork.metadata?.labelReason ?? null,
 			priority: currentWork.priority,
 		};
+		// A run a person stopped while it was paused never runs again, so nothing
+		// can acknowledge its owner updates. They stay unacknowledged.
+		const stoppedWhilePaused =
+			params.outcome === "cancelled" &&
+			isPausedWorkAttempt(prior) &&
+			(await hasPersonStop(db, prior));
 		const requiresOwnerAcknowledgment =
+			!stoppedWhilePaused &&
 			params.executor.type !== "human" &&
 			["succeeded", "landed_unverified", "cancelled"].includes(params.outcome);
 		const pendingOwnerUpdate =

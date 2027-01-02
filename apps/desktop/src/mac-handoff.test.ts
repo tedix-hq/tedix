@@ -696,6 +696,44 @@ test("a paused run is reported as paused until it goes on", async () => {
 	expect(sent()).toEqual([]);
 });
 
+test("a held job whose stopped run expired is not said to be unstarted", async () => {
+	let dispatchState = "ready";
+	globalThis.fetch = (async (url: string) => {
+		const path = String(url).split("/rpc/")[1]!;
+		return Response.json({
+			json:
+				path === "workItems/listAttempts"
+					? {
+							data: [
+								{ id: "one", runtimeState: "expired", outcome: "expired" },
+							],
+						}
+					: path === "workItems/getById"
+						? { workItem: { disposition: "accepted", dispatchState } }
+						: { id: "job-1", version: 1 },
+		});
+	}) as unknown as typeof fetch;
+	const handoff = macHandoff(
+		(request) => folderPlace(folder, request, () => {}),
+		() => {},
+		onThisMac,
+		60_000,
+	);
+	await handoff.start(ask("Tedi", "delayed"));
+	const status = async () =>
+		(await answerHandoff(handoff, { do: "status" })).text;
+	dispatchState = "held";
+	const held =
+		"Tedi is on hold: delayed\nIts run ended without finishing. Open it to start it again.";
+	expect(await status()).toBe(held);
+	expect(inGerman(held)).toBe(
+		"Tedi ist zurückgestellt: delayed\nSein Lauf ist geendet, ohne fertig zu werden. Öffne ihn, um ihn neu zu starten.",
+	);
+	// Released again: it is back in line.
+	dispatchState = "ready";
+	expect(await status()).toBe("Tedi has not started yet: delayed");
+});
+
 test("an accepted stop does not reach or colour a newer run", async () => {
 	const { said, sent, run, stops } = await followed();
 	await run(live("one", "paused"));

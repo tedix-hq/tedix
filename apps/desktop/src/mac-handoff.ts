@@ -31,6 +31,7 @@ const CHANGED_STOPPING =
 const UNSURE = "Look on the Work page before you ask again.";
 const RETRY = "Tedix may try again.";
 const UNCONFIRMED_STOP = "Tedix has not confirmed that yet.";
+const ON_HOLD = "Its run ended without finishing. Open it to start it again.";
 /** Said only once a read showed a run other than the one the stop was for. */
 const NEWER_RUN =
 	"There is now a newer run of this job. To stop it, say your stop command again.";
@@ -178,9 +179,10 @@ export const handoffNews = ({
 	answer,
 	paused,
 	stopAsked,
+	onHold,
 }: HandedJob): HandoffAnswer => ({
 	text: [
-		`${who} ${stopAsked ? "was asked to stop" : paused && state === "running" ? "is paused" : NEWS[state]}: ${title}`,
+		`${who} ${stopAsked ? "was asked to stop" : paused && state === "running" ? "is paused" : onHold && state === "waiting" ? "is on hold" : NEWS[state]}: ${title}`,
 		state === "waiting" && held,
 		stopAsked ? UNCONFIRMED_STOP : answer?.slice(0, 300),
 	]
@@ -242,6 +244,8 @@ export type HandedJob = {
 	paused?: boolean;
 	/** Tedix took a stop for the run that is still going. */
 	stopAsked?: boolean;
+	/** The last run expired and Tedix holds the task, so it will not start. */
+	onHold?: boolean;
 };
 
 const POLL_MS = 3_000;
@@ -491,6 +495,7 @@ export function macHandoff(
 		delete job.held;
 		delete job.paused;
 		delete job.stopAsked;
+		delete job.onHold;
 		job.answer = answer || undefined;
 		if (["waiting", "running", "retrying"].includes(state) || !here(entry))
 			return;
@@ -632,13 +637,16 @@ export function macHandoff(
 			![...DONE, "expired", "waiting_on_user", "cancelled"].includes(
 				run.outcome ?? "",
 			);
+		const expired =
+			!!run && (run.runtimeState === "expired" || run.outcome === "expired");
 		// A run is one try. The task says whether the job is over, and runs do not
 		// show a cancellation.
 		const item =
 			entry.cancelSent ||
 			job.state === "stop_unconfirmed" ||
 			job.state === "failed" ||
-			failed
+			failed ||
+			expired
 				? await place.call<Pick<GetWorkItemResult, "workItem" | "readiness">>(
 						"workItems/getById",
 						{ id: job.id, includeRunState: true },
@@ -656,10 +664,15 @@ export function macHandoff(
 			}
 			return;
 		}
-		// A run that lost its computer goes back in line.
+		// A run that lost its computer goes back in line, unless the task is held.
 		const unconfirmed = job.state === "stop_unconfirmed";
-		if (run.runtimeState === "expired" || run.outcome === "expired")
-			return unconfirmed ? undefined : change(entry, "waiting");
+		if (expired) {
+			if (unconfirmed) return;
+			change(entry, "waiting");
+			job.onHold = item?.workItem.dispatchState === "held";
+			job.answer = job.onHold ? ON_HOLD : undefined;
+			return;
+		}
 		if (run.outcome === "waiting_on_user") {
 			// A question from before the stop is no news.
 			if (unconfirmed && entry.asked === run.id) return;

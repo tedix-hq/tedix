@@ -201,3 +201,23 @@ export function unacknowledgedOwnerUpdates(
 			AND coalesce(acknowledgment.responder_external_session_key, '')=${p.externalSessionKey ?? ""}
 			AND acknowledgment.response_kind='coordination_update'))`;
 }
+
+export async function hasPersonStop(
+	db: DbQueryClient,
+	p: { orgId: string; id: string },
+) {
+	const messages = workAttemptMessages;
+	const [stop] = await db
+		.select({ id: messages.id })
+		.from(messages)
+		.where(
+			and(
+				eq(messages.orgId, p.orgId),
+				eq(messages.attemptId, p.id),
+				eq(messages.kind, "stop"),
+				eq(messages.senderType, "user"),
+			),
+		)
+		.limit(1);
+	return !!stop;
+}
