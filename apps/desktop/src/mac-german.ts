@@ -621,7 +621,10 @@ const RULES: Rule[] = [
 		([who, state, rest]) => {
 			const [title, ...more] = rest!.split("\n");
 			// Only what Control Mac itself adds: an agent's answer stays as written.
-			const own = state === "has not started yet" || state?.startsWith("may");
+			const own =
+				state === "has not started yet" ||
+				state?.startsWith("may") ||
+				state?.startsWith("did not");
 			return `${who} ${JOB[state!]}: ${[title, ...(own ? more.map(inGerman) : more)].join("\n")}`;
 		},
 	],

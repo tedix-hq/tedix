@@ -198,12 +198,12 @@ test("named stop cancels both older jobs and the delayed create, leaving another
 	await say("Ask Claude to do other");
 	const start = say("Ask Tedi to delayed");
 	await entered;
-	expect((await say("Stop the job")).text).toStartWith(
-		"Tedi may or may not have the job: delayed",
-	);
-	expect(calls.slice(-1)).toEqual(["create:delayed"]);
+	// "The job" is the one being posted, and a repeat sends nothing more.
+	const generic = say("Stop the job");
 	const stop = say("Stop Tedi");
+	expect(calls.slice(-1)).toEqual(["create:delayed"]);
 	release();
+	expect((await generic).text).toBe("Stopping Tedi.");
 	expect((await stop).text).toBe("Stopping Tedi.");
 	expect((await start).text).toBe("Tedi was stopped: delayed");
 	expect(calls.filter((call) => call.startsWith("create:"))).toEqual([
@@ -341,6 +341,131 @@ test.each(["CONFLICT", "FORBIDDEN"])(
 		expect(dispositions.get("delayed")).toBe("cancelled");
 	},
 );
+
+test.each(["cancel", "accept"])(
+	"a lost cancel reply and a refused accept never offer to start the job (%s replies first)",
+	async (first) => {
+		const held = {
+			accept: Promise.withResolvers<void>(),
+			cancel: Promise.withResolvers<void>(),
+		};
+		const calls: string[] = [];
+		const handoff = macHandoff(
+			(request) => {
+				const place = folderPlace(folder, request, () => {});
+				if ("missing" in place) return place;
+				return {
+					...place,
+					call: async <T>(path: string) => {
+						if (path === "workItems/listAttempts") return { data: [] } as T;
+						const action = path.replace("workItems/", "");
+						calls.push(action);
+						if (action === "accept") {
+							await held.accept.promise;
+							throw new OsCallError("CONFLICT", "Cancelled.");
+						}
+						if (action === "cancel") {
+							await held.cancel.promise;
+							throw new TypeError("Connection lost");
+						}
+						return { id: "job-1", version: 1 } as T;
+					},
+				};
+			},
+			() => {},
+			onThisMac,
+			60_000,
+		);
+		const say = async (text: string) =>
+			(await answerHandoff(handoff, handoffRequest(text, ["Tedi"])!)).text;
+		const start = say("Ask Tedi to x");
+		await Bun.sleep(0);
+		const stops = [say("Stop Tedi"), say("Stop the job")];
+		await Bun.sleep(0);
+		held[first as keyof typeof held].resolve();
+		await Bun.sleep(0);
+		expect(await say("What is Tedi doing?")).not.toContain("start it");
+		held.accept.resolve();
+		held.cancel.resolve();
+		const unsure =
+			"Tedi may not have been stopped: x\nLook on the Work page before you ask again.";
+		expect(await Promise.all([start, ...stops])).toEqual([
+			unsure,
+			unsure,
+			unsure,
+		]);
+		expect(await say("Stop Tedi")).toBe(unsure);
+		expect(await say("What is Tedi doing?")).toBe(unsure);
+		expect(calls).toEqual(["create", "accept", "cancel"]);
+		expect(handoff.jobs().map(({ state }) => state)).toEqual([
+			"stop_unconfirmed",
+		]);
+	},
+);
+
+test("a named stop reports every job it did not stop", async () => {
+	const { say, calls, entered, release } = handoffRace("create", {
+		at: "create",
+		error: new OsCallError("FORBIDDEN", "No."),
+	});
+	await say("Ask Tedi to one");
+	const start = say("Ask Tedi to delayed");
+	await entered;
+	const stop = say("Stop Tedi");
+	release();
+	// Refused: there is no such job, so nothing is "stopping". The older one was.
+	const refused = "Tedi did not get the job: delayed\nNo.";
+	expect((await stop).text).toBe(refused);
+	expect((await start).text).toBe("Tedix did not do that: No.");
+	expect(inGerman(refused)).toBe(
+		"Tedi hat den Auftrag nicht bekommen: delayed\nNo.",
+	);
+	expect(calls).toEqual([
+		"create:one",
+		"accept:one",
+		"create:delayed",
+		"cancel:one",
+	]);
+});
+
+test("a named stop reports a refused and a lost cancellation together", async () => {
+	const handoff = macHandoff(
+		(request) => {
+			const place = folderPlace(folder, request, () => {});
+			if ("missing" in place) return place;
+			return {
+				...place,
+				call: async <T>(
+					path: string,
+					input: { id?: string; title?: string },
+				) => {
+					if (path === "workItems/cancel")
+						throw input.id === "old"
+							? new OsCallError("FORBIDDEN", "No.")
+							: new TypeError("Connection lost");
+					return { id: input.title, version: 1, data: [] } as T;
+				},
+			};
+		},
+		() => {},
+		onThisMac,
+		60_000,
+	);
+	await handoff.start(ask("Tedi", "old"));
+	await handoff.start(ask("Tedi", "new"));
+	const { text } = await answerHandoff(handoff, { do: "stop", who: "Tedi" });
+	const unsure = "Look on the Work page before you ask again.";
+	expect(text).toBe(
+		`Tedi may not have been stopped: new\n${unsure}\nTedi may not have been stopped: old\nTedix did not do that: No.`,
+	);
+	expect(inGerman(text)).toBe(
+		"Tedi wurde möglicherweise nicht angehalten: new\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.\nTedi wurde möglicherweise nicht angehalten: old\nTedix hat das nicht getan: No.",
+	);
+	expect(handoff.jobs().map(({ state }) => state)).toEqual([
+		"stop_unconfirmed",
+		"stop_unconfirmed",
+	]);
+});
 
 test("a sentence that names an agent of this Mac is a job for it", () => {
 	const agents = ["Tedi", "Claude Code", "Codex"];
