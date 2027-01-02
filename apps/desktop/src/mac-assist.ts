@@ -41,7 +41,7 @@ import {
 	recentRequests,
 	rememberRequest,
 } from "./mac-recent";
-import { cloudPlace, JOB_AGENTS } from "./mac-cloud-jobs";
+import { cloudPlace, JOB_AGENTS, jobOwner } from "./mac-cloud-jobs";
 import { openFolder } from "./local-workspace";
 import {
 	type HeardBy,
@@ -191,7 +191,7 @@ export function createMacAssist(
 	account: () => MacAccount = () => "local",
 	openTedix?: () => void,
 	/** Shows a page of Tedix Cloud in the main window. */
-	openOsPage?: (path: string) => unknown,
+	openOsPage?: (path: string, organization: string) => unknown,
 	/** Set by the release channel. Only a test passes another value. */
 	approval: "ask" | "log" = controlMacApproval,
 	trayBounds?: () => Electron.Rectangle | undefined,
@@ -231,8 +231,11 @@ export function createMacAssist(
 		(request) =>
 			account() === "local"
 				? folderPlace(openFolder(), request, () => openTedix?.())
-				: cloudPlace(account, request, (path) => openOsPage?.(path)),
+				: cloudPlace(account, request, (path, organization) =>
+						openOsPage?.(path, organization),
+					),
 		(job) => panel?.webContents.send("mac-assist:told", handoffNews(job)),
+		() => jobOwner(account()),
 	);
 	let tour: ReturnType<typeof import("./mac-tour").macTour> | undefined;
 	let hasShortcut = false;

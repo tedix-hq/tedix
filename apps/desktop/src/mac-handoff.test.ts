@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { cloudPlace } from "./mac-cloud-jobs";
+import type { MacAccount } from "./mac-cloud";
+import { cloudPlace, jobOwner } from "./mac-cloud-jobs";
 import {
 	answerHandoff,
 	folderPlace,
@@ -24,6 +25,8 @@ const folder: OpenFolder = {
 		{ executor: "claude-code", label: "Claude Code on this Mac" },
 	],
 };
+
+const onThisMac = () => jobOwner("local");
 
 const ask = (who: string, job: string) => ({ do: "start" as const, who, job });
 
@@ -54,6 +57,7 @@ test("a job goes to the agent the person named and its end is told once", async 
 			ended.push(job);
 			done.resolve();
 		},
+		onThisMac,
 		5,
 	);
 	// Nobody named: ask, and post nothing.
@@ -86,6 +90,7 @@ test("stop takes back a job that waits and stops one that runs", async () => {
 	const handoff = macHandoff(
 		(request) => folderPlace(folder, request, () => {}),
 		() => {},
+		onThisMac,
 		5,
 	);
 	await handoff.start(ask("Tedi", "One"));
@@ -116,6 +121,7 @@ test("stop the job leaves the older job alone", async () => {
 			},
 		}),
 		() => {},
+		onThisMac,
 		5,
 	);
 	await handoff.start(ask("Tedi", "x"));
@@ -206,6 +212,7 @@ function cloud(answers: Record<string, unknown>, page = "/workspace/w1") {
 	const handoff = macHandoff(
 		(request) => cloudPlace(account, request, () => {}, send),
 		() => {},
+		() => jobOwner(account()),
 		5,
 	);
 	const say = (text: string) =>
@@ -260,4 +267,104 @@ test("nothing is posted when no computer can take it or the project is unknown",
 	expect((await ready.say("Ask Codex to fix it")).text).toBe(
 		"Posted. An owner or admin has to accept it before it starts: fix it\nIn workspace Team.",
 	);
+});
+
+test("a job is told, opened and stopped only for who handed it over", async () => {
+	const person = (email: string, org: string): MacAccount => ({
+		session: {} as Electron.Session,
+		page: `https://${org}.os.tedix.dev/workspace/w1`,
+		email,
+	});
+	const alice = person("alice@example.com", "acme");
+	const elsewhere = person("alice@example.com", "other");
+	const bob = person("bob@example.com", "acme");
+	// Nothing announces a switch: only the next look at the account sees it.
+	let account = alice;
+	let run: object | undefined;
+	let held: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+	const paths: string[] = [];
+	const told: string[] = [];
+	const shown: string[] = [];
+	const send = (async (_: unknown, _origin: string, path: string) => {
+		paths.push(path);
+		if (path === "workItems/listAttempts") {
+			const current = run;
+			await held?.promise;
+			return { data: current ? [current] : [] };
+		}
+		return { id: "job-1", version: 1, data: [], items: [], workspace: {} };
+	}) as typeof osCall;
+	const handoff = macHandoff(
+		(request) =>
+			cloudPlace(
+				() => account,
+				request,
+				(path, organization) => shown.push(organization + path),
+				send,
+			),
+		(job) => told.push(job.title),
+		() => jobOwner(account),
+		60_000,
+	);
+	const say = async (text: string) =>
+		(await answerHandoff(handoff, handoffRequest(text, ["Tedi"])!)).text;
+	await say("Ask Tedi to read the secret plan");
+
+	// The account changes while a status read is on its way.
+	held = Promise.withResolvers<void>();
+	run = { runtimeState: "finished", outcome: "succeeded", summary: "Secret." };
+	const late = say("What is it doing?");
+	await Bun.sleep(0);
+	account = bob;
+	held.resolve();
+	expect((await late).toLowerCase()).not.toContain("secret");
+	expect(told).toEqual([]);
+
+	// The job has ended and is remembered. Nobody else gets it.
+	const before = paths.length;
+	for (const other of [bob, "signed-out", "local", elsewhere] as const) {
+		account = other as MacAccount;
+		expect(await say("What is it doing?")).toBe("There is no job from here.");
+		expect(await say("Stop the job")).toBe("There is no job to stop.");
+		expect(await handoff.check("job-1")).toBeUndefined();
+	}
+	account = bob;
+	handoff.show("job-1");
+	expect(shown).toEqual([]);
+	expect(paths.length).toBe(before);
+
+	// The same person in another organization opens it where it was posted.
+	account = elsewhere;
+	handoff.show("job-1");
+	expect(shown).toEqual(["https://acme.os.tedix.dev/work/items/job-1"]);
+
+	account = alice;
+	expect(await say("What is it doing?")).toBe(
+		"Tedi is done: read the secret plan\nSecret.",
+	);
+});
+
+test("a job is not posted once someone else is here", async () => {
+	let account = "alice";
+	const paths: string[] = [];
+	const handoff = macHandoff(
+		async () => {
+			account = "bob";
+			return {
+				where: "project Website",
+				agent: { label: "Tedi", reference: { type: "tedi", id: "tedi" } },
+				filing: { projectId: "p" },
+				job: "x",
+				show: () => {},
+				call: async <T>(path: string) => {
+					paths.push(path);
+					return {} as T;
+				},
+			};
+		},
+		() => {},
+		() => ({ account, organization: "https://acme.os.tedix.dev" }),
+	);
+	await handoff.start(ask("Tedi", "x"));
+	expect(paths).toEqual([]);
 });

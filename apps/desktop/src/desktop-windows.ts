@@ -383,13 +383,20 @@ export function createDesktopWindows({
 			void contents.loadURL(page).catch(() => {});
 	}
 
-	/** Shows a Tedix OS page in the Tedix window, in the organization open now. */
-	async function openOsPage(path: string): Promise<void> {
+	/**
+	 * Shows a Tedix OS page in the Tedix window, in the organization open now
+	 * unless the caller names the one the page belongs to.
+	 */
+	async function openOsPage(
+		path: string,
+		organization?: string,
+	): Promise<void> {
 		showMain();
 		closeSettings();
 		const view = windowState.os;
 		if (!view || view.webContents.isDestroyed()) return;
-		await view.webContents.loadURL(osPageUrl(path)).catch(() => {});
+		const url = organization ? `${organization}${path}` : osPageUrl(path);
+		await view.webContents.loadURL(url).catch(() => {});
 	}
 
 	return {

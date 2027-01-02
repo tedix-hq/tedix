@@ -10,12 +10,36 @@ import { OsCallError } from "./os-call";
 /** What Control Mac says, and the job it is about when there is one to open. */
 export type HandoffAnswer = { text: string; job?: string };
 
+/**
+ * Whose job it is: the account that handed it over and the organization it was
+ * posted to. Both are empty On This Mac.
+ */
+export type JobOwner = { account: string; organization: string };
+
+const CHANGED =
+	"The account or organization changed, so I left that answer out. Ask again.";
+
+const sameOwner = (one?: JobOwner, other?: JobOwner) =>
+	one?.account === other?.account && one?.organization === other?.organization;
+
+type Handoff = Pick<
+	ReturnType<typeof macHandoff>,
+	"owner" | "start" | "jobs" | "stop" | "check"
+>;
+
 /** What Control Mac says about a request, or an end, of a job. */
 export async function answerHandoff(
-	handoff: Pick<
-		ReturnType<typeof macHandoff>,
-		"start" | "jobs" | "stop" | "check"
-	>,
+	handoff: Handoff,
+	request: HandoffRequest,
+): Promise<HandoffAnswer> {
+	const asked = handoff.owner();
+	const answer = await handoffAnswer(handoff, request);
+	// Someone else, or another organization, may be here by now.
+	return sameOwner(asked, handoff.owner()) ? answer : { text: CHANGED };
+}
+
+async function handoffAnswer(
+	handoff: Handoff,
 	request: HandoffRequest,
 ): Promise<HandoffAnswer> {
 	try {
@@ -37,7 +61,8 @@ export async function answerHandoff(
 		const none = request.who ? `${request.who} has no job` : "There is no job";
 		if (request.do === "status") {
 			if (!mine[0]) return { text: `${none} from here.` };
-			return handoffNews(await handoff.check(mine[0].id));
+			const job = await handoff.check(mine[0].id);
+			return job ? handoffNews(job) : { text: CHANGED };
 		}
 		const open = mine.filter(isOpen);
 		if (!open.length) return { text: `${none} to stop.` };
@@ -287,40 +312,54 @@ export function macHandoff(
 	findPlace: (
 		request: StartRequest,
 	) => Promise<JobPlace | { missing: string }> | JobPlace | { missing: string },
-	/** Called once for each job that ends or asks something. */
+	/**
+	 * Called once for each job that ends or asks something while its owner is
+	 * here. Otherwise the owner hears of it when they ask.
+	 */
 	news: (job: HandedJob) => void,
+	/** Who is here now. Nothing when signed out. */
+	owner: () => JobOwner | undefined,
 	pollMs = POLL_MS,
 ) {
-	const jobs = new Map<string, { job: HandedJob; place: JobPlace }>();
+	type Entry = { job: HandedJob; place: JobPlace; owner: JobOwner };
+	const jobs = new Map<string, Entry>();
+	const here = (entry: Entry) => sameOwner(entry.owner, owner());
+	const mine = (id: string) => {
+		const entry = jobs.get(id);
+		return entry && here(entry) ? entry : undefined;
+	};
 
 	const change = (
-		job: HandedJob,
+		entry: Entry,
 		state: HandedJob["state"],
 		answer?: string | null,
 	) => {
+		const { job } = entry;
 		if (!isOpen(job) || job.state === state) return;
 		job.state = state;
 		delete job.held;
 		job.answer = answer || undefined;
-		if (state !== "waiting" && state !== "running") news({ ...job });
+		if (state !== "waiting" && state !== "running" && here(entry))
+			news({ ...job });
 	};
 
 	const refresh = async (id: string) => {
-		const { job, place } = jobs.get(id)!;
+		const entry = jobs.get(id)!;
+		const { job, place } = entry;
 		if (!isOpen(job)) return;
 		const run = await lastRun(place, id);
 		if (!run) return;
 		if (!ENDED.includes(run.runtimeState)) {
-			change(job, "running");
+			change(entry, "running");
 			return;
 		}
 		// A run that lost its computer goes back in line.
 		if (run.runtimeState === "expired" || run.outcome === "expired")
-			return change(job, "waiting");
+			return change(entry, "waiting");
 		if (run.outcome === "waiting_on_user")
-			return change(job, "needs_you", run.summary);
+			return change(entry, "needs_you", run.summary);
 		change(
-			job,
+			entry,
 			run.outcome && DONE.includes(run.outcome)
 				? "done"
 				: run.outcome === "cancelled"
@@ -348,12 +387,16 @@ export function macHandoff(
 	};
 
 	return {
+		owner,
 		async start(
 			request: StartRequest,
 		): Promise<{ job: HandedJob } | { missing: string }> {
 			if (!request.job.trim()) return { missing: "What should be done?" };
+			const asked = owner();
 			const place = await findPlace(request);
 			if ("missing" in place) return place;
+			// Finding the place takes a while: never post for someone else.
+			if (!asked || !sameOwner(asked, owner())) return { missing: CHANGED };
 			const text = place.job.trim();
 			const short = !text.includes("\n") && text.length <= TITLE_LIMIT;
 			const title = short
@@ -375,7 +418,7 @@ export function macHandoff(
 				where: place.where,
 				state: "waiting",
 			};
-			jobs.set(job.id, { job, place });
+			jobs.set(job.id, { job, place, owner: asked });
 			try {
 				await place.call("workItems/accept", {
 					id: created.id,
@@ -392,28 +435,37 @@ export function macHandoff(
 			void watch(job.id);
 			return { job: { ...job } };
 		},
-		/** The jobs handed over since Tedix opened, newest first. */
+		/** The owner's jobs handed over since Tedix opened, newest first. */
 		jobs: (): HandedJob[] =>
-			[...jobs.values()].reverse().map(({ job }) => ({ ...job })),
-		/** One job as it is now. */
-		async check(id: string): Promise<HandedJob> {
+			[...jobs.values()]
+				.filter(here)
+				.reverse()
+				.map(({ job }) => ({ ...job })),
+		/** One job as it is now, if its owner is still here after the read. */
+		async check(id: string): Promise<HandedJob | undefined> {
+			if (!mine(id)) return;
 			await refresh(id);
-			return { ...jobs.get(id)!.job };
+			const entry = mine(id);
+			return entry && { ...entry.job };
 		},
+		/** Opens the job where it was posted, whatever is open now. */
 		show(id: string): void {
-			jobs.get(id)?.place.show(id);
+			const entry = jobs.get(id);
+			if (entry && entry.owner.account === owner()?.account)
+				entry.place.show(id);
 		},
 		/** Stops one job. A job that has not started is taken back. */
 		async stop(id: string): Promise<void> {
-			const { job, place } = jobs.get(id) ?? {};
-			if (!job || !place || !isOpen(job)) return;
+			const entry = mine(id);
+			if (!entry || !isOpen(entry.job)) return;
+			const { job, place } = entry;
 			await refresh(id);
-			if (!isOpen(job)) return;
+			if (!isOpen(job) || !here(entry)) return;
 			// The runner ends the agent; the watch above then reports it.
 			if (job.state === "running")
 				return void (await place.call("workItems/stopAttempt", { id }));
 			await place.call("workItems/cancel", { id, reason: "Stopped by voice." });
-			change(job, "stopped");
+			change(entry, "stopped");
 		},
 	};
 }

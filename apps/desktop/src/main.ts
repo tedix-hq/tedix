@@ -220,7 +220,7 @@ const macAssist = createMacAssist(
 		return { session: view.session, page: view.getURL(), email: user.email };
 	},
 	reopenTedix,
-	(path) => openOsPage(path),
+	(path, organization) => openOsPage(path, organization),
 	undefined,
 	(): Electron.Rectangle | undefined => desktopMenu.trayBounds(),
 );

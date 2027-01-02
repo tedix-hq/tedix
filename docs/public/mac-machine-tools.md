@@ -219,7 +219,8 @@ Website project”). Otherwise it goes to the workspace open in Tedix, or to tha
 workspace's project if it has exactly one. Control Mac says where the job went.
 Choose **Open in Tedix** to see it. Codex and other coding apps need a connected
 computer that runs them. Ask “What is it doing?” or say “Stop the job” at any
-time. The job continues when you close Control Mac.
+time. The job continues when you close Control Mac. Control Mac tells you about
+a job only while the account and organization that handed it over are open.
 
 To work without internet, choose **On This Mac** in Tedix and open Ollama or
 LM Studio. Control Mac needs a model that reads pictures. It lists the ones you

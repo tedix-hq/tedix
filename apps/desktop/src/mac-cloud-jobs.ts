@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/work-execution";
 import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import type { MacAccount } from "./mac-cloud";
-import type { JobPlace, StartRequest } from "./mac-handoff";
+import type { JobOwner, JobPlace, StartRequest } from "./mac-handoff";
 import { isOsPage } from "./navigation";
 import { osCall } from "./os-call";
 
@@ -27,6 +27,17 @@ function openWorkspace(page: URL): string | undefined {
 	);
 }
 
+/** Whose jobs Control Mac may tell about now. Nothing when signed out. */
+export function jobOwner(account: MacAccount): JobOwner | undefined {
+	if (account === "local") return { account: "", organization: "" };
+	if (account === "signed-out" || !account.email || !isOsPage(account.page))
+		return;
+	return {
+		account: account.email,
+		organization: new URL(account.page).origin,
+	};
+}
+
 /**
  * The person's own Tedix Cloud as a place for jobs: the project they name,
  * else the only project of the open workspace, else that workspace.
@@ -34,7 +45,7 @@ function openWorkspace(page: URL): string | undefined {
 export async function cloudPlace(
 	account: () => MacAccount,
 	request: StartRequest,
-	show: (path: string) => void,
+	show: (path: string, organization: string) => void,
 	send = osCall,
 ): Promise<JobPlace | { missing: string }> {
 	const signedIn = account();
@@ -136,7 +147,7 @@ export async function cloudPlace(
 		...filing,
 		agent: { label, reference: workExecutorReference(executor) },
 		call,
-		show: (id) => show(`/work/items/${id}`),
+		show: (id) => show(`/work/items/${id}`, page.origin),
 		pollMs: 10_000,
 	};
 }
