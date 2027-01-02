@@ -22,6 +22,7 @@ import {
 	sendBackWorkHandIn,
 } from "@tedix/db/queries/work-items/hand-in";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
+import { askAfterPrerequisiteEnded } from "../../../services/ended-prerequisite-questions";
 import { withAuthorization } from "../../orpc-authorization";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
@@ -242,7 +243,7 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 				"Work changed before cancellation",
 			);
 		try {
-			return await cancelWorkItem(context.db, {
+			const cancelled = await cancelWorkItem(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				actor,
@@ -253,6 +254,8 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 					"creatorWithdrawal" in actor && actor.creatorWithdrawal === true,
 				cancelledAt: new Date().toISOString(),
 			});
+			askAfterPrerequisiteEnded(context, workItem.orgId, workItem.id);
+			return cancelled;
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}

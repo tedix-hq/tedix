@@ -1009,6 +1009,8 @@
 		"./queries/work-items/work-item-search": "./src/queries/work-items/work-item-search.ts",
 		"./queries/work-items/capability-questions": "./src/queries/work-items/capability-questions.ts",
 		"./queries/work-items/closed-work-requests": "./src/queries/work-items/closed-work-requests.ts",
+		"./queries/work-items/ended-prerequisites": "./src/queries/work-items/ended-prerequisites.ts",
+		"./queries/work-items/shared-waits": "./src/queries/work-items/shared-waits.ts",
 		"./queries/work-items/unread-lead-questions": "./src/queries/work-items/unread-lead-questions.ts",
 		"./queries/work-items/work-item-reads": "./src/queries/work-items/work-item-reads.ts",
 		"./queries/work-items/work-item-short-ids": "./src/queries/work-items/work-item-short-ids.ts",

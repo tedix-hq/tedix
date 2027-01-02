@@ -88,12 +88,14 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 				SELECT 1 FROM ${items} provider WHERE provider.org_id = ${item.orgId}
 					AND provider.id = ${field("capabilityWorkItemId")}
 					AND provider.disposition IN ('completed','cancelled')
+					AND ${field("shared")} IS NULL
 			) THEN ${field("detail")} END
 			WHEN 'deploy' THEN CASE WHEN ${field("liveAt")} IS NULL THEN ${field("detail")} END
 			WHEN 'time' THEN CASE WHEN ${field("until")} > ${now} THEN ${field("detail")} END
 			WHEN 'capability' THEN CASE WHEN ${jsonRead(item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(false)}
 				OR ${field("handoff")} IS NOT NULL THEN ${field("detail")} END
 			WHEN 'done' THEN ${field("detail")}
+			WHEN 'prerequisite' THEN ${field("detail")}
 		END
 	END`}`;
 }

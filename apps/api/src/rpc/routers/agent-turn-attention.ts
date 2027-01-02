@@ -204,11 +204,25 @@ export async function triageHeldWorkQuestions(
 		{ deadlineMs: input.deadlineMs, workItemId: input.workItemId },
 	);
 	if (Date.now() >= input.deadlineMs) return attached + grouped;
+	const { groupSharedWaits } =
+		await import("@tedix/db/queries/work-items/shared-waits");
+	const { askAboutEndedPrerequisites } =
+		await import("@tedix/db/queries/work-items/ended-prerequisites");
+	const shared =
+		(await groupSharedWaits(context.db, input.orgId, input.at, {
+			deadlineMs: input.deadlineMs,
+		})) +
+		(await askAboutEndedPrerequisites(context.db, input.orgId, input.at, {
+			deadlineMs: input.deadlineMs,
+			workItemId: input.workItemId,
+		}));
+	if (Date.now() >= input.deadlineMs) return attached + grouped + shared;
 	const { notifyCheckHelpers } = await import("../../services/check-help");
 	await notifyCheckHelpers(context, input);
 	return (
 		attached +
 		grouped +
+		shared +
 		(await rerouteOwnerRunQuestions(context.db, input.orgId, input.at, {
 			deadlineMs: input.deadlineMs,
 			workItemId: input.workItemId,

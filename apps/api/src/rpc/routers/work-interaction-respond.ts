@@ -18,6 +18,7 @@ import {
 } from "../orpc";
 import { isPersonInTedix } from "../orpc-authorization";
 import { verifiedActiveWorkActor } from "./work-items-principal";
+import { askAfterPrerequisiteEnded } from "../../services/ended-prerequisite-questions";
 import {
 	acceptInteractionHandoff,
 	deliverInteractionResponse,
@@ -272,6 +273,13 @@ export async function saveInteractionResponse(
 			responder,
 			answeredInTedixOs,
 		});
+		// A refused request for help can leave tasks behind it with nothing to do.
+		if (
+			request.kind === "handoff" &&
+			request.metadata.source === "work-run-block" &&
+			request.status === "resolved"
+		)
+			askAfterPrerequisiteEnded(context, orgId);
 		return {
 			request: requestOutput(request),
 			response: responseOutput(response),
