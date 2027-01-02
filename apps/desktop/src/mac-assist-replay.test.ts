@@ -1892,6 +1892,25 @@ async function replay(
 					y2: 300,
 					showOnly,
 				});
+			if (mode === "lessonPairs" || mode === "lessonFollowOn") {
+				const targets = request
+					.split("\n")
+					.map((line) =>
+						line.includes("pear")
+							? 250
+							: line.includes("plum") ||
+								  line.includes("orange") ||
+								  line.includes("settings")
+								? 500
+								: 750,
+					);
+				const x = targets[inputs.length];
+				return answer(
+					x === undefined
+						? { action: "done", text: "The requested steps are done." }
+						: { ...step, x, text: `Click target ${x}` },
+				);
+			}
 			if (mode.startsWith("lessonQueued")) {
 				const targets =
 					/^(lessonQueuedAdditiveMarkers|lessonQueuedAfterMute|lessonQueuedPendingScope)/.test(
@@ -8356,9 +8375,8 @@ async function replay(
 						expect(inputs).toHaveLength(0);
 						element("allow").click();
 					}
-					await says("The apple is selected.");
-					await Bun.sleep(200);
-					expect(inputs).toHaveLength(1);
+					await says("The requested steps are done.");
+					expect(inputs.map(({ x }) => x)).toEqual([750]);
 				};
 				/** Both commands out while the task is still at its first plan. */
 				const pair = async (
@@ -8386,6 +8404,22 @@ async function replay(
 						await Bun.sleep(150);
 					}
 				};
+				for (const control of [speak, typed]) {
+					await pair(typed, speak);
+					await control("stop watching");
+					const [older, newer] = jobHolds!;
+					jobHolds = undefined;
+					// The local command must keep waiting even after the newer job replies.
+					for (const reply of [newer!, older!]) {
+						await Bun.sleep(450);
+						expect(plans.map(({ task }) => task)).toEqual([apple]);
+						expect(element("review").hidden).toBe(true);
+						expect(inputs).toHaveLength(0);
+						reply.resolve();
+					}
+					await finished(apple);
+					expect(posted).toEqual(["status", "stop"]);
+				}
 				for (const [first, second] of [
 					[speak, speak],
 					[typed, typed],
@@ -8437,18 +8471,27 @@ async function replay(
 				audio();
 				await until(() => recognizer !== muted, "speech starts again");
 				utterance = 0;
-				for (const reversed of [false, true]) {
+				for (const [replace, reversed] of [
+					[typed, false],
+					[speak, true],
+				] as const) {
 					await pair(speak, speak);
 					planned = plans.length;
-					await typed("Open the Codex settings");
-					await answer(reversed);
-					await ran("Open the Codex settings");
+					const other = "Open the Codex settings";
+					await replace(other);
+					await ran(other);
 					if (!acts) element("allow").click();
-					await says("The apple is selected.");
-					await Bun.sleep(300);
-					expect(inputs).toHaveLength(1);
-					for (const { task } of plans.slice(planned))
-						expect(task).toBe("Open the Codex settings");
+					const result =
+						"I replaced the previous request. I couldn't apply an order to both requests. Result for the new request only: The requested steps are done.";
+					await says(result);
+					expect([
+						...new Set(plans.slice(planned).map(({ task }) => task)),
+					]).toEqual([other]);
+					const finished = plans.length;
+					await answer(reversed);
+					expect(plans).toHaveLength(finished);
+					expect(element("caption").textContent).toBe(result);
+					expect(inputs.map(({ x }) => x)).toEqual([500]);
 				}
 				element("stop").click();
 				return;
@@ -8471,17 +8514,30 @@ async function replay(
 					};
 				};
 				/** The queued step is the one request planned from then on. */
-				const carried = async (task: string) => {
-					await ran(task);
-					if (!acts) element("allow").click();
-					await says("The apple is selected.");
-					await Bun.sleep(300);
-					expect(inputs).toHaveLength(1);
-					const from = plans.findIndex((plan) => plan.task === task);
-					expect(from).toBe(1);
-					expect(plans.slice(from).every((plan) => plan.task === task)).toBe(
-						true,
-					);
+				const carried = async (task: string, targets: number[]) => {
+					if (!acts) {
+						for (const [index, target] of targets.entries()) {
+							await until(
+								() => !element("review").hidden,
+								`review target ${target}`,
+							);
+							expect(inputs.map(({ x }) => x)).toEqual(targets.slice(0, index));
+							expect(element("review").textContent).toContain(
+								`click at ${target / 10}% across`,
+							);
+							element("allow").click();
+							await until(
+								() => inputs.length === index + 1,
+								`sent target ${target}`,
+							);
+						}
+					}
+					await says("The requested steps are done.");
+					expect(inputs.map(({ x }) => x)).toEqual(targets);
+					expect(plans[0]?.task).toBe(apple);
+					expect([...new Set(plans.slice(1).map(({ task }) => task))]).toEqual([
+						task,
+					]);
 				};
 				if (mode === "lessonReplacement") {
 					const clarified = () =>
@@ -8554,7 +8610,6 @@ async function replay(
 					"What is Codex doing?",
 					"Stop Codex",
 					"Ask Codex to delete the apple file",
-					"Codex, never mind",
 					"[cough]",
 				];
 				for (const control of controls)
@@ -8564,7 +8619,11 @@ async function replay(
 						await how(control);
 						await Bun.sleep(100);
 						release();
-						await carried(queued);
+						try {
+							await carried(queued, [750, 250]);
+						} catch (error) {
+							throw new Error(`${how.name}: ${control}`, { cause: error });
+						}
 					}
 				// Typed after a spoken control, and two controls, answered either way round.
 				for (const reversed of [false, true]) {
@@ -8583,7 +8642,7 @@ async function replay(
 						job.resolve();
 						await Bun.sleep(150);
 					}
-					await carried(queued);
+					await carried(queued, [750, 250]);
 					expect(posted).toEqual(["status", "stop"]);
 				}
 				// A second step keeps the first one, in the order they were said.
@@ -8593,46 +8652,52 @@ async function replay(
 					await speak(more);
 					await speak("stop watching");
 					release();
-					await carried(`${queued}\nWhen that is finished: ${more}`);
+					await carried(
+						`${queued}\nWhen that is finished: ${more}`,
+						[750, 250, 500],
+					);
 				}
-				// Calling it off drops the queued step and the task, for good.
-				for (const off of ["never mind", "wait"])
+				// A call-off or an ambiguous retraction drops both requests.
+				for (const off of ["never mind", "wait", "Codex, never mind"])
 					for (const how of [speak, typed]) {
 						const release = await behind(speak);
 						await speak("What is Codex doing?");
 						await how(off);
-						await until(
-							() => element("label").textContent === "Cancelled · Listening",
-							"called off",
-						);
+						if (off === "Codex, never mind")
+							await says(
+								"I didn't start that. Say it again if you still want it.",
+							);
+						else
+							await until(
+								() => element("label").textContent === "Cancelled · Listening",
+								"called off",
+							);
 						release();
 						await speak("stop watching");
 						await Bun.sleep(500);
 						expect(inputs).toHaveLength(0);
 						expect(plans).toHaveLength(1);
+						expect(element("review").hidden).toBe(true);
 					}
 				// Words that replace it run alone, also said after a control.
 				for (const how of [speak, typed]) {
-					const other = "Open the Codex settings";
+					const other = "Actually, select the orange";
 					const release = await behind(speak);
 					await speak("stop watching");
 					await how(other);
 					release();
-					await ran(other);
-					if (!acts) element("allow").click();
-					await says("The apple is selected.");
-					await Bun.sleep(300);
-					expect(inputs).toHaveLength(1);
-					for (const { task } of plans.slice(1)) expect(task).toBe(other);
+					await carried(other, [500]);
 				}
 				// Stop ends the session with a step queued.
 				const release = await behind(speak);
 				await speak("stop watching");
 				element("stop").click();
 				release();
+				await until(() => calls("end") === 1, "sharing stopped");
 				await Bun.sleep(600);
 				expect(plans).toHaveLength(1);
 				expect(inputs).toHaveLength(0);
+				expect(element("review").hidden).toBe(true);
 				return;
 			}
 			// An ordinary correction is still carried out, with what it corrects.
@@ -9374,6 +9439,7 @@ async function replay(
 					release();
 					await until(() => jobHolds!.length === 1, "first out", 6000);
 					await send("Stop Codex");
+					await until(() => jobHolds!.length === 2, "second out");
 					return () => {};
 				};
 				const answer = async (reversed = false) => {
@@ -10061,9 +10127,12 @@ async function replay(
 			await pointedAt(6);
 			element("next").click();
 			await pointedAt(7);
+			const beforeLook = looked;
 			looks.push("done");
-			await speak("I did it");
+			await speak("The step is done");
+			await until(() => looked > beforeLook, "spoken completion was checked");
 			await pointedAt(8);
+			expect(plans[7]?.task).toBe(plans[6]?.task);
 			for (const { task } of plans) expect(task).toStartWith(lesson);
 			expect(plans[3]?.task).toContain("no, el otro");
 			untouched();

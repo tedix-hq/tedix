@@ -1768,6 +1768,9 @@ async function askHandoff(
 		noteStops({ asked, ...reply.stops }, warn());
 	return reply;
 }
+function pendingCommandReplies(task: typeof running) {
+	if (task?.commands?.size) return Promise.all(task.commands);
+}
 async function drive(
 	task: string,
 	version: number,
@@ -1860,8 +1863,9 @@ async function drive(
 		return handed?.text ?? "Task cancelled.";
 	// An answer may arrive out of order. The latest turn owns resuming the
 	// task, but must leave it parked while an earlier command is still out.
-	if (handed && waitingTask?.commands?.size) {
-		await Promise.all(waitingTask.commands);
+	const pendingReplies = handed && pendingCommandReplies(waitingTask);
+	if (pendingReplies) {
+		await pendingReplies;
 		if (version !== session.revision || session.stopped) return handed.text;
 	}
 	offerJob(handed?.job);
@@ -2190,8 +2194,9 @@ async function heldTask(
 	const taught =
 		!!paused && (teach.checked || !!paused.show) ? paused : undefined;
 	if (taught) teaching = taught;
-	if (followOn && paused?.commands?.size) {
-		await Promise.all(paused.commands);
+	const pending = followOn && pendingCommandReplies(paused);
+	if (pending) {
+		await pending;
 		if (!current()) return;
 	}
 	return {
@@ -4160,17 +4165,12 @@ async function share(task?: string) {
 									paused,
 									!delegated,
 								));
+						// A local command can leave the same task waiting without
+						// going through the job router (for example, "stop watching").
+						const pending =
+							tasksRun === before && pendingCommandReplies(paused);
+						if (pending) await pending;
 						if (session.stopped || session.muted || session.revision !== v) {
-							// Newer words came before this answer. The task still waits.
-							if (
-								!session.stopped &&
-								tasksRun === before &&
-								v >= session.latestCorrection &&
-								// Not one called off or replaced meanwhile.
-								parked === paused &&
-								(!taught || teaching === taught)
-							)
-								running ??= paused;
 							// After only a takeover, this is still the request's answer.
 							return session.sameRequest(v) ? response : undefined;
 						}
@@ -4207,6 +4207,11 @@ async function share(task?: string) {
 						}
 						if (response === heldStart) label.textContent = heldStartLabel;
 						return lost || notice ? result : response;
+					}
+					const pending = pendingCommandReplies(paused);
+					if (pending) {
+						await pending;
+						if (!session.current(v)) return;
 					}
 					if (paused?.held) parked = undefined;
 					else if (paused && !paused.ended) {
@@ -4592,22 +4597,16 @@ correction.addEventListener("keydown", (event) => {
 						true,
 					)
 		).finally(() => routed.resolve());
+		const pending =
+			!replaced && tasksRun === before && pendingCommandReplies(paused);
+		if (pending) await pending;
 		if (correctionEdit) await correctionEdit.promise;
 		if (session.stopped) return;
 		if (replaced) {
 			if (session.latestCorrection !== replaced.version) return;
 			if (typedSession) return endTyped(result);
 			if (session.revision !== replaced.version) return;
-		} else if (!current()) {
-			// Newer input came before this answer. The task still waits.
-			if (
-				tasksRun === before &&
-				version >= session.latestCorrection &&
-				parked === paused
-			)
-				running ??= paused;
-			return;
-		}
+		} else if (!current()) return;
 		// A task the command left alone goes on, as after spoken words.
 		const left = !replaced && tasksRun === before && paused;
 		const cancelledByPause = !!left && !!left.held && !session.pause;
