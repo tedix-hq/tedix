@@ -180,6 +180,11 @@ export function macTaskController({
 	let noted = false;
 	/** The last piece of transcript held nothing but a sound note. */
 	let noteOnly = false;
+	/**
+	 * The revision a note ran out unannounced at: a request may still come for
+	 * its words until something else is said, typed or started.
+	 */
+	let droppedNote = -1;
 	type AcceptLiveWords = (said: string) => void;
 	/** Words after a renewed onset may still be the inside of the open note. */
 	let possibleSpeech:
@@ -246,9 +251,18 @@ export function macTaskController({
 	 * sound's name or speech, so no input goes out until it closes or runs out.
 	 */
 	const unreadNote = () => !!words(openNote);
-	/** Cancels out loud for words that a note ran out on, never planning them. */
+	/** Words not yet handed off and a request that waits are pending too. */
+	const nothingPending = () => !pending() && !waiting && !words(heard);
+	/**
+	 * Cancels out loud for words that a note ran out on, never planning them.
+	 * With nothing to cancel it stays quiet, so live voice's reply is shown.
+	 */
 	const abandonsWords = () => {
 		if (muted || pendingStop() || !unreadNote()) return false;
+		if (nothingPending()) {
+			droppedNote = revision;
+			return false;
+		}
 		cancelSpeech("abandonedNote");
 		return true;
 	};
@@ -346,6 +360,7 @@ export function macTaskController({
 	};
 	const forgetWords = () => {
 		heard = said = "";
+		droppedNote = -1;
 		heardAfterNoteExpiry = false;
 		missed = false;
 	};
@@ -395,6 +410,11 @@ export function macTaskController({
 	const delegate = (id: string): MacDelegation | Promise<MacDelegation> => {
 		if (!stopped && revision === cancelledRevision)
 			return { type: "cancelled", id };
+		// Nothing came after the dropped note, so this asks for its words.
+		if (!stopped && droppedNote === revision && nothingPending()) {
+			cancelSpeech("abandonedNote");
+			return { type: "cancelled", id };
+		}
 		if (stopped || delegated || waiting) return late;
 		if (mayStop() || inDoubt() || unreadNote())
 			return new Promise<MacDelegation>((resolve) => {
@@ -672,6 +692,7 @@ export function macTaskController({
 			if (first) {
 				if (noteOnly || !words(delta)) return "ignore" as const;
 				said = "";
+				droppedNote = -1;
 				missed = false;
 				heardUntil = undefined;
 				awaitingWords = false;
@@ -764,6 +785,13 @@ export function macTaskController({
 		}
 		const piece = takePossibleSpeech()!;
 		const stop = endingStop(piece.text);
+		if (!stop && !inDoubt() && !piece.delegation && nothingPending()) {
+			onset = undefined;
+			droppedNote = revision;
+			holdNote("");
+			clearDoubt();
+			return true;
+		}
 		// Without a Stop, only a fresh onset may open a turn.
 		if (!stop) onset = undefined;
 		cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");

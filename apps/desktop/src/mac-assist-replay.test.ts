@@ -1066,6 +1066,11 @@ async function replay(
 				};
 		  }
 		| {
+				/** A note that never closes, heard with nothing to cancel. */
+				idle: string[];
+				onset?: boolean;
+		  }
+		| {
 				/** Transcript pieces of words in a sound note that never closes. */
 				unclosed: string[];
 				onset?: boolean;
@@ -2091,11 +2096,13 @@ async function replay(
 						? `-unclosed-${spokenStop.unclosed.join("").replace(/\W/g, "")}`
 						: typeof spokenStop === "object" && "late" in spokenStop
 							? `-late-${++twoRuns}`
-							: typeof spokenStop === "object"
-								? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
-								: spokenStop
-									? `-${spokenStop}`
-									: "") +
+							: typeof spokenStop === "object" && "idle" in spokenStop
+								? `-idle-${++twoRuns}`
+								: typeof spokenStop === "object"
+									? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
+									: spokenStop
+										? `-${spokenStop}`
+										: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -4333,6 +4340,48 @@ async function replay(
 						"watched task",
 						8000,
 					);
+				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
+			if (typeof spokenStop === "object" && "idle" in spokenStop) {
+				const reply = "Which one do you mean?";
+				const [first = "", ...rest] = spokenStop.idle;
+				transcript(first);
+				// The page takes the piece before the microphone hears more.
+				await Bun.sleep(100);
+				if (spokenStop.onset) {
+					voice(8);
+					voice(4, 0.1);
+				}
+				for (const piece of rest) {
+					await Bun.sleep(300);
+					transcript(piece);
+				}
+				await Bun.sleep(2200);
+				deliver("session.output_transcript.delta", { delta: reply });
+				await until(
+					() => element("caption").textContent?.includes(reply) === true,
+					"idle reply",
+				);
+				expect(element("caption").textContent).not.toContain("Cancelled");
+				// A request that arrives late for the note's words is called off.
+				request("late");
+				await until(() => receipts("late").length > 0, "late answer");
+				expect(receipts("late")).toEqual([
+					"Cancelled. Wait for a new request.",
+				]);
+				expect(plans).toHaveLength(0);
+				voice(8);
+				voice(4, 0.1);
+				transcript(" " + apple);
+				request("apple");
+				if (!acts) {
+					await until(() => !element("review").hidden, "apple review");
+					element("allow").click();
+				}
+				await until(() => inputs.length === 1, "apple click");
+				expect(inputs.map(({ x }) => x)).toEqual([750]);
 				expect(calls("end")).toBe(0);
 				element("stop").click();
 				return;
@@ -10966,3 +11015,18 @@ for (const acts of [undefined, "runs"] as const)
 				() => replay(`lessonVoiceEnd${end}${muted}`, undefined, acts),
 				40_000,
 			);
+for (const [idle, onset, acts] of [
+	[["[door slams shut"], false, undefined],
+	[["[door slams shut"], true, "runs"],
+	[["(a heavy lorry rumbling slowly past the open window"], false, "runs"],
+	[["*kettle", " hissing and then clicking off"], true, undefined],
+] as const)
+	test(
+		`a note never closed with nothing to cancel keeps the reply (${idle.join("|")}, ${acts ?? "card"})`,
+		() =>
+			replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+				idle: [...idle],
+				onset,
+			}),
+		20000,
+	);

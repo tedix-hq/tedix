@@ -8,7 +8,7 @@ import {
 import { spokenWords } from "./mac-turns";
 
 /** The controller on a virtual clock. */
-function controller(pending = true) {
+function controller(pending: boolean | (() => boolean) = true) {
 	const events: MacTaskEvent[] = [];
 	const timers = new Map<
 		number,
@@ -17,7 +17,7 @@ function controller(pending = true) {
 	let now = 0;
 	let next = 0;
 	const session = macTaskController({
-		pending: () => pending,
+		pending: typeof pending === "function" ? pending : () => pending,
 		emit: (event) => events.push(event),
 		words: spokenWords,
 		setTimer: (run, delay) => {
@@ -630,6 +630,109 @@ test("a request or a disconnect does not get past words in an open note", async 
 		);
 		expect(await hold).toBe(false);
 		expect(events).toEqual([{ type: "abandonedNote", revision: 1 }]);
+	}
+});
+
+test("with nothing to cancel, a note never closed leaves the reply shown", () => {
+	for (const [pieces, disconnect] of [
+		[["[door slams shut"], false],
+		[["(a heavy lorry rumbling slowly past the open window for a long while"]],
+		[["*kettle", " hissing and then clicking off"], false],
+		[["♪ [choir", " singing"], true],
+	] as [string[], boolean?][]) {
+		const { session, events, until } = controller(() => false);
+		for (const piece of pieces)
+			session.livePiece(piece, () => false, session.hear);
+		if (disconnect) session.disconnected();
+		until(2200);
+		expect([pieces, events, session.say("Which one?")?.text]).toEqual([
+			pieces,
+			[],
+			"Which one?",
+		]);
+	}
+});
+
+test("a note never closed still cancels words or a request not yet run", async () => {
+	// Words before the note are heard and not handed off.
+	const heard = controller(() => false);
+	heard.session.livePiece(
+		"Choose the pear [cough",
+		() => false,
+		heard.session.hear,
+	);
+	heard.until(2200);
+	expect(heard.events).toEqual([{ type: "abandonedNote", revision: 1 }]);
+	expect(await heard.session.delegate("pear")).toEqual({
+		type: "cancelled",
+		id: "pear",
+	});
+
+	// The request for the note's words comes only after the note ran out.
+	const late = controller(() => false);
+	const { session, events, until } = late;
+	session.livePiece("(choose the pear", () => false, session.hear);
+	until(8000);
+	expect(events).toEqual([]);
+	expect(await session.delegate("late")).toEqual({
+		type: "cancelled",
+		id: "late",
+	});
+	expect(events).toEqual([{ type: "abandonedNote", revision: 1 }]);
+	// Asked again, it runs.
+	session.newTurn(true);
+	session.interrupt("speech-onset");
+	session.followSpeech();
+	session.livePiece("Choose the pear", () => false, session.hear);
+	expect(await session.delegate("again")).toEqual({
+		type: "turn",
+		id: "again",
+		words: "Choose the pear",
+	});
+
+	// Neither a typed request nor a started task is the dropped note's to cancel.
+	for (const typed of [true, false]) {
+		let busy = false;
+		const after = controller(() => busy);
+		after.session.livePiece("[door", () => false, after.session.hear);
+		after.until(2200);
+		if (typed) after.session.interrupt("typed-correction");
+		else busy = true;
+		expect(await after.session.delegate("stray")).toEqual({
+			type: "unasked",
+			id: "stray",
+		});
+		expect(after.events).toEqual([]);
+	}
+
+	// New words after a dropped note are the next request, not the note's.
+	const retried = controller(() => false);
+	retried.session.livePiece("[door", () => false, retried.session.hear);
+	retried.until(2200);
+	retried.session.livePiece("Open Mail", () => false, retried.session.hear);
+	expect(await retried.session.delegate("mail")).toEqual({
+		type: "turn",
+		id: "mail",
+		words: "Open Mail",
+	});
+	expect(retried.events).toEqual([]);
+});
+
+test("words held after a second onset are cancelled only if something waits", async () => {
+	for (const [busy, asked, cancels] of [
+		[false, false, false],
+		[false, true, true],
+		[true, false, true],
+	] as const) {
+		const { session, events, until } = controller(() => busy);
+		session.livePiece("[wind", () => false, session.hear);
+		session.onset(() => {}, false);
+		session.livePiece(" hissing", () => false, session.hear);
+		const request = asked ? session.delegate("held") : undefined;
+		until(8000);
+		expect([busy, asked, events.length > 0]).toEqual([busy, asked, cancels]);
+		if (request)
+			expect(await request).toEqual({ type: "cancelled", id: "held" });
 	}
 });
 
