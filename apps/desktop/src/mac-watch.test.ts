@@ -282,7 +282,29 @@ test("understands who waits for what", () => {
 	expect(until("When the pear appears, “please”.")?.then).toEqual({
 		task: "“please”",
 	});
+	// A name on the screen may start like a question.
+	for (const name of [
+		"Are you sure appears",
+		"Did Not Finish shows",
+		"Does Not Compute appears",
+		"Do It turns green",
+		"Was Successful wird angezeigt",
+		"is-ready turns true",
+		"are-you-sure pops up",
+		"are you sure appears",
+		"did not finish shows",
+	]) {
+		expect(until(`When ${name}, click it.`)).toEqual({
+			until: name,
+			then: { task: "click it" },
+		});
+		expect(until(`Tell me when ${name}, please.`)?.then).toBe("tell");
+	}
 	for (const other of [
+		"When is lunch, please.",
+		"When do we eat, please.",
+		"When are the shows, do you know?",
+		"When did the show start, do you know?",
 		"Tell me when the meeting is",
 		"Tell me when the meeting is, please.",
 		"Tell me when the meeting starts, thank you.",

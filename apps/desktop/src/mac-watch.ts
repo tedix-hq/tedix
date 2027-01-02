@@ -103,6 +103,14 @@ const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
 const QUESTION =
 	/^(?:(?:is|are|was|were|does|did)\b|(?:do|will) (?:the|a|an|this|that|these|those|it|he|she|we|you|they|i|my|our|your|his|her|their)\b)/i;
 /**
+ * Yet "Are you sure" may be a name on the screen. It is written with a capital
+ * or joined ("is-ready"), or followed by what the screen then does.
+ */
+const ON_SCREEN =
+	/^\p{Lu}\p{Ll}|^\p{L}+-|(?: (?:appears|disappears|erscheint|pops up|comes up|shows up|turns \S+)|(?<! (?:the|my|our|your|his|her|their)) shows)$/u;
+const isQuestion = (until: string) =>
+	QUESTION.test(until) && !ON_SCREEN.test(unpolite(until));
+/**
  * "Sag mir Bescheid, wenn das Meeting ist": only a German noun before "ist".
  * "wenn das fertig ist" says what to wait for, so the noun's capital counts.
  */
@@ -152,7 +160,7 @@ export function watchRequest(text: string): WatchRequest | undefined {
 			const found = pattern.exec(said)?.groups;
 			if (
 				found?.until &&
-				!QUESTION.test(found.until) &&
+				!isQuestion(found.until) &&
 				!ASKS_FOR_A_TIME.test(unpolite(found.until))
 			)
 				return found;
