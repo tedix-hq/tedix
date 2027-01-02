@@ -24,6 +24,7 @@ const bounds = { x: 0, y: 0, width: 1024, height: 768 };
 const display = { id: 1, bounds, workArea: bounds };
 /** A second display, which only the drawing case has. */
 const side = { x: -200, y: -50, width: 1024, height: 768 };
+const otherDisplay = { x: -1440, y: -200, width: 1440, height: 900 };
 let displays: (typeof display)[] = [display];
 const noop = () => {};
 const handlers = new Map<string, (event: object, value: unknown) => unknown>();
@@ -190,7 +191,22 @@ mock.module("electron", () => ({
 		getPrimaryDisplay: () => display,
 		getCursorScreenPoint: () => ({ x: 20, y: 20 }),
 		getAllDisplays: () => displays,
-		getDisplayMatching: () => display,
+		getDisplayMatching: (rect: typeof bounds) => {
+			const overlap = ({ bounds }: typeof display) =>
+				Math.max(
+					0,
+					Math.min(rect.x + rect.width, bounds.x + bounds.width) -
+						Math.max(rect.x, bounds.x),
+				) *
+				Math.max(
+					0,
+					Math.min(rect.y + rect.height, bounds.y + bounds.height) -
+						Math.max(rect.y, bounds.y),
+				);
+			return displays.reduce((best, next) =>
+				overlap(next) > overlap(best) ? next : best,
+			);
+		},
 	}),
 	systemPreferences: {
 		isTrustedAccessibilityClient: () => true,
@@ -213,6 +229,7 @@ mock.module("./mac-agent", () => ({
 }));
 
 let screenAccess = "granted";
+let sharedWindowRect = "0,0,800,600";
 test("a new tour restores the permissions page after System Settings quits the app", async () => {
 	profile = await mkdtemp(join(tmpdir(), "mac-tour-reopen-"));
 	const { macTour } = await import("./mac-tour");
@@ -684,7 +701,7 @@ mock.module("node:child_process", () => ({
 						return reply(
 							null,
 							frontWindow
-								? `${app}\n0,0,800,600\n${fixtureFocus}`
+								? `${app}\n${frontWindow === 31 ? sharedWindowRect : "0,0,800,600"}\n${fixtureFocus}`
 								: app + (mode.startsWith("plan-") ? "\n-" : ""),
 						);
 					}
@@ -753,7 +770,7 @@ mock.module("node:child_process", () => ({
 					if (mode === "window" || mode === "plan-window")
 						return reply(
 							null,
-							`42\nFixture\n31\ntest.fixture\n0,0,800,600\n${fixtureFocus}`,
+							`42\nFixture\n31\ntest.fixture\n${sharedWindowRect}\n${fixtureFocus}`,
 						);
 					if (mode === "restore") {
 						const [own, pid, window, bounds] = args;
@@ -985,6 +1002,7 @@ async function replay(
 		| "twoWindows"
 		| "lesson"
 		| "overlayMouse"
+		| "lessonWindowMoved"
 		| "lessonPending"
 		| "lessonDeclared"
 		| "lessonWatch"
@@ -1189,7 +1207,12 @@ async function replay(
 		  },
 ) {
 	const watchIntent = typeof scenario === "object" ? scenario : undefined;
-	const mode = typeof scenario === "string" ? scenario : "watchIntent";
+	const windowLesson = scenario === "lessonWindowMoved";
+	const mode = windowLesson
+		? "overlayMouse"
+		: typeof scenario === "string"
+			? scenario
+			: "watchIntent";
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
 	controlName = mode === "keptApproval" ? "Apple" : "";
@@ -1212,7 +1235,12 @@ async function replay(
 		mode === "ambiguous" || mode === "panel" || mode === "stopActivation"
 			? mode
 			: undefined;
-	if (readOnly || mode === "questionAction" || mode === "obscured")
+	if (
+		readOnly ||
+		mode === "questionAction" ||
+		mode === "obscured" ||
+		windowLesson
+	)
 		activation = "obscured";
 	heldActivation = undefined;
 	slowCapture = 0;
@@ -1946,7 +1974,7 @@ async function replay(
 		}
 		if (mode === "overlayMouse") {
 			const step =
-				plans.length < 3
+				windowLesson || plans.length < 3
 					? { action: "click", text: `Click step ${plans.length}` }
 					: { action: "done", text: "done: That was the last step." };
 			return Response.json({
@@ -2177,6 +2205,11 @@ async function replay(
 			displays = [display, { id: 2, bounds: side, workArea: side }];
 			await writeFile(preferences, JSON.stringify({ display: 2 }));
 		}
+		if (windowLesson)
+			displays = [
+				display,
+				{ id: 2, bounds: otherDisplay, workArea: otherDisplay },
+			];
 		const { createMacAssist } = await import("./mac-assist");
 		if (
 			mode.startsWith("lessonSessionStop") ||
@@ -2705,8 +2738,48 @@ async function replay(
 							element("guide").textContent === text,
 						text,
 					);
+				if (windowLesson) {
+					frontWindow = 31;
+					activateFixture(42);
+				}
 				Object.assign(element("teach"), { checked: true });
 				element("run").click();
+				if (windowLesson) {
+					await guide("Click step 1");
+					const first = overlays()[0]!;
+					await until(
+						() => first.markup.includes("left:420px;top:342px"),
+						"initial callout placed",
+					);
+					await Bun.sleep(350);
+					expect(plans).toHaveLength(1);
+					expect(overlays()).toEqual([first]);
+					for (const [step, rect, displayBounds, mark] of [
+						[2, "83,37,800,600", bounds, "left:503px;top:379px"],
+						[3, "-1193,-143,701,533", otherDisplay, "left:618px;top:359px"],
+					] as const) {
+						const old = overlays()[0]!;
+						element("draw").click();
+						await until(() => old.takesMouse, "drawing on before moving");
+						sharedWindowRect = rect;
+						await until(() => old.isDestroyed(), "old marker and Draw retired");
+						await guide(`Click step ${step}`);
+						await until(
+							() => overlays()[0]?.markup.includes(mark) === true,
+							"new callout placed",
+						);
+						expect(overlays()).toHaveLength(1);
+						expect(overlays()[0]!.getBounds()).toEqual(displayBounds);
+						expect(takingMouse()).toBe(0);
+						expect(inputs).toHaveLength(0);
+					}
+					element("draw").click();
+					await until(() => takingMouse() === 1, "drawing on the new display");
+					element("stop").click();
+					await until(() => overlays().length === 0, "overlays gone at Stop");
+					expect(inputs).toHaveLength(0);
+					return;
+				}
 				for (const text of ["Click step 1", "Click step 2"]) {
 					await guide(text);
 					expect(overlays()).toHaveLength(1);
@@ -9908,6 +9981,7 @@ async function replay(
 		restoreVersion();
 		restorePlatform();
 		displays = [display];
+		sharedWindowRect = "0,0,800,600";
 		for (const [key, descriptor] of globals) {
 			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
 			else Reflect.deleteProperty(globalThis, key);
@@ -9917,6 +9991,8 @@ async function replay(
 
 test("a plan's drawings show on its display, clear on a new picture or cancel, and stay for the final reply", () =>
 	replay("lessonDrawn"));
+test("a moved shared window retires its callout and Draw before teaching again", () =>
+	replay("lessonWindowMoved"));
 
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, mode] of [

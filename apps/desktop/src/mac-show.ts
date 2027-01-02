@@ -70,6 +70,8 @@ export async function waitForStep(input: {
 	resetAt?: () => number;
 	/** The person asked to go on, or the callout's target was lost. */
 	advance?: () => boolean;
+	/** The shared window changed on screen, even if its picture did not. */
+	windowChanged?: () => Promise<boolean>;
 	/** The arrow and Control Mac itself. */
 	ignore: Area[];
 	/** Wait at least this long, so a video does not cause question after question. */
@@ -96,6 +98,9 @@ export async function waitForStep(input: {
 	let newsAt: number | undefined;
 	let since = began;
 	while (!input.signal.aborted) {
+		if (input.windowChanged) {
+			if ((await input.windowChanged()) || input.signal.aborted) return;
+		}
 		const at = now();
 		if (at - began >= atMost) return;
 		const picture = input.glance();

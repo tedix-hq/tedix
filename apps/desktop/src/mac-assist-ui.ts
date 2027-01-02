@@ -110,6 +110,7 @@ declare const macVoice: {
 	 * Answers where Control Mac is in the picture by now.
 	 */
 	aim: (place?: Place) => Promise<Area[] | undefined>;
+	guideWindowChanged: () => Promise<boolean>;
 	done: () => Promise<void>;
 	timing: (report: unknown) => Promise<void>;
 	stale: (numbers: number[]) => Promise<void>;
@@ -2856,6 +2857,16 @@ async function execute(
 						resetAt: () => guideInterruptedAt,
 						advance: () =>
 							requested || (targetGone && performance.now() >= began + atLeast),
+						windowChanged: sharedWindow()
+							? async () => {
+									if (!(await macVoice.guideWindowChanged().catch(() => false)))
+										return false;
+									if (!waiting.signal.aborted)
+										result =
+											"The shared window changed. Check this step again in the new picture.";
+									return true;
+								}
+							: undefined,
 						ignore: request.hide,
 						atLeast,
 						signal: waiting.signal,

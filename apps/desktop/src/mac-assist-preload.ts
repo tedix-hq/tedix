@@ -58,6 +58,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 				callback(inFront),
 			),
 		aim: (place?: object) => ipcRenderer.invoke("mac-assist:aim", place),
+		guideWindowChanged: () =>
+			ipcRenderer.invoke("mac-assist:guide-window-changed"),
 		eraseDrawings: () => ipcRenderer.invoke("mac-assist:erase-drawings"),
 		drawings: (callback: (count: number) => void) =>
 			ipcRenderer.on("mac-assist:drawings", (_, count) => callback(count)),

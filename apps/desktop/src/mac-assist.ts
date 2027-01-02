@@ -1132,6 +1132,7 @@ export function createMacAssist(
 			clearInk();
 			if (!(teach || guiding) || !connected) return;
 			if (enabled === true) {
+				if (selected && !guiding) return;
 				inking = true;
 				overlay.ink(display);
 			}
@@ -1465,6 +1466,9 @@ export function createMacAssist(
 		let markers = 0;
 		/** Moves the callout of a shown step to where its target went. */
 		let aimCallout: ((place: { x: number; y: number }) => void) | undefined;
+		let shownWindow:
+			| { id: number; pid: number; bounds?: string; displayId: number }
+			| undefined;
 		function clearMarkers() {
 			aimCallout = undefined;
 			overlay.unmark();
@@ -1514,6 +1518,38 @@ export function createMacAssist(
 				return clearMarkers();
 			aimCallout({ x: to.x, y: to.y });
 			return selected ? [] : ownAreas();
+		});
+
+		function displayForWindow({ x, y, width, height }: typeof display.bounds) {
+			return screen.getDisplayMatching({
+				x: Math.round(x),
+				y: Math.round(y),
+				width: Math.round(width),
+				height: Math.round(height),
+			});
+		}
+		// A dragged window can keep sending identical pixels. Check its screen
+		// geometry separately, even while Draw has the mouse.
+		handle("guide-window-changed", async () => {
+			const before = shownWindow;
+			if (!guiding || !before || before.id !== selected) return false;
+			const signal = actionController.signal;
+			const now = await input
+				.snapshot(signal, before.id, false)
+				.catch(() => undefined);
+			if (signal.aborted || !guiding || shownWindow !== before) return false;
+			if (
+				now?.window === before.id &&
+				now.pid === before.pid &&
+				now.bounds === before.bounds &&
+				displayForWindow(now.rect).id === before.displayId
+			)
+				return false;
+			guiding = false;
+			clearInk();
+			clearMarkers();
+			overlay.replace();
+			return true;
 		});
 
 		/** What the shared picture shows of Control Mac, and the menu bar's clock. */
@@ -2205,13 +2241,7 @@ export function createMacAssist(
 				return tedixInFront();
 			// The window can be on any display, and be moved between them.
 			if (selected) {
-				const { x, y, width, height } = before.rect;
-				display = screen.getDisplayMatching({
-					x: Math.round(x),
-					y: Math.round(y),
-					width: Math.round(width),
-					height: Math.round(height),
-				});
+				display = displayForWindow(before.rect);
 				area = display.workArea;
 			}
 			// Words and keys would go to a window that nobody can see here.
@@ -2969,6 +2999,9 @@ export function createMacAssist(
 			clearMarkers();
 			if (show) {
 				guiding = true;
+				shownWindow = selected
+					? { id: selected, pid, bounds, displayId: display.id }
+					: undefined;
 				/** In the shared picture, for the page to follow it there. */
 				let place: { x: number; y: number } | undefined;
 				if (action.action !== "open_app" && !usesKeys(action)) {
