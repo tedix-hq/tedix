@@ -87,6 +87,32 @@ if there was no match). This is an upper bound including polling and the
 accessibility read. Compare runs using the same guest and model. These times
 are not directly comparable to the Skydive measurements on a physical Mac.
 
+Both voice suites now include a `timing` object per attempted turn:
+
+- Controller planning, frame waits, freshness and completion checks come
+  from the existing turn samples. `observedControllerMs` is the union of
+  those recorded intervals; the individual phases may overlap. Completion
+  checks can themselves involve a model request.
+- `modelRequestMs` is wall time in the union of observed Ollama requests,
+  through JSON consumption for successful requests. `decoderMs` uses Ollama's
+  `eval_duration` in milliseconds, excluding prompt evaluation. It is unknown
+  when a receipt is missing or concurrent requests prevent placing decoder
+  intervals on a timeline. Do not add model time to controller time.
+- `replayVerificationMs` measures time in the replay's outcome probes, excluding
+  sleeps between polls. `firstCorrectEffectMs` is the first match observed by
+  those probes after playback, rather than the controller's first visible
+  change. It can be present even if a later check fails the trial.
+- `discardedPlans` counts the controller's recorded discarded plans. Missing
+  signals are `null`; controller signals are unknown if the trial captured no
+  usable turn report or more than one. Older JSONL rows have `timing: null`
+  in the summary. Existing pass checks and latency percentiles are unchanged.
+
+To check the timing report without a guest, model, or UI, run from the root:
+
+```sh
+bun test --isolate apps/desktop/src/replay-timing.test.ts
+```
+
 ## Replay MiniSkydive Arena with the screen planner
 
 Use this optional diagnostic to compare changes to the screen planner. It

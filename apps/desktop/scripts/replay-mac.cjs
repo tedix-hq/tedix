@@ -29,6 +29,7 @@ const { setTimeout: wait } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { createMacAssist } = require("./out/controller.cjs");
 const { macInput } = require("./out/input.cjs");
+const { replayTiming } = require("./out/replay-timing.cjs");
 const profile = mkdtempSync(join(tmpdir(), "voice-"));
 app.setPath("userData", profile);
 app.on("quit", () => rmSync(profile, { recursive: true, force: true }));
@@ -78,7 +79,7 @@ async function stubPlanner(unexpected) {
 		server.once("error", fail).listen(11434, "127.0.0.1", ok),
 	);
 }
-async function runCalculator(scenario, js, play, audit) {
+async function runCalculator(scenario, js, play, audit, beginTiming) {
 	const { pid } = await input.snapshot(AbortSignal.timeout(2000));
 	const helper = join(__dirname, "out", "replay-calculator");
 	const exec = promisify(execFile);
@@ -112,23 +113,29 @@ async function runCalculator(scenario, js, play, audit) {
 			throw Error(
 				`Calculator turn ${i + 1} cannot start in the original session (display: ${before})`,
 			);
+		const timing = beginTiming();
 		const end = await play(clip);
 		let latency = null;
 		let after = before;
-		const finished = await until(async () => {
-			after = await read();
-			if (after === expected && latency === null) latency = Date.now() - end;
-			const current = await voice();
-			const now = audit();
-			return (
-				!uninterrupted(current) ||
-				(after === expected &&
-					current.listening &&
-					now.transcripts > prior.transcripts &&
-					now.plans > prior.plans)
-			);
-		}, 30_000);
-		const current = await voice();
+		const finished = await until(
+			() =>
+				timing.verify(async () => {
+					after = await read();
+					if (after === expected && latency === null)
+						latency = Date.now() - end;
+					const current = await voice();
+					const now = audit();
+					return (
+						!uninterrupted(current) ||
+						(after === expected &&
+							current.listening &&
+							now.transcripts > prior.transcripts &&
+							now.plans > prior.plans)
+					);
+				}),
+			30_000,
+		);
+		const current = await timing.verify(voice);
 		const now = audit();
 		const plans = now.plans - prior.plans;
 		const pass =
@@ -150,6 +157,7 @@ async function runCalculator(scenario, js, play, audit) {
 			sameSession: current.sameTrack && now.connections === 1,
 			plans,
 			pass,
+			timing: timing.result(before === expected ? null : latency),
 		});
 		if (!pass) return 1;
 		wantedBefore = expected;
@@ -168,12 +176,19 @@ async function run() {
 	let plans = 0;
 	let transcripts = 0;
 	let connections = 0;
+	let timing;
+	const beginTiming = () => (timing = replayTiming());
 	if (calculator) {
 		// Observe the real planner's requests without changing its transport.
 		const fetchModel = globalThis.fetch;
 		globalThis.fetch = async (url, options) => {
-			const response = await fetchModel(url, options);
-			if (url === "http://127.0.0.1:11434/api/chat" && response.ok) plans++;
+			if (url !== "http://127.0.0.1:11434/api/chat")
+				return fetchModel(url, options);
+			const fetchResponse = () => fetchModel(url, options);
+			const response = await (timing
+				? timing.request(fetchResponse)
+				: fetchResponse());
+			if (response.ok) plans++;
 			return response;
 		};
 	} else {
@@ -195,6 +210,7 @@ async function run() {
 		handle(name, async (...args) => {
 			if (name.endsWith(":connect")) connections++;
 			const response = await fn(...args);
+			if (name === "mac-assist:timing") timing?.controller(args[1]);
 			if (name.endsWith(":prepareStep")) log({ partial: args[1].task });
 			if (name.endsWith(":pcm"))
 				for (const event of response)
@@ -254,11 +270,13 @@ start.click()`);
 		throw Error("Setup could not focus Calculator");
 	await wait(500);
 	if (calculator) {
-		const failures = await runCalculator(calculator, js, play, () => ({
-			connections,
-			plans,
-			transcripts,
-		}));
+		const failures = await runCalculator(
+			calculator,
+			js,
+			play,
+			() => ({ connections, plans, transcripts }),
+			beginTiming,
+		);
 		await js("document.getElementById('stop').click()");
 		log({ scenario: "calculator", failures, total: calculator.turns.length });
 		return failures;
@@ -285,17 +303,24 @@ start.click()`);
 			count = await tabs(),
 			prior = plans,
 			reviews = await js("window.reviews");
+		const timing = beginTiming();
 		const end = await play(clip);
 		const changed = await until(
-			async () =>
-				(await front()) === target && (!newTab || (await tabs()) === count + 1),
+			() =>
+				timing.verify(
+					async () =>
+						(await front()) === target &&
+						(!newTab || (await tabs()) === count + 1),
+				),
 			4500,
 		);
 		const latency = Date.now() - end;
 		await wait(450);
-		const after = await front(),
-			delta = (await tabs()) - count,
-			prompts = (await js("window.reviews")) - reviews;
+		const { after, delta, prompts } = await timing.verify(async () => ({
+			after: await front(),
+			delta: (await tabs()) - count,
+			prompts: (await js("window.reviews")) - reviews,
+		}));
 		const pass =
 			changed &&
 			after === target &&
@@ -312,6 +337,7 @@ start.click()`);
 			plans: plans - prior,
 			pass,
 			state: await state(),
+			timing: timing.result(changed ? latency : null),
 		});
 		if (!pass) {
 			failures++;

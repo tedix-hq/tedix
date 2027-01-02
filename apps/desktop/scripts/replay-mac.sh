@@ -52,6 +52,7 @@ if [[ "$3" == --calculator ]]; then
 fi
 bun build src/mac-assist-ui.ts --target browser --outfile "$stage/out/mac-assist-ui.js"
 bun build ui.css --target browser --outdir "$stage/out"
+bun build scripts/replay-timing.ts --target=node --format=cjs --outfile "$stage/out/replay-timing.cjs"
 for pair in mac-assist:controller mac-control:input mac-assist-preload:mac-assist-preload; do
   bun build "src/${pair%:*}.ts" --target=node --format=cjs --external=electron \
     --define "DESKTOP_CHANNEL=\"$channel\"" --outfile "$stage/out/${pair#*:}.cjs"

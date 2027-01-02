@@ -35,6 +35,7 @@ for (const path of reports) {
 								elapsedMs,
 								sameSession,
 								pass,
+								timing,
 							}) => ({
 								turn,
 								before,
@@ -44,9 +45,14 @@ for (const path of reports) {
 								elapsedMs,
 								sameSession,
 								pass,
+								timing: timing ?? null,
 							}),
 						)
-					: undefined,
+					: trials.map(({ timing, pass }, i) => ({
+							turn: i + 1,
+							pass,
+							timing: timing ?? null,
+						})),
 			p50ms: percentile(0.5),
 			p95ms: percentile(0.95),
 			error: summary.error,
