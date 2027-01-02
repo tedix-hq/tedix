@@ -3082,10 +3082,28 @@ export function createMacAssist(
 					message:
 						"Can't use this control in the background. Turn off “Keep the pointer in place” and try again.",
 				});
-			if (!fingerprint || signal.aborted)
+			if (signal.aborted) return;
+			if (!fingerprint) {
+				// The macOS prompt can appear after the startup watch has answered.
+				if (!selected) {
+					const visible = await input
+						.screenAlertVisible(signal)
+						.catch(() => false);
+					if (signal.aborted) return;
+					if (visible)
+						return ends("alertShowing", {
+							message:
+								"Respond to the macOS screen access prompt. If you allow access, run the task again.",
+						});
+					if (screenRefused())
+						return ends("screenRecordingOff", {
+							message: "Screen Recording is not allowed in System Settings.",
+						});
+				}
 				return ends("targetUnavailable", {
 					message: "The target changed or is protected.",
 				});
+			}
 			if (wrongControl(action, button, command.input.task))
 				return ends("wrongControl", {
 					message:

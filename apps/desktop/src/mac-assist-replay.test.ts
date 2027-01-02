@@ -489,6 +489,11 @@ let controlName = "";
 /** The helper once finds another control than the one that was reviewed. */
 let replaceOnFirstReturn = false;
 let screenAlert: Promise<string> | undefined;
+let inspectionFailure:
+	| "lateScreenAlert"
+	| "screenRecordingRefused"
+	| "changedTarget"
+	| undefined;
 let frontMonitor: PassThrough;
 const restored: number[] = [];
 const keyboardHandoffs: string[][] = [];
@@ -705,6 +710,11 @@ mock.module("node:child_process", () => ({
 						);
 						return;
 					}
+					if (mode === "screen-alert-visible")
+						return reply(
+							null,
+							inspectionFailure === "lateScreenAlert" ? "visible" : "none",
+						);
 					if (
 						mode === "front" ||
 						mode === "focus" ||
@@ -845,6 +855,11 @@ mock.module("node:child_process", () => ({
 							null,
 							`fixture-control\n${focused.label}\n${focused.role}`,
 						);
+					if (mode === "inspect" && inspectionFailure) {
+						if (inspectionFailure === "screenRecordingRefused")
+							screenAccess = "denied";
+						return reply(Error("Control changed"), "Control changed");
+					}
 					if (mode === "inspect")
 						return protectedControl
 							? reply(Error("Secure input"), "Secure input")
@@ -1009,6 +1024,9 @@ async function replay(
 		| "screenAlert"
 		| "noScreenAlert"
 		| "noScreenRecording"
+		| "lateScreenAlert"
+		| "screenRecordingRefused"
+		| "changedTarget"
 		| "captureRetry"
 		| "voiceDraft"
 		| "directLaunch"
@@ -1248,6 +1266,12 @@ async function replay(
 			: "watchIntent";
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
+	inspectionFailure =
+		mode === "lateScreenAlert" ||
+		mode === "screenRecordingRefused" ||
+		mode === "changedTarget"
+			? mode
+			: undefined;
 	controlName = mode === "keptApproval" ? "Apple" : "";
 	replaceOnFirstReturn = mode === "keptApproval";
 	const alert = Promise.withResolvers<string>();
@@ -2964,6 +2988,24 @@ async function replay(
 				element("screen-setup").click();
 				await until(() => calls("tour") === 1, "tour asked for");
 				expect(ipc).toHaveBeenCalledWith("mac-assist:tour", typedTask);
+				return;
+			}
+			if (inspectionFailure) {
+				await until(() => calls("end") === 1, "inspection stopped the task");
+				expect(element("status").textContent).toBe(
+					{
+						lateScreenAlert:
+							"Respond to the macOS screen access prompt. If you allow access, run the task again.",
+						screenRecordingRefused:
+							"Screen Recording is not allowed in System Settings.",
+						changedTarget: "The target changed or is protected.",
+					}[inspectionFailure],
+				);
+				expect(calls("waitForScreenAlert")).toBe(1);
+				expect(calls("share")).toBe(1);
+				expect(plans).toHaveLength(1);
+				expect(element("review").hidden).toBe(true);
+				expect(inputs).toHaveLength(0);
 				return;
 			}
 			if (empty) {
@@ -10354,6 +10396,9 @@ async function replay(
 		}
 		alert.resolve("none");
 		screenAlert = undefined;
+		if (inspectionFailure === "screenRecordingRefused")
+			screenAccess = "granted";
+		inspectionFailure = undefined;
 		element("stop").click();
 		if (!panel.webContents.isDestroyed()) panel.destroy();
 		oldPlan.resolve();
@@ -11199,6 +11244,14 @@ test("a plan made while the screen alert was up is dropped and nothing is sent u
 	replay("screenAlert"));
 test("without a screen alert the first action goes out once the watch has answered", () =>
 	replay("noScreenAlert"));
+test.each([
+	["a screen alert that appears after the startup watch", "lateScreenAlert"],
+	["refused Screen Recording", "screenRecordingRefused"],
+	["a changed target with no screen alert", "changedTarget"],
+] as const)(
+	"failed inspection explains %s without sending input",
+	(_name, mode) => replay(mode),
+);
 test("a typed task without Screen Recording does not start and keeps its text", async () => {
 	screenAccess = "not-determined";
 	try {

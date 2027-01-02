@@ -93,6 +93,7 @@ const steps = [
 	"outsideWindow",
 	"partialRequest",
 	"otherDisplay",
+	"screenRecordingOff",
 	"targetUnavailable",
 	"wrongControl",
 	"sourceDiffers",

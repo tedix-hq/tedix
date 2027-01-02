@@ -247,6 +247,8 @@ const MESSAGES: Record<string, string> = {
 		"Ich öffne nur eine App, die deine Anfrage nennt. Sag „öffne“ und ihren Namen.",
 	"The target changed or is protected.":
 		"Das Ziel hat sich geändert oder ist geschützt.",
+	"Respond to the macOS screen access prompt. If you allow access, run the task again.":
+		"Beantworte die macOS-Abfrage zum Bildschirmzugriff. Wenn du den Zugriff erlaubst, starte die Aufgabe erneut.",
 	"This would repeat the last step.":
 		"Das würde den letzten Schritt wiederholen.",
 	"Keep the shared window visible and try again.":

@@ -86,7 +86,7 @@ func windowBounds(_ frame: CGRect) -> String {
 }
 // ReplayKit can show a system alert after capture has already returned. It
 // can float over another app without becoming the frontmost application.
-if CommandLine.arguments.last == "wait-screen-alert" {
+if let command = CommandLine.arguments.last, ["wait-screen-alert", "screen-alert-visible"].contains(command) {
     let presenters = ["com.apple.UserNotificationCenter", "com.apple.CoreServicesUIAgent"]
     func alertVisible() -> Bool {
         let owners = Set(presenters.flatMap {
@@ -101,6 +101,10 @@ if CommandLine.arguments.last == "wait-screen-alert" {
                   let frame = CGRect(dictionaryRepresentation: box as CFDictionary) else { return false }
             return frame.width > 1 && frame.height > 1
         } ?? false
+    }
+    if command == "screen-alert-visible" {
+        print(alertVisible() ? "visible" : "none")
+        exit(0)
     }
     let startup = ProcessInfo.processInfo.systemUptime + 0.6
     var sawAlert = false

@@ -730,6 +730,11 @@ export function macInput(root: string) {
 		});
 	}
 	return {
+		async screenAlertVisible(signal: AbortSignal) {
+			return (
+				(await run(helper, ["screen-alert-visible"], signal)) === "visible"
+			);
+		},
 		async waitForScreenAlert(signal: AbortSignal) {
 			return (
 				(await run(helper, ["wait-screen-alert"], signal, undefined, 0)) ===
