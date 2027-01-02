@@ -21,7 +21,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"catalog_link_health",
 	"older_home_chats",
 	"count_old_live_records",
-	"delete_old_live_records",
+	"delete_saved_old_live_records",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);

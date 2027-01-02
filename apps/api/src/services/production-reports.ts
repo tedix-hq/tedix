@@ -26,7 +26,7 @@ import { runUnapprovedRulesInGraph } from "./production-reports-graph";
 import { runOlderHomeChats } from "./production-reports-older-chats";
 import {
 	countOldLiveRecords,
-	deleteOldLiveRecords,
+	deleteSavedOldLiveRecords,
 } from "./production-reports-old-live-records";
 import {
 	runGatewayToolCalls,
@@ -107,7 +107,7 @@ const RUNNERS: Record<
 	catalog_link_health: runCatalogLinkHealth,
 	older_home_chats: runOlderHomeChats,
 	count_old_live_records: countOldLiveRecords,
-	delete_old_live_records: deleteOldLiveRecords,
+	delete_saved_old_live_records: deleteSavedOldLiveRecords,
 };
 
 export async function runProductionReport(

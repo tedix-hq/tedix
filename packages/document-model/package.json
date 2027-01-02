@@ -11,6 +11,7 @@
 		"./text-file-copy": "./src/text-file-copy.ts",
 		"./prepare-file-copy": "./src/prepare-file-copy.ts",
 		"./saved": "./src/saved.ts",
+		"./old-copy-hash": "./src/old-copy-hash.ts",
 		"./schema": "./src/schema.ts",
 		"./images": "./src/images.ts",
 		"./formatting": "./src/formatting.ts",

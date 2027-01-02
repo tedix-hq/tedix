@@ -57,18 +57,31 @@ export interface RoomOldLiveRecordsRequest {
 	delete?: boolean;
 	/** Only these files; every file when absent. */
 	outputIds?: string[];
+	/** Per file, hashes of saved content an unsaved copy may be deleted for. */
+	identical?: Record<string, string[]>;
 }
 
 export interface RoomOldLiveRecords {
 	recoveryRecords: number;
 	oldCopies: number;
 	oldCopyKeys: number;
-	/** Old copies that held edits their saved file never got. */
+	/** Old copies whose version numbers show that everything was saved. */
+	savedCopies: number;
+	/** Old copies that may hold edits their saved file never got. */
 	unsavedOldCopies: number;
+	/** Old copies without a meta record that says either; always kept. */
+	unreadableCopies: number;
 	/** Keys under the old prefixes that fit neither kind; nothing is deleted then. */
 	otherKeys: number;
-	/** How many this call removed, and whether more are left to remove. */
+	/**
+	 * The unsaved copies and a hash of what each holds, null when it cannot be
+	 * compared. Filled by a count; never document text.
+	 */
+	unsaved: { outputId: string; hash: string | null }[];
+	/** What this call removed, and whether more is left to remove. */
 	deletedKeys: number;
+	deletedCopies: number;
+	deletedUnsavedCopies: number;
 	more: boolean;
 }
 
