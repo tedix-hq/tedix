@@ -22,7 +22,7 @@ can open, version, share and export them.
 
 To make one, open **Workspaces**, choose **New workspace**, give it a name and
 decide who can open it. You can change its name, icon and default agent later
-under **Workspace actions → Edit workspace**.
+under **Workspace actions → Edit**.
 
 ## Ask a workspace something
 
@@ -247,8 +247,7 @@ recorded with the name of who made it.
 
 Use the approval mode button beside the model in the message box to pick how
 often your own chat turns ask. People with build access can set the
-workspace limit under **Workspace actions → Edit workspace → Highest approval
-mode**. The initial limit is Auto. Computer access has
+workspace limit under **Workspace actions → Edit → Highest approval mode**. The initial limit is Auto. Computer access has
 its own switch in the same workspace settings.
 
 Unless your organization sets another starting mode, you start in Auto, up to

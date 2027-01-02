@@ -88,7 +88,7 @@ nothing.
 1. Open **Workspaces**.
 2. Find the workspace, then open its **⋯** menu, or right-click the row, and
    choose **Archive**. You can also archive from the workspace's own header.
-3. Read the dialog and choose **Archive workspace**.
+3. Read the dialog and choose **Archive**.
 
 The dialog lists what happens:
 

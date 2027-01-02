@@ -436,7 +436,6 @@ export function CanvasHeader({
 					<CanvasWorkspaceControls
 						workspace={selectedWorkspace as OsWorkspace | undefined}
 						showCreate={false}
-						compactActions
 						openItem={selectedShareItem}
 						phone={phone}
 						menuTriggerRef={menuTrigger}

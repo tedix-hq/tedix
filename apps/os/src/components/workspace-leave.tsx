@@ -81,7 +81,7 @@ export function LeaveWorkspaceDialog(props: {
 				description={
 					access.isPending ? "Checking your access…" : LEAVE_CONFIRM_TEXT
 				}
-				confirmLabel="Leave workspace"
+				confirmLabel="Leave"
 				pendingLabel="Leaving…"
 				destructive
 				confirmDisabled={access.isPending}
@@ -112,7 +112,7 @@ export function LeaveWorkspaceDialog(props: {
 }
 
 /**
- * Offer "Leave workspace" when access can be given up. Render `menuItem`
+ * Offer "Leave" when access can be given up. Render `menuItem`
  * inside the menu and `dialog` outside it, so the dialog outlives the menu.
  */
 export function useWorkspaceLeave(
@@ -132,7 +132,7 @@ export function useWorkspaceLeave(
 		isOwner: false,
 		menuItem: (
 			<DropdownMenuItem variant="destructive" onClick={() => setOpen(true)}>
-				<SignOut size={14} /> Leave workspace
+				<SignOut size={14} /> Leave
 			</DropdownMenuItem>
 		),
 		dialog: open ? (

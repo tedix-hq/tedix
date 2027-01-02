@@ -42,7 +42,6 @@ import { useWorkspaceMenuPermissions } from "@/lib/use-workspace-menu-permission
 export function CanvasWorkspaceControls({
 	workspace,
 	showCreate = true,
-	compactActions = false,
 	phone = false,
 	menuTriggerRef,
 	openItem,
@@ -52,7 +51,6 @@ export function CanvasWorkspaceControls({
 }: {
 	workspace?: OsWorkspace;
 	showCreate?: boolean;
-	compactActions?: boolean;
 	phone?: boolean;
 	menuTriggerRef?: RefObject<HTMLButtonElement | null>;
 	/** The open app or file; Share also offers a link to it alone. */
@@ -91,7 +89,7 @@ export function CanvasWorkspaceControls({
 		>
 			{blueprintUpdate && !phone ? (
 				<BlueprintUpdateButton
-					compact={compactActions}
+					compact
 					inToolbar
 					revision={blueprintUpdate.candidate.revision}
 					blueprintName={blueprintUpdate.blueprintName}
@@ -101,45 +99,11 @@ export function CanvasWorkspaceControls({
 			{!shareInMenu ? (
 				<ShareButton
 					buttonRef={shareTrigger}
+					compact
 					inToolbar
-					label={germanCopy("Share workspace", "Arbeitsbereich teilen")}
 					expanded={shareOpen}
 					onClick={() => setShareOpen(true)}
 				/>
-			) : null}
-			{/* Edit, mute and Archive live in the menu on compact headers. */}
-			{!compactActions ? (
-				<>
-					{canBuild ? (
-						<Toolbar.Button
-							className="hidden sm:inline-flex"
-							onClick={() => setEditOpen(true)}
-						>
-							<PencilSimple size={14} /> {germanCopy("Edit", "Bearbeiten")}
-						</Toolbar.Button>
-					) : null}
-					<Toolbar.Button
-						className="hidden sm:inline-flex"
-						disabled={mute.disabled}
-						title={
-							mute.muted
-								? `${mute.label}. Approval requests still reach you.`
-								: "Mute notifications"
-						}
-						onClick={mute.muted ? mute.unmute : () => setMuteOpen(true)}
-					>
-						{mute.muted ? <BellSlash size={14} /> : <Bell size={14} />}
-						{mute.muted ? "Unmute" : "Mute"}
-					</Toolbar.Button>
-					{canArchive ? (
-						<Toolbar.Button
-							className="hidden sm:inline-flex"
-							onClick={() => setArchiveOpen(true)}
-						>
-							<Archive size={14} /> {germanCopy("Archive", "Archivieren")}
-						</Toolbar.Button>
-					) : null}
-				</>
 			) : null}
 			<DropdownMenu>
 				<DropdownMenuTrigger
@@ -157,8 +121,7 @@ export function CanvasWorkspaceControls({
 				<DropdownMenuContent align="end">
 					{shareInMenu ? (
 						<DropdownMenuItem onClick={() => setShareOpen(true)}>
-							<ShareNetwork size={14} />{" "}
-							{germanCopy("Share workspace", "Arbeitsbereich teilen")}
+							<ShareNetwork size={14} /> {germanCopy("Share", "Teilen")}
 						</DropdownMenuItem>
 					) : null}
 					{menuItems ? (
@@ -178,7 +141,7 @@ export function CanvasWorkspaceControls({
 								<Copy size={14} /> Save as template
 							</DropdownMenuItem>
 							<DropdownMenuItem onClick={() => setEditOpen(true)}>
-								<PencilSimple size={14} /> Edit workspace
+								<PencilSimple size={14} /> {germanCopy("Edit", "Bearbeiten")}
 							</DropdownMenuItem>
 						</>
 					) : null}
@@ -196,7 +159,7 @@ export function CanvasWorkspaceControls({
 							disabled={mute.disabled}
 							onClick={() => setMuteOpen(true)}
 						>
-							<BellSlash size={14} /> Mute notifications…
+							<BellSlash size={14} /> Mute…
 						</DropdownMenuItem>
 					)}
 					{canArchive || leave.menuItem ? <DropdownMenuSeparator /> : null}
@@ -205,7 +168,7 @@ export function CanvasWorkspaceControls({
 							variant="destructive"
 							onClick={() => setArchiveOpen(true)}
 						>
-							<Archive size={14} /> Archive workspace
+							<Archive size={14} /> {germanCopy("Archive", "Archivieren")}
 						</DropdownMenuItem>
 					) : null}
 					{leave.menuItem}
@@ -217,13 +180,7 @@ export function CanvasWorkspaceControls({
 	return (
 		<>
 			{showCreate && canBuild ? (
-				<div
-					className={
-						compactActions
-							? "flex items-center gap-1"
-							: "flex flex-wrap items-center gap-2"
-					}
-				>
+				<div className="flex flex-wrap items-center gap-2">
 					<Button onClick={() => setCreateOpen(true)}>
 						<Plus size={14} />{" "}
 						{germanCopy("New workspace", "Neuer Arbeitsbereich")}

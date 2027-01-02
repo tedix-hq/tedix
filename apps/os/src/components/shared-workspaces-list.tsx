@@ -99,7 +99,7 @@ export function SharedWorkspacesList() {
 										icon={<SignOut />}
 										onClick={() => setLeaving(item)}
 									>
-										Leave workspace
+										Leave
 									</DropdownMenuItem>
 								</RowActionsMenu>
 							</div>

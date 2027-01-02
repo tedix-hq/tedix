@@ -104,9 +104,7 @@ try {
 		await appDialog.waitFor({ state: "hidden" });
 
 		await actions.tap();
-		await page
-			.getByRole("menuitem", { name: "Share workspace", exact: true })
-			.tap();
+		await page.getByRole("menuitem", { name: "Share", exact: true }).tap();
 		await workspaceDialog.waitFor();
 		assert.equal(
 			await workspaceDialog.locator("[data-share-open-item]").count(),
@@ -142,9 +140,7 @@ try {
 			`${workspaceUrl}?workpiece=gadget%3A${gadget.id}&pane=workpiece`,
 		);
 		await title.waitFor();
-		await header
-			.getByRole("button", { name: "Share workspace", exact: true })
-			.click();
+		await header.getByRole("button", { name: "Share", exact: true }).click();
 		await workspaceDialog.waitFor();
 		await workspaceDialog
 			.getByRole("button", { name: "Close", exact: true })
