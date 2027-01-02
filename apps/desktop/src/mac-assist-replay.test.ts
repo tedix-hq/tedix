@@ -12058,6 +12058,147 @@ for (const [how, source, steps, sent, done, copies] of [
 				}
 			});
 
+const orderRequest =
+	"Write the order number from the other window into the open TextEdit note.";
+const namedOrderRequest = orderRequest.replace("the other window", "Safari");
+const orderPrefix = "Rv8mark-7392";
+const firstOrder = `${orderPrefix}-506`;
+const nextOrder = `${orderPrefix}-508`;
+const otherPrefix = "Ty4code/2716";
+const otherOrder = `${otherPrefix}\u201167294`;
+const alternateOrder = `${otherPrefix}\u201168125`;
+const composedOrder = `Order received: ${firstOrder}.`;
+const compose = (text: string): Turn => ({ ...copy(text), copied: false });
+
+for (const [scenario, task, sources, steps, sent, held] of [
+	[
+		"misclassified fragment",
+		orderRequest,
+		[firstOrder],
+		[compose(orderPrefix)],
+		[],
+		true,
+	],
+	[
+		"misclassified fragment from a named app",
+		namedOrderRequest,
+		[firstOrder],
+		[compose(orderPrefix)],
+		[],
+		true,
+	],
+	[
+		"misclassified fragment with other separators",
+		orderRequest,
+		[otherOrder],
+		[compose(otherPrefix)],
+		[],
+		true,
+	],
+	[
+		"unique correction",
+		orderRequest,
+		[firstOrder],
+		[compose(orderPrefix), copy(firstOrder)],
+		[firstOrder],
+		true,
+	],
+	[
+		"shared prefix",
+		orderRequest,
+		[`${firstOrder} and ${nextOrder}`],
+		[copy(orderPrefix), copy(nextOrder)],
+		[nextOrder],
+		true,
+	],
+	[
+		"shared prefix next to punctuation",
+		namedOrderRequest,
+		[`(${otherOrder},${alternateOrder})`],
+		[copy(otherPrefix), copy(alternateOrder)],
+		[alternateOrder],
+		true,
+	],
+	[
+		"requested prefix",
+		namedOrderRequest.replace("order number", "prefix of the order number"),
+		[firstOrder],
+		[compose(orderPrefix)],
+		[orderPrefix],
+		false,
+	],
+	[
+		"composed note",
+		"Write a short note confirming receipt of the order from the other window into TextEdit.",
+		[firstOrder],
+		[compose(composedOrder)],
+		[composedOrder],
+		false,
+	],
+	[
+		"explicit text",
+		`Write ${orderPrefix} into the open TextEdit note.`,
+		[firstOrder],
+		[compose(orderPrefix)],
+		[orderPrefix],
+		false,
+	],
+] as const)
+	for (const marked of [false, true])
+		for (const cards of [false, true])
+			test(`order identifier: ${scenario} (${marked ? "private" : "ordinary"}, ${cards ? "cards" : "no cards"})`, async () => {
+				privateField = marked;
+				windowTexts = [...sources];
+				textReads.length = 0;
+				log.mockClear();
+				const bodies: string[] = [];
+				try {
+					const run = await twoWindows({
+						task,
+						plan: [inSafari("open_app", "TextEdit"), ...steps, claim, claim],
+						switches: ["ok"],
+						cards,
+						bodies,
+					});
+					const expected = ["TextEdit", ...sent];
+					expect(run.sent).toEqual(expected);
+					await Bun.sleep(300);
+					expect(inputs.map(({ action, text }) => text || action)).toEqual(
+						expected,
+					);
+					expect(run.pasted).toEqual([]);
+					if (scenario !== "explicit text") {
+						expect(textReads[0]?.slice(2)).toEqual(
+							task.includes("Safari")
+								? ["32", "app:Safari", "window:30"]
+								: ["32", "window:30"],
+						);
+					}
+					const done = !held || scenario === "unique correction";
+					expect(run.status).toContain(
+						done ? "done: The note is written." : "Not typed:",
+					);
+					expect(run.status.includes("done:")).toBe(done);
+					const visible = [run.status, ...run.steps, ...run.cards];
+					const logs = log.mock.calls.flat().join("\n");
+					expect(logs).not.toMatch(/Rv8mark|Ty4code/i);
+					if (held) {
+						expect(bodies.join("\n")).toContain("Not typed:");
+						const heldText = steps[0].text!;
+						let told = [...bodies, ...visible].join("\n");
+						for (const text of sent) told = told.replaceAll(text, "");
+						expect(told).not.toContain(heldText);
+					}
+					if (marked && scenario !== "explicit text")
+						expect([...bodies, ...visible].join("\n")).not.toMatch(
+							/Rv8mark|Ty4code/i,
+						);
+				} finally {
+					privateField = false;
+					windowTexts = [];
+				}
+			});
+
 const partialId = "Kv9mark-5817";
 const wholeId = `${partialId}-204`;
 const shortExtension = `${partialId}-2`;

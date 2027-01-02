@@ -35,10 +35,14 @@ const ENDS_BOUND = new RegExp(String.raw`[\p{L}\p{M}\p{N}]${BINDER}$`, "u");
 const STARTS_BOUND = new RegExp(String.raw`^${BINDER}[\p{L}\p{N}]`, "u");
 const COMPONENT = String.raw`[\p{L}\p{N}][\p{L}\p{M}\p{N}]*`;
 const NUMERIC_BINDER = String.raw`(?<=\p{N})[:,](?=\p{N})`;
-const IDENTIFIER = new RegExp(
-	`^${COMPONENT}(?:(?:${BINDER}|${NUMERIC_BINDER})${COMPONENT})+$`,
-	"u",
+const BOUND_IDENTIFIER = `${COMPONENT}(?:(?:${BINDER}|${NUMERIC_BINDER})${COMPONENT})+`;
+const IDENTIFIER = new RegExp(`^${BOUND_IDENTIFIER}$`, "u");
+const IDENTIFIERS = new RegExp(
+	String.raw`(?<![\p{L}\p{M}\p{N}])${BOUND_IDENTIFIER}`,
+	"gu",
 );
+const ASKS_FOR_PART =
+	/\b(?:prefix|suffix|substring|part\s+(?:before|after)|(?:first|last|leading|trailing|middle)\s+(?:[\w-]+\s+){0,2}(?:part|component|segment|section|characters?|digits?))\b/iu;
 
 /** Whether this place is inside one longer value. */
 function inside(source: string, at: number) {
@@ -149,8 +153,16 @@ export function delivers(
 	const written = spaced(sent);
 	// Only typing an exact, source-checked identifier can deliver its bound part.
 	if (wanted === written && copiedFromSource) return true;
-	if (boundPart(written, wanted))
-		return copiedFromSource && IDENTIFIER.test(written);
+	if (boundPart(written, wanted)) {
+		if (!copiedFromSource || !IDENTIFIER.test(written)) return false;
+		// The full value is real, but it does not resolve the held fragment
+		// if a different identifier also contains that fragment.
+		return windows.every((window) => {
+			for (const [candidate] of window.normalize("NFC").matchAll(IDENTIFIERS))
+				if (candidate !== written && boundPart(candidate, wanted)) return false;
+			return true;
+		});
+	}
 	const exact = holds(lined(sent), wanted, true);
 	const limit = wanted.length < 3 ? 0 : wanted.length < 5 ? 1 : 2;
 	if (!exact && (wanted.length > NEAR_LENGTH || !near(wanted, written, limit)))
@@ -183,15 +195,28 @@ export function sourceVerdict(
 	/**
 	 * The planner declared the text taken over from something written. Then the
 	 * request's own words are no source for it, and only a whole value counts.
-	 * Composed text, and a part the planner worked out, are not held to this.
 	 */
 	copied = false,
 ): SourceVerdict {
 	if (!copied && givenByPerson(task, text)) return "given";
 	const wanted = spaced(text);
-	if (windows.some((window) => holds(lined(window), wanted, copied)))
+	// A bare mixed identifier that is only part of a source value is not
+	// a whole value just because the planner said it composed the text.
+	const checkFragment =
+		!copied &&
+		IDENTIFIER.test(wanted) &&
+		/\p{L}/u.test(wanted) &&
+		/\p{N}/u.test(wanted) &&
+		!ASKS_FOR_PART.test(task);
+	if (
+		windows.some((window) =>
+			holds(lined(window), wanted, copied || checkFragment),
+		)
+	)
 		return "shown";
 	const sources = windows.map(spaced);
+	if (checkFragment && sources.some((source) => boundPart(source, wanted)))
+		return "differs";
 	// Too short to tell a misreading from another word.
 	if (wanted.length < 3 || wanted.length > NEAR_LENGTH) return "unknown";
 	const limit = wanted.length < 5 ? 1 : 2;

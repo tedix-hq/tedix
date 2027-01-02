@@ -12,6 +12,12 @@ test("a source-checked identifier delivers only its whole components", () => {
 	expect(delivered("AB-123", "AB-124")).toBe(false);
 	expect(delivered("AB-123", "Reference AB-123", false)).toBe(false);
 	expect(delivered("AB-123", identifier, false)).toBe(false);
+	expect(
+		delivers("AB-123", identifier, [identifier, `(${identifier})`], true),
+	).toBe(true);
+	expect(
+		delivers("AB-123", identifier, [identifier, "(AB-123/457)"], true),
+	).toBe(false);
 });
 
 test("typed text is compared with its source exactly, punctuation included", () => {
