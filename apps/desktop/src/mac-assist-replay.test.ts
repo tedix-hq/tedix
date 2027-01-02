@@ -786,6 +786,7 @@ async function replay(
 		| "lessonGone"
 		| "note"
 		| "desktop"
+		| "foregroundJob"
 		| "backgroundJob",
 	delayed?: {
 		step: "click" | "type" | "press";
@@ -1748,7 +1749,7 @@ async function replay(
 		if (
 			mode === "voiceDraft" ||
 			mode === "shortcut" ||
-			((agent || mode.startsWith("lesson") || mode === "backgroundJob") && acts)
+			((agent || mode.startsWith("lesson") || mode.endsWith("Job")) && acts)
 		)
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
@@ -1943,7 +1944,7 @@ async function replay(
 			mode !== "liveVoice" &&
 			mode !== "voiceDraft" &&
 			!mode.startsWith("lesson") &&
-			mode !== "backgroundJob" &&
+			!mode.endsWith("Job") &&
 			mode !== "typedCorrection"
 		) {
 			const schedule = globalThis.setTimeout;
@@ -3658,7 +3659,8 @@ async function replay(
 			return;
 		}
 
-		if (mode === "backgroundJob") {
+		if (mode === "backgroundJob" || mode === "foregroundJob") {
+			const background = mode === "backgroundJob";
 			const posted = (agentJobs = []) as string[];
 			let utterance = 0;
 			const speak = async (text: string) => {
@@ -3669,7 +3671,7 @@ async function replay(
 			};
 			expect(ipc.mock.calls).toContainEqual([
 				"mac-assist:share",
-				expect.objectContaining({ background: true }),
+				expect.objectContaining({ background }),
 			]);
 			for (const [said, request] of [
 				["What is Codex doing?", "status"],
@@ -3679,6 +3681,16 @@ async function replay(
 				// No agent is named: the job handed over from here is meant.
 				["How is the job going?", "status"],
 				["Stoppe den Auftrag.", "stop"],
+				// Politely said, or with "so" before it.
+				["Stop Codex, please.", "stop"],
+				["What is Codex doing, please?", "status"],
+				["Could you stop Codex?", "stop"],
+				["Okay, so stop Codex", "stop"],
+				["So, how is Codex getting on?", "status"],
+				["Stopp Codex, bitte.", "stop"],
+				["Was macht Codex, bitte?", "status"],
+				["Kannst du Codex bitte stoppen?", "stop"],
+				["Könntest du den Auftrag abbrechen?", "stop"],
 			] as const) {
 				handedJobs = 1;
 				agentAnswer = `Answer ${posted.length + 1}`;
@@ -3695,14 +3707,27 @@ async function replay(
 			expect(calls("approve")).toBe(0);
 			expect(element("review").hidden).toBe(true);
 			expect(inputs).toHaveLength(0);
-			// Starting a job, an unnamed request without a job, and an ordinary
-			// task still go to the planner.
+			// An unnamed request without a job, an ordinary task, and what is negated
+			// or quoted still go to the planner. So does starting a job while the
+			// pointer is kept in place.
 			handedJobs = 0;
+			if (!background) {
+				const expected = [...posted, "start"];
+				await speak("Ask Codex to delete the apple file, please.");
+				await until(() => posted.length === expected.length, "job posted");
+				expect(posted).toEqual(expected);
+				await Bun.sleep(400);
+				expect(plans).toHaveLength(0);
+			}
 			const asked = posted.length;
 			for (const said of [
-				"Ask Codex to delete the apple file",
-				"Stop the job",
+				...(background ? ["Ask Codex to delete the apple file"] : []),
+				"Stop the job, please.",
 				"Stop the music",
+				"Don't stop Codex, please",
+				"Could you not stop Codex?",
+				"Kannst du Codex nicht stoppen?",
+				'Write "stop Codex, please"',
 			]) {
 				const before = plans.length;
 				await speak(said);
@@ -5144,7 +5169,7 @@ async function replay(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
 	} finally {
-		if (mode.startsWith("lesson") || mode === "backgroundJob") {
+		if (mode.startsWith("lesson") || mode.endsWith("Job")) {
 			agentJobs = agentStop = undefined;
 			agentAnswer = "Codex has the job.";
 			handedJobs = undefined;
@@ -5232,6 +5257,12 @@ for (const acts of ["runs", undefined] as const)
 	test(
 		`job status and stop with the pointer kept in place, ${acts ? "without" : "with"} cards`,
 		() => replay("backgroundJob", undefined, acts),
+		20000,
+	);
+for (const acts of ["runs", undefined] as const)
+	test(
+		`polite job status and stop with the pointer following, ${acts ? "without" : "with"} cards`,
+		() => replay("foregroundJob", undefined, acts),
 		20000,
 	);
 test(

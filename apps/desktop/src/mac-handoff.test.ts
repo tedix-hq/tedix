@@ -1173,6 +1173,56 @@ test("a sentence that names an agent of this Mac is a job for it", () => {
 	expect(handoffRequest("Ask Codex to fix it", [])).toBeUndefined();
 });
 
+test("a polite or trailing form of a job control is still one", () => {
+	const said = (text: string) => handoffRequest(text, ["Claude Code", "Codex"]);
+	for (const [text, request] of [
+		["Stop Codex, please.", "stop"],
+		["Stop Codex please, Tedix", "stop"],
+		["Could you stop Codex?", "stop"],
+		["Would you, please, stop Claude Code? Thanks.", "stop"],
+		["Can you please cancel the job?", "stop"],
+		["Okay, so stop Codex", "stop"],
+		["Stopp Codex, bitte.", "stop"],
+		["Also, stoppe Codex bitte", "stop"],
+		["Kannst du Codex stoppen?", "stop"],
+		["Könntest du bitte den Auftrag abbrechen?", "stop"],
+		["Würden Sie Claude anhalten?", "stop"],
+		["What is Codex doing, please?", "status"],
+		["So, how is Codex getting on?", "status"],
+		["Okay, so how is Codex getting on?", "status"],
+		["Is Codex done yet, please?", "status"],
+		["Was macht Codex, bitte?", "status"],
+		["Wie weit ist Codex, bitte?", "status"],
+	])
+		expect([text, said(text!)?.do]).toEqual([text, request]);
+	for (const other of [
+		// A bare question only asks about stopping.
+		"Stop Codex?",
+		"Did you stop Codex?",
+		"Should you stop Codex, please?",
+		"Don't stop Codex, please",
+		"Could you not stop Codex?",
+		"Kannst du Codex nicht stoppen?",
+		"Stopp Codex nicht, bitte",
+		'"Stop Codex, please"',
+		'Write "stop Codex, please"',
+		"Could you stop Codex from pushing?",
+		"So, ask Codex to fix it",
+		"Could you ask Codex to fix it?",
+	])
+		expect([other, said(other)]).toEqual([other, undefined]);
+	// Without the question, this calls Codex off and stops nothing, as before.
+	expect(said("Codex anhalten, bitte")).toEqual({
+		do: "nothing",
+		who: "Codex",
+	});
+	// A job keeps its words.
+	expect(said("Ask Codex to say “stop, please”, thanks.")).toMatchObject({
+		do: "start",
+		job: "say “stop, please”, thanks.",
+	});
+});
+
 test("a sentence can name the project, and a question can leave out the agent", () => {
 	const said = (text: string) => handoffRequest(text, ["Codex"]);
 	expect(said("Ask Codex to fix the title in the Website project.")).toEqual({
@@ -1238,6 +1288,31 @@ test("a job in Tedix Cloud goes to the only project of the open workspace", asyn
 	expect((await say("What is it doing?")).text).toBe(
 		"Tedi has not started yet: fix the title",
 	);
+});
+
+test("a politely said status and stop read and cancel the posted job", async () => {
+	const { calls, say } = cloud({
+		...posted,
+		"osWorkspaces/work/listProjects": { items: [{ projectId: "p1" }] },
+		"projects/list": { data: [{ id: "p1", name: "Website" }] },
+	});
+	const writes = () =>
+		calls
+			.map(({ path }) => path)
+			.filter((path) => /\/(?:create|accept|cancel|stopAttempt)$/.test(path));
+	await say("Ask Tedi to fix the title");
+	expect((await say("So, what is Tedi doing, please?")).text).toBe(
+		"Tedi has not started yet: fix the title",
+	);
+	expect(writes()).toEqual(["workItems/create", "workItems/accept"]);
+	expect((await say("Could you stop Tedi, please?")).text).toBe(
+		"Stopping Tedi.",
+	);
+	expect(writes()).toEqual([
+		"workItems/create",
+		"workItems/accept",
+		"workItems/cancel",
+	]);
 });
 
 test("nothing is posted when no computer can take it or the project is unknown", async () => {

@@ -8,7 +8,7 @@ import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
 import { withoutAddress, withoutOpeners } from "./mac-commands";
 import { joinAnswers } from "./mac-german";
-import { macHeard } from "./mac-turns";
+import { macHeard, POLITE_QUESTION } from "./mac-turns";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 import { OsCallError } from "./os-call";
@@ -332,6 +332,31 @@ function callsOff(words: string) {
 	return heard === "stop" || heard === "cancel" || heard === "stop_watching";
 }
 
+/**
+ * A status or stop request without the politeness around it: "So, could you
+ * stop Codex, please?" → "stop Codex". Not for a job, which keeps its words.
+ */
+function asControl(said: string) {
+	// "Okay, so stop Codex"
+	const begun = withoutOpeners(
+		withoutOpeners(said).replace(/^(?:so|also)[,.]? /i, ""),
+	);
+	// "…? Thanks." closes the same way as "…, thanks."
+	const unended = begun.replace(/[.!?…]+$/u, "").replace(/\? /g, ", ");
+	// The closers first: "please, Tedix" needs its comma to be one.
+	const plain = withoutAddress(unended).replace(
+		/,? (?:please|bitte),? /gi,
+		" ",
+	);
+	const asked = plain.replace(POLITE_QUESTION, "");
+	return {
+		// "Stop Codex?" keeps its "?": without politeness it only asks about it.
+		words: plain === unended && asked === plain ? begun : asked,
+		/** "Could you …?", after which German puts the verb last. */
+		question: asked !== plain,
+	};
+}
+
 /** "Fix the title in the Website project" → Website, "Fix the title". */
 function namedProject(job: string): StartRequest["project"] {
 	const quote = "[\"“„”']?";
@@ -364,25 +389,36 @@ export function handoffRequest(
 		.map((name) => name.replace(/[^\p{L}\p{N} ]/gu, "\\$&"));
 	if (!names.length) return undefined;
 	const who = `(?<who>${names.join("|")})`;
-	const find = (
+	const control = asControl(said);
+	const findIn = (
+		words: string,
 		...patterns: string[]
 	): Record<string, string | undefined> | undefined => {
 		for (const pattern of patterns) {
-			const found = new RegExp(`^${pattern}$`, "i").exec(said);
+			const found = new RegExp(`^${pattern}$`, "i").exec(words);
 			if (found) return found.groups ?? {};
 		}
 		return undefined;
 	};
+	const find = (...patterns: string[]) => findIn(said, ...patterns);
 	// "Tedi, open Mail" is said to Control Mac itself.
 	const called = names.filter((name) => name.toLowerCase() !== "tedi");
-	const status = find(
+	const status = findIn(
+		control.words,
 		`(?:what(?:'s| is|’s) ${who} doing|how is ${who} (?:doing|getting on)|is ${who} (?:done|finished|ready)(?: yet)?)[?.!]*`,
 		"(?:what(?:'s| is|’s) (?:it|the agent) doing|how is (?:it|the job) going|is (?:it|the job) (?:done|finished)(?: yet)?)[?.!]*",
 		"(?:was macht (?:er|sie|es|der agent)(?: gerade)?|wie weit ist (?:er|sie|es|der auftrag))[?.!]*",
 		`(?:was macht ${who}(?: gerade)?|wie weit ist ${who}|ist ${who} (?:schon )?fertig)[?.!]*`,
 	);
 	if (status) return { do: "status", ...(status.who && { who: status.who }) };
-	const stop = find(
+	const stop = findIn(
+		control.words,
+		// "Kannst du Codex stoppen?"
+		...(control.question
+			? [
+					`(?:${who}|(?:den|diesen) (?:job|auftrag|agenten)) (?:stoppen|anhalten|beenden|abbrechen)[.!?]*`,
+				]
+			: []),
 		`(?:stop|cancel) ${who}[.!]*`,
 		"(?:stop|cancel) (?:the|that|this) (?:job|agent)[.!]*",
 		"(?:stopp?|stoppe|beende) (?:den|diesen) (?:job|auftrag|agenten)[.!]*",

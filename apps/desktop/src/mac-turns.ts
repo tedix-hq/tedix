@@ -130,8 +130,8 @@ export function refersToPriorTurn(text: string): boolean {
 const STOP_WATCHING =
 	/^(?:(?:stop|quit|cancel) (?:watching|waiting|looking|the watch)(?: (?:for )?(?:it|that|this))?|(?:hör auf|aufhören),? zu (?:beobachten|warten|schauen)|nicht mehr (?:beobachten|warten)|beobachten (?:stoppen|beenden))$/;
 /** "Could you stop watching?" asks for it too. */
-const POLITE_QUESTION =
-	/^(?:(?:can|could|will|would) you|(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie) /;
+export const POLITE_QUESTION =
+	/^(?:(?:can|could|will|would) you|(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie) /i;
 
 /** Ends only the watching. A task on the screen goes on. */
 export const stopsWatching = (text: string) =>
