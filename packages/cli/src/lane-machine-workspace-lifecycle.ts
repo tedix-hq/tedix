@@ -4,7 +4,6 @@ import {
 	mkdir,
 	readdir,
 	realpath,
-	rm,
 	stat,
 	symlink,
 	utimes,
@@ -48,16 +47,7 @@ export async function adoptMachineWorkspace(
 
 /** Remove only the registration for a checkout owned by a lane. */
 export async function releaseMachineWorkspace(configDir: string, id: string) {
-	const directory = join(workspaceRoot(configDir), id);
-	if (
-		!(
-			await lstat(join(directory, "repo")).catch(() => undefined)
-		)?.isSymbolicLink()
-	)
-		return false;
-	await endAttemptCheckout(configDir, id);
-	await rm(directory, { recursive: true, force: true });
-	return true;
+	return endAttemptCheckout(configDir, id, { release: true });
 }
 
 /**

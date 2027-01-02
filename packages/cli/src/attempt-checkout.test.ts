@@ -196,6 +196,118 @@ const alive = (pid: number) => {
 	}
 };
 
+test.each(["withdraw", "release"])(
+	"%s from another process does not let a stale renewal restore the record",
+	async (close) => {
+		const { root, checkout, workspace, register, run, call } = await lane();
+		const directory = join(root, "machine-workspaces", workspace);
+		const record = join(directory, "attempt.json");
+		const other = await adoptMachineWorkspace(root, checkout);
+		const expiry = Date.now() + 120_000;
+		const children: Bun.Subprocess[] = [];
+		function child(operation: string) {
+			const reached = Promise.withResolvers<string>();
+			const process = Bun.spawn(
+				[
+					Bun.which("bun")!,
+					"-e",
+					`
+import { mock } from "bun:test";
+import * as fs from "node:fs/promises";
+const { readFile, rm } = fs;
+const [operation, root, workspace, attempt, record, expiry] = Bun.argv.slice(1);
+// Report the first retry of the real directory lock.
+if (operation === "withdraw" || operation === "release") {
+	const sleep = Bun.sleep;
+	Bun.sleep = (...args) => {
+		Bun.sleep = sleep;
+		process.send("waiting");
+		return sleep(...args);
+	};
+}
+mock.module("node:fs/promises", () => ({
+	...fs,
+	async readFile(path, ...args) {
+		const result = await readFile(path, ...args);
+		if (operation === "renew-paused" && path === record) {
+			process.send("read");
+			await Bun.stdin.text();
+		}
+		return result;
+	},
+	async rm(path, ...args) {
+		await rm(path, ...args);
+		if (path === record) process.send("withdrawn");
+	},
+}));
+const { endAttemptCheckout, extendAttemptCheckout } = await import("./attempt-checkout");
+const { releaseMachineWorkspace } = await import("./lane-machine-workspace-lifecycle");
+if (operation === "release") {
+	if (!await releaseMachineWorkspace(root, workspace)) throw new Error("Not released");
+} else if (operation === "withdraw") {
+	await endAttemptCheckout(root, workspace);
+} else {
+	await extendAttemptCheckout(root, attempt, Number(expiry));
+}
+`,
+					operation,
+					root,
+					workspace,
+					ATTEMPT,
+					record,
+					String(expiry),
+				],
+				{
+					cwd: import.meta.dir,
+					stdin: "pipe",
+					signal: AbortSignal.timeout(10_000),
+					ipc: (message) => reached.resolve(String(message)),
+				},
+			);
+			children.push(process);
+			return {
+				resume: () => process.stdin.end(),
+				reached: () =>
+					Promise.race([reached.promise, process.exited.then(() => "exited")]),
+				done: async () => expect(await process.exited).toBe(0),
+			};
+		}
+
+		try {
+			const renewing = child("renew-paused");
+			expect(await renewing.reached()).toBe("read");
+			const closing = child(close);
+			// With the old code, the closer unlinks before the paused renewal
+			// resumes. With the lock, it waits behind that renewal.
+			expect(["waiting", "withdrawn"]).toContain(await closing.reached());
+			renewing.resume();
+			await Promise.all([renewing.done(), closing.done()]);
+			expect(existsSync(record)).toBe(false);
+			expect(existsSync(directory)).toBe(close === "withdraw");
+			expect(await run("touch late")).toContain("Attempt has ended");
+			expect(
+				await call("write_file", { path: "late", content: "x" }),
+			).toContain("Attempt has ended");
+			expect(existsSync(join(checkout, "late"))).toBe(false);
+			expect(
+				realpathSync(join(root, "machine-workspaces", other, "repo")),
+			).toBe(checkout);
+
+			await child("renew").done();
+			expect(existsSync(record)).toBe(false);
+			await adoptMachineWorkspace(root, checkout, workspace);
+			await register(expiry - 1_000);
+			await child("renew").done();
+			expect(JSON.parse(readFileSync(record, "utf8")).expiresAt).toBe(expiry);
+			expect(statSync(record).mode & 0o777).toBe(0o600);
+		} finally {
+			for (const process of children) process.kill();
+			await Promise.all(children.map((process) => process.exited));
+		}
+	},
+	15_000,
+);
+
 // The sandbox is macOS's own; every other platform refuses these calls.
 describe.if(process.platform === "darwin")("a tedi's own checkout", () => {
 	test("only the Bun-backed node command runs a file script", async () => {

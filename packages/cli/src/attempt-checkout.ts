@@ -1,3 +1,4 @@
+import { dlopen } from "bun:ffi";
 import { lstat, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { constants, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -78,17 +79,62 @@ async function writeWhole(path: string, value: string) {
 }
 
 const registrationTurns = new Map<string, Promise<unknown>>();
+const LOCK_EXCLUSIVE_NONBLOCKING = 2 | 4; // LOCK_EX | LOCK_NB on macOS and Linux
+const lockSymbols = {
+	flock: { args: ["i32", "i32"], returns: "i32" },
+} as const;
+let registrationLock: ReturnType<typeof dlopen<typeof lockSymbols>> | undefined;
+
+function ifMissing(error: NodeJS.ErrnoException): undefined {
+	if (error.code !== "ENOENT") throw error;
+}
+
+async function withRegistrationLock<T>(
+	directory: string,
+	work: () => Promise<T>,
+): Promise<T | undefined> {
+	// Lock the directory inode, which survives atomic record replacement and
+	// needs no lock file. The kernel releases it even if this process exits.
+	const folder = await open(
+		directory,
+		constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+	).catch(ifMissing);
+	if (!folder) return;
+	try {
+		registrationLock ??= dlopen(
+			process.platform === "darwin" ? "libSystem.B.dylib" : "libc.so.6",
+			lockSymbols,
+		);
+		const deadline = performance.now() + 45_000;
+		while (
+			registrationLock.symbols.flock(folder.fd, LOCK_EXCLUSIVE_NONBLOCKING) !==
+			0
+		) {
+			if (performance.now() >= deadline)
+				throw new Error("Timed out waiting for the checkout registration");
+			await Bun.sleep(10);
+		}
+		// A closer may have removed this inode while we waited. A new
+		// directory at the same path has its own lock.
+		const held = await folder.stat();
+		const current = await lstat(directory).catch(ifMissing);
+		if (current?.dev === held.dev && current.ino === held.ino)
+			return await work();
+	} finally {
+		await folder.close();
+	}
+}
 
 /**
- * Changes one registration at a time, in the order asked, so a renewal still
- * in flight cannot undo a later registration, end time or close.
+ * Keeps requests in order within this process and takes the same lock as
+ * other processes before reading or changing the registration.
  */
 function inRegistrationTurn<T>(
 	directory: string,
 	work: () => Promise<T>,
-): Promise<T> {
+): Promise<T | undefined> {
 	const turn = (registrationTurns.get(directory) ?? Promise.resolve()).then(
-		work,
+		() => withRegistrationLock(directory, work),
 	);
 	const settled = turn
 		.catch(() => {})
@@ -119,9 +165,11 @@ export async function registerAttemptCheckout(
 		configDir,
 		machineAttemptWorkspace(registration.attemptId),
 	);
-	await inRegistrationTurn(directory, () =>
-		writeRegistration(directory, registration),
-	);
+	const registered = await inRegistrationTurn(directory, async () => {
+		await writeRegistration(directory, registration);
+		return true;
+	});
+	if (!registered) throw new Error(ENDED);
 }
 
 /**
@@ -190,24 +238,38 @@ export async function appendAttemptStepLog(path: string, text: string) {
 	}
 }
 
-/** Withdraws the registration, then ends whatever still runs in the sandbox. */
-export async function endAttemptCheckout(configDir: string, id: string) {
+/** Withdraws the registration, stops the sandbox and, on release, removes the workspace. */
+export async function endAttemptCheckout(
+	configDir: string,
+	id: string,
+	{ release = false } = {},
+) {
 	const directory = attemptDirectory(configDir, id);
-	const withdrawn = await inRegistrationTurn(directory, async () => {
+	const ended = await inRegistrationTurn(directory, async () => {
+		if (
+			release &&
+			!(await lstat(join(directory, "repo")).catch(ifMissing))?.isSymbolicLink()
+		)
+			return false;
 		const path = join(directory, REGISTRATION);
-		if (!(await lstat(path).catch(() => undefined))) return false;
-		await rm(path, { force: true });
+		if (await lstat(path).catch(ifMissing)) {
+			await rm(path, { force: true });
+			const place = realpathSync(directory);
+			// Only a workspace whose sandbox was made can have left something behind.
+			if (await lstat(attemptTemp(place)).catch(ifMissing)) {
+				await endAttemptProcesses(place);
+				// A folder the tedi made unreadable must not keep the rest from going.
+				await laneCommand("/bin/chmod", ["-RP", "u+rwX", attemptTemp(place)], {
+					timeout: 30_000,
+				});
+			}
+		}
+		// A runner can also write a whole registration. Keep it out until
+		// the workspace is gone, not just until attempt.json is gone.
+		if (release) await rm(directory, { recursive: true, force: true });
 		return true;
 	});
-	if (!withdrawn) return;
-	const place = realpathSync(directory);
-	// Only a workspace whose sandbox was made can have left something behind.
-	if (!(await lstat(attemptTemp(place)).catch(() => undefined))) return;
-	await endAttemptProcesses(place);
-	// A folder the tedi made unreadable must not keep the rest from going.
-	await laneCommand("/bin/chmod", ["-RP", "u+rwX", attemptTemp(place)], {
-		timeout: 30_000,
-	});
+	return ended ?? false;
 }
 
 type RunOptions = Pick<
