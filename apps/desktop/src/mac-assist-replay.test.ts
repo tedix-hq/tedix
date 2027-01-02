@@ -844,7 +844,16 @@ async function replay(
 		| {
 				/** Takeovers while the delegated request is planned. */
 				pauses: ("move" | "click")[];
-				then?: "newer" | "stop";
+				then?:
+					| "newer"
+					| "stop"
+					| "spoken"
+					/** Spoken once the task has gone on again. */
+					| "spokenAfter"
+					| "saidStop"
+					| "muted"
+					| "command"
+					| "typedCommand";
 		  },
 ) {
 	coveredClick = mode === "coveredClick";
@@ -1265,6 +1274,8 @@ async function replay(
 		[apple, coveredClick ? 500 : 750],
 		[plum, 500],
 		[combined, 500],
+		// Words over a task that had no reply yet are planned with it.
+		[`${pear}\nThat got no reply yet. They then said: ${apple}`, 750],
 		[afterApple, 500],
 		[orange, 450],
 		[peach, 600],
@@ -2784,7 +2795,8 @@ async function replay(
 					);
 					expect(receipts("pear")).toEqual([]);
 					// The last pause is left standing for what ends it.
-					if (then && index === pauses.length - 1) break;
+					if (then && then !== "spokenAfter" && index === pauses.length - 1)
+						break;
 					// Cards: a takeover ends the task instead of pausing it.
 					if (!acts) break;
 					if (pause === "click") element("continue").click();
@@ -2801,6 +2813,93 @@ async function replay(
 					await Bun.sleep(900);
 					expect(receipts("pear")).toEqual([]);
 					expect(inputs).toHaveLength(0);
+					return;
+				}
+				if (then === "saidStop" || then === "muted") {
+					if (then === "muted") element("mute").click();
+					else {
+						voice(8);
+						voice(4, 0.1);
+						transcript(" Stop.");
+						await until(() => calls("end") === 1, "spoken Stop");
+					}
+					element("continue").click();
+					oldPlan.resolve();
+					await Bun.sleep(900);
+					expect(receipts("pear")).toEqual([]);
+					expect(inputs).toHaveLength(0);
+					element("stop").click();
+					return;
+				}
+				if (then === "spoken" || then === "spokenAfter") {
+					// Speech over the pause replaces the task, as typed words do.
+					const said = `${pear}\nThat got no reply yet. They then said: ${apple}`;
+					voice(8);
+					voice(4, 0.1);
+					transcript(" " + apple);
+					request("apple");
+					await Bun.sleep(100);
+					// A Continue meant for the old request has nothing to resume.
+					element("continue").click();
+					// Only now does the old request's plan answer.
+					oldPlan.resolve();
+					if (!acts) {
+						// The replacement needs its own approval.
+						await until(() => !element("review").hidden, "fresh review");
+						expect(element("intent").textContent).toContain(apple);
+						expect(inputs).toHaveLength(0);
+						element("allow").click();
+					}
+					await until(() => receipts("apple").length > 0, "replacement reply");
+					element("continue").click();
+					await Bun.sleep(900);
+					expect(plans.at(-1)?.task).toBe(said);
+					expect(receipts("pear")).toEqual([]);
+					expect(receipts("apple")).toEqual([done]);
+					expect(inputs.map(({ x }) => x)).toEqual([750]);
+					expect(element("continue").hidden).toBe(true);
+					expect(element("label").textContent).not.toContain("Paused");
+					element("stop").click();
+					return;
+				}
+				if (then === "command" || then === "typedCommand") {
+					// A command is no Continue: the task the person paused stays off.
+					oldPlan.resolve();
+					await Bun.sleep(100);
+					const words = "Stop watching.";
+					if (then === "command") {
+						voice(8);
+						voice(4, 0.1);
+						transcript(" " + words);
+						request("command");
+					} else {
+						const field = element("correction") as InstanceType<
+							typeof browser.HTMLInputElement
+						>;
+						element("revise").click();
+						await until(() => !field.hidden, "typed command opens");
+						field.value = words;
+						for (const type of ["keydown", "keyup"])
+							field.dispatchEvent(
+								new browser.KeyboardEvent(type, {
+									key: "Enter",
+									bubbles: true,
+								}),
+							);
+					}
+					await until(
+						() => element("caption").textContent !== "",
+						"command answer",
+					);
+					element("continue").click();
+					await Bun.sleep(900);
+					expect(inputs).toHaveLength(0);
+					expect(receipts("pear")).toEqual([]);
+					expect(element("continue").hidden).toBe(true);
+					expect(element("label").textContent).toBe(
+						"Paused task cancelled · Ask again to go on.",
+					);
+					element("stop").click();
 					return;
 				}
 				if (then === "newer") {
@@ -5130,6 +5229,40 @@ for (const [name, pauses, acts, then] of [
 		"newer",
 	],
 	["stopped during a pause with none", ["click"], "runs", "stop"],
+	["replaced by speech after a click", ["click"], "runs", "spoken"],
+	["replaced by speech during a move", ["move"], "runs", "spoken"],
+	[
+		"replaced by speech after a takeover with cards",
+		["move"],
+		undefined,
+		"spoken",
+	],
+	[
+		"replaced by speech after an automatic resume",
+		["move"],
+		"runs",
+		"spokenAfter",
+	],
+	["replaced by speech after Continue", ["click"], "runs", "spokenAfter"],
+	[
+		"told to Stop aloud during a pause, with none",
+		["click"],
+		"runs",
+		"saidStop",
+	],
+	["muted during a pause, with none", ["click"], "runs", "muted"],
+	[
+		"paused by a click and then told to stop watching",
+		["click"],
+		"runs",
+		"command",
+	],
+	[
+		"paused by a click and then typed a command",
+		["click"],
+		"runs",
+		"typedCommand",
+	],
 ] as const)
 	test(
 		`a live delegation is answered once ${name}`,

@@ -496,7 +496,9 @@ export function macTaskController({
 				}
 			}
 			discardPossibleSpeech();
-			if (listening()) confirmOnset(text);
+			// A takeover moves the revision past the speech one. New words must
+			// still open their turn, or nothing said over a pause is ever heard.
+			confirmOnset(text);
 			acceptPiece(text, speaking, accept);
 			if (held) clearDoubt();
 		},

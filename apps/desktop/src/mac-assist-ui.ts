@@ -929,8 +929,10 @@ async function continuePaused(manual: boolean) {
 		() => correctionEdit?.promise,
 		(version) => macVoice.continueTask(version, manual),
 	);
-	if (result === "resumed") continueButton.hidden = true;
-	else if (result === "held" && manual)
+	if (result === "resumed") {
+		continueButton.hidden = true;
+		if (running) running.held = false;
+	} else if (result === "held" && manual)
 		label.textContent = wording(
 			"Still paused · Bring the task's window to the front, then select Continue.",
 			"Weiter pausiert · Hole das Fenster der Aufgabe nach vorne und wähle „Fortsetzen“.",
@@ -958,6 +960,8 @@ macVoice.takeover((v, reason) => {
 		return;
 	}
 	if (takeover.newRevision) traceEvent("takeover");
+	// Without a reason the takeover ended the task. Movement alone resumes it.
+	if (running && (takeover.manual || !reason)) running.held = true;
 	if (speechDraft) speechDraft.active = false;
 	activeFrames?.stop();
 	stopScreenWait?.();
@@ -1133,6 +1137,8 @@ let running:
 			secrets?: string[];
 			/** The person does the steps: the planner declared it. */
 			show?: boolean;
+			/** A takeover holds it: only Continue lets it go on by itself. */
+			held?: boolean;
 			/** The step shown to them last. */
 			step?: string;
 			/** A lesson that stopped before its end. Only new words go on with it. */
@@ -1161,6 +1167,11 @@ const earlySteps: string[] = [];
 let stoppedBy: string | undefined;
 const speechInterruption =
 	"I heard more speech before the previous request finished.";
+const pausedTaskCancelled = () =>
+	wording(
+		"Paused task cancelled · Ask again to go on.",
+		"Pausierte Aufgabe abgebrochen · Bitte erneut anfragen.",
+	);
 const voiceDidNotDelegate = "Live voice didn't send a request to Control Mac. ";
 function traceEvent(source: string) {
 	void macVoice.timing(source).catch(() => {});
@@ -3223,13 +3234,15 @@ async function share(task?: string) {
 				session.followSpeech();
 				clearCaption();
 				state("listening");
-				label.textContent = interrupted
-					? speechInterruption
-					: remote
-						? "Listening · Live"
-						: cloud
-							? "Listening"
-							: "Listening locally";
+				label.textContent = running?.held
+					? pausedTaskCancelled()
+					: interrupted
+						? speechInterruption
+						: remote
+							? "Listening · Live"
+							: cloud
+								? "Listening"
+								: "Listening locally";
 			});
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
@@ -3402,10 +3415,13 @@ async function share(task?: string) {
 									? "Listening"
 									: "Listening locally",
 						);
-						if (paused && !paused.ended && tasksRun === before) goOn(paused, v);
+						if (paused && tasksRun === before) {
+							if (paused.held) label.textContent = pausedTaskCancelled();
+							else if (!paused.ended) goOn(paused, v);
+						}
 						return response;
 					}
-					if (paused && !paused.ended) {
+					if (paused && !paused.ended && !paused.held) {
 						goOn(paused, v);
 						return;
 					}
@@ -3694,8 +3710,11 @@ correction.addEventListener("keydown", (event) => {
 		}
 		if (!replaced) resumeWatch();
 		// A task the command left alone goes on, as after spoken words.
-		const resume = !replaced && tasksRun === before && !paused?.ended && paused;
-		if (typedSession && !resume) return endTyped(withoutMark(result));
+		const left = !replaced && tasksRun === before && paused;
+		const resume = left && !left.ended && !left.held && left;
+		const dropped = left && left.held ? pausedTaskCancelled() : undefined;
+		if (typedSession && !resume)
+			return endTyped([withoutMark(result), dropped].filter(Boolean).join(" "));
 		caption.textContent = withoutMark(result);
 		if (!replaced) sayAloud(caption.textContent);
 		const idle = () => {
@@ -3705,6 +3724,7 @@ correction.addEventListener("keydown", (event) => {
 				: wording("Listening", "Hört zu");
 		};
 		idle();
+		if (dropped) label.textContent = dropped;
 		if (!resume) return;
 		const after = await runTask(resume.task, version, undefined, {
 			paused: resume,
