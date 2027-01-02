@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ClaimSharedBrowserCallsInputSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
+import { BrowserCallSchema } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import * as z from "zod";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { desktopBrowser } from "./machine-browser";
@@ -34,8 +35,8 @@ export function sharedBrowserHandler(
 		if (
 			!share ||
 			context?.commandSession !== share.chat ||
-			context.requestedBy?.type !== "tedi" ||
-			context.requestedBy.id !== share.tedi ||
+			BrowserCallSchema.shape.requestedBy.safeParse(context.requestedBy).data
+				?.id !== share.tedi ||
 			(input.action !== "list" &&
 				(typeof input.tab !== "string" || !share.tabs.includes(input.tab)))
 		)
