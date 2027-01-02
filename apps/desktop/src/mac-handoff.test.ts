@@ -1891,6 +1891,7 @@ test("a negated command on an agent's job asks for nothing", () => {
 		"Würg den Codex-Auftrag bloß nicht ab",
 		"Kannst du den Codex-Auftrag bitte nicht abbrechen?",
 		"Don't cancel either of the Codex jobs",
+		"Please do not terminate either of the remaining Codex runs",
 		"You mustn’t abort any of the running Codex tasks",
 		"Call neither of the jobs for Codex off",
 		"Terminate no Codex runs",
@@ -1919,6 +1920,37 @@ test("a negated command on an agent's job asks for nothing", () => {
 		"Don't cancel the dialog in Codex",
 	])
 		expect([other, parse(other)]).toEqual([other, undefined]);
+});
+
+test("negative job selections and continuation describe jobs to leave alone", () => {
+	const jobs = () => [{ who: "Codex" }, { who: "Codex" }];
+	const parse = (text: string) =>
+		handoffRequest(text, ["Codex", "Claude Code"], jobs);
+	for (const text of [
+		"Bitte stoppe keinen meiner Codex-Aufträge",
+		"Beende bitte weder den ersten noch den zweiten Codex-Auftrag",
+		"Leave both Codex jobs running",
+		"Stop neither the first nor the third Codex task",
+		"Stopp bitte keine unserer Codex-Aufgaben",
+		"Let Codex jobs run",
+		"Keep all the jobs for Codex going",
+		"Du sollst beide Codex-Aufträge weiterlaufen lassen.",
+	])
+		expect([text, parse(text)]).toEqual([text, { do: "nothing" }]);
+	for (const text of [
+		'Type "Leave both Codex jobs running"',
+		"Schreib „Beende weder den ersten noch den zweiten Codex-Auftrag“",
+		"Leave both Codex job windows running",
+		"Close neither the first nor the third Codex job window",
+		"Keep both Claude jobs running",
+	])
+		expect([text, parse(text)]).toEqual([text, undefined]);
+	expect(parse("Let Codex fix the title")).toEqual({
+		do: "start",
+		who: "Codex",
+		job: "fix the title",
+	});
+	expect(parse("Stop Codex")).toEqual({ do: "stop", who: "Codex" });
 });
 
 test("words around an ending and an agent's job keep it off the screen", () => {

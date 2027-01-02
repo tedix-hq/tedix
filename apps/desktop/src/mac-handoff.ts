@@ -422,10 +422,13 @@ const LEAD =
 	"(?:please|kindly|just|maybe|perhaps|possibly|actually|now|also|then|so|okay|ok|hey|simply|really|quickly|immediately|instead|go ahead|help|try|make sure|and|let['’]?s|let|us|me|i(?:['’]d)?|we(?:['’]d)?|you(?:['’]d)?|would|could|can|will|shall|should|may|might|must|needs|mind|be|kind|enough|as|to|like|want|need|love|prefer|rather|better|have|got|wanna|do|did|is|it|possible|if|for|bitte|mal|doch|einfach|vielleicht|jetzt|sofort|schon|noch|und|dann|du|kannst|könntest|würdest|sie|können|könnten|würden|ich|wir|will|möchten?|hätten?|gerne?|dass|lass|uns|sollst|sollte|soll|musst|make|get|wieder)";
 /** What may stand between that word and the job: which one of them. */
 const WHICH =
-	"(?:the|that|this|these|those|a|an|my|our|your|all|every|each|both|either|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|latest|previous|next|current|running|new|newest|old|older|oldest|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|meinen|meine|unseren|alle|allen|beide|beiden|jeden|jede|anderen|andere|ersten|zweiten|dritten|letzten|laufenden|laufende|aktuellen|aktuelle|neuen|neuesten|alten|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)";
+	"(?:the|that|this|these|those|a|an|my|our|your|all|every|each|both|either|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|latest|previous|next|current|running|new|newest|old|older|oldest|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|(?:mein|unser|dein|euer|eur|ihr)(?:e|en|em|er|es)?|alle|allen|beide|beiden|jeden|jede|anderen|andere|(?:erst|zweit|dritt|viert|letzt)(?:e|en|em|er|es)|laufenden|laufende|aktuellen|aktuelle|neuen|neuesten|alten|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)";
+const JOB_SELECTION = `(?:${WHICH} )*?`;
 /** A negative determiner in the job object, rather than a negated verb. */
 const NO_JOB =
-	/(?<![\p{L}\p{N}])(?:no|neither|none of|kein(?:e|en|em|er|es)?(?: von)?) /iu;
+	/(?<![\p{L}\p{N}])(?:no|none|neither|kein(?:e|en|em|er|es)?|weder) /iu;
+/** Two selectors can share the job noun: "neither the first nor the second job". */
+const NO_SELECTION = `(?:neither ${JOB_SELECTION}nor |weder ${JOB_SELECTION}noch |${NO_JOB.source}(?:von )?)${JOB_SELECTION}`;
 /** A word between an agent's name and "job": "coding", not a printer's queue. */
 const KIND =
 	"(?!(?:print|printer|druck|from|to|the|a|in|on|of|and|or|with|for|is|has)(?![\\p{L}]))\\p{L}+";
@@ -437,6 +440,12 @@ const PART_OF_IT =
 /** Whose it is has been said: nothing follows that the name could describe. */
 const NAME_ENDS =
 	"(?=$| (?:on|before|after|if|when|while|already|now|today|tonight|right|again|immediately|for|please|bitte|jetzt|sofort|schon|off|down|out|up|ab|an|auf|weg|gegeben|to|stopped|cancell?ed|abbrechen|stoppen|beenden)(?![\\p{L}]))";
+function jobObjects(who: string, ownerEnds = "") {
+	return [
+		`${who}(?:['’]s|['’])?(?:[ -]${KIND}){0,2}?[ -]${JOB_NOUN}`,
+		...whose(who).map((owner) => `${JOB_NOUN}${owner}${ownerEnds}`),
+	];
+}
 /** "Würg den Auftrag bloß nicht ab": the German negation comes after the job. */
 const NEGATED_AFTER =
 	/^(?: (?:bloß|ja|bitte|doch|jetzt|schon|mal))* (?:nicht|nie|niemals|not|never|auf keinen)(?![\p{L}])/iu;
@@ -469,14 +478,13 @@ function endsNamedJob(
 	negativeObject = false,
 ): { who: string } | undefined {
 	const lead = `(?:${LEAD} )*?`;
-	const selection = `${negativeObject ? NO_JOB.source : ""}(?:${WHICH} )*?`;
+	const selection = negativeObject ? NO_SELECTION : JOB_SELECTION;
 	const jobs = [
-		`${who}(?:['’]s|['’])?(?:[ -]${KIND}){0,2}?[ -]${JOB_NOUN}`,
 		// After the job, a name may only describe another thing: "the job for
 		// the Codex application".
-		...whose(who).map((owner) => `${JOB_NOUN}${owner}${NAME_ENDS}`),
+		...jobObjects(who, NAME_ENDS),
 		// "Stop Codex from working on the job"
-		`${who} (?:from )?\\p{L}+ing(?: on| with)? (?:${WHICH} )*?${JOB_NOUN}`,
+		`${who} (?:from )?\\p{L}+ing(?: on| with)? ${JOB_SELECTION}${JOB_NOUN}`,
 	];
 	// "The Codex job, cancel it" names the job first.
 	const turned = jobs.reduce(
@@ -607,6 +615,27 @@ function negatedJobCommand(words: string, who: string) {
 	return worksScreen(meant) && !command?.ends ? undefined : command;
 }
 
+/** A job that should keep going, with an explicit continuation after its name. */
+function continuedJob(words: string, who: string) {
+	const lead = `(?:${LEAD} )*?`;
+	const running = "weiter(?: ?laufen| ?arbeiten| ?machen)|laufen";
+	const frames = [
+		["(?:keep|leave) ", " (?:running|going|alone)"],
+		["let ", " (?:run|continue(?: running)?|finish)"],
+		["lass(?:e|t|en)? ", ` (?:${running})`],
+		["", ` (?:${running}) lassen`],
+	] as const;
+	for (const job of jobObjects(who)) {
+		for (const [before, after] of frames) {
+			const kept = new RegExp(
+				`^${lead}${before}${JOB_SELECTION}${job}${after}[.!?…]*$`,
+				"iu",
+			).exec(words)?.groups;
+			if (kept) return { who: kept.who! };
+		}
+	}
+}
+
 /**
  * "Ask Codex to fix the title", "What is Codex doing?", "Stop Codex". Only for
  * these agents, so other sentences stay normal tasks.
@@ -662,6 +691,12 @@ export function handoffRequest(
 			do: end.how === "stop" ? "stop" : "nothing",
 			...(end.who && { who: end.who }),
 		};
+	// "Let Codex jobs run" keeps existing jobs; "Let Codex fix the title" starts one.
+	const continued = continuedJob(control.words, who);
+	if (continued)
+		return !jobs || jobs().some((job) => jobIsFor(job, continued.who))
+			? { do: "nothing" }
+			: undefined;
 	// "Codex, never mind" and "Never mind, Codex" are no job, and "never mind"
 	// does not say which job to stop. "Tedi, never mind" calls off what Control
 	// Mac itself is doing, unless it is to be passed on: "Ask Tedi to …".

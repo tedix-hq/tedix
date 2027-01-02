@@ -7428,11 +7428,20 @@ async function replay(
 							"held",
 							said,
 							held,
-							[...new Set(plans.map(({ task }) => task))],
+							plans.map(({ task }) => task),
 							inputs.map(({ x }) => x),
 							effects().length - before,
 						]);
-						wanted.push([how, "held", said, true, [apple], [750], 0]);
+						// Only the original request is planned: hold, resume, then verify the click.
+						wanted.push([
+							how,
+							"held",
+							said,
+							true,
+							[apple, apple, apple, apple, apple],
+							[750],
+							0,
+						]);
 					};
 					for (const [index, said] of [
 						"Don't cancel the Codex job",
@@ -7500,9 +7509,14 @@ async function replay(
 						["speech", speak],
 					] as const)
 						for (const said of [
-							"Please do not terminate either of the remaining Codex runs",
 							"Cancel none of the Codex tasks",
-							"Keinen der laufenden Aufträge von Codex bitte beenden.",
+							"Bitte stoppe keinen meiner Codex-Aufträge",
+							"Beende bitte weder den ersten noch den zweiten Codex-Auftrag",
+							"Leave both Codex jobs running",
+							"Stop neither the first nor the second Codex task",
+							"Stopp bitte keine unserer Codex-Aufgaben",
+							"Lass meine beiden Codex-Aufträge weiterlaufen",
+							"Keep each of my Codex tasks going",
 						])
 							await check(said, how, deliver, 4000);
 					expect(server.asked).toEqual([first]);
@@ -12124,5 +12138,5 @@ for (const acts of [undefined, "runs"] as const)
 	test(
 		`a negated command on a named job leaves job and task alone, ${acts ? "without" : "with"} cards`,
 		() => replay("lessonQueuedNegatedJobs", undefined, acts),
-		150_000,
+		240_000,
 	);
