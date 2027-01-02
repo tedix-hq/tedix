@@ -515,8 +515,8 @@ type TwoWindows = {
 	bodies?: string[];
 	/** With approval cards, each allowed as it comes. */
 	cards?: boolean;
-	/** What each Command-C copies, in order, in whichever app is in front. */
-	copies?: string[];
+	/** What each Command-C copies, or undefined if it leaves the clipboard alone. */
+	copies?: (string | undefined)[];
 };
 let two: TwoWindows | undefined;
 /** The page scripts are loaded anew for each run. */
@@ -1539,12 +1539,12 @@ async function replay(
 								? readingTasks[mode]
 								: apple;
 	const noteEdits: string[] = [];
-	let copied = "";
 	let destination = "";
 	if (mode === "crossAppCopy")
 		noteInput = (action, text) => {
-			if (text === "cmd+c") copied = copied ? "Paris" : "Ada";
-			if (text === "cmd+v") destination += copied;
+			if (text === "cmd+c")
+				fixtureClipboard = fixtureClipboard ? "Paris" : "Ada";
+			if (text === "cmd+v") destination += fixtureClipboard;
 			if (action === "type") {
 				destination += text;
 				return "Text inserted.";
@@ -1557,8 +1557,10 @@ async function replay(
 			if (action === "type" && two?.afterPause) inputMonitor.write("input\n");
 			if (action === "type" && two?.moved) return Error("Control changed");
 			if (action === "type" && two?.receipt !== undefined) return two.receipt;
-			if (text === "cmd+c" && (two?.copies || frontApp() === "Safari"))
-				fixtureClipboard = values.shift()!;
+			if (text === "cmd+c" && (two?.copies || frontApp() === "Safari")) {
+				const copied = values.shift();
+				if (copied !== undefined) fixtureClipboard = copied;
+			}
 			if (text === "cmd+v" && frontApp() === "TextEdit")
 				pasted.push(fixtureClipboard);
 			return action === "type" ? "Text inserted." : "";
@@ -9808,6 +9810,7 @@ async function replay(
 		figNext.resolve();
 		revisedPlan.resolve();
 		clearInterval(tick);
+		fixtureClipboard = "";
 		mainEvents.removeAllListeners();
 		rendererEvents.removeAllListeners();
 		shortcuts.clear();
@@ -11781,6 +11784,81 @@ const inSafari = (action: Turn["action"], text: string): Turn => ({
 	action,
 	text,
 });
+
+const previousClipboard = "Qk8mark previous clipboard";
+const freshClipboard = "Wj3mark fresh clipboard";
+const copyInNote = [
+	inSafari("open_app", "TextEdit"),
+	press("cmd+c"),
+	press("cmd+v"),
+];
+for (const [scenario, copies, plan, sent, pastes, done] of [
+	[
+		"ineffective first copy",
+		[undefined],
+		copyInNote,
+		["TextEdit", "cmd+c"],
+		0,
+		false,
+	],
+	[
+		"fresh first copy",
+		[freshClipboard],
+		copyInNote,
+		["TextEdit", "cmd+c", "cmd+v"],
+		1,
+		true,
+	],
+	[
+		"ineffective second copy",
+		[freshClipboard, undefined],
+		[
+			...firstValue,
+			{ app: "TextEdit", action: "open_app", text: "Safari" },
+			...firstValue,
+		],
+		["cmd+c", "TextEdit", "cmd+v", "Safari", "cmd+c", "TextEdit"],
+		1,
+		false,
+	],
+] as const)
+	for (const marked of [false, true])
+		for (const cards of [false, true])
+			test(`two windows: clipboard freshness, ${scenario}${cards ? " with cards" : ""}${marked ? " in a private field" : ""}`, async () => {
+				fixtureClipboard = previousClipboard;
+				privateField = marked;
+				const bodies: string[] = [];
+				try {
+					const run = await twoWindows({
+						task: transfer,
+						plan: [...plan, claim, claim],
+						switches: ["ok", "ok", "ok"],
+						cards,
+						copies: [...copies],
+						bodies,
+					});
+					expect(run.sent).toEqual([...sent]);
+					expect(run.pasted).toHaveLength(pastes);
+					expect(run.pasted.every((text) => text === freshClipboard)).toBe(
+						true,
+					);
+					expect(run.status).toContain(
+						done ? "done: The note is written." : "Not pasted:",
+					);
+					expect(run.status.includes("done:")).toBe(done);
+					const visible = [
+						...bodies,
+						...log.mock.calls.flat(),
+						run.status,
+						...run.steps,
+					].join("\n");
+					expect(/Qk8mark|Wj3mark/.test(visible)).toBe(false);
+				} finally {
+					privateField = false;
+					fixtureClipboard = "";
+				}
+			});
+
 for (const [how, source, steps, sent, done, copies] of [
 	[
 		"a second value",
@@ -11836,7 +11914,7 @@ for (const [how, source, steps, sent, done, copies] of [
 		[copy("Cobalt Meadow 4810"), press("cmd+c"), press("cmd+v")],
 		["cmd+c"],
 		false,
-		["Qk8mark private clipboard"],
+		[undefined],
 	],
 	[
 		"a paste of another copied value",
@@ -11915,6 +11993,9 @@ for (const [how, source, steps, sent, done, copies] of [
 					expect(run.pasted.join()).not.toContain("Qk8mark");
 					const told = [...bodies, ...log.mock.calls.flat()].join("\n");
 					expect(told).not.toContain("Qk8mark");
+					expect([run.status, ...run.steps].join("\n")).not.toContain(
+						"Qk8mark",
+					);
 					for (const step of steps as readonly Turn[])
 						if (step.action === "type" && !went.includes(step.text!))
 							expect(told).not.toContain(step.text);

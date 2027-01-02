@@ -1395,15 +1395,39 @@ export function createMacAssist(
 					taskId: string;
 					texts: { text: string; windows: string[] }[];
 					/** What the clipboard held at the first one. */
-					clipboard: string;
+					clipboard: string | undefined;
 			  }
 			| undefined;
 		const owes = (taskId: string) =>
 			owed?.taskId === taskId && owed.texts.length > 0;
-		/** Read only to compare here: never logged or sent. */
-		const clipboardText = () => clipboard.readText().catch(() => "");
-		/** What the clipboard held before this task first copied. */
-		let beforeCopy: { taskId: string; text: string } | undefined;
+		/** Read only in this process: never logged or sent. */
+		const clipboardText = async () => {
+			try {
+				return await clipboard.readText();
+			} catch {
+				return undefined;
+			}
+		};
+		/** What the clipboard held before this task's most recent copy. */
+		let beforeCopy:
+			| { taskId: string; clipboard: string | undefined }
+			| undefined;
+		const pasteText = async (taskId: string) => {
+			const baseline =
+				beforeCopy?.taskId === taskId
+					? beforeCopy
+					: owes(taskId)
+						? owed
+						: undefined;
+			if (!baseline) return undefined;
+			const text = await clipboardText();
+			// null means paste is blocked; undefined means there was no copy to check.
+			return text &&
+				baseline.clipboard !== undefined &&
+				text !== baseline.clipboard
+				? text
+				: null;
+		};
 		/** The task that moved text no source could confirm. */
 		let unchecked: string | undefined;
 		/** The windows this task had in front: the only ones read as sources. */
@@ -3005,9 +3029,7 @@ export function createMacAssist(
 			if (
 				shortcutName(action) === "cmd+v" &&
 				owes(taskId) &&
-				// A copy that took nothing leaves the clipboard as it was.
-				(await clipboardText()) ===
-					(beforeCopy?.taskId === taskId ? beforeCopy.text : owed!.clipboard)
+				(await pasteText(taskId)) === null
 			) {
 				log("Control Mac step held back: nothing copied to paste");
 				return ends("sourceDiffers", {
@@ -3950,6 +3972,20 @@ export function createMacAssist(
 						? "Action sent. Check whether the requested window opened before repeating it."
 						: "Could not confirm the requested window. Please bring it forward.";
 				}
+				const shortcut = shortcutName(a);
+				// Recheck at dispatch: the clipboard may change while a card is open.
+				const pasted =
+					shortcut === "cmd+v" ? await pasteText(request.taskId) : undefined;
+				if (pasted === null) {
+					log("Control Mac step held back: nothing copied to paste");
+					return "Not pasted: the clipboard did not contain new text from the copy. Select the source text and try again.";
+				}
+				if (shortcut === "cmd+c")
+					beforeCopy = {
+						taskId: request.taskId,
+						clipboard: await clipboardText(),
+					};
+				if (operation.aborted) return "Cancelled. Ask again.";
 				delivering = true;
 				hops.worked();
 				log("Control Mac dispatch: " + a.action);
@@ -3986,18 +4022,6 @@ export function createMacAssist(
 				const helperStarted = performance.now();
 				const sentAt = performance.timeOrigin + helperStarted;
 				sending(true);
-				if (
-					shortcutName(a) === "cmd+c" &&
-					beforeCopy?.taskId !== request.taskId
-				)
-					beforeCopy = {
-						taskId: request.taskId,
-						text: await clipboardText(),
-					};
-				const pasted =
-					shortcutName(a) === "cmd+v" && owes(request.taskId)
-						? await clipboardText()
-						: undefined;
 				const said = await input
 					.perform(
 						a,
@@ -4044,14 +4068,11 @@ export function createMacAssist(
 					loops.sent(request.taskId, { ...request.from, action: a }, false);
 				if (
 					taskApp?.taskId === request.taskId &&
-					(a.action === "type" || shortcutName(a) === "cmd+v")
+					(a.action === "type" || shortcut === "cmd+v")
 				)
 					taskApp.wrote = true;
 				// A new copy means a new insertion is meant.
-				else if (
-					taskApp?.taskId === request.taskId &&
-					shortcutName(a) === "cmd+c"
-				)
+				else if (taskApp?.taskId === request.taskId && shortcut === "cmd+c")
 					taskApp.wrote = false;
 				settling = undefined;
 				// The approval lasts while the task keeps going in its window.
