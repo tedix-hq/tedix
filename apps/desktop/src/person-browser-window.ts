@@ -63,7 +63,7 @@ import {
 } from "./browser-surface";
 import { isTedixSignInHost } from "./navigation";
 import { missingForTedis } from "./tedi-reach";
-import { Computer, computer } from "./computer";
+import { computer } from "./computer";
 import {
 	type Device,
 	devices,
@@ -600,7 +600,9 @@ export function openPersonBrowser(
 				? `${name} can read this tab, navigate this site and draft replies. Tedix asks before sending, buying, deleting or granting access. No access to other tabs, passwords, files or commands.
 
 Access ends after 30 minutes without use. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you click Share tab for this agent and site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
-				: `${why ? `${why}\n\n` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Before a step that may send, buy, delete or give access, the tab asks you and ${name} waits. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it; the tab asks before each one. It cannot leave this site or read password fields, and gets only files you pick yourself.\n\nThis works from the chat that is open now, until 30 minutes pass without use. Click or type in the page to take control. Stop, or opening another chat, ends its access.${person ? `\n\nRemember skips this question when you share this exact site with ${name} again in this workspace. Remove it in Settings → This ${Computer}.` : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+				: `${name} can read, click and type on this site as you, and record the tab. Tedix asks you before it sends, buys, deletes, gives access or downloads a file.
+
+It cannot leave this site or read passwords. Access ends after 30 minutes without use, or when you choose Stop or switch chats.${person ? "\n\nRemember skips this question for this site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [
 				"Cancel",
 				"Allow once",
