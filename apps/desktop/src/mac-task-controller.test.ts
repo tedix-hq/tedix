@@ -8,7 +8,7 @@ import {
 import { spokenWords } from "./mac-turns";
 
 /** The controller on a virtual clock. */
-function controller() {
+function controller(pending = true) {
 	const events: MacTaskEvent[] = [];
 	const timers = new Map<
 		number,
@@ -17,7 +17,7 @@ function controller() {
 	let now = 0;
 	let next = 0;
 	const session = macTaskController({
-		pending: () => true,
+		pending: () => pending,
 		emit: (event) => events.push(event),
 		words: spokenWords,
 		setTimer: (run, delay) => {
@@ -1233,4 +1233,25 @@ test("input that may have gone out is not planned again", () => {
 	expect(commitStep(progress, step)).toBe(false);
 	expect(commitStep(progress, { ...step, unconfirmed: true })).toBe(true);
 	expect(progress.sent).toEqual(["Click Send\nCould not confirm the action."]);
+});
+
+test("only a closed idle call-off is left out of the next request", () => {
+	for (const [first, request] of [
+		["No.", "until it opens"],
+		["Wait", "Wait until it opens"],
+		["Wait…", "Wait… until it opens"],
+	] as const) {
+		const { session, events, until } = controller(false);
+		const hear = (words: string) =>
+			session.livePiece(
+				words,
+				() => false,
+				(said) => session.hear(said),
+			);
+		hear(first);
+		until(4000);
+		hear(" until it opens");
+		expect(session.delegate("a")).toMatchObject({ words: request });
+		expect(events).toEqual([]);
+	}
 });

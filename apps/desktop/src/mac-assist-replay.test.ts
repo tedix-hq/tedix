@@ -1034,6 +1034,20 @@ async function replay(
 		| "callOffCard"
 		| "callOffPlanning"
 		| "nothingPending"
+		| {
+				/** A request, then these words, and only then is it asked for. */
+				late: {
+					off: string[];
+					/** The words come with a new mic onset. */
+					onset?: boolean;
+					/** Quiet between the request and the words. */
+					pause?: number;
+					/** From the words to the delegation. */
+					after?: number;
+					/** Nothing was asked for before the words, nor for them. */
+					idle?: boolean;
+				};
+		  }
 		| "splitSoundWithOnset"
 		| "splitSoundWithStop"
 		| "splitSoundSlow"
@@ -2073,11 +2087,13 @@ async function replay(
 					? `-watch-${++twoRuns}`
 					: typeof spokenStop === "object" && "unclosed" in spokenStop
 						? `-unclosed-${spokenStop.unclosed.join("").replace(/\W/g, "")}`
-						: typeof spokenStop === "object"
-							? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
-							: spokenStop
-								? `-${spokenStop}`
-								: "") +
+						: typeof spokenStop === "object" && "late" in spokenStop
+							? `-late-${++twoRuns}`
+							: typeof spokenStop === "object"
+								? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
+								: spokenStop
+									? `-${spokenStop}`
+									: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -4185,6 +4201,76 @@ async function replay(
 				await answered("No.", "Which one do you mean?");
 				await answered(" Never mind.", "All right.");
 				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
+			if (typeof spokenStop === "object" && "late" in spokenStop) {
+				const {
+					off,
+					onset,
+					pause = 1400,
+					after = 1500,
+					idle,
+				} = spokenStop.late;
+				const cancellation = "Cancelled. Wait for a new request.";
+				const newOnset = () => {
+					voice(8);
+					voice(4, 0.1);
+				};
+				if (idle) deliver("session.output_transcript.delta", { delta: "Hm?" });
+				else transcript(pear + ".");
+				await Bun.sleep(pause);
+				if (onset) newOnset();
+				for (const [index, part] of off.entries()) {
+					if (index) await Bun.sleep(300);
+					transcript(" " + part);
+				}
+				await Bun.sleep(after);
+				const asked = async (id: string) => {
+					request(id);
+					// Past the end of a sentence that has no full stop.
+					await Bun.sleep(1400);
+					if (!element("review").hidden) element("allow").click();
+					await Bun.sleep(300);
+					return {
+						replies: receipts(id),
+						planned: plans.map(({ task }) => task),
+						inputs: inputs.length,
+						card: !element("review").hidden,
+						cancelled: element("caption").textContent === cancellation,
+					};
+				};
+				const gone = {
+					replies: [cancellation],
+					planned: [],
+					inputs: 0,
+					card: false,
+					cancelled: true,
+				};
+				if (idle)
+					expect(element("caption").textContent).not.toContain("Cancelled");
+				else {
+					expect(await asked("late")).toEqual(gone);
+					// Asked again much later, as a retry would be.
+					await Bun.sleep(2000);
+					element("allow").click();
+					expect(await asked("later")).toEqual(gone);
+				}
+				expect(calls("approve")).toBe(0);
+				expect(calls("end")).toBe(0);
+				// After a call-off only a new onset opens a turn.
+				if (!idle || onset) newOnset();
+				transcript(" " + apple);
+				request("fresh");
+				if (!acts) {
+					await until(() => !element("review").hidden, "apple review");
+					expect(element("intent").textContent).toBe(apple);
+					element("allow").click();
+				}
+				await until(() => inputs.length === 1, "apple click");
+				await until(() => receipts("fresh").length > 0, "apple reply");
+				expect(plans.every(({ task }) => task === apple)).toBe(true);
+				expect(inputs.map(({ x }) => x)).toEqual([750]);
 				element("stop").click();
 				return;
 			}
@@ -8951,6 +9037,37 @@ test(
 		),
 	20000,
 );
+for (const [name, late] of [
+	["a late request, after never mind", { off: ["Never mind."] }],
+	["a late request, after no with a new onset", { off: ["No."], onset: true }],
+	[
+		"a late request, after a split German call-off",
+		{ off: ["Vergiss", "es."], onset: true, pause: 1800, after: 300 },
+	],
+	[
+		"a late request, after words with no full stop",
+		{ off: ["never mind"], after: 100 },
+	],
+	[
+		"a request reported missing, then called off",
+		{ off: ["Hold on."], pause: 5600 },
+	],
+	["two call-offs in a row", { off: ["No.", "Never mind."], pause: 1900 }],
+	["the next request after an idle no", { off: ["No."], idle: true }],
+	[
+		"the next request after an idle no with a new onset",
+		{ off: ["Never mind."], idle: true, onset: true },
+	],
+] as const)
+	for (const acts of [undefined, "runs"] as const)
+		test(
+			`live call-off: ${name}${acts ? " with no card" : ""}`,
+			() =>
+				replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+					late: { ...late, off: [...late.off] },
+				}),
+			30000,
+		);
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
 for (const [sample, acts] of [

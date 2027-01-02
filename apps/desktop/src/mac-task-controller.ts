@@ -163,6 +163,8 @@ export function macTaskController({
 	let gapReported = false;
 	// The sentence being spoken, whether or not a request may still come of it.
 	let sentence = "";
+	/** What was heard and not yet delegated when this sentence began. */
+	let earlier = "";
 	let sentenceTimer: Timer | undefined;
 	let sentenceEnd:
 		| ReturnType<typeof Promise.withResolvers<boolean>>
@@ -272,9 +274,11 @@ export function macTaskController({
 		request?.resolve(finished && listening() ? handoff(request.id) : late);
 	};
 	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
+	/** Words from before this sentence that a late request could still plan. */
+	const unsent = () => !!words(earlier) && heard.startsWith(earlier);
 	// With nothing to cancel, "No." may just answer live voice's own question.
 	const pendingCancel = () =>
-		!!sentence && macHeard(sentence) === "cancel" && pending();
+		!!sentence && macHeard(sentence) === "cancel" && (pending() || unsent());
 	const mayStop = () =>
 		pendingStop() || pendingCancel() || startsStop(sentence);
 	/** The words so far cannot be judged: more of the sentence may follow. */
@@ -628,6 +632,17 @@ export function macTaskController({
 				return;
 			}
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
+			if (!sentence) {
+				// A call-off that had nothing to cancel is no part of what follows.
+				// An unclosed "Wait" may be how what follows begins.
+				if (
+					words(piece.said) &&
+					sentenceClosed(heard) &&
+					macHeard(heard) === "cancel"
+				)
+					forgetWords();
+				earlier = heard;
+			}
 			sentence = (sentence + piece.said).slice(0, MAX_WORDS);
 			if (doubted) clearDoubt();
 			// "Stop" with no full stop may go on: "Stop … watching".
