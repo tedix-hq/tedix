@@ -359,6 +359,8 @@ let windowTexts: string[] = [];
 const textReads: string[][] = [];
 /** Marks every inspected control as private, as the native helper can. */
 let privateField = false;
+/** What the Mac reports as focused for a press of Space. */
+let focused: { role: string; label: string } | undefined;
 const inputs: {
 	action: string;
 	x: number;
@@ -549,6 +551,15 @@ mock.module("node:child_process", () => ({
 							return reply(Error("Tedix covers the target"), "Focus changed");
 						if (!mode) expect(target).toBe("fixture-control");
 					}
+					if (
+						mode === "inspect" &&
+						focused &&
+						JSON.parse(data).text === "space"
+					)
+						return reply(
+							null,
+							`fixture-control\n${focused.label}\n${focused.role}`,
+						);
 					if (mode === "inspect")
 						return protectedControl
 							? reply(Error("Secure input"), "Secure input")
@@ -569,7 +580,7 @@ mock.module("node:child_process", () => ({
 						refuseFirstPasteStep = false;
 						return reply(Error("Refused"), "Focus changed");
 					}
-					if (replaceOnFirstReturn && text === "enter") {
+					if (replaceOnFirstReturn && (text === "enter" || text === "space")) {
 						replaceOnFirstReturn = false;
 						return reply(Error("Control changed"), "Control changed");
 					}
@@ -689,6 +700,8 @@ async function replay(
 		answer: "allow" | "deny" | "expire" | "stop";
 		/** The person ticked "allow this task in the current window". */
 		window?: boolean;
+		/** Space instead of Return, on the control the Mac reports as focused. */
+		space?: { role: string; label: string };
 	},
 	spokenStop?:
 		| "beforeEnd"
@@ -1320,7 +1333,7 @@ async function replay(
 			// A routine click, Return, and another routine click.
 			const [action, text, x] = [
 				["click", "", 750],
-				["press", "enter", 750],
+				["press", agent?.space ? "space" : "enter", 750],
 				["click", "", 500],
 				["done", "The apple is selected.", 0],
 			][inputs.length]!;
@@ -1468,6 +1481,7 @@ async function replay(
 			(delayed ? `${delayed.step}-${delayed.change}` : mode) +
 			(routineWindow ? "-routine-" + routineWindow : "") +
 			(agent ? `-agent-${agent.answer}-${!!agent.window}` : "") +
+			(agent?.space ? `-space-${agent.space.role}` : "") +
 			(spokenStop ? "-" + spokenStop : "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
@@ -1475,6 +1489,7 @@ async function replay(
 			(empty ? `-${desktopCase.step[0]}-${desktopCase.sent.length}` : "") +
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`);
+		focused = agent?.space;
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (mode === "voiceDraft" || mode === "shortcut" || (agent && acts))
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
@@ -1686,11 +1701,17 @@ async function replay(
 					);
 				}
 				const sent = inputs.map(({ action, text }) => text || action);
-				if (agent.answer === "allow") {
+				const key = focused ? "space" : "enter";
+				if (focused?.role === "AXTextField") {
+					// Typing a space into a field stays inside the task, also when
+					// the step is planned again.
+					expect(cards).toEqual(["task"]);
+					expect(sent).toEqual(["click", "space", "click"]);
+				} else if (agent.answer === "allow") {
 					expect(cards).toEqual(
 						agent.window ? ["once", "once"] : ["task", "once", "once"],
 					);
-					expect(sent).toEqual(["click", "enter", "click"]);
+					expect(sent).toEqual(["click", key, "click"]);
 				} else {
 					expect(cards).toEqual(["task", "once"]);
 					await Bun.sleep(20);
@@ -3026,6 +3047,17 @@ for (const [build, acts] of [
 	] as const)
 		test(`a program's request in ${build} ${name}`, () =>
 			replay("keptApproval", undefined, acts, undefined, undefined, agent));
+for (const [name, role, answer] of [
+	["sends a button's Space once when allowed", "AXButton", "allow"],
+	["sends no Space the person refused", "AXButton", "deny"],
+	["sends no Space after Stop", "AXButton", "stop"],
+	["asks nothing for a Space in a text field", "AXTextField", "allow"],
+] as const)
+	test(`a program's request ${name}`, () =>
+		replay("keptApproval", undefined, "runs", undefined, undefined, {
+			answer,
+			space: { role, label: role === "AXButton" ? "Senden" : "" },
+		}));
 test("the first typed word counts in a full-display frame presented during dispatch", () =>
 	replay("wordEffect"));
 test("opting in runs the requested edit in the original window without a card", () =>

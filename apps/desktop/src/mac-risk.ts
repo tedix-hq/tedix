@@ -137,6 +137,20 @@ const inert = new Set([
 	"AXLayoutArea",
 	"AXRuler",
 ]);
+// Space works these as a click does. So it may where the Mac gives no kind.
+const pressable = new Set([
+	"",
+	"AXUnknown",
+	"AXButton",
+	"AXCheckBox",
+	"AXRadioButton",
+	"AXMenuButton",
+	"AXPopUpButton",
+	"AXMenuItem",
+	"AXMenuBarItem",
+	"AXDisclosureTriangle",
+	"AXLink",
+]);
 const modifiers = ["alt", "cmd", "ctrl", "shift"];
 /** One spelling per shortcut: modifiers first, in a fixed order. */
 function keys(combo: string) {
@@ -190,6 +204,17 @@ export interface StepRisk {
 }
 const risk = (kind: string, reason: string): StepRisk => ({ kind, reason });
 
+/** What clicking a control asks for. Its name was checked before. */
+function clickRisk(target: StepTarget): StepRisk | undefined {
+	if (target.label)
+		return target.routine
+			? undefined
+			: risk("model-doubt", "The model was not sure this step is routine.");
+	return inert.has(target.role ?? "")
+		? undefined
+		: risk("unnamed-control", "Tedix couldn't tell what this control does.");
+}
+
 /**
  * Why this step needs its own question even inside an approved task, or
  * undefined when it belongs to the task. Decided here from what the Mac
@@ -214,14 +239,18 @@ export function stepRisk(
 			return;
 		case "type":
 			// A line break in a single-line field submits it.
-			return /[\r\n]/.test(action.text) && role !== "AXTextArea"
-				? risk(
-						"return",
-						"This text ends with Return, which can send or confirm.",
-					)
+			if (/[\r\n]/.test(action.text) && role !== "AXTextArea")
+				return risk(
+					"return",
+					"This text ends with Return, which can send or confirm.",
+				);
+			// A typed space presses a focused button.
+			return action.text.includes(" ") && pressable.has(role)
+				? clickRisk(target)
 				: undefined;
 		case "press": {
 			const combo = keys(action.text);
+			if (combo === "space" && pressable.has(role)) return clickRisk(target);
 			if (moves.test(combo) || edits.has(combo)) return;
 			if (combo === "backspace" || combo === "delete")
 				return text.has(role)
@@ -241,16 +270,7 @@ export function stepRisk(
 				);
 		// Falls through: a drag starts on a control like a click does.
 		default:
-			if (target.label)
-				return target.routine
-					? undefined
-					: risk("model-doubt", "The model was not sure this step is routine.");
-			return inert.has(role)
-				? undefined
-				: risk(
-						"unnamed-control",
-						"Tedix couldn't tell what this control does.",
-					);
+			return clickRisk(target);
 	}
 }
 

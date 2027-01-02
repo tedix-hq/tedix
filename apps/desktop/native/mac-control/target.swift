@@ -446,9 +446,13 @@ func identity(_ request: Request, _ label: inout String?, owner: Int32? = nil, c
         if CommandLine.arguments.last != "inspect" { fail("Target app changed") }
     }
     let clicking = ["click","right_click","double_click","hold"].contains(request.action)
+    // Space and Return work the focused button as a click does, and so does a
+    // typed space. Only that control is named then, never one around it.
+    let activating = request.action == "press" && ["space","return","enter"].contains(request.text.lowercased())
+        || request.action == "type" && request.text.contains(" ")
     let place = [kAXRoleAttribute,kAXSubroleAttribute,kAXIdentifierAttribute,kAXTitleAttribute,kAXPositionAttribute,kAXSizeAttribute]
     func ask(_ element: AXUIElement, _ more: [String] = []) -> Reads {
-        let names = clicking && label == nil ? nameKeys : []
+        let names = (clicking || activating) && label == nil ? nameKeys : []
         var keys = place + [kAXParentAttribute]
         for key in names + more where !keys.contains(key) { keys.append(key) }
         return Reads(element, keys)
@@ -474,7 +478,7 @@ func identity(_ request: Request, _ label: inout String?, owner: Int32? = nil, c
     var chain: [Reads] = []
     for level in 0..<5 {
         chain.append(current)
-        if clicking, label == nil, let role = current.text(kAXRoleAttribute),
+        if clicking || (activating && level == 0), label == nil, let role = current.text(kAXRoleAttribute),
            [kAXCheckBoxRole, kAXRadioButtonRole, kAXButtonRole, kAXMenuItemRole, kAXMenuBarItemRole,
             kAXMenuButtonRole, kAXPopUpButtonRole, "AXLink"].contains(role) {
             // Without its name a permission button would pass for any other.

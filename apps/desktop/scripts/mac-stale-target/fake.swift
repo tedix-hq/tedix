@@ -28,7 +28,7 @@ func AXUIElementCopyAttributeValue(_ element: AXUIElement, _ key: CFString,
                                    _ result: UnsafeMutablePointer<CFTypeRef?>) -> AXError {
     let value = node(element)[key as String]
     switch key as String {
-    case "AXParent", "AXWindow": result.pointee = (value as? String).map(token)
+    case "AXParent", "AXWindow", "AXFocusedUIElement": result.pointee = (value as? String).map(token)
     case "AXChildren": result.pointee = (value as? [String]).map { $0.map(token) as CFArray }
     default: result.pointee = value as CFTypeRef?
     }

@@ -1,5 +1,5 @@
-// Approves a click on a made-up screen, changes it, then asks the native helper
-// to deliver. Needs a Mac with swiftc; touches no app and needs no permission:
+// Approves a click or a key on a made-up screen, changes it, then asks the
+// native helper to deliver. Needs a Mac with swiftc; touches no app and needs no permission:
 // bun apps/desktop/scripts/mac-stale-target/run.ts [another main.swift]
 import { $, spawn } from "bun";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -136,6 +136,65 @@ for (const [name, change] of Object.entries(changes)) {
 	console.log(
 		`${ok ? "ok  " : "FAIL"} ${name}: ${delivered} delivery, helper said ${JSON.stringify(said.join(" "))}`,
 	);
+}
+// Keys go to the focused control. One that a key activates is named, so that
+// the risk check can ask. A field is not, and nor is a button around it.
+const dialogue = (focus: string) => ({
+	pid: 500,
+	hit: "12",
+	nodes: {
+		"1": { AXFocusedUIElement: focus },
+		"2": { AXRole: "AXWindow", AXTitle: "Mail" },
+		"12": {
+			AXRole: "AXButton",
+			AXTitle: "Senden",
+			AXParent: "2",
+			AXWindow: "2",
+		},
+		"13": {
+			AXRole: "AXButton",
+			AXTitle: "Delete",
+			AXParent: "2",
+			AXWindow: "2",
+		},
+		"14": { AXRole: "AXTextField", AXParent: "13", AXWindow: "2" },
+		"15": {
+			AXRole: "AXButton",
+			AXTitle: "Allow",
+			AXParent: "2",
+			AXWindow: "2",
+		},
+	},
+});
+for (const [name, action, text, focus, label, moved] of [
+	["Space on a button", "press", "space", "12", "Senden", "13"],
+	["Return on a button", "press", "return", "12", "Senden", "13"],
+	["a typed space on a button", "type", " ", "12", "Senden", "13"],
+	["Space in a field", "press", "space", "14", "", "12"],
+	["Space on a permission button", "press", "space", "15", undefined, ""],
+] as const) {
+	const keys = { ...request, action, text, x: 0, y: 0 };
+	const [target, named] = await helperRun(["inspect"], dialogue(focus), keys);
+	if (label === undefined) {
+		const ok = target === "Permission requires the person";
+		failed ||= !ok;
+		console.log(
+			`${ok ? "ok  " : "FAIL"} ${name}: refused with ${JSON.stringify(target)}`,
+		);
+		continue;
+	}
+	for (const [when, now, wanted] of [
+		["unchanged", focus, 1],
+		["focus moved", moved, 0],
+	] as const) {
+		const said = await helperRun([], dialogue(now), { ...keys, target });
+		const delivered = said.filter((line) => line === "DELIVERED").length;
+		const ok = delivered === wanted && named === label;
+		failed ||= !ok;
+		console.log(
+			`${ok ? "ok  " : "FAIL"} ${name}, ${when}: named ${JSON.stringify(named)}, ${delivered} delivery`,
+		);
+	}
 }
 await rm(out, { recursive: true, force: true });
 process.exit(failed ? 1 : 0);

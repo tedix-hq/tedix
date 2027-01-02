@@ -90,6 +90,28 @@ test("inside an approved task only steps that cannot send, remove, replace or le
 	).toBeDefined();
 });
 
+test("Space on a focused control asks what a click on it asks", () => {
+	const button = (label?: string) => target({ role: "AXButton", label });
+	for (const label of ["Send", "Senden", "Delete", "Allow", undefined])
+		for (const press of [step("press", "Space"), step("type", " ")])
+			expect(stepRisk(press, button(label))).toEqual(
+				stepRisk(step("click"), button(label))!,
+			);
+	expect(stepRisk(step("press", "space"), button("Bold"))).toBeUndefined();
+	// A box the Mac cannot name, and a control it gives no kind for.
+	for (const role of ["AXCheckBox", "AXUnknown", undefined])
+		expect(stepRisk(step("press", "space"), target({ role }))?.kind).toBe(
+			"unnamed-control",
+		);
+	// Ordinary spaces: in a field, on a page, and in a sentence.
+	for (const role of ["AXTextField", "AXTextArea", "AXWebArea", "AXGroup"]) {
+		expect(stepRisk(step("press", "space"), target({ role }))).toBeUndefined();
+		expect(
+			stepRisk(step("type", "two words"), target({ role })),
+		).toBeUndefined();
+	}
+});
+
 test("without cards a second save, send or click is held back for a new look, moving and typing are not", () => {
 	const press = (text: string) => ({ action: "press", text });
 	expect(repeatNeedsLook(press("cmd+s"), press("Command+S"), true)).toBe(true);
