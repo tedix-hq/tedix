@@ -1096,7 +1096,7 @@ export function screenPlanner(
 		} = value as {
 			/** The caller can show drawings, so a local model may answer with them. */
 			drawings?: boolean;
-			/** A text was held back, and no text has been sent since. */
+			/** A text was held back and has not gone out since. */
 			untyped?: boolean;
 			task: string;
 			frame: string;

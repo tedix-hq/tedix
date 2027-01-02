@@ -112,6 +112,37 @@ const lined = (value: string) =>
 		.filter(Boolean)
 		.join("\n");
 
+/**
+ * Whether a text that went out is the one held back before: that text itself,
+ * as its own value, or a second reading of it a character or two away. A second
+ * reading does not count where the sources hold several values that close, for
+ * it could be any of the others.
+ */
+export function delivers(
+	held: string,
+	sent: string,
+	windows: readonly string[],
+) {
+	const wanted = spaced(held);
+	if (holds(lined(sent), wanted, true)) return true;
+	const limit = wanted.length < 3 ? 0 : wanted.length < 5 ? 1 : 2;
+	if (wanted.length > NEAR_LENGTH || !near(wanted, spaced(sent), limit))
+		return false;
+	const count = wanted.split(" ").length;
+	const alike = new Set<string>();
+	for (const window of windows) {
+		const parts = spaced(window).split(" ");
+		for (let i = 0; i + count <= parts.length; i++) {
+			const part = parts
+				.slice(i, i + count)
+				.join(" ")
+				.replace(/^\p{P}+|\p{P}+$/gu, "");
+			if (near(wanted, part, limit)) alike.add(part);
+		}
+	}
+	return alike.size < 2;
+}
+
 export function sourceVerdict(
 	task: string,
 	text: string,

@@ -114,7 +114,10 @@ const ipc = mock(async (channel: string, value?: unknown) => {
 	return answer;
 });
 let profile: string;
+/** What the Mac's clipboard holds. */
+let fixtureClipboard = "";
 mock.module("electron", () => ({
+	clipboard: { readText: async () => fixtureClipboard },
 	nativeImage: {
 		createFromDataURL: (url: string) => {
 			const image = decode(Buffer.from(url.split(",")[1]!, "base64"), {
@@ -485,6 +488,10 @@ type TwoWindows = {
 	};
 	/** Collects every planner request. */
 	bodies?: string[];
+	/** With approval cards, each allowed as it comes. */
+	cards?: boolean;
+	/** What each Command-C copies, in order, in whichever app is in front. */
+	copies?: string[];
 };
 let two: TwoWindows | undefined;
 /** The page scripts are loaded anew for each run. */
@@ -571,6 +578,19 @@ mock.module("node:child_process", () => ({
 		reply: (error: Error | null, result: string) => void,
 	) {
 		if (file === "/usr/bin/open") {
+			// An approved switch in a card build names the app.
+			if (mode === "-a" && two) {
+				signal.throwIfAborted();
+				inputs.push({
+					action: "open_app",
+					x: 0,
+					text: args[0]!,
+					at: performance.now(),
+				});
+				switchTo(args[0] as App);
+				reply(null, "");
+				return { stdin: { on: noop, end: noop } };
+			}
 			const app =
 				mode === "/Applications/Sketch Pad.app"
 					? "Sketch Pad"
@@ -1482,15 +1502,15 @@ async function replay(
 			return "Selected.";
 		};
 	if (two) {
-		let clipboard = "";
-		const values = ["Ada", "Paris"];
+		const values = two.copies?.slice() ?? ["Ada", "Paris"];
 		noteInput = (action, text) => {
 			if (action === "type" && two?.afterPause) inputMonitor.write("input\n");
 			if (action === "type" && two?.moved) return Error("Control changed");
 			if (action === "type" && two?.receipt !== undefined) return two.receipt;
-			if (text === "cmd+c" && frontApp() === "Safari")
-				clipboard = values.shift()!;
-			if (text === "cmd+v" && frontApp() === "TextEdit") pasted.push(clipboard);
+			if (text === "cmd+c" && (two?.copies || frontApp() === "Safari"))
+				fixtureClipboard = values.shift()!;
+			if (text === "cmd+v" && frontApp() === "TextEdit")
+				pasted.push(fixtureClipboard);
 			return action === "type" ? "Text inserted." : "";
 		};
 	}
@@ -2603,6 +2623,24 @@ async function replay(
 				return;
 			}
 			if (two) {
+				if (two.cards) {
+					const waits = () => !element("review").hidden;
+					while (calls("timing") === 0) {
+						await until(
+							() =>
+								waits() ||
+								calls("timing") > 0 ||
+								/Stopping here|I am stuck|Not typed|done:/.test(
+									element("status").textContent ?? "",
+								),
+							"card or end",
+							4000,
+						);
+						if (!waits()) break;
+						element(element("task").hidden ? "allow" : "task").click();
+						await until(() => !waits(), "card answered", 4000);
+					}
+				}
 				for (let shown = 0; shown < (two.shows ?? 0); shown++) {
 					await until(() => !element("lesson").hidden, "step shown", 6000);
 					element("next").click();
@@ -2634,7 +2672,7 @@ async function replay(
 				if (two.takeover)
 					await until(
 						() =>
-							/Stopping here|I am stuck/.test(
+							/Stopping here|I am stuck|Not typed|done:/.test(
 								element("status").textContent ?? "",
 							),
 						"task ended after the takeover",
@@ -10152,7 +10190,11 @@ test("a long takeover ends the task without input", () =>
 async function twoWindows(run: TwoWindows) {
 	two = run;
 	try {
-		return (await replay("twoWindows", undefined, "runs"))!;
+		return (await replay(
+			"twoWindows",
+			undefined,
+			run.cards ? undefined : "runs",
+		))!;
 	} finally {
 		two = undefined;
 		noteInput = undefined;
@@ -11092,9 +11134,9 @@ for (const [how, source, value, fixed, task] of [
 		"Write a short note from Safari into the open TextEdit note.",
 	],
 	[
-		"a composed text",
+		"the same text declared composed",
 		undefined,
-		"Vx4mark two",
+		note,
 		{ app: "TextEdit", action: "type", text: note, copied: false },
 		// Names no source, so nothing is left unchecked.
 		"Write a short note into the open TextEdit note.",
@@ -11129,6 +11171,225 @@ for (const [how, source, value, fixed, task] of [
 					windowTexts = [];
 				}
 			});
+
+// Only the held value itself, delivered, lets the task be done: another text
+// or paste in the meantime says nothing about it.
+const both = "Cobalt Meadow 481\nLantern 7350\nOrder 4810\nOrder 4811";
+const press = (text: string): Turn => ({
+	app: "TextEdit",
+	action: "press",
+	text,
+});
+const inSafari = (action: Turn["action"], text: string): Turn => ({
+	app: "Safari",
+	action,
+	text,
+});
+for (const [how, source, steps, sent, done, copies] of [
+	[
+		"a second value",
+		both,
+		[copy("Cobalt Meadow 4810"), copy("Lantern 7350")],
+		["Lantern 7350"],
+		false,
+	],
+	[
+		"a second value, the first with no source to read",
+		undefined,
+		[
+			copy("Vx4mark two"),
+			{ app: "TextEdit", action: "type", text: note, copied: false },
+		],
+		[note],
+		false,
+	],
+	[
+		"a second value nearly like the held one",
+		both,
+		[copy("Order 4817"), copy("Order 4811")],
+		["Order 4811"],
+		false,
+	],
+	[
+		"an unrelated composed text",
+		both,
+		[
+			copy("Cobalt Meadow 4810"),
+			{ app: "TextEdit", action: "type", text: "Thank you", copied: false },
+		],
+		["Thank you"],
+		false,
+	],
+	[
+		"two held values and one corrected",
+		both,
+		[copy("Cobalt Meadow 4810"), copy("Lantern 735"), copy("Lantern 7350")],
+		[],
+		false,
+	],
+	[
+		"a paste with nothing copied",
+		both,
+		[copy("Cobalt Meadow 4810"), press("cmd+v")],
+		[],
+		false,
+	],
+	[
+		"a paste of another copied value",
+		both,
+		[copy("Cobalt Meadow 4810"), press("cmd+c"), press("cmd+v")],
+		["cmd+c", "cmd+v"],
+		false,
+		["Lantern 7350"],
+	],
+	[
+		"a paste of the held value",
+		both,
+		[copy("Cobalt Meadow 4810"), press("cmd+c"), press("cmd+v")],
+		["cmd+c", "cmd+v"],
+		true,
+		["Cobalt Meadow 481"],
+	],
+	[
+		"the held value after a second one",
+		both,
+		[
+			copy("Cobalt Meadow 4810"),
+			copy("Lantern 7350"),
+			press("tab"),
+			copy("Cobalt Meadow 481"),
+		],
+		["Lantern 7350", "tab", "Cobalt Meadow 481"],
+		true,
+	],
+	[
+		"the same text, now declared composed",
+		undefined,
+		[
+			copy("Vx4mark two"),
+			{
+				app: "TextEdit",
+				action: "type",
+				text: "Vx4mark two",
+				copied: false,
+			},
+		],
+		["Vx4mark two"],
+		true,
+	],
+] as const)
+	for (const marked of [false, true])
+		for (const cards of [false, true])
+			test(`two windows: after a held value, ${how} ${done ? "is" : "is not"} done${cards ? " with cards" : ""}${marked ? " in a private field" : ""}`, async () => {
+				privateField = marked;
+				log.mockClear();
+				windowTexts = source ? [source] : [];
+				fixtureClipboard = "Qk8mark private clipboard";
+				const bodies: string[] = [];
+				try {
+					const run = await twoWindows({
+						task: source
+							? "Write the notes from Safari into the open TextEdit note."
+							: "Write a short note into the open TextEdit note.",
+						plan: [inSafari("open_app", "TextEdit"), ...steps, claim, claim],
+						switches: ["ok", "ok", "ok"],
+						cards,
+						copies: copies ? [...copies] : undefined,
+						bodies,
+					});
+					await Bun.sleep(300);
+					if (done) expect(run.status).toContain("done: The note is written.");
+					else {
+						expect(run.status).toContain("Not typed:");
+						expect(run.status).not.toContain("done:");
+					}
+					const went = ["TextEdit", ...sent];
+					expect(inputs.map(({ action, text }) => text || action)).toEqual(
+						went,
+					);
+					// The person's clipboard never reaches the note.
+					expect(run.pasted.join()).not.toContain("Qk8mark");
+					const told = [...bodies, ...log.mock.calls.flat()].join("\n");
+					expect(told).not.toContain("Qk8mark");
+					for (const step of steps as readonly Turn[])
+						if (step.action === "type" && !went.includes(step.text!))
+							expect(told).not.toContain(step.text);
+					if (marked) expect(told).not.toMatch(/(zq7|vx4)mark/i);
+				} finally {
+					privateField = false;
+					windowTexts = [];
+					fixtureClipboard = "";
+				}
+			});
+
+// Text that finishes the typing does not finish a task that still owes a value.
+for (const cards of [false, true])
+	test(`two windows: a finishing text after a held value is not done${cards ? " with cards" : ""}`, async () => {
+		windowTexts = [both];
+		noteInput = (action) => (action === "type" ? "Text inserted." : "");
+		const texts = ["Cobalt Meadow 4810", "Lantern 7350"];
+		cloudPlan = async () => {
+			const text = texts.shift();
+			return {
+				step: {
+					action: text ? "type" : "done",
+					text: text ?? "The note is written.",
+					x: text ? 51 : 0,
+					y: text ? 24 : 0,
+					x2: 0,
+					y2: 0,
+					routineEdit: true,
+					copied: !!text,
+					completes: !!text,
+				},
+				then: Promise.resolve([]),
+			};
+		};
+		try {
+			const run = await twoWindows({
+				task: "Write the notes from Safari into the open TextEdit note.",
+				plan: [],
+				switches: [],
+				cards,
+			});
+			await Bun.sleep(300);
+			expect(run.sent).toEqual(["Lantern 7350"]);
+			expect(run.status).toContain("Not typed:");
+			expect(run.status).not.toContain("done:");
+		} finally {
+			cloudPlan = undefined;
+			windowTexts = [];
+		}
+	});
+
+// A takeover pause and Continue forget nothing about the held value. With
+// cards, a takeover while planning ends the turn, so there is no Continue.
+test("two windows: a second value after a takeover and Continue is not done", async () => {
+	windowTexts = [both];
+	try {
+		const run = await twoWindows({
+			task: "Write the notes from Safari into the open TextEdit note.",
+			plan: [
+				inSafari("open_app", "TextEdit"),
+				copy("Cobalt Meadow 4810"),
+				// Answered while the person takes over, so never sent.
+				copy("Lantern 7350"),
+				copy("Lantern 7350"),
+				claim,
+				claim,
+				{ app: "TextEdit", action: "blocked", text: "Stopping here." },
+			],
+			switches: ["ok"],
+			takeover: { at: 3, input: "input\n" },
+			bodies: [],
+		});
+		await Bun.sleep(300);
+		expect(run.sent).toEqual(["TextEdit", "Lantern 7350"]);
+		expect(run.status).not.toContain("done:");
+	} finally {
+		windowTexts = [];
+	}
+}, 12_000);
 
 // Nothing in the request's wording decides this: only the planner's declaration.
 for (const [task, copied] of [

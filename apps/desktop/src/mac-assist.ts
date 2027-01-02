@@ -113,7 +113,12 @@ import {
 	type Sequence,
 	type SequenceStep,
 } from "./mac-sequence";
-import { givenByPerson, notChecked, sourceVerdict } from "./mac-source";
+import {
+	delivers,
+	givenByPerson,
+	notChecked,
+	sourceVerdict,
+} from "./mac-source";
 import { macLoops, samePicture } from "./mac-loop";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { type MacReport, plainStep } from "./mac-steps";
@@ -123,6 +128,7 @@ import { readdir, stat, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+	clipboard,
 	app,
 	BrowserWindow,
 	desktopCapturer,
@@ -1374,8 +1380,24 @@ export function createMacAssist(
 			bundle && bundle !== "-" && !refusedApps.test(bundle);
 		/** The task whose text was already sent back to be read again. */
 		let misread: string | undefined;
-		/** The task with a held text and no text sent since. */
-		let untyped: string | undefined;
+		/**
+		 * The texts the source check held that have not gone out since, with what
+		 * their sources read. Only kept here: never logged or sent.
+		 */
+		let owed:
+			| {
+					taskId: string;
+					texts: { text: string; windows: string[] }[];
+					/** What the clipboard held at the first one. */
+					clipboard: string;
+			  }
+			| undefined;
+		const owes = (taskId: string) =>
+			owed?.taskId === taskId && owed.texts.length > 0;
+		/** Read only to compare here, and only while a held text is owed. */
+		const clipboardText = () => clipboard.readText().catch(() => "");
+		/** The task that has copied something itself. */
+		let copier: string | undefined;
 		/** The task that moved text no source could confirm. */
 		let unchecked: string | undefined;
 		/** The windows this task had in front: the only ones read as sources. */
@@ -2694,7 +2716,7 @@ export function createMacAssist(
 							: remaining
 								? { ...command.input, task: remaining }
 								: command.input),
-						untyped: untyped === command.input.taskId,
+						untyped: owes(command.input.taskId),
 					},
 					first ? AbortSignal.any([controller.signal, asking.signal]) : signal,
 					false,
@@ -2999,6 +3021,20 @@ export function createMacAssist(
 				});
 			const ticket = randomUUID();
 			const taskId = command.input.taskId;
+			// With nothing copied, this would paste what the person had copied.
+			if (
+				shortcutName(action) === "cmd+v" &&
+				owes(taskId) &&
+				copier !== taskId &&
+				(await clipboardText()) === owed!.clipboard
+			) {
+				log("Control Mac step held back: nothing copied to paste");
+				return ends("sourceDiffers", {
+					message: "The text was not found in its source.",
+					stale: true,
+					hint: "Not pasted: this task has copied nothing. Read the source again and type exactly what it says, or select it there, copy it with cmd+c and paste it.",
+				});
+			}
 			// The receipt after typing only proves what was written, not that it
 			// is what the source says. Compare before anything goes out.
 			let unverified = false;
@@ -3048,13 +3084,20 @@ export function createMacAssist(
 						: [];
 				if (signal.aborted) return;
 				const verdict = sourceVerdict(task, action.text, sources, copied);
+				if (owed?.taskId === taskId)
+					for (const held of owed.texts) held.windows.push(...sources);
+				const hold = async () => {
+					if (owed?.taskId !== taskId)
+						owed = { taskId, texts: [], clipboard: await clipboardText() };
+					owed.texts.push({ text: action.text, windows: [...sources] });
+				};
 				// A request that names another app asks for its text. Finding no
 				// source for it is no proof.
 				unverified = verdict === "unknown" && named.length > 0;
 				// Copied text waits until it is found in a source. With no source
 				// to read, as within one window, it is not typed either.
 				if (copied && verdict === "unknown") {
-					untyped = taskId;
+					await hold();
 					log("Control Mac step held back: source text not found");
 					if (misread === taskId)
 						return ends("sourceDiffers", {
@@ -3069,7 +3112,7 @@ export function createMacAssist(
 					});
 				}
 				if (verdict === "differs") {
-					untyped = taskId;
+					await hold();
 					log("Control Mac step held back: text differs from the screen");
 					if (misread === taskId)
 						return ends("sourceDiffers", {
@@ -3962,6 +4005,10 @@ export function createMacAssist(
 				const helperStarted = performance.now();
 				const sentAt = performance.timeOrigin + helperStarted;
 				sending(true);
+				const pasted =
+					shortcutName(a) === "cmd+v" && owes(request.taskId)
+						? await clipboardText()
+						: undefined;
 				const said = await input
 					.perform(
 						a,
@@ -4026,19 +4073,24 @@ export function createMacAssist(
 				)
 					grant.expires = Date.now() + 120000;
 				if (request.unverified) unchecked = request.taskId;
-				if (
-					untyped === request.taskId &&
-					(a.action === "type" || shortcutName(a) === "cmd+v")
-				)
-					untyped = undefined;
+				if (shortcutName(a) === "cmd+c") copier = request.taskId;
+				// Another text or paste says nothing about a held one.
+				const went = a.action === "type" ? a.text : pasted;
+				if (went !== undefined && owed?.taskId === request.taskId)
+					owed.texts = owed.texts.filter(
+						(held) => !delivers(held.text, went, held.windows),
+					);
+				// While one is owed, no step ends the task by itself.
+				const due = owes(request.taskId);
 				if (request.typingTask && a.action === "type") {
 					last.remaining = afterTyping(request.typingTask, a.text, said);
 					if (
-						last.remaining === "" ||
-						(said.startsWith("Text inserted.") &&
-							(await request.completion) &&
-							!operation.aborted &&
-							request.revision === revision)
+						!due &&
+						(last.remaining === "" ||
+							(said.startsWith("Text inserted.") &&
+								(await request.completion) &&
+								!operation.aborted &&
+								request.revision === revision))
 					) {
 						const adjustment = typingAdjustment(said);
 						return `done: Text inserted.${adjustment ? ` ${adjustment}` : ""}`;
@@ -4065,7 +4117,11 @@ export function createMacAssist(
 					};
 				// The save that was all that was left. A sheet asking where to
 				// save takes the cursor: then the task looks again.
-				if (savesAfterTyping(a, previous) && (await request.completion)) {
+				if (
+					!due &&
+					savesAfterTyping(a, previous) &&
+					(await request.completion)
+				) {
 					await new Promise((resolve) => setTimeout(resolve, SAVE_SHEET_MS));
 					const held = await input
 						.inspect(a, request.pid, display.id, operation)
@@ -4077,8 +4133,8 @@ export function createMacAssist(
 					)
 						return "done: Typed the text and pressed Save.";
 				}
-				if (a.noteBody) return "done: Saved the summary in Notes.";
-				if (request.localCommand && !request.partial)
+				if (a.noteBody && !due) return "done: Saved the summary in Notes.";
+				if (request.localCommand && !request.partial && !due)
 					return "done: Requested " + request.localCommand + ".";
 				return `Action sent.${said ? ` ${said}` : ""}`;
 			} catch (error) {
