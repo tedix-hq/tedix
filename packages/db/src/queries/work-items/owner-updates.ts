@@ -204,7 +204,7 @@ export function unacknowledgedOwnerUpdates(
 
 export async function hasPersonStop(
 	db: DbQueryClient,
-	p: { orgId: string; id: string },
+	p: { orgId: string; workItemId: string; id: string },
 ) {
 	const messages = workAttemptMessages;
 	const [stop] = await db
@@ -213,6 +213,7 @@ export async function hasPersonStop(
 		.where(
 			and(
 				eq(messages.orgId, p.orgId),
+				eq(messages.workItemId, p.workItemId),
 				eq(messages.attemptId, p.id),
 				eq(messages.kind, "stop"),
 				eq(messages.senderType, "user"),
