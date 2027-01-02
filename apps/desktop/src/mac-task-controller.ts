@@ -300,6 +300,13 @@ export function macTaskController({
 	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
 	/** Words from before this sentence that a late request could still plan. */
 	const unsent = () => !!words(earlier) && heard.startsWith(earlier);
+	/** "Take" may still become a call-off or another instruction. */
+	const openContinuation = () =>
+		!!sentence &&
+		unsent() &&
+		!sentenceClosed(sentence) &&
+		!leadsOn(earlier) &&
+		macHeard(earlier) !== "cancel";
 	// With nothing to cancel, "No." may just answer live voice's own question.
 	const pendingCancel = () =>
 		!!sentence && macHeard(sentence) === "cancel" && (pending() || unsent());
@@ -378,6 +385,7 @@ export function macTaskController({
 	/** The note was closed or went on, so input need not wait for it. */
 	const clearDoubt = () => {
 		if (mayStop() || inDoubt() || unreadNote()) return;
+		if (waiting && openContinuation()) return;
 		if (waiting) forgetSentence(true);
 		sentenceEnd?.resolve(true);
 		sentenceEnd = undefined;
@@ -445,7 +453,7 @@ export function macTaskController({
 			return { type: "cancelled", id };
 		}
 		if (stopped || delegated || waiting) return late;
-		if (mayStop() || inDoubt() || unreadNote())
+		if (mayStop() || inDoubt() || unreadNote() || openContinuation())
 			return new Promise<MacDelegation>((resolve) => {
 				waiting = { id, resolve };
 			});

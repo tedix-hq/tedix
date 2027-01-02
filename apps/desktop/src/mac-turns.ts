@@ -197,15 +197,41 @@ const REPLACES =
 	/(?<![\p{L}])(?:instead|rather|another|other|stattdessen|sondern|andere[nrs]?)(?![\p{L}])/u;
 /** Work on what is there. "Send it" adds to a request. */
 const MORE_WORK =
-	/^(?:(?:please|bitte) )?(?:send|submit|delete|save|print|share|confirm|run|play|start|sende|schick|lösche?|speichere?|drucke?|teile)(?![\p{L}])/u;
+	/^(?:send|submit|delete|save|print|share|confirm|run|play|start|undo|sende|schick|lösche?|speichere?|drucke?|teile)(?![\p{L}])/u;
+
+// A generic object refers to the pending request. A named object could be
+// something on the screen and must go to the planner.
+const PRIOR_REQUEST =
+	"(?:it|that|this|(?:(?:the|that|this) )?(?:whole )?(?:request|command|task|mission|instruction))";
+const WITHDRAWAL = new RegExp(
+	`^(?:(?:bin|discard|retract|withdraw|abort) ${PRIOR_REQUEST}|(?:take|pull|walk|roll) ${PRIOR_REQUEST} back|(?:(?:das|den|die) )?(?:kommando|befehl|auftrag|anweisung|anfrage|gesagte) zurück)$`,
+	"u",
+);
+const RESTART = /^zurück (?:(?:auf|zum) |an den )(?:anfang|beginn|start)$/u;
+
+// Rejecting a choice is different from naming another one.
+const REJECTION =
+	/^(?:(?:(?:that|this|it) (?:was|is) |(?:that's|it's) )?(?:the )?(?:wrong|incorrect|mistaken)(?: one| choice| answer)?|(?:(?:das|es) (?:war|ist) )?(?:falsch|verkehrt)|(?:too|zu) (?:late|spät))$/u;
+const DISMISSAL =
+	/^(?:(?:ist )?schon gut|(?:ist )?egal|lass(?:t|en)? (?:(?:das|es|gut|mal|doch|einfach) )*(?:sein|stecken))$/u;
+const HESITATION =
+	/^(?:wait(?: a (?:second|moment))?|hang (?:on|tight)|hold (?:on|still|(?:your )?horses))$/u;
+
+// A report of what the speaker just said is also a reference, even when
+// the words "it" or "that" are absent. A report with a payload is not.
+const SPEECH_REPORT = "(?:i|we) (?:(?:just|already) )?";
+const RETRACT_SPEECH = new RegExp(
+	`^(?:(?:forget|ignore|disregard) (?:what )?${SPEECH_REPORT}(?:said|asked|requested)(?: (?:anything|that|for))?|pretend ${SPEECH_REPORT}(?:didn't|did not|never) (?:say|ask|request)(?: (?:anything|that))?)$`,
+	"u",
+);
+const CALLOFF_ASIDE =
+	/^(?:(?:oh|ah|ach|oops|ups|um|uh|äh|ähm|bitte|please)(?: |$))+/u;
 
 /**
  * Whether words said after a request, and before it was handed over, may take
  * it back. No list of call-offs can be complete, so this reads their shape:
- * they name next to nothing to work on, and they refuse ("don't bother"),
- * point back ("scratch that"), tell of the speaker ("I changed my mind") or
- * stand by a known call-off ("oh, never mind that"). Anything named after that
- * is a correction, and is planned with the request.
+ * they refuse, point back to the request, or judge it without naming another
+ * target. Screen actions and replacements still go through as requests.
  */
 export function mayCallOff(text: string): boolean {
 	const said = plain(text);
@@ -213,7 +239,7 @@ export function mayCallOff(text: string): boolean {
 	// "And then send it" says that it adds to the request.
 	if (
 		said.search(QUOTED) >= 0 ||
-		/\?\s*$/u.test(text) ||
+		text.includes("?") ||
 		AFTER.test(said) ||
 		keptOn(said)
 	)
@@ -221,7 +247,11 @@ export function mayCallOff(text: string): boolean {
 	let off = false;
 	/** Something was named: "the blue one, not that" says which. */
 	let something = false;
-	for (const clause of clausesOf(said)) {
+	for (const part of clausesOf(said)) {
+		const clause = part
+			.replace(CALLOFF_ASIDE, "")
+			.replace(/ (?:please|bitte)$/u, "");
+		if (!clause) continue;
 		const names = named(clause);
 		const refuses = NEGATED.test(clause);
 		if (!refuses) {
@@ -238,6 +268,13 @@ export function mayCallOff(text: string): boolean {
 		const few = names.length <= 1;
 		const takesBack =
 			(!!end && end.what !== "watch") ||
+			((!something || off) &&
+				(WITHDRAWAL.test(clause) ||
+					RESTART.test(clause) ||
+					REJECTION.test(clause) ||
+					DISMISSAL.test(clause) ||
+					HESITATION.test(clause) ||
+					RETRACT_SPEECH.test(clause))) ||
 			(!something && refuses && few) ||
 			(!something &&
 				few &&

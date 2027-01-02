@@ -1495,6 +1495,28 @@ test("words that may take a request back hold it; the rest goes with it", async 
 		"I changed my mind.",
 		"Don't bother, thanks.",
 		"Um, chuck it all.",
+		"Kommando zurück.",
+		"Lass gut sein.",
+		"Wrong.",
+		"Too late.",
+		"Hold your horses.",
+		"Bin that.",
+		"Take that back.",
+		"Abort mission.",
+		"Forget I said anything.",
+		"Pretend I didn't say that.",
+		"Oops, wrong one.",
+		"Hang on, no.",
+		"Schon gut.",
+		"Ach, egal.",
+		"Lass mal stecken.",
+		"Zurück auf Anfang.",
+		"Das war falsch.",
+		"Actually, pull the whole request back, please.",
+		"Wait, that was incorrect.",
+		"Ach, lass es doch einfach stecken.",
+		"Zurück zum Beginn.",
+		"Disregard what we just requested.",
 	])
 		expect({ words, ...(await after(words)) }).toMatchObject({
 			words,
@@ -1508,10 +1530,47 @@ test("words that may take a request back hold it; the rest goes with it", async 
 		"Never mind that. Open the calendar.",
 		"Type “scratch that”.",
 		"Is that right?",
+		"Sehr gut, danke.",
+		"Ja, genau.",
+		"That's perfect.",
+		"Undo that.",
+		"Roll the window back.",
+		"Abort the file transfer.",
+		"Hold your cursor there.",
+		"Was that the wrong one?",
+		"Wrong? Thanks.",
+		"Type 'take that back'.",
+		"Wrong one, choose the plum.",
 	])
 		expect({ words, ...(await after(words)) }).toEqual({
 			words,
 			told: { type: "turn", id: "a", words: "Open the notes. " + words },
 			events: [],
 		});
+});
+
+test("a delegation between pieces waits for either a retraction or an instruction", async () => {
+	for (const [last, expected] of [
+		[" that back.", { type: "cancelled", id: "a", unsure: true }],
+		[
+			" a screenshot.",
+			{ type: "turn", id: "a", words: "Open the notes. Take a screenshot." },
+		],
+	] as const) {
+		const { session, until } = controller(false);
+		const hear = (words: string) => {
+			session.overhear(words, () => false);
+			session.hear(words);
+		};
+		hear("Open the notes.");
+		until(1400);
+		session.newTurn(true);
+		hear(" Take");
+		const delegation = session.delegate("a");
+		expect(delegation).toBeInstanceOf(Promise);
+		until(1700);
+		hear(last);
+		until(3000);
+		expect(await delegation).toEqual(expected);
+	}
 });

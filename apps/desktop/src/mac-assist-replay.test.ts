@@ -1119,6 +1119,10 @@ async function replay(
 					pause?: number;
 					/** From the words to the delegation. */
 					after?: number;
+					/** The delegation comes after the first fragment. */
+					during?: boolean;
+					/** The words are a valid continuation. */
+					keep?: boolean;
 					/** Nothing was asked for before the words, nor for them. */
 					idle?: boolean;
 					/** The words are held for asking, not taken for a call-off. */
@@ -1633,6 +1637,13 @@ async function replay(
 		[fig, 400],
 		[lime, 300],
 	]);
+	const late =
+		typeof spokenStop === "object" && "late" in spokenStop
+			? spokenStop.late
+			: undefined;
+	const lateTask = late && !late.idle ? `${pear}. ${late.off.join(" ")}` : "";
+	if (lateTask) coordinates.set(lateTask, 250);
+	if (late?.during) coordinates.set(`${pear}. ${late.off[0]}`, 250);
 	replace(globalThis, "fetch", async (url: string, init?: RequestInit) => {
 		if (coveredClick && plans.length < 2)
 			expect(toolbarCovers(500, 75)).toBe(plans.length === 0);
@@ -2067,13 +2078,15 @@ async function replay(
 		}
 		if (delayed || request === pear) await oldPlan.promise;
 		if (request === peach) await stoppedPlan.promise;
-		const selected = previousSteps.filter(
-			(entry) =>
-				entry.includes("\nSelected.") &&
-				(mode !== "typedCorrection" ||
-					request !== lime ||
-					entry.startsWith("click at 30%")),
-		).length;
+		const selected =
+			(request === lateTask && inputs.some(({ x }) => x === 250)) ||
+			previousSteps.filter(
+				(entry) =>
+					entry.includes("\nSelected.") &&
+					(mode !== "typedCorrection" ||
+						request !== lime ||
+						entry.startsWith("click at 30%")),
+			).length;
 		if (mode === "typedCorrection" && request === apple && selected)
 			return Response.json({
 				choices: [
@@ -4429,6 +4442,8 @@ async function replay(
 					onset,
 					pause = 1400,
 					after = 1500,
+					during,
+					keep,
 					idle,
 					unsure,
 				} = spokenStop.late;
@@ -4446,10 +4461,26 @@ async function replay(
 				for (const [index, part] of off.entries()) {
 					if (index) await Bun.sleep(300);
 					transcript(" " + part);
+					if (during && index === 0) request("late");
 				}
 				await Bun.sleep(after);
+				if (keep) {
+					request("late");
+					const task = `${pear}. ${off.join(" ")}`;
+					if (!acts) {
+						await until(() => !element("review").hidden, "continuation review");
+						expect(element("intent").textContent).toBe(task);
+						element("allow").click();
+					}
+					await until(() => receipts("late").length > 0, "continuation reply");
+					expect(plans[0]?.task).toBe(task);
+					expect(plans.every((plan) => plan.task === task)).toBe(true);
+					expect(inputs.map(({ x }) => x)).toEqual([250]);
+					element("stop").click();
+					return;
+				}
 				const asked = async (id: string) => {
-					request(id);
+					if (!during || id !== "late") request(id);
 					// Past the end of a sentence that has no full stop.
 					await Bun.sleep(1400);
 					if (!element("review").hidden) element("allow").click();
@@ -9887,6 +9918,24 @@ for (const [name, late] of [
 	[
 		"German words that may call it off, with a new onset",
 		{ off: ["Doch", "nicht."], onset: true, unsure: true },
+	],
+	[
+		"a split retraction with a new onset",
+		{
+			off: ["Take", "that back."],
+			onset: true,
+			unsure: true,
+			after: 0,
+			during: true,
+		},
+	],
+	[
+		"an unseen judgment after the original sentence",
+		{ off: ["That was incorrect."], unsure: true },
+	],
+	[
+		"assent and quoted words continue",
+		{ off: ["Yes, thanks. Type “take that back”."], onset: true, keep: true },
 	],
 	["the next request after an idle no", { off: ["No."], idle: true }],
 	[
