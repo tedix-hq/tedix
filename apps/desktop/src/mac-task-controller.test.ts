@@ -873,6 +873,64 @@ test("pieces of a slow split note restart its quiet timer after a second onset",
 	}
 });
 
+test("sound held from a note never closed is not a request", async () => {
+	for (const pieces of [
+		[[700, " blowing"]],
+		[
+			[700, " pat"],
+			[1600, "ter"],
+			[2500, " drip"],
+			[3300, "ping"],
+			[4100, "]"],
+		],
+	] satisfies [number, string][][]) {
+		const { session, events, state, at, hear, onset } = onsetInNote();
+		onset();
+		hear("[rain");
+		at(500);
+		onset();
+		state.started = 0;
+		at(pieces[0]![0]);
+		hear(pieces[0]![1]);
+		const delegation = session.delegate("sound");
+		for (const [time, piece] of pieces.slice(1)) {
+			at(time);
+			hear(piece);
+		}
+		at(9000);
+		expect([events, state.started, state.accepted]).toEqual([[], 0, ""]);
+		expect(await delegation).toEqual({ type: "ignore", reason: "late" });
+		expect(session.waitForStop()).toBeUndefined();
+	}
+});
+
+test("a Stop held inside a note waits from when it was heard", () => {
+	for (const [first, then] of [
+		[700, undefined],
+		[1000, undefined],
+		[700, 3000],
+	] as const) {
+		const { events, at, hear, onset } = onsetInNote();
+		onset();
+		hear("[wind");
+		at(500);
+		onset();
+		if (then) {
+			at(first);
+			hear(" blowing");
+			at(1800);
+			hear(" and");
+		}
+		const spoken = then ?? first;
+		at(spoken);
+		hear(" Stop");
+		at(spoken + 2999);
+		expect(events.map(({ type }) => type)).not.toContain("spokenStop");
+		at(spoken + 3000);
+		expect(events.map(({ type }) => type)).toContain("spokenStop");
+	}
+});
+
 test("a note never closed after a second onset gives way within a bound", async () => {
 	// Fresh words end the old step one quiet gap later.
 	for (const spoken of [1000, 1770]) {
@@ -884,11 +942,14 @@ test("a note never closed after a second onset gives way within a bound", async 
 		at(700);
 		hear(" blowing");
 		at(spoken);
-		hear(" Choose the apple");
+		hear(" Choose the");
+		// A breath must not drop the start of the sentence.
+		onset();
+		hear(" apple");
 		at(9000);
 		expect([state.cancelledAt, state.accepted]).toEqual([
 			spoken + 1200,
-			" blowing Choose the apple",
+			"Choose the apple",
 		]);
 	}
 	// Words that never pause cannot hold the old step for ever.
@@ -898,7 +959,7 @@ test("a note never closed after a second onset gives way within a bound", async 
 	at(500);
 	onset();
 	at(700);
-	hear(" blowing");
+	hear(" Choose");
 	const request = session.delegate("long");
 	for (let time = 1200; time <= 6000; time += 500) {
 		at(time);

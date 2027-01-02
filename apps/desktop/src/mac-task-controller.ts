@@ -95,6 +95,20 @@ const SAME_REPLY_MS = 1000;
 /** The longest request a live session may collect. */
 const MAX_WORDS = 2000;
 
+/**
+ * Where speech starts in words held for a note that was never closed. The rest
+ * of a sound is written in lower case, so speech starts at a capital, a digit,
+ * a letter of a script without capitals, or a "stop".
+ */
+function spokenFrom(held: string) {
+	for (const { index } of held.matchAll(/(?<![\p{L}\p{N}'’])[\p{L}\p{N}]/gu)) {
+		const rest = held.slice(index);
+		if (/^[\p{Lu}\p{Lt}\p{Lo}\p{N}]/u.test(rest) || macHeard(rest) === "stop")
+			return rest;
+	}
+	return "";
+}
+
 type Timer = ReturnType<typeof setTimeout>;
 
 export function macTaskController({
@@ -169,6 +183,8 @@ export function macTaskController({
 				accept: AcceptLiveWords;
 				/** Pieces restart the quiet timer, but cannot hold words past this. */
 				limit: Timer;
+				/** A held "Stop" waits from when it was heard, not from its release. */
+				stop?: Timer;
 				delegation?: {
 					id: string;
 					resolve: (delegation: MacDelegation | Promise<MacDelegation>) => void;
@@ -183,7 +199,9 @@ export function macTaskController({
 		return piece;
 	};
 	const discardPossibleSpeech = () => {
-		takePossibleSpeech()?.delegation?.resolve(late);
+		const piece = takePossibleSpeech();
+		if (piece?.stop !== undefined) clearTimer(piece.stop);
+		piece?.delegation?.resolve(late);
 	};
 
 	const holdNote = (open: string) => {
@@ -192,7 +210,7 @@ export function macTaskController({
 		// A note that is never closed must not swallow later words.
 		openNoteTimer = open
 			? setTimer(() => {
-					if (possibleSpeech) return finishPossibleSpeech();
+					if (possibleSpeech && finishPossibleSpeech()) return;
 					if (inDoubt()) return settle(true);
 					const wentOn = takeOpenWords();
 					holdNote("");
@@ -495,7 +513,13 @@ export function macTaskController({
 					!leadsOn(sentence) &&
 					(possibleSpeech || words(readPiece(text).said))
 				) {
+					if (possibleSpeech?.stop !== undefined)
+						clearTimer(possibleSpeech.stop);
 					possibleSpeech = {
+						stop:
+							macHeard(spokenFrom(text)) === "stop"
+								? setTimer(() => settle(true), SENTENCE_LIMIT_MS)
+								: undefined,
 						text: text.slice(0, MAX_WORDS + 1),
 						speaking,
 						accept,
@@ -682,13 +706,14 @@ export function macTaskController({
 		const said = controller.overhear(text, speaking);
 		if (said && listening()) accept(said);
 	};
+	/** False if the held words were only sound: they are dropped. */
 	const finishPossibleSpeech = () => {
 		const next = onset;
-		if (!possibleSpeech || !next || stopped || muted) {
+		const speech = possibleSpeech && spokenFrom(possibleSpeech.text);
+		if (!speech || !next || stopped || muted) {
 			discardPossibleSpeech();
-			holdNote("");
 			clearDoubt();
-			return;
+			return false;
 		}
 		const piece = takePossibleSpeech()!;
 		// The note timed out without a closer. Cancel before allowing input or
@@ -696,8 +721,13 @@ export function macTaskController({
 		cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");
 		next.start();
 		heardAfterNoteExpiry = true;
-		acceptPiece(piece.text, piece.speaking, piece.accept);
+		acceptPiece(speech, piece.speaking, piece.accept);
+		if (piece.stop !== undefined) {
+			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
+			sentenceTimer = piece.stop;
+		}
 		piece.delegation?.resolve(delegate(piece.delegation.id));
+		return true;
 	};
 	return controller;
 }
