@@ -152,7 +152,8 @@ export function macCloud(
 		/**
 		 * The first action as soon as Tedix Cloud has all of it, and the
 		 * follow-ups once the whole reply arrived for the same sign-in. A reply
-		 * that broke off, was stopped or is not a plan has no follow-ups.
+		 * that broke off, was stopped or is not a plan has an unreadable tail
+		 * (`undefined`), distinct from a reply that ended with no follow-ups.
 		 *
 		 * With `drawings` set, each drawing goes to `draw` as it arrives, for
 		 * showing only. It is never a step and never a follow-up.
@@ -233,13 +234,20 @@ export function macCloud(
 							current();
 							signal.throwIfAborted();
 							draw?.(record.drawing);
-						} else if (record.type === "then") steps.push(record.step);
-						else return [];
+						} else if (
+							record.type === "then" &&
+							record.step &&
+							typeof record.step === "object" &&
+							!Array.isArray(record.step)
+						)
+							steps.push(record.step);
+						else return undefined;
 					}
 					current();
+					signal.throwIfAborted();
 					return steps;
 				} catch {
-					return [];
+					return undefined;
 				}
 			})();
 			return { step: first.value.step, then };

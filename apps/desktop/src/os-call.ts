@@ -143,7 +143,7 @@ export async function* osStream<T>(
 				buffer = buffer.slice(end + 2);
 				if (event === "close") return;
 				// A line that only keeps the connection open.
-				if (!data) continue;
+				if (!data && event === "message") continue;
 				let payload: unknown;
 				try {
 					payload = (JSON.parse(data) as { json?: unknown } | null)?.json;

@@ -1567,7 +1567,8 @@ export function createMacAssist(
 					}) => ReturnType<typeof parseAction> | undefined;
 					localCommand?: string;
 					typingTask?: string;
-					completion?: Promise<boolean>;
+					tailEmpty?: Promise<boolean | undefined>;
+					completes?: boolean;
 					navigationTask?: string;
 					/** The screen the step was planned on. */
 					from?: Parameters<ReturnType<typeof macLoops>["sent"]>[1];
@@ -1590,6 +1591,8 @@ export function createMacAssist(
 					taskId: string;
 					action: NonNullable<ReturnType<typeof parseAction>>;
 					remaining?: string;
+					/** The text was inserted before the reply failed. */
+					unreadableTail?: boolean;
 					/** The person changed the screen since this was sent. */
 					changed?: boolean;
 			  }
@@ -3231,6 +3234,18 @@ export function createMacAssist(
 				last?.taskId === taskId &&
 				!last.changed &&
 				repeatsInput(last.action, action);
+			if (repeated && last?.unreadableTail && action.action === "type") {
+				const again = `${taskId} ${action.action} ${action.text}`;
+				const retry = held !== again;
+				held = again;
+				return ends("repeatHeld", {
+					message: "That text was already inserted.",
+					...(retry && {
+						stale: true,
+						hint: "The text was already inserted before the rest of the plan was lost. Do not type it again. Check the screen for any remaining steps.",
+					}),
+				});
+			}
 			const displayScope =
 				!job && !selected && !background && autoRoutine && acrossApps;
 			const installed =
@@ -3512,6 +3527,8 @@ export function createMacAssist(
 						message: "The action’s scheduled time passed.",
 					});
 			}
+			const plannedTail =
+				"then" in next && next.then instanceof Promise ? next.then : undefined;
 			pending = {
 				unverified,
 				copiedFromSource,
@@ -3544,7 +3561,12 @@ export function createMacAssist(
 					action.action === "type"
 						? (remaining ?? command.input.task)
 						: undefined,
-				completion:
+				tailEmpty: queued
+					? Promise.resolve(queued.rest.steps.length === 0)
+					: plannedTail?.then((steps) =>
+							steps === undefined ? undefined : steps.length === 0,
+						),
+				completes:
 					!unverified &&
 					unchecked !== taskId &&
 					acts &&
@@ -3552,13 +3574,7 @@ export function createMacAssist(
 					!background &&
 					!found &&
 					"completes" in next &&
-					next.completes
-						? queued
-							? Promise.resolve(queued.rest.steps.length === 0)
-							: "then" in next && next.then instanceof Promise
-								? next.then.then((steps) => steps.length === 0)
-								: undefined
-						: undefined,
+					next.completes,
 				navigationTask: pair && namedWindow ? command.input.task : undefined,
 				fingerprint,
 				frontWindow: target,
@@ -3584,8 +3600,8 @@ export function createMacAssist(
 			// this ticket, picture and task now, whenever they come.
 			const planned = next.action;
 			const tail =
-				!queued && stepwise && "then" in next && next.then instanceof Promise
-					? next.then.then((then) => followUps(planned, then))
+				!queued && stepwise
+					? plannedTail?.then((then) => followUps(planned, then ?? []))
 					: undefined;
 			if (
 				(queued?.rest.steps.length || tail) &&
@@ -4205,16 +4221,24 @@ export function createMacAssist(
 					);
 				// While one is owed, no step ends the task by itself.
 				const due = owes(request.taskId);
-				if (request.typingTask && a.action === "type") {
-					last.remaining = afterTyping(request.typingTask, a.text, said);
+				const actionSentAt = sequenceNow();
+				if (
+					request.typingTask &&
+					a.action === "type" &&
+					said.startsWith("Text inserted.")
+				) {
+					const sentStep = last;
+					sentStep.remaining = afterTyping(request.typingTask, a.text, said);
+					const tailEmpty = request.tailEmpty ? await request.tailEmpty : true;
+					sentStep.unreadableTail = tailEmpty === undefined;
 					if (
 						!due &&
 						unchecked !== request.taskId &&
-						(last.remaining === "" ||
-							(said.startsWith("Text inserted.") &&
-								(await request.completion) &&
-								!operation.aborted &&
-								request.revision === revision))
+						tailEmpty &&
+						(sentStep.remaining === "" ||
+							(request.completes && request.tailEmpty)) &&
+						!operation.aborted &&
+						request.revision === revision
 					) {
 						const adjustment = typingAdjustment(said);
 						return `done: Text inserted.${adjustment ? ` ${adjustment}` : ""}`;
@@ -4234,7 +4258,7 @@ export function createMacAssist(
 							fingerprint: request.fingerprint,
 							window: request.frontWindow,
 							bounds: request.bounds,
-							at: sequenceNow(),
+							at: actionSentAt,
 							action: a,
 							said,
 						},
@@ -4244,7 +4268,8 @@ export function createMacAssist(
 				if (
 					!due &&
 					savesAfterTyping(a, previous) &&
-					(await request.completion)
+					request.completes &&
+					(await request.tailEmpty)
 				) {
 					await new Promise((resolve) => setTimeout(resolve, SAVE_SHEET_MS));
 					const held = await input

@@ -11568,6 +11568,40 @@ test("two windows: composing with no other app named reads no window", async () 
 	}
 });
 
+test("two windows: an unreadable tail looks again without typing the same text twice", async () => {
+	noteInput = (action) => (action === "type" ? "Text inserted." : "");
+	let plans = 0;
+	cloudPlan = async ({ timeline }) => {
+		if (!timeline?.checking) plans++;
+		return {
+			step: {
+				action: "type",
+				text: "Draft for Monday",
+				copied: false,
+				x: 51,
+				y: 24,
+				x2: 0,
+				y2: 0,
+				routineEdit: true,
+				completes: true,
+			},
+			then: Promise.resolve(undefined),
+		};
+	};
+	try {
+		const run = await twoWindows({
+			task: "Write a title for my Monday notes and move to the next field.",
+			plan: [],
+			switches: [],
+		});
+		expect(plans).toBeGreaterThan(1);
+		expect(run.sent).toEqual(["Draft for Monday"]);
+		expect(run.status).toContain("That text was already inserted.");
+	} finally {
+		cloudPlan = undefined;
+	}
+});
+
 const taxSlip = "Tax due 3714 USD. Order Rv8mark-7392-506.";
 const taxTransfer =
 	"Write the tax due from the other window into the open TextEdit note.";

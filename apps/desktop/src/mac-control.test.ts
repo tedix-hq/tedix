@@ -564,10 +564,10 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 		cloud = open();
 		reply = await first(cloud);
 		tail(cloud);
-		expect(await later(reply)).toEqual([]);
+		expect(await later(reply)).toBeUndefined();
 		expect(cloud.ended()).toBe(true);
 	}
-	// A follow-up the Mac cannot check ends the list there.
+	// An invalid follow-up makes the whole tail unreadable, even after a valid one.
 	cloud = open();
 	reply = await first(cloud);
 	cloud.send(
@@ -576,7 +576,7 @@ test("a Cloud plan gives its first action while the follow-ups still arrive, and
 			part(then) +
 			close,
 	);
-	expect(await later(reply)).toEqual(typed);
+	expect(await later(reply)).toBeUndefined();
 
 	// No first action: nothing is proposed.
 	cloud = open();
@@ -665,7 +665,7 @@ test("Cloud distinguishes a request with no response from first-step and follow-
 					: plan.catch((error: unknown) => error);
 			await waiting.promise;
 			timeout.abort();
-			if (expected === "follow-ups") expect(await result).toEqual([]);
+			if (expected === "follow-ups") expect(await result).toBeUndefined();
 			else {
 				const error = await result;
 				expect(error).toBeInstanceOf(OsStreamTimeout);
@@ -729,7 +729,7 @@ test("only a lost connection lets a task plan once more; a stop, a late reply or
 	// A break after the first action keeps that action and drops the rest.
 	reply = async () => dropped(part, "net::ERR_CONNECTION_RESET");
 	const kept = await cloud.plan(input, new AbortController().signal);
-	expect(await kept.then).toEqual([]);
+	expect(await kept.then).toBeUndefined();
 
 	// Stopped while waiting: the failure that follows is not a lost connection.
 	const stop = new AbortController();
@@ -756,6 +756,79 @@ test("only a lost connection lets a task plan once more; a stop, a late reply or
 	expect(cloud.replans(unsent, "five")).toBe(false);
 	expect(screenPlanError(unsent, true)).toBe(
 		"The connection to Tedix was lost. Try again.",
+	);
+});
+
+test("only a clean empty Cloud tail supports early completion", async () => {
+	const part = (json: object) => `data: ${JSON.stringify({ json })}\n\n`;
+	const step = {
+		action: "type",
+		text: "Quarterly draft",
+		x: 0,
+		y: 0,
+		x2: 0,
+		y2: 0,
+		routineEdit: true,
+		copied: false,
+		completes: true,
+	};
+	const close = "event: close\n\n";
+	const next = part({
+		type: "then",
+		step: { action: "press", text: "tab", routineEdit: true },
+	});
+	const input = {
+		task: "Enter the heading in the open draft.",
+		frame: "data:image/jpeg;base64,/9j/AA==",
+		width: 80,
+		height: 60,
+		history: [],
+	};
+	async function plan(tail: string) {
+		const session = {
+			fetch: async (url: string) =>
+				url.endsWith("prepareMacStep")
+					? Response.json({ json: { ready: true } })
+					: new Response(part({ type: "step", step }) + tail, {
+							headers: { "content-type": "text/event-stream" },
+						}),
+		} as unknown as Session;
+		const cloud = macCloud(() => ({
+			session,
+			page: "https://alpha.os.tedix.dev/chat",
+			email: "member@example.test",
+		}))!;
+		const reply = await screenPlanner({ cloud: cloud.plan }, false, true)(
+			input,
+			new AbortController().signal,
+			false,
+			false,
+			undefined,
+			true,
+		);
+		expect(reply).toMatchObject({
+			action: { text: step.text },
+			completes: true,
+		});
+		if (!reply.action) throw Error(reply.message);
+		return reply.then;
+	}
+
+	expect(await plan(close)).toEqual([]);
+	expect(await plan(next + close)).toMatchObject([
+		{ action: { action: "press", text: "tab" } },
+	]);
+	const failed = [
+		// A recognized record whose payload is missing.
+		part({ type: "then" }) + close,
+		// A full stream with an unusable first follow-up.
+		part({ type: "then", step: { action: "press", text: "bad key" } }) + close,
+		// A keepalive cannot finish a stream, even after a good follow-up.
+		next + ": still open\n\n",
+		"event: error\n\n" + close,
+	];
+	expect(await Promise.all(failed.map(plan))).toEqual(
+		failed.map(() => undefined),
 	);
 });
 
@@ -1827,7 +1900,7 @@ test("direct Azure yields a complete first action before the rest and drops cut-
 		});
 		send(',"then":[{"action":"press","routineEdit":true,"text":"+"}');
 		stream.close();
-		expect(first.action && (await first.then)).toEqual([]);
+		expect(first.action && (await first.then)).toBeUndefined();
 	} finally {
 		fetch.mockRestore();
 	}

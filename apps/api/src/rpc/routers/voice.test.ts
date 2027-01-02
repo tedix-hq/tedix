@@ -188,7 +188,7 @@ it("streams a screen plan for the signed-in member only, answers a busy model be
 	const logged = vi.spyOn(console, "log");
 	const { response } = await call(context, stop.signal);
 	expect(response?.headers.get("content-type")).toBe("text/event-stream");
-	// What an installed Desktop app reads: `os-call.test.ts` parses this text.
+	// Desktop's macCloud cases in mac-control.test.ts parse this stream.
 	expect(await response?.text()).toBe(
 		": \n\n" +
 			`data: ${JSON.stringify({ json: { type: "step", step } })}\n\n` +

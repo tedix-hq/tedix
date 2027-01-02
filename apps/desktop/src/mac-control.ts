@@ -1005,7 +1005,11 @@ type PlannedInput = {
 	timing?: StepTiming;
 };
 type ScreenPlan = (
-	| (PlannedInput & { then: Promise<PlannedInput[]>; message?: undefined })
+	| (PlannedInput & {
+			/** An unreadable tail is not a clean end with no follow-ups. */
+			then: Promise<PlannedInput[] | undefined>;
+			message?: undefined;
+	  })
 	| { action?: undefined; message: string; region?: Area }
 ) & {
 	/** The planner declared that the person wants to be shown. No input runs. */
@@ -1069,12 +1073,12 @@ function azureBusy(retryAt: number | undefined, now: number) {
 export function screenPlanner(
 	backend:
 		| {
-				/** The follow-ups arrive after the step, or not at all. */
+				/** The follow-ups arrive after the step; undefined if unreadable. */
 				cloud: (
 					context: ScreenContext,
 					signal: AbortSignal,
 					draw?: (drawing: ScreenDrawing) => void,
-				) => Promise<{ step: unknown; then: Promise<unknown[]> }>;
+				) => Promise<{ step: unknown; then: Promise<unknown[] | undefined> }>;
 		  }
 		| { resource: string; key: string }
 		| {
@@ -1178,7 +1182,7 @@ export function screenPlanner(
 		}
 		type Reply = {
 			step: unknown;
-			then: Promise<unknown[]>;
+			then: Promise<unknown[] | undefined>;
 			drawings?: Drawings;
 		};
 		type ModelStep = {
@@ -1258,10 +1262,12 @@ export function screenPlanner(
 						try {
 							for await (const record of records)
 								if (record.type === "drawing") feed?.add(record.drawing);
-								else steps.push(record.step);
+								else if (record.type === "then") steps.push(record.step);
+								else return undefined;
+							requestSignal.throwIfAborted();
 							return steps;
 						} catch {
-							return [];
+							return undefined;
 						}
 					})(),
 					...(feed && { drawings: feed.to }),
@@ -1405,9 +1411,11 @@ export function screenPlanner(
 					if (typeof content !== "string")
 						return { message: localPlanFailure.localMalformed };
 					let parsed: unknown;
+					let complete = true;
 					try {
 						parsed = JSON.parse(content);
 					} catch (error) {
+						complete = false;
 						parsed =
 							context.drawings &&
 							stepBeforeDrawings(content, !!context.declaresShow);
@@ -1427,7 +1435,12 @@ export function screenPlanner(
 					drawn.forEach(feed.add);
 					return {
 						step: recallAction(localStep, !!context.timeline?.recallRange),
-						then: Promise.resolve(localStep.then ?? []),
+						then: Promise.resolve(
+							complete &&
+								(localStep.then === undefined || Array.isArray(localStep.then))
+								? (localStep.then ?? [])
+								: undefined,
+						),
 						...(drawn.length && { drawings: feed.to }),
 					};
 				} catch (error) {
@@ -1545,7 +1558,8 @@ export function screenPlanner(
 					noted = true;
 					// The reply may already say what follows the note. That is the
 					// planned action for this picture, checked like any first one.
-					const [next, ...rest] = await reply.then.catch(() => []);
+					const [next, ...rest] =
+						(await reply.then.catch(() => undefined)) ?? [];
 					if (next && typeof next === "object" && !Array.isArray(next)) {
 						reply = {
 							step: { x: 0, y: 0, x2: 0, y2: 0, ...next },
@@ -1692,15 +1706,14 @@ export function screenPlanner(
 		const timing = StepTimingSchema.nullish().safeParse(step.timing);
 		if (!timing.success || (timing.data && !context.timedSteps))
 			return { message: "invalid: timing is not valid for this action" };
-		// Only what was asked for. Ends at the first follow-up that is not valid.
-		const followUps = (items: unknown) => {
+		// A tail with any invalid action must be planned again on a new picture.
+		const followUps = (items: unknown[] | undefined) => {
+			if (items?.length === 0) return [];
+			if (!items || !context.steps) return;
 			const then: PlannedInput[] = [];
-			const offered =
-				context.steps && Array.isArray(items)
-					? (items as Record<string, unknown>[])
-					: [];
+			const offered = items as Record<string, unknown>[];
 			for (const [index, item] of offered.entries()) {
-				if (!item || typeof item !== "object") break;
+				if (!item || typeof item !== "object") return;
 				const drag = item.action === "drag";
 				const placed = drag || item.action === "click";
 				const follow =
@@ -1716,7 +1729,7 @@ export function screenPlanner(
 					});
 				const timing = StepTimingSchema.nullish().safeParse(item.timing);
 				if (!follow || !timing.success || (timing.data && !context.timedSteps))
-					break;
+					return;
 				then.push({
 					action: follow,
 					routineEdit: item.routineEdit === true,
@@ -1752,7 +1765,7 @@ export function screenPlanner(
 			...(timing.data ? { timing: timing.data } : {}),
 			// Tedix Cloud sends them after the action: it can be checked and
 			// reviewed meanwhile. Never rejects.
-			then: reply.then.then(followUps).catch(() => []),
+			then: reply.then.then(followUps).catch(() => undefined),
 		};
 	};
 }
