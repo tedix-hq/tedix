@@ -17,8 +17,21 @@ import { OsCallError } from "./os-call";
 export type HandoffAnswer = {
 	text: string;
 	job?: string;
-	/** A stop did not go through. Said even if newer words came first. */
-	unstopped?: true;
+	/** What a stop did, job by job. */
+	stops?: StopOutcome;
+};
+
+/** An outcome with the number of the question that asked for the stop. */
+export type NumberedStops = StopOutcome & { asked: number };
+
+export type StopOutcome = {
+	/**
+	 * Jobs that may still be going, each with its line. Said even if newer words
+	 * came first. A shared line says the same for all of them, so it shows once.
+	 */
+	failed: { job: string; text: string; shared?: true }[];
+	/** Jobs that were stopped, or whose stop Tedix took. */
+	stopped: string[];
 };
 
 /**
@@ -85,7 +98,16 @@ export async function answerHandoff(
 	if (request.do === "stop")
 		return {
 			text: CHANGED_STOPPING,
-			...(answer.unstopped && { unstopped: true }),
+			...(answer.stops && {
+				stops: {
+					failed: answer.stops.failed.map(({ job }) => ({
+						job,
+						text: CHANGED_STOPPING,
+						shared: true as const,
+					})),
+					stopped: answer.stops.stopped,
+				},
+			}),
 		};
 	return { text: posting ? CHANGED_POSTING : CHANGED };
 }
@@ -157,15 +179,27 @@ async function handoffAnswer(
 				},
 			];
 		});
-		if (!left.length) return { text: `Stopping ${stoppable[0]!.who}.` };
+		const stops: StopOutcome = {
+			failed: left
+				.filter(({ state }) => state === "stop_unconfirmed")
+				.map((job) => ({ job: job.id, text: handoffNews(job).text })),
+			stopped: stoppable
+				.filter((_, index) => {
+					const result = results[index]!;
+					return (
+						result.status === "fulfilled" &&
+						(!result.value || result.value.stopAsked)
+					);
+				})
+				.map(({ id }) => id),
+		};
+		if (!left.length) return { text: `Stopping ${stoppable[0]!.who}.`, stops };
 		const said = left.map(handoffNews);
 		return {
 			...(said.length === 1
 				? said[0]!
 				: { text: joinAnswers(said.map(({ text }) => text)) }),
-			...(left.some(({ state }) => state === "stop_unconfirmed") && {
-				unstopped: true,
-			}),
+			stops,
 		};
 	} catch (error) {
 		return {

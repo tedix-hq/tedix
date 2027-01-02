@@ -10,6 +10,7 @@ import { decode, encode } from "jpeg-js";
 import { connectionLost } from "./mac-assist-result";
 import { controlMacKeys } from "./channel";
 import type { MacJob } from "./mac-agent";
+import type { NumberedStops, StopOutcome } from "./mac-handoff";
 import type { SpeechEvent } from "./mac-listener";
 import { OsStreamInterrupted } from "./os-call";
 import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
@@ -288,7 +289,12 @@ let typedPair:
 /** What a counted job request is answered with. */
 let agentAnswer = "Codex has the job.";
 /** A stop whose answer the replay holds back. */
-let agentStop: Promise<{ text: string; unstopped?: true }> | undefined;
+let agentStop: Promise<{ text: string; stops?: StopOutcome }> | undefined;
+/** A refused stop's answer, for one job. */
+const refusedStop = (text: string) => ({
+	text,
+	stops: { failed: [{ job: "delete", text }], stopped: [] },
+});
 let jobsSeen: { caption: string; told: string } | undefined;
 const { inGerman, joinAnswers } = await import("./mac-german");
 /**
@@ -322,6 +328,9 @@ function simulatedJobs() {
 					title?: string;
 					id?: string;
 				};
+				// A second job of the same words is another job.
+				if (path === "workItems/create" && runs.has(id))
+					return { id: `${id} (2)`, version: 1 } as T;
 				if (path === "workItems/listAttempts")
 					return {
 						data: [{ ...runs.get(id)!, outcome: null, summary: null }],
@@ -834,7 +843,13 @@ type WatchIntent = {
 };
 
 /** How a voice session's sharing can end without the person ending it. */
-type VoiceEnd = "Track" | "Picture" | "Microphone" | "Stopped" | "Dismissed";
+type VoiceEnd =
+	| "Track"
+	| "Picture"
+	| "Microphone"
+	| "Stopped"
+	| "Dismissed"
+	| "Retried";
 
 async function replay(
 	scenario:
@@ -896,6 +911,7 @@ async function replay(
 		| "lessonSessionStopUnordered"
 		| "lessonSessionStopArrived"
 		| `lessonVoiceEnd${VoiceEnd}${"" | "Muted"}`
+		| `lessonSessionStopRetry${"" | "Mixed" | "Overtaken" | "Dismissed" | "AfterEnd" | "ScreenLost"}`
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -3007,13 +3023,23 @@ async function replay(
 					["Claude Code", other],
 				] as const)
 					await server.handoff!.start({ do: "start", who, job });
+				const again = `${title} (2)`;
+				// Two Codex jobs of the same words, the second one the newest.
+				const twins = /Retry(Mixed|Overtaken|Dismissed)$/.test(mode);
+				if (twins)
+					await server.handoff!.start({
+						do: "start",
+						who: "Codex",
+						job: title,
+					});
 				const release = server.hold(title);
+				const releaseAgain = twins ? server.hold(again) : undefined;
 				const held = (holdLesson = Promise.withResolvers<void>());
 				run(apple);
 				await until(() => plans.length === 1, "typed request planned");
 				await typed("Stop Codex");
 				await Bun.sleep(300);
-				await until(() => server.asked.length === 1, "stop sent");
+				await until(() => server.asked.length === (twins ? 2 : 1), "stop sent");
 				const goOn = () => {
 					holdLesson = undefined;
 					held.resolve();
@@ -3050,11 +3076,11 @@ async function replay(
 					const said: string[] = [];
 					for (let next = 0; ; next++) {
 						const answer = (await ipc("mac-assist:unstopped", next)) as
-							| string
+							| NumberedStops
 							| null
 							| undefined;
 						if (answer === null) return said;
-						if (answer) said.push(answer);
+						said.push(...(answer?.failed.map(({ text }) => text) ?? []));
 					}
 				};
 				/** The typed session's result opens a fresh page: this is that page. */
@@ -3115,7 +3141,118 @@ async function replay(
 					expect(page.note()).toBe(shown.join("\n"));
 					await page.close();
 				};
-				if (mode === "lessonSessionStopReplaced") {
+				/** Types a command and waits for what the warning then says. */
+				const warns = async (command: string, lines: string[]) => {
+					await typed(command);
+					await until(
+						() => noted() === lines.join("\n"),
+						`${command}: ${lines.join(" + ") || "no warning"}`,
+						2000,
+					);
+				};
+				/** The next answer Tedix gives to a stop of this job. */
+				const next = (id: string, refused: boolean) => server.hold(id)(refused);
+				if (mode === "lessonSessionStopRetry") {
+					release(true);
+					await until(() => noted() === failed[0], "told at once");
+					next(title, false);
+					await warns("Stop Codex", []);
+					goOn();
+					await finished();
+					expect(inputs).toHaveLength(1);
+					await ends([]);
+				} else if (mode === "lessonSessionStopRetryMixed") {
+					const codex = failed[0]!;
+					const claude = `Claude Code may not have been stopped: ${other}\nTedix did not do that: No.`;
+					// A watch keeps the session open through the commands below.
+					await typed(watchWords);
+					release(true);
+					releaseAgain!(true);
+					await until(() => noted() === `${codex}\n${codex}`, "two jobs");
+					next(title, false);
+					next(again, true);
+					await warns("Stop Codex", [codex]);
+					next(other, true);
+					await warns("Stop Claude Code", [codex, claude]);
+					next(again, false);
+					await warns("Stop Codex", [claude]);
+					// Sharing ends by itself; only the other agent's warning stays.
+					goOn();
+					(track as { onended?: () => void }).onended!();
+					await until(() => calls("end") === 1, "screen ended");
+					await Bun.sleep(300);
+					expect(noted()).toBe(claude);
+					expect(await owed()).toEqual([claude]);
+					expect(server.asked.filter((id) => id === title)).toHaveLength(2);
+					expect(server.asked.filter((id) => id === again)).toHaveLength(3);
+					expect(calls("share")).toBe(1);
+				} else if (mode === "lessonSessionStopRetryOvertaken") {
+					// The newest job's stop is refused, but the answer waits for the
+					// other one. A retry of it goes through first.
+					releaseAgain!(true);
+					await Bun.sleep(100);
+					next(again, false);
+					await typed("Stop the job");
+					await until(() => server.stopped.includes(again), "retried");
+					await Bun.sleep(100);
+					release(true);
+					await until(() => noted() === failed[0], "the other job only");
+					next(title, false);
+					await warns("Stop Codex", []);
+					goOn();
+					await finished();
+					await ends([]);
+				} else if (mode === "lessonSessionStopRetryDismissed") {
+					releaseAgain!(true);
+					await Bun.sleep(100);
+					next(again, true);
+					await warns("Stop the job", failed);
+					element("stop-note").querySelector("button")!.click();
+					// The older refusal of the dismissed job stays away.
+					release(true);
+					await until(() => noted() === failed[0], "the other job only");
+					await Bun.sleep(200);
+					expect(noted()).toBe(failed[0]!);
+					// A newer one is shown.
+					next(title, true);
+					next(again, true);
+					await warns("Stop Codex", [...failed, ...failed]);
+					goOn();
+					await finished();
+					await ends([...failed, ...failed]);
+				} else if (
+					mode === "lessonSessionStopRetryAfterEnd" ||
+					mode === "lessonSessionStopRetryScreenLost"
+				) {
+					release(true);
+					await until(() => noted() === failed[0], "told at once");
+					const retried = server.hold(title);
+					await typed("Stop Codex");
+					await until(() => server.asked.length === 2, "retried");
+					if (mode === "lessonSessionStopRetryScreenLost") {
+						(track as { onended?: () => void }).onended!();
+						await until(() => calls("end") === 1, "screen ended");
+						await Bun.sleep(100);
+						expect(noted()).toBe(failed[0]!);
+						retried(false);
+						await until(() => noted() === "", "taken back");
+						goOn();
+						await Bun.sleep(300);
+						expect(noted()).toBe("");
+					} else {
+						// The task goes on behind a newer question; the retry stays out.
+						await typed("What is Claude Code doing?");
+						goOn();
+						await finished();
+						const page = await endedPage();
+						expect(page.note()).toBe(failed[0]!);
+						retried(false);
+						await until(() => page.note() === "", "taken back", 2000);
+						await page.close();
+					}
+					expect(server.asked).toEqual([title, title]);
+					expect(calls("share")).toBe(1);
+				} else if (mode === "lessonSessionStopReplaced") {
 					(await replacing())();
 					await finished();
 					release(true);
@@ -3355,6 +3492,8 @@ async function replay(
 				expect(server.stopped.includes(title)).toBe(
 					mode === "lessonSessionStopOnTimeConfirmed" ||
 						mode === "lessonSessionStopOnTimeWatch" ||
+						(mode.startsWith("lessonSessionStopRetry") &&
+							mode !== "lessonSessionStopRetryDismissed") ||
 						mode === "lessonSessionStopConfirmed" ||
 						mode === "lessonSessionStopRepeated",
 				);
@@ -3441,10 +3580,9 @@ async function replay(
 				}
 				await until(() => jobHolds?.length === 1, "status out");
 				if (typedPair === "refused")
-					agentStop = Promise.resolve({
-						text: "Codex may not have been stopped: x",
-						unstopped: true,
-					});
+					agentStop = Promise.resolve(
+						refusedStop("Codex may not have been stopped: x"),
+					);
 				if (replacing) {
 					await typed(other);
 					await until(
@@ -4665,7 +4803,7 @@ async function replay(
 				const stopOut = async () => {
 					const held = Promise.withResolvers<{
 						text: string;
-						unstopped?: true;
+						stops?: StopOutcome;
 					}>();
 					agentStop = held.promise;
 					const before = posted.length;
@@ -4677,8 +4815,16 @@ async function replay(
 						() => element("caption").textContent === agentAnswer,
 						"status answered",
 					);
-					return async (job: string) => {
-						held.resolve({ text: failed(job), unstopped: true });
+					return async (job: string, confirmed?: true) => {
+						const text = failed(job);
+						held.resolve(
+							confirmed
+								? {
+										text: "Stopping Codex.",
+										stops: { failed: [], stopped: [job] },
+									}
+								: { text, stops: { failed: [{ job, text }], stopped: [] } },
+						);
 						await Bun.sleep(100);
 					};
 				};
@@ -4708,6 +4854,15 @@ async function replay(
 				const shown =
 					how === "Stopped" || how === "Dismissed" ? "" : failed("the first");
 				expect(note()).toBe(shown);
+				if (how === "Retried") {
+					// The retry of the first job is confirmed after sharing ended.
+					await late("the first", true);
+					expect(note()).toBe("");
+					expect(posted).toHaveLength(asked);
+					expect(calls("share")).toBe(1);
+					untouched();
+					return;
+				}
 				await late("the second");
 				expect(note()).toBe(
 					how === "Stopped"
@@ -5216,10 +5371,9 @@ async function replay(
 					}
 				// A refused stop is still told, and the task still goes on.
 				for (const reversed of [false, true]) {
-					agentStop = Promise.resolve({
-						text: "Codex may not have been stopped: x",
-						unstopped: true,
-					});
+					agentStop = Promise.resolve(
+						refusedStop("Codex may not have been stopped: x"),
+					);
 					await pair(speak, speak);
 					await answer(reversed);
 					await finished(apple);
@@ -6115,19 +6269,20 @@ async function replay(
 				const caption = () => element("caption").textContent;
 				const failed = (why: string) =>
 					`Codex may not have been stopped: delete the apple file\n${why}`;
+				let held = Promise.withResolvers<{
+					text: string;
+					stops?: StopOutcome;
+				}>();
 				/** Says "Stop Codex" and holds its answer back. */
 				const stopOut = async () => {
-					const held = Promise.withResolvers<{
-						text: string;
-						unstopped?: true;
-					}>();
+					held = Promise.withResolvers();
 					agentStop = held.promise;
 					const before = posted.length;
 					await speak("Stop Codex");
 					await until(() => posted.length === before + 1, "stop sent");
 					agentStop = undefined;
 					return async (text: string, unstopped?: true) => {
-						held.resolve({ text, unstopped });
+						held.resolve(unstopped ? refusedStop(text) : { text });
 						await Bun.sleep(100);
 					};
 				};
@@ -6207,6 +6362,27 @@ async function replay(
 				audio();
 				await until(() => recognizer !== muted, "speech starts again");
 				utterance = 0;
+				// A confirmed retry takes back the warning of that job alone, even
+				// with the same words for both.
+				const line = failed("The request was refused.");
+				for (const job of ["one", "two"]) {
+					await stopOut();
+					await speak("What is Codex doing?");
+					held.resolve({
+						text: line,
+						stops: { failed: [{ job, text: line }], stopped: [] },
+					});
+					await Bun.sleep(100);
+				}
+				expect(noted()).toBe(`${line}\n${line}`);
+				await stopOut();
+				held.resolve({
+					text: "Stopping Codex.",
+					stops: { failed: [], stopped: ["one"] },
+				});
+				await Bun.sleep(100);
+				expect(noted()).toBe(line);
+				note().querySelector("button")!.click();
 				// After the session ends nothing more is shown.
 				answer = await stopOut();
 				element("stop").click();
@@ -6646,6 +6822,12 @@ for (const acts of [undefined, "runs"] as const)
 				"OnTimeWatch",
 				"Unordered",
 				"Arrived",
+				"Retry",
+				"RetryMixed",
+				"RetryOvertaken",
+				"RetryDismissed",
+				"RetryAfterEnd",
+				"RetryScreenLost",
 			] as const
 		).map(
 			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,
@@ -7983,6 +8165,7 @@ for (const acts of [undefined, "runs"] as const)
 		"Microphone",
 		"Stopped",
 		"Dismissed",
+		"Retried",
 	] as const)
 		for (const muted of ["", "Muted"] as const)
 			test(

@@ -75,8 +75,9 @@ import {
 	type MacTaskEvent,
 	SENTENCE_END_MS,
 } from "./mac-task-controller";
+import type { NumberedStops, StopOutcome } from "./mac-handoff";
 /** What happened to a job, and the job to open. */
-type JobNews = { text: string; job?: string; unstopped?: true };
+type JobNews = { text: string; job?: string; stops?: StopOutcome };
 declare const macVoice: {
 	remember: (text: string, keep: boolean, secrets: string[]) => Promise<void>;
 	clearRecent: () => Promise<void>;
@@ -202,12 +203,12 @@ declare const macVoice: {
 		lesson: boolean,
 		asked: number,
 	) => Promise<JobNews | { held: true } | undefined>;
-	/** For the ended panel: what is shown of failed stops, and what is still out. */
-	keepStops: (notes: string[], out: number[]) => Promise<void>;
-	/** How many stops of the ended session may have a warning. */
+	/** For the ended panel: what is known of stops, and what is still out. */
+	keepStops: (notes: NumberedStops[], out: number[]) => Promise<void>;
+	/** How many stop outcomes the ended session has. */
 	lateStops: () => Promise<number>;
-	/** One failed stop of the ended session. Empty: it worked. Null: no more. */
-	unstopped: (index: number) => Promise<string | null | undefined>;
+	/** One of them. Missing: no job was stopped. Null: no more. */
+	unstopped: (index: number) => Promise<NumberedStops | null | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
 	showJob: (id: string) => Promise<void>;
 	look: (input: object) => Promise<string | undefined>;
@@ -1103,8 +1104,7 @@ function finish(message?: string, ready = false, asked = false) {
 	// A session can end by itself, perhaps before a stop has answered. The
 	// ended panel, which may be a fresh page, still tells a failed one.
 	const owed = !asked;
-	if (owed)
-		void macVoice.keepStops(unstoppedNotes, [...unheard]).catch(() => {});
+	if (owed) void macVoice.keepStops(knownStops(), [...unheard]).catch(() => {});
 	running = parked = teaching = unanswered = undefined;
 	forgetCorrection();
 	correction.hidden = true;
@@ -1332,23 +1332,76 @@ const stopNote = document.getElementById("stop-note")!;
 const stopNoteText = stopNote.querySelector("span")!;
 stopNote.querySelector("button")!.onclick = () => {
 	stopNote.hidden = true;
-	unstoppedNotes = [];
+	for (const job of stopJobs.values()) {
+		job.dismissed = job.refused;
+		delete job.line;
+	}
 };
-/** The answers the line shows. */
-let unstoppedNotes: string[] = [];
+/**
+ * What the stops of this session said of each job, by its ID. The numbers are
+ * those of the questions, as an older answer may arrive after a newer one.
+ */
+const stopJobs = new Map<
+	string,
+	{
+		/** The newest refusal, confirmed stop and dismissed refusal. */
+		refused: number;
+		stopped: number;
+		dismissed: number;
+		/** What the warning says of the job. */
+		line?: StopOutcome["failed"][number];
+	}
+>();
 /** Handoff questions still out, by number. */
 const unheard = new Set<number>();
 let handoffs = 0;
 /**
- * A stop that did not go through, answered after newer words. It has its own
- * line and is not read aloud, so the newer request keeps its answer.
+ * A confirmed stop takes back the job's warning. A refusal is added to it if
+ * `warn`: it then has its own line and is not read aloud, so the newer request
+ * keeps its answer. Otherwise it only updates a warning already there.
  */
-function warnUnstopped(answer: string) {
-	if (!unstoppedNotes.includes(answer)) unstoppedNotes.push(answer);
-	stopNoteText.textContent = unstoppedNotes.map(onScreen).join("\n");
-	stopNote.hidden = false;
+function noteStops({ asked, failed, stopped }: NumberedStops, warn = true) {
+	const about = (id: string) => {
+		const job = stopJobs.get(id) ?? { refused: 0, stopped: 0, dismissed: 0 };
+		stopJobs.set(id, job);
+		return job;
+	};
+	for (const id of stopped) {
+		const job = about(id);
+		job.stopped = Math.max(job.stopped, asked);
+		if (job.stopped > job.refused) delete job.line;
+	}
+	for (const line of failed) {
+		const job = about(line.job);
+		if (asked <= job.stopped || asked <= job.dismissed) continue;
+		if (job.line ? asked > job.refused : warn) {
+			// A new warning goes below those already there.
+			if (!job.line) {
+				stopJobs.delete(line.job);
+				stopJobs.set(line.job, job);
+			}
+			job.line = line;
+		}
+		job.refused = Math.max(job.refused, asked);
+	}
+	const lines = [...stopJobs.values()].flatMap(({ line }) => line ?? []);
+	stopNoteText.textContent = lines
+		.filter(
+			(line, index) =>
+				!line.shared ||
+				lines.findIndex(({ text }) => text === line.text) === index,
+		)
+		.map(({ text }) => onScreen(text))
+		.join("\n");
+	stopNote.hidden = !lines.length;
 }
-/** Failed stops of the session that ended by itself. */
+/** What `noteStops` has heard, for a page that has not. */
+const knownStops = (): NumberedStops[] =>
+	[...stopJobs].flatMap(([id, { refused, stopped, line }]) => [
+		...(stopped ? [{ asked: stopped, failed: [], stopped: [id] }] : []),
+		...(line ? [{ asked: refused, failed: [line], stopped: [] }] : []),
+	]);
+/** Stops of the session that ended by itself. */
 async function showLateStops() {
 	// A session started on this page from now on has its own stops.
 	const shared = sharing;
@@ -1356,8 +1409,8 @@ async function showLateStops() {
 	// Each is told by its own answer: one still out holds no other back.
 	for (let next = 0; next < count; next++)
 		void macVoice.unstopped(next).then(
-			(answer) => {
-				if (answer && sharing === shared) warnUnstopped(answer);
+			(outcome) => {
+				if (outcome && sharing === shared) noteStops(outcome);
 			},
 			() => {},
 		);
@@ -1569,8 +1622,9 @@ async function drive(
 		return tasksRun === ran ? answered(timing, answer) : answer;
 	}
 	let reply: Awaited<ReturnType<typeof macVoice.handoff>> | undefined;
+	let asked = 0;
 	if (!refuseAction) {
-		const asked = ++handoffs;
+		asked = ++handoffs;
 		unheard.add(asked);
 		reply = await macVoice
 			.handoff(task, taught || pending, asked)
@@ -1589,14 +1643,16 @@ async function drive(
 		// goes on by itself, and the next words are still read with it.
 		if (!taught) paused!.ended = true;
 	}
-	if (version !== session.revision || session.stopped) {
-		if (handed?.unstopped && !session.stopped) warnUnstopped(handed.text);
-		return handed?.text ?? "Task cancelled.";
-	}
+	const overtaken = version !== session.revision;
+	// An ended session hears of its stops through `showLateStops`.
+	if (handed?.stops && !session.stopped)
+		noteStops(
+			{ asked, ...handed.stops },
+			// A watch's task replaces the caption too.
+			overtaken || waits || !!watching || !!watchedFollowUp || following > 0,
+		);
+	if (overtaken || session.stopped) return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
-	// A watch's task replaces the caption too.
-	if (handed?.unstopped && (waits || watching || watchedFollowUp || following))
-		warnUnstopped(handed.text);
 	if (handed) return answered(timing, handed.text);
 	if (reply && "held" in reply && !taught) return answered(timing, heldStart);
 	if (replace) {
@@ -3082,7 +3138,7 @@ async function share(task?: string) {
 	recentBox.hidden = true;
 	sharing = true;
 	// What the session before could not stop was its own.
-	unstoppedNotes = [];
+	stopJobs.clear();
 	stopNote.hidden = true;
 	goal = task ?? "";
 	customize.disabled = true;

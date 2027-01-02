@@ -589,9 +589,9 @@ test.each([
 	await run(live("one"));
 	const ask = (ask: "stop" | "status") =>
 		answerHandoff(handoff, { do: ask, who: "Tedi" });
-	expect((await ask("stop")).unstopped).toBe(failure && true);
+	expect((await ask("stop")).stops?.failed.length).toBe(failure ? 1 : 0);
 	// Asking after the job is no stop, even while the stop is unconfirmed.
-	expect((await ask("status")).unstopped).toBeUndefined();
+	expect((await ask("status")).stops).toBeUndefined();
 });
 
 test("a failed run keeps the job followed, so a stop reaches the retry", async () => {

@@ -35,6 +35,7 @@ import {
 	handoffNews,
 	handoffRequest,
 	macHandoff,
+	type NumberedStops,
 } from "./mac-handoff";
 import { shorten } from "./mac-german";
 import {
@@ -312,7 +313,7 @@ export function createMacAssist(
 			recap: string;
 			report?: MacReport;
 			selection?: { id: string; title: string };
-			late?: Promise<string | undefined>[];
+			late?: Promise<NumberedStops | undefined>[];
 		};
 		fromShortcut?: boolean;
 	} = {}) {
@@ -662,10 +663,10 @@ export function createMacAssist(
 			| undefined;
 		let correctionFront: Front | undefined;
 		let approvalInFlight: Promise<unknown> | undefined;
-		/** Stops asked here, by the page's number. A value: it did not stop. */
-		const stops = new Map<number, Promise<string | undefined>>();
-		/** Failed stops this session still owes its ended panel. */
-		let late: Promise<string | undefined>[] | undefined;
+		/** What the stops asked here did, by the page's number. */
+		const stops = new Map<number, Promise<NumberedStops | undefined>>();
+		/** Stop outcomes this session still owes its ended panel. */
+		let late: Promise<NumberedStops | undefined>[] | undefined;
 		let waitingToDeliver = false;
 		const active = () => panel === window && !controller.signal.aborted;
 		function end(reason: string) {
@@ -1857,12 +1858,15 @@ export function createMacAssist(
 			if (request.do === "stop" && typeof asked === "number")
 				stops.set(
 					asked,
-					answer.then((said) => (said.unstopped ? said.text : undefined)),
+					answer.then((said) => said.stops && { asked, ...said.stops }),
 				);
 			return answer;
 		});
 		handle("keep-stops", (value) => {
-			const { notes, out } = value as { notes: string[]; out: number[] };
+			const { notes, out } = value as {
+				notes: NumberedStops[];
+				out: number[];
+			};
 			late = [
 				...notes.map((note) => Promise.resolve(note)),
 				...out.flatMap((asked) => stops.get(asked) ?? []),
