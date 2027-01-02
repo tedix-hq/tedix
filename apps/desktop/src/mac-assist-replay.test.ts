@@ -975,7 +975,7 @@ async function replay(
 		| "lessonReplacement"
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
-		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects"}`
+		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -6381,6 +6381,51 @@ async function replay(
 					}
 					return;
 				}
+				const notSent = "were not sent";
+				if (mode === "lessonQueuedMutedJobs") {
+					for (const send of [speak, typed])
+						for (const words of [
+							"Stop Codex",
+							"What is Codex doing?",
+							"Ask Codex to sort the invoices",
+						]) {
+							const release = await begin();
+							await send(words);
+							element("mute").click();
+							expect(element("caption").textContent).toContain(notSent);
+							release();
+							await Bun.sleep(300);
+							element("mute").click();
+							// Muting reset the recognizer.
+							deaf = recognizer;
+							await speak("Click the pear");
+							await Bun.sleep(700);
+							await click(0);
+							await says("The requested steps are done.");
+							expect(posted).toEqual([]);
+						}
+					// Words for the screen were no job command.
+					const release = await begin();
+					await speak("Click the orange");
+					element("mute").click();
+					expect(element("caption").textContent).not.toContain(notSent);
+					release();
+					element("stop").click();
+					return;
+				}
+				if (mode.startsWith("lessonQueuedEnded")) {
+					const release = await begin();
+					await (mode === "lessonQueuedEndedSpokenJob" ? speak : typed)(
+						"Stop Codex",
+					);
+					microphone.dispatchEvent(new Event("ended"));
+					await until(() => calls("end") === 1, "session ended");
+					release();
+					await Bun.sleep(400);
+					expect(posted).toEqual([]);
+					expect(element("status").textContent).toContain(notSent);
+					return;
+				}
 				if (
 					mode === "lessonQueuedUnpunctuated" ||
 					mode === "lessonQueuedAdditive"
@@ -7392,10 +7437,18 @@ async function replay(
 					? "Freigabe aktiv · Erst abbrechen"
 					: "Sharing · Cancel first";
 				const labels = new Set<string | null>();
+				/** Commands asked for, not those only classified. */
+				const asks = () =>
+					ipc.mock.calls.filter(
+						([channel, value]) =>
+							channel === "mac-assist:handoff" &&
+							!(value as { classify?: boolean }).classify,
+					).length;
 				const held = async (say: () => Promise<void>, wait = 1900) => {
 					const asked = plans.length;
 					const continues = calls("continue");
 					const handoffs = calls("handoff");
+					const before = asks();
 					await say();
 					await until(
 						() =>
@@ -7411,7 +7464,7 @@ async function replay(
 					expect(plans).toHaveLength(asked);
 					expect(posted).toEqual([]);
 					expect(calls("continue")).toBe(continues);
-					expect(calls("handoff")).toBe(handoffs + 1);
+					expect(asks()).toBe(before + 1);
 					expect(calls("end")).toBe(0);
 					expect(element("caption").textContent).toBe(notice);
 					expect(element("caption").dataset.finished).toBeUndefined();
@@ -8799,6 +8852,9 @@ for (const acts of [undefined, "runs"] as const)
 		"SpokenJobs",
 		"TypedJobs",
 		"JobEffects",
+		"MutedJobs",
+		"EndedSpokenJob",
+		"EndedTypedJob",
 	] as const)
 		test(
 			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,

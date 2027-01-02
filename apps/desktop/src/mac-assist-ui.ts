@@ -495,6 +495,8 @@ mute.onclick = () => {
 		resetSpeech?.();
 		clearCaption();
 		document.body.style.setProperty("--level", "0");
+		// Before the task is set aside with them.
+		if (giveUpPendingJobs()) tell(pendingJobCancelled);
 		void interrupt("mute");
 	}
 };
@@ -1136,6 +1138,10 @@ function replyToDelegation(
 /** `asked`: the person ended it, so nothing more is told. */
 function finish(message?: string, ready = false, asked = false) {
 	if (!session.stop()) return;
+	if (!asked && giveUpPendingJobs())
+		message = [message && onScreen(message), pendingJobCancelled]
+			.filter(Boolean)
+			.join("\n");
 	// A session can end by itself, perhaps before a stop has answered. The
 	// ended panel, which may be a fresh page, still tells a failed one.
 	const owed = !asked;
@@ -1216,6 +1222,14 @@ function finish(message?: string, ready = false, asked = false) {
 	} else macVoice.stop();
 }
 
+type PendingTurn = {
+	words: string;
+	typed: boolean;
+	/** Whether they are a job command. Undefined: not said yet. */
+	job?: boolean;
+	/** Sent already, or given up: no later request sends them. */
+	closed?: boolean;
+};
 /** The task on the screen, paused as soon as the person speaks. */
 let running:
 	| {
@@ -1238,10 +1252,7 @@ let running:
 			declaring?: Promise<boolean | undefined>;
 			firstReplyPending?: boolean;
 			/** Words received while the first plan was out, until routed. */
-			pendingWords?: Map<
-				number,
-				{ words: string; typed: boolean; dispatching?: boolean }
-			>;
+			pendingWords?: Map<number, PendingTurn>;
 			/** Follow-ons whose preceding words have not been routed yet. */
 			deferredNext?: { version: number; words: string }[];
 			/**
@@ -1750,7 +1761,7 @@ async function drive(
 	let reply: Awaited<ReturnType<typeof macVoice.handoff>> | undefined;
 	if (!refuseAction) {
 		const turn = waitingTask?.pendingWords?.get(version);
-		if (turn) turn.dispatching = true;
+		if (turn) turn.closed = true;
 		reply = await askHandoff(
 			task,
 			taught || pending,
@@ -1867,11 +1878,18 @@ const pendingJobCancelled = wording(
 	"Job commands still waiting for the first plan were not sent.",
 	"Job-Befehle, die noch auf den ersten Plan warteten, wurden nicht gesendet.",
 );
-const hasPendingWords = () =>
+const waitingJobs = () =>
 	[
 		...((running ?? parked ?? teaching ?? unanswered)?.pendingWords?.values() ??
 			[]),
-	].some((turn) => !turn.dispatching);
+	].filter((turn) => !turn.closed && turn.job !== false);
+const hasPendingJobs = () => waitingJobs().length > 0;
+/** Nobody will send these now. True: there were some, so the person is told. */
+function giveUpPendingJobs() {
+	const waiting = waitingJobs();
+	for (const turn of waiting) turn.closed = true;
+	return waiting.length > 0;
+}
 
 /** Record the new turn before waiting for the first reply or an earlier command. */
 function queuePendingTurn(words: string, version: number, typed = false) {
@@ -1902,7 +1920,12 @@ function queuePendingTurn(words: string, version: number, typed = false) {
 		intent
 	)
 		return {};
-	(paused.pendingWords ??= new Map()).set(version, { words, typed });
+	const turn: PendingTurn = { words, typed };
+	(paused.pendingWords ??= new Map()).set(version, turn);
+	void macVoice.isHandoff(words).then(
+		(job) => (turn.job = !!job),
+		() => {},
+	);
 	return {};
 }
 
@@ -1957,7 +1980,7 @@ async function heldTask(
 					replacement = { version: revision, ...turn };
 				continue;
 			}
-			if (turn.dispatching) continue;
+			if (turn.closed) continue;
 			// Only the shared job router can recognize these words as a command.
 			// Never plan them on screen or start a job from an unanswered lesson.
 			replies.push(
@@ -3829,7 +3852,7 @@ async function share(task?: string) {
 					clearCaption();
 					const meant = macHeard(words);
 					if (meant === "cancel") {
-						if (hasPendingWords()) tell(pendingJobCancelled);
+						if (hasPendingJobs()) tell(pendingJobCancelled);
 						running = parked = teaching = unanswered = undefined;
 						forgetClarification();
 						forgetCorrection();
@@ -4141,7 +4164,7 @@ async function share(task?: string) {
 	}
 }
 
-function stopRequest(cancelledPending = hasPendingWords()) {
+function stopRequest(cancelledPending = hasPendingJobs()) {
 	if (session.stopped || !sharing) return macVoice.stop();
 	stoppedBy = "You pressed Stop.";
 	const message = "Stopped · Microphone off";
@@ -4198,7 +4221,7 @@ document.addEventListener("keyup", (event) => {
  * session that ends does so when the keyboard has gone back.
  */
 function callOffTyped(meant: "stop" | "cancel", released: Promise<void>) {
-	const cancelledPending = hasPendingWords();
+	const cancelledPending = hasPendingJobs();
 	void interrupt("typed-correction");
 	// Nothing from before these words is taken up again.
 	session.corrected();
