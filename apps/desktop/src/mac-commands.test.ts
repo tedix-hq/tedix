@@ -405,6 +405,11 @@ describe("short spoken Mac commands", () => {
 			"Also open the ledger not the calendar",
 			"Also open the ledger and skip the calendar",
 			"Then choose the room in place of the lobby",
+			"Also pick the pear instead of the apple",
+			"Also, disregard the apple and click the pear",
+			"Also select the frame, ignoring the thumbnail",
+			"Also select the frame without the thumbnail",
+			"Also grab the folder but leave the document out",
 			'Also click the button named "Next", not the one named "Back"',
 		])
 			expect([text, macTurn(text)]).toEqual([text, "replace"]);
@@ -413,6 +418,9 @@ describe("short spoken Mac commands", () => {
 			"Also click the skip button",
 			"Also open the ledger, but not until tomorrow",
 			"Also choose the room, not only the lobby",
+			"Also select the frame without scrolling",
+			"Then type tea instead of coffee",
+			'Also click the button named "Ignore the apple"',
 			'Also click the button named "Skip, not Next"',
 			"Also open the room named Hall in Place of Street",
 		])

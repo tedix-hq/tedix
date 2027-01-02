@@ -33,10 +33,14 @@ const AFTER =
 	/^(?:and then|then|and|also|next|after that|afterwards|und dann|dann|und|danach|anschließend|außerdem|als nächstes)[,.;:!…—–-]* (?=\S)/;
 const CORRECTION_LEAD =
 	/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,.;:!…—–-]* \S/;
-const DROP = "(?:forget|skip|vergiss|überspringe?)";
+const DROP_VERB =
+	"(?:forget|skip|ignore|disregard|omit|exclude|leave out|vergiss|überspringe?)";
+const DROP_PARTICIPLE =
+	"(?:forgetting|skipping|ignoring|disregarding|omitting|excluding|leaving out)";
+const DROP = `${DROP_VERB} \\S|leav(?:e|ing) [^,;:.!?…—–]+? out\\b`;
 // Dropping an object rules out appending it, without making a bare spoken
 // "skip it" a correction that inherits prior task context.
-const CORRECTION = new RegExp(`${CORRECTION_LEAD.source}|^${DROP} \\S`, "u");
+const CORRECTION = new RegExp(`${CORRECTION_LEAD.source}|^(?:${DROP})`, "u");
 /** Opens a correction and asks for nothing by itself. */
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
@@ -85,6 +89,8 @@ const NEGATIVE_TARGET = "(?:not|never|nicht|nie|niemals)";
 const CONTRAST = "(?:but|aber|jedoch)";
 const CLAUSE_BREAK = "[,;:.!?…—–]";
 const CONTRAST_BREAK = `(?:${CLAUSE_BREAK} *(?:${CONTRAST} )?| ${CONTRAST} )`;
+const DEFINITE_OBJECT =
+	'(?:(?:the|this|that|these|those) \\S|it\\b|them\\b|"")';
 // A negative after a contrast rejects a target. A time condition ("not until
 // …") or an extension ("not only …") does not reject the earlier request.
 const REPLACEMENT = new RegExp(
@@ -94,7 +100,9 @@ const REPLACEMENT = new RegExp(
 		`(?:${CLAUSE_BREAK} *| )(?:but rather|sondern) `,
 		String.raw`${CONTRAST_BREAK}${NEGATIVE_TARGET} (?!(?:only|just|nur|bloß|until|before|yet|bis|bevor)\b)\S`,
 		` ${NEGATIVE_TARGET} (?:the|that|this|den|der|die|das|diesen|diese|dieses) `,
-		`(?:${CONTRAST_BREAK}| (?:and|und) )${DROP} `,
+		`(?:${CONTRAST_BREAK}| (?:and|und) )(?:${DROP}|${DROP_PARTICIPLE} \\S)`,
+		// A target can be omitted; "without scrolling" just says how to act.
+		`(?:${CLAUSE_BREAK} *| )(?:without|${DROP_PARTICIPLE}) ${DEFINITE_OBJECT}`,
 	].join("|"),
 	"u",
 );
@@ -379,9 +387,9 @@ function actionObject(request: string) {
 			tapping = verb.startsWith("tipp");
 		}
 	}
-	if (!startsScreenAction(verb) && !/^(?:nimm|markiere?)$/u.test(verb)) return;
 	// The contents of a dictation are payload. "Tippe auf …" names a target.
-	if (/^(?:type|enter|gib)$/u.test(verb)) return;
+	if (/^(?:type|enter|write|say|dictate|gib|schreibe?|sage?)$/u.test(verb))
+		return;
 	if (
 		/^tippe?$/u.test(verb) &&
 		!tapping &&
@@ -390,6 +398,7 @@ function actionObject(request: string) {
 		return;
 	return {
 		object,
+		screen: startsScreenAction(verb) || /^(?:nimm|markiere?)$/u.test(verb),
 		fronted:
 			fronted || !!(wish?.groups?.addition || wish?.groups?.contractedAddition),
 	};
@@ -416,21 +425,23 @@ function additiveTurn(request: string): "after" | "replace" | undefined {
 		.replace(POLITE_ASIDE, "")
 		.replace(TURN_PREAMBLE, "");
 	if (CORRECTION.test(action)) return "replace";
-	const screen = actionObject(action);
-	if (!screen) return sequence ? "after" : undefined;
+	const parsed = actionObject(action);
+	if (!parsed) return sequence ? "after" : undefined;
 
 	// Explicitly named targets consume the unquoted words that follow them.
 	// A quoted name has an end, so words after it are still part of the request.
-	const modifiers = screen.object
+	const modifiers = parsed.object
 		.replace(QUOTED_TARGET_NAME, ' ""')
 		.split(TARGET_NAME, 1)[0]!;
 	const target = modifiers.replace(ADDITIVE_MIDDLE, "");
+	// Exclusion applies even when we do not recognize the replacement verb.
 	if (REPLACEMENT.test(target)) return "replace";
 	if (
 		sequence ||
-		(target &&
+		(parsed.screen &&
+			target &&
 			(lead ||
-				screen.fronted ||
+				parsed.fronted ||
 				target !== modifiers ||
 				ADDITIVE_END.test(target) ||
 				ADDITIVE_COMPLEMENT.test(target)))
