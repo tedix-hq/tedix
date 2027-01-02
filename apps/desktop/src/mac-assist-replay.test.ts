@@ -937,6 +937,7 @@ async function replay(
 		| "lessonTypedRunning"
 		| "lessonWaitingInput"
 		| "lessonEmptyFinal"
+		| "lessonIdleCommand"
 		| "lessonTypedLesson"
 		| "lessonTypedJob"
 		| "lessonHeldStart"
@@ -1608,6 +1609,7 @@ async function replay(
 				mode === "lessonTypedRunning" ||
 				mode === "lessonWaitingInput" ||
 				mode === "lessonEmptyFinal" ||
+				mode === "lessonIdleCommand" ||
 				mode === "lessonSessionTask" ||
 				mode === "lessonSessionKeep" ||
 				mode === "lessonSessionOff" ||
@@ -7046,6 +7048,242 @@ async function replay(
 				expect(inputs).toHaveLength(0);
 				return;
 			}
+			if (mode === "lessonIdleCommand") {
+				const posted = (agentJobs = []) as string[];
+				const status = "What is Codex doing?";
+				const stop = "Stop Codex";
+				const pear = "Open the pear folder";
+				const label = () => element("label").textContent ?? "";
+				const caption = () => element("caption").textContent ?? "";
+				const note = () =>
+					element("stop-note").hidden
+						? ""
+						: element("stop-note").querySelector("span")!.textContent;
+				const showJob = () =>
+					browser.document.querySelector<
+						InstanceType<typeof browser.HTMLButtonElement>
+					>("#open-job")!;
+				const typed = async (text: string) => {
+					const field =
+						browser.document.querySelector<
+							InstanceType<typeof browser.HTMLInputElement>
+						>("#correction")!;
+					element("revise").click();
+					await until(() => !field.hidden, "correction opens");
+					field.value = text;
+					for (const type of ["keydown", "keyup"])
+						field.dispatchEvent(
+							new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+						);
+					await until(() => field.hidden, "correction sent");
+					await Bun.sleep(50);
+				};
+				/** Says each command and keeps all their answers back. */
+				const ask = async (
+					...said: [(words: string) => Promise<unknown>, string][]
+				) => {
+					jobHolds = [];
+					posted.length = 0;
+					for (const [index, [send, words]] of said.entries()) {
+						await send(words);
+						await until(
+							() => jobHolds!.length === index + 1,
+							`${words} out`,
+							6000,
+						);
+					}
+					const replies = [...jobHolds!];
+					jobHolds = undefined;
+					return replies;
+				};
+				const cough = async (text = "", length = 40) => {
+					const end = await beginSpeech();
+					await Bun.sleep(length);
+					await end(text);
+					await Bun.sleep(150);
+				};
+				const nothingSent = () => {
+					expect(plans).toHaveLength(0);
+					untouched();
+				};
+				/** Released one by one; the newest request's answer is shown. */
+				const release = async (
+					replies: ReturnType<typeof Promise.withResolvers<void>>[],
+				) => {
+					for (const reply of replies) {
+						reply.resolve();
+						await Bun.sleep(150);
+					}
+				};
+				const answered = async (text = agentAnswer) => {
+					await until(() => caption() === text, `answered: ${text}`);
+					await Bun.sleep(600);
+					expect(caption()).toBe(text);
+					nothingSent();
+				};
+
+				// A job that just ran to its end, with nothing waiting behind it.
+				for (const send of [typed, speak]) {
+					for (const [noise, length] of [
+						["", 40],
+						["[cough]", 40],
+						["*sneeze* (door slams)", 1500],
+						["...", 0],
+					] as const) {
+						const replies = await ask([send, status]);
+						await cough(noise, length);
+						await release(replies);
+						await answered();
+						expect(posted).toEqual(["status"]);
+					}
+					// Several sounds, and one still open as the answer arrives.
+					let replies = await ask([send, status]);
+					await cough();
+					await cough("[tap]");
+					const end = await beginSpeech();
+					await release(replies);
+					await answered();
+					await end("");
+					await Bun.sleep(300);
+					await answered();
+					expect(posted).toEqual(["status"]);
+				}
+
+				// Sounds that overlap, their empty finals in either order.
+				for (const reversed of [false, true]) {
+					const replies = await ask([speak, status]);
+					const ends = [await beginSpeech(), await beginSpeech()];
+					if (reversed) ends.reverse();
+					await ends[0]!("");
+					await release(replies);
+					await ends[1]!("");
+					await answered();
+					expect(posted).toEqual(["status"]);
+				}
+
+				// Two out, answered in either order, and the newest is told.
+				for (const reversed of [false, true]) {
+					const replies = await ask([speak, status], [typed, status]);
+					if (reversed) replies.reverse();
+					await cough();
+					replies.shift()!.resolve();
+					await cough();
+					await release(replies);
+					await answered();
+					expect(posted).toEqual(["status", "status"]);
+				}
+
+				// A refused stop is told as it is without the sound.
+				const refusal = "Codex may not have been stopped: one\nRefused.";
+				for (const send of [typed, speak]) {
+					agentStop = Promise.resolve({
+						text: refusal,
+						stops: { failed: [{ job: "one", text: refusal }], stopped: [] },
+					});
+					const replies = await ask([send, stop]);
+					await cough();
+					await release(replies);
+					await answered(refusal);
+					expect(note()).toBe("");
+					expect(posted).toEqual(["stop"]);
+					// A job that can be shown keeps its button.
+					agentStop = Promise.resolve({ text: "Codex took it.", job: "two" });
+					const job = await ask([send, stop]);
+					await cough();
+					await release(job);
+					await answered("Codex took it.");
+					expect(showJob().hidden).toBe(false);
+					agentStop = undefined;
+				}
+
+				// Taken over by the keyboard or the pointer, then the sound.
+				for (const event of ["move\n", "input\n", "click 32 32\n"]) {
+					const replies = await ask([speak, status]);
+					inputMonitor.write(event);
+					await Bun.sleep(150);
+					await cough();
+					await release(replies);
+					await answered();
+				}
+
+				// Their own way out still drops the answer.
+				for (const words of ["never mind", "vergiss es"]) {
+					const replies = await ask([speak, status]);
+					await cough();
+					await speak(words);
+					await until(() => label() === "Cancelled · Listening", "cancelled");
+					await release(replies);
+					await Bun.sleep(400);
+					expect(caption()).not.toBe(agentAnswer);
+					expect(posted).toEqual(["status"]);
+					nothingSent();
+				}
+
+				// A new request after the sound takes the caption, asked once.
+				let replies = await ask([speak, status]);
+				await cough();
+				await speak(pear);
+				await until(() => plans.length === 1, "new request planned", 6000);
+				await release(replies);
+				await Bun.sleep(400);
+				expect(caption()).not.toBe(agentAnswer);
+				expect(plans.map(({ task }) => task)).toEqual([pear]);
+				expect(posted).toEqual(["status"]);
+				await neverMind();
+				plans.length = 0;
+				inputs.length = 0;
+
+				// A replacement dropped before the first plan, then a command.
+				for (const send of [typed, speak]) {
+					holdLesson = Promise.withResolvers<void>();
+					const held = holdLesson;
+					await speak(apple);
+					await until(() => plans.length === 1, "plan held");
+					await speak("Open the Codex settings");
+					jobHolds = [];
+					posted.length = 0;
+					await send(status);
+					holdLesson = undefined;
+					held.resolve();
+					await until(() => jobHolds?.length === 1, "status out", 6000);
+					replies = [...jobHolds!];
+					jobHolds = undefined;
+					expect(caption()).toContain("Please ask again.");
+					const lost = caption();
+					await cough();
+					expect(caption()).toBe(lost);
+					await release(replies);
+					await until(
+						() => caption() === `${lost} ${agentAnswer}`,
+						"notice and answer",
+					);
+					await Bun.sleep(400);
+					expect(plans.map(({ task }) => task)).toEqual([apple]);
+					expect(inputs).toHaveLength(0);
+					expect(posted).toEqual(["status"]);
+					plans.length = 0;
+				}
+
+				// With nothing out, an unheard sound still asks for a repeat.
+				await cough();
+				await until(
+					() => caption().startsWith("I couldn't make out"),
+					"asked to repeat",
+				);
+
+				// Stop ends it all.
+				const approved = calls("approve");
+				replies = await ask([typed, status]);
+				await cough();
+				await speak("stop");
+				await until(() => calls("end") === 1, "stopped");
+				await release(replies);
+				await Bun.sleep(400);
+				expect(caption()).not.toBe(agentAnswer);
+				expect(inputs).toHaveLength(0);
+				expect(calls("approve")).toBe(approved);
+				return;
+			}
 			if (mode === "lessonWaitingInput" || mode === "lessonEmptyFinal") {
 				const posted = (agentJobs = []) as string[];
 				const label = () => element("label").textContent ?? "";
@@ -8084,6 +8322,10 @@ for (const acts of [undefined, "runs"] as const)
 		["two quick commands keep the running task", "lessonPairs"],
 		["input while a command is pending holds the task", "lessonWaitingInput"],
 		["an empty final leaves a pending command in charge", "lessonEmptyFinal"],
+		[
+			"an empty final keeps the answer with no task waiting",
+			"lessonIdleCommand",
+		],
 		["a command keeps the step queued behind a plan", "lessonFollowOn"],
 		["a command cannot revive a replaced pending plan", "lessonReplacement"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],

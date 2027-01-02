@@ -1093,11 +1093,15 @@ let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
 const session = macTaskController({ emit: onTaskEvent, words: spokenWords });
+/** A sound is no new turn until it is words, while something waits on one. */
 function onSpeech(start: () => void) {
 	return () =>
 		session.onset(
 			start,
-			!!(running ?? parked) || (session.delegated && stateIsWorking()),
+			!!(running ?? parked) ||
+				// A command's answer is still due, with or without a task behind it.
+				unheard.size > 0 ||
+				(session.delegated && stateIsWorking()),
 		);
 }
 let advancing = Promise.resolve();
