@@ -80,8 +80,9 @@ export type MacDelegation =
 /** This long without more words or voice, and a live sentence is over. */
 export const SENTENCE_END_MS = 1200;
 /**
- * How long sound alone can keep a sentence open after its last words, and how
- * long a "Stop" the recognizer has not closed waits for the rest.
+ * How long sound alone can keep a sentence open after its last words, how long
+ * a "Stop" the recognizer has not closed waits for the rest, and how long words
+ * are held for a sound note that goes on past a new onset.
  */
 const SENTENCE_LIMIT_MS = 3000;
 /** How long after the last word a request may still arrive unremarked. */
@@ -166,15 +167,23 @@ export function macTaskController({
 				text: string;
 				speaking: () => boolean;
 				accept: AcceptLiveWords;
+				/** Pieces restart the quiet timer, but cannot hold words past this. */
+				limit: Timer;
 				delegation?: {
 					id: string;
 					resolve: (delegation: MacDelegation | Promise<MacDelegation>) => void;
 				};
 		  }
 		| undefined;
-	const discardPossibleSpeech = () => {
-		possibleSpeech?.delegation?.resolve(late);
+	/** Removes the held words and their limit; the caller answers for them. */
+	const takePossibleSpeech = () => {
+		const piece = possibleSpeech;
+		if (piece) clearTimer(piece.limit);
 		possibleSpeech = undefined;
+		return piece;
+	};
+	const discardPossibleSpeech = () => {
+		takePossibleSpeech()?.delegation?.resolve(late);
 	};
 
 	const holdNote = (open: string) => {
@@ -463,7 +472,7 @@ export function macTaskController({
 
 		/** Waits for words when a task or a live sound note is open. */
 		onset(start: () => void, busy: boolean) {
-			discardPossibleSpeech();
+			// Held words wait on: a breath must not drop the start of a sentence.
 			onset = busy || openNote ? { start, note: openNote } : undefined;
 			if (!onset) start();
 		},
@@ -490,8 +499,12 @@ export function macTaskController({
 						text: text.slice(0, MAX_WORDS + 1),
 						speaking,
 						accept,
+						limit:
+							possibleSpeech?.limit ??
+							setTimer(finishPossibleSpeech, SENTENCE_LIMIT_MS),
 						delegation: possibleSpeech?.delegation,
 					};
+					holdNote(openNote);
 					return;
 				}
 			}
@@ -670,15 +683,14 @@ export function macTaskController({
 		if (said && listening()) accept(said);
 	};
 	const finishPossibleSpeech = () => {
-		const piece = possibleSpeech;
 		const next = onset;
-		if (!piece || !next || stopped || muted) {
+		if (!possibleSpeech || !next || stopped || muted) {
 			discardPossibleSpeech();
 			holdNote("");
 			clearDoubt();
 			return;
 		}
-		possibleSpeech = undefined;
+		const piece = takePossibleSpeech()!;
 		// The note timed out without a closer. Cancel before allowing input or
 		// handing the new words to a delegation.
 		cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");

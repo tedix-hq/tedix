@@ -837,6 +837,7 @@ async function replay(
 		| "pendingAutomatic"
 		| "splitSoundWithOnset"
 		| "splitSoundWithStop"
+		| "splitSoundSlow"
 		| {
 				doubt: "freshSpeech";
 				at: number;
@@ -2966,28 +2967,45 @@ async function replay(
 			}
 			if (
 				spokenStop === "splitSoundWithOnset" ||
-				spokenStop === "splitSoundWithStop"
+				spokenStop === "splitSoundWithStop" ||
+				spokenStop === "splitSoundSlow"
 			) {
 				const innerStop = spokenStop === "splitSoundWithStop";
+				/** The note outlasts the quiet gap while the step is still planned. */
+				const slow = spokenStop === "splitSoundSlow";
 				transcript(pear);
 				request("pear");
 				await until(() => plans.length === 1, "pear plan");
-				oldPlan.resolve();
-				await until(() => !element("review").hidden, "pear review");
+				if (!slow) {
+					oldPlan.resolve();
+					await until(() => !element("review").hidden, "pear review");
+				}
 				transcript(innerStop ? "(bus" : "[wind");
 				await Bun.sleep(500);
 				voice(4, 0.1);
-				await Bun.sleep(20);
+				await Bun.sleep(slow ? 200 : 20);
 				transcript(innerStop ? " Stop." : " blowing");
+				if (slow) {
+					await Bun.sleep(300);
+					transcript(" hard");
+					await Bun.sleep(250);
+					transcript("]");
+					await Bun.sleep(50);
+				}
 				request("noise");
 				request("noise");
-				await Bun.sleep(280);
-				transcript(innerStop ? ")" : "]");
+				if (!slow) {
+					await Bun.sleep(280);
+					transcript(innerStop ? ")" : "]");
+				}
 				await sentenceOver();
-				expect(element("review").hidden).toBe(false);
+				if (slow) oldPlan.resolve();
 				expect(calls("end")).toBe(0);
-				expect(inputs).toHaveLength(0);
-				element("allow").click();
+				if (!acts) {
+					await until(() => !element("review").hidden, "kept pear review");
+					expect(inputs).toHaveLength(0);
+					element("allow").click();
+				}
 				await until(() => inputs.length === 1, "pear click");
 				await until(() => receipts("pear").length > 0, "pear reply");
 				voice(8);
@@ -2995,9 +3013,11 @@ async function replay(
 				transcript(" " + apple);
 				request("apple");
 				request("apple");
-				await until(() => !element("review").hidden, "apple review");
-				expect(element("intent").textContent).toBe(apple);
-				element("allow").click();
+				if (!acts) {
+					await until(() => !element("review").hidden, "apple review");
+					expect(element("intent").textContent).toBe(apple);
+					element("allow").click();
+				}
 				await until(() => inputs.length === 2, "apple click");
 				await until(() => receipts("apple").length > 0, "apple reply");
 				expect(receipts("pear")).toEqual(["done: The apple is selected."]);
@@ -5303,12 +5323,17 @@ test("job marks reach neither the caption nor the live model, nor count in its l
 }, 20000);
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
-for (const sample of ["splitSoundWithOnset", "splitSoundWithStop"] as const)
-	test(`live ${sample} preserves delayed Allow and the next spoken request`, () =>
+for (const [sample, acts] of [
+	["splitSoundWithOnset"],
+	["splitSoundWithStop"],
+	["splitSoundSlow"],
+	["splitSoundSlow", "runs"],
+] as const)
+	test(`live ${sample} preserves the pending step and the next spoken request (${acts ?? "card"})`, () =>
 		replay(
 			"liveVoice",
 			undefined,
-			undefined,
+			acts,
 			undefined,
 			undefined,
 			undefined,

@@ -735,7 +735,8 @@ test("an onset before the hold ends survives a transcript on either side of expi
 		until(at);
 		session.livePiece("Choose the apple", () => false, session.hear);
 		const fresh = session.delegate("new");
-		until(2000);
+		// Words held just before the expiry wait one more quiet gap.
+		until(3000);
 		expect(await old).toEqual({ type: "cancelled", id: "old" });
 		expect(events).toEqual([{ type: "stopInDoubt", revision: 1 }]);
 		expect(await fresh).toEqual({
@@ -793,6 +794,118 @@ test("split note fragments never reach the request or become a spoken Stop", () 
 			said,
 		]);
 	}
+});
+
+/** A note is open, the mic hears a second onset, and more pieces arrive. */
+function onsetInNote() {
+	const harness = controller();
+	const { session, events, until } = harness;
+	const state = { started: 0, accepted: "", cancelledAt: -1 };
+	let now = 0;
+	const at = (time: number) => {
+		while (now < time) {
+			until(++now);
+			if (events.length && state.cancelledAt < 0) state.cancelledAt = now;
+		}
+	};
+	return {
+		session,
+		events,
+		state,
+		at,
+		hear: (piece: string) =>
+			session.livePiece(
+				piece,
+				() => false,
+				(text) => {
+					state.accepted += text;
+					session.hear(text);
+				},
+			),
+		onset: () =>
+			session.onset(() => {
+				state.started++;
+				session.newTurn(true);
+				session.interrupt("speech-onset");
+				session.followSpeech();
+			}, true),
+	};
+}
+
+test("pieces of a slow split note restart its quiet timer after a second onset", () => {
+	for (const [pieces, onsets] of [
+		[["[wind", " blowing", " hard", "]"], [500]],
+		// Other chunkings, a third onset and a later closer.
+		[["[wi", "nd blo", "wing ha", "rd]"], [500]],
+		[
+			["(wind", " blowing", " hard", " outside", " now", ")"],
+			[500, 1500],
+		],
+		[
+			["*wind", " blowing", " hard*"],
+			[500, 900],
+		],
+	] as const) {
+		for (const gap of [300, 500, 600]) {
+			const { events, state, at, hear, onset } = onsetInNote();
+			onset();
+			hear(pieces[0]);
+			state.started = 0;
+			const pending: number[] = [...onsets];
+			for (const [index, piece] of pieces.slice(1).entries()) {
+				const time = 700 + index * gap;
+				while (pending.length && pending[0]! < time) {
+					at(pending.shift()!);
+					onset();
+				}
+				at(time);
+				hear(piece);
+			}
+			at(9000);
+			expect([pieces, gap, events, state.started, state.accepted]).toEqual([
+				pieces,
+				gap,
+				[],
+				0,
+				"",
+			]);
+		}
+	}
+});
+
+test("a note never closed after a second onset gives way within a bound", async () => {
+	// Fresh words end the old step one quiet gap later.
+	for (const spoken of [1000, 1770]) {
+		const { state, at, hear, onset } = onsetInNote();
+		onset();
+		hear("[wind");
+		at(500);
+		onset();
+		at(700);
+		hear(" blowing");
+		at(spoken);
+		hear(" Choose the apple");
+		at(9000);
+		expect([state.cancelledAt, state.accepted]).toEqual([
+			spoken + 1200,
+			" blowing Choose the apple",
+		]);
+	}
+	// Words that never pause cannot hold the old step for ever.
+	const { session, state, at, hear, onset } = onsetInNote();
+	onset();
+	hear("[wind");
+	at(500);
+	onset();
+	at(700);
+	hear(" blowing");
+	const request = session.delegate("long");
+	for (let time = 1200; time <= 6000; time += 500) {
+		at(time);
+		hear(" and on");
+	}
+	expect(state.cancelledAt).toBe(3700);
+	expect(await request).toMatchObject({ type: "turn", id: "long" });
 });
 
 test("idle split noise and its delegation cannot spill into a later live request", async () => {
