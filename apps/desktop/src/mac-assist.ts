@@ -1115,8 +1115,8 @@ export function createMacAssist(
 				inking = true;
 				overlay.ink(display);
 			}
-			// Skydive's drawing panel never becomes key or main (Work c444e0d5,
-			// §G). If a lesson button made our panel key, give up the keyboard.
+			// Give up keyboard focus after a lesson button so the next click
+			// reaches the person's window.
 			if (correctionFocus || !noOtherTedixWindowFocused()) return;
 			if (window.isFocused()) {
 				window.blur();
