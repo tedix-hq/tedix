@@ -908,6 +908,7 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 			expect.objectContaining({
 				callId: opened.callId,
 				commandSession: isolated?.chat,
+				browserOrganizationId: "org-1",
 				browserMessageAt: open.browserMessageAt,
 				browserAccess: { personId: "robin", tediName: "Research Tedi" },
 				input: open.call.input,
@@ -915,6 +916,7 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 			expect.objectContaining({
 				callId: automated.callId,
 				commandSession: isolated?.chat,
+				browserOrganizationId: "org-1",
 				browserAccess: { personId: "robin", tediName: "Research Tedi" },
 				input: open.call.input,
 			}),

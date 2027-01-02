@@ -14,7 +14,11 @@ import {
 } from "node:fs";
 import { sharedBrowserHandler } from "./shared-browser";
 import { desktopBrowser } from "./machine-browser";
-import { browserSocketNames } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { ClaimMachineToolCallsResultSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
+import {
+	BROWSER_REQUEST_UNKNOWN,
+	browserSocketNames,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -458,21 +462,122 @@ test.skipIf(process.platform === "win32")(
 					browserAccess: undefined,
 				},
 			]);
-			const browserAccess = { personId: "person", tediName: "Iris" };
-			await desktopBrowser("org", root)(
-				{ action: "open", url: "https://example.org" },
-				{
-					callId: "open",
-					requestedBy: { type: "tedi", id: "iris" },
-					commandSession: "b".repeat(64),
-					browserAccess,
-				},
-			);
-			expect(received.at(-1)).toEqual({
-				channel: "nightly",
-				browserMessageAt: undefined,
-				browserAccess,
+		} finally {
+			for (const server of servers) server.close();
+		}
+	},
+);
+
+test.skipIf(process.platform === "win32")(
+	"a selector-based runner opens visible and background chats only in matching Nightly",
+	async () => {
+		const root = mkdtempSync("/tmp/td-");
+		roots.push(root);
+		const organization = "canonical-org-id";
+		const personId = "sender";
+		const visible = "a".repeat(64);
+		const background = "b".repeat(64);
+		const actions: { channel: string; input: unknown }[] = [];
+		const servers: ReturnType<typeof createServer>[] = [];
+		try {
+			for (const [channel, name] of Object.entries(browserSocketNames)) {
+				const path = join(root, name);
+				const server = createServer((socket) => {
+					socket.once("data", (data) => {
+						const input = JSON.parse(data.toString());
+						if (input.request) actions.push({ channel, input });
+						const reply = (result: string) =>
+							socket.end(JSON.stringify({ result }));
+						if (channel === "stable")
+							return socket.end(
+								JSON.stringify({ error: BROWSER_REQUEST_UNKNOWN }),
+							);
+						if (input.request) return reply("opened");
+						if (!input.account)
+							return reply(input.route === visible ? "focused" : "none");
+						const matches =
+							input.account[0] === organization &&
+							input.account[1] === personId;
+						if (!matches) return reply("wrong-account");
+						reply(channel === "nightly" ? "signed-in" : "owner");
+					});
+				});
+				servers.push(server);
+				await new Promise<void>((resolve, reject) =>
+					server.once("error", reject).listen(path, resolve),
+				);
+				chmodSync(path, 0o600);
+			}
+			const requestedBy = { type: "tedi", id: "iris" };
+			const browserMessageAt = 1_800_000_000_000;
+			const request = { action: "open", url: "https://example.org" };
+			const claimed = [
+				{ commandSession: visible, organization, personId },
+				{ commandSession: background, organization, personId },
+				{ commandSession: visible, organization: "other-org", personId },
+				{ commandSession: background, organization, personId: "other-person" },
+			].map(({ commandSession, organization, personId }) => ({
+				callId: crypto.randomUUID(),
+				tool: "browser_tab",
+				input: request,
+				requestedBy,
+				commandSession,
+				browserOrganizationId: organization,
+				browserMessageAt,
+				browserAccess: { personId, tediName: "Iris" },
+			}));
+			const { calls } = ClaimMachineToolCallsResultSchema.parse({
+				calls: claimed,
 			});
+			const claims = mock(
+				async (
+					_input: MachineToolClaimInput,
+				): Promise<{ calls: typeof calls }> => ({
+					calls: [],
+				}),
+			);
+			claims.mockResolvedValueOnce({ calls });
+			const loop = createMachineToolsLoop({
+				machineName: "Test Mac",
+				reporterId: "test",
+				claim: claims,
+				handlers: { browser_tab: desktopBrowser("tenant-selector", root) },
+				log: () => {},
+			});
+			await loop.cycle();
+			await loop.inFlight();
+			await loop.cycle();
+			expect(claims.mock.calls[1]?.[0].results).toEqual(
+				expect.arrayContaining(
+					claimed.map(({ callId }, index) =>
+						index < 2
+							? { callId, ok: true, result: "opened" }
+							: {
+									callId,
+									ok: false,
+									error: expect.stringContaining(
+										"same Tedix account and organization",
+									),
+								},
+					),
+				),
+			);
+			expect(actions).toHaveLength(2);
+			expect(actions).toEqual(
+				expect.arrayContaining(
+					[visible, background].map((chat) => ({
+						channel: "nightly",
+						input: {
+							organization,
+							chat,
+							requestedBy,
+							request,
+							browserMessageAt,
+							browserAccess: { personId, tediName: "Iris" },
+						},
+					})),
+				),
+			);
 		} finally {
 			for (const server of servers) server.close();
 		}

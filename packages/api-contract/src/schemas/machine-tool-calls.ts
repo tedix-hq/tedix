@@ -5,7 +5,7 @@ import {
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "./machine-constants";
-import { BrowserAccessSchema } from "./machine-tool-inputs";
+import { BrowserAccessSchema, BrowserCallSchema } from "./machine-tool-inputs";
 import {
 	MachineToolNameSchema,
 	StoredMachineToolNameSchema,
@@ -194,6 +194,8 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 					.string()
 					.regex(/^[a-f0-9]{64}$/)
 					.optional(),
+				/** The canonical organization of the authenticated browser claim. */
+				browserOrganizationId: BrowserCallSchema.shape.organization.optional(),
 				browserMessageAt: z.number().int().positive().optional(),
 				browserAccess: BrowserAccessSchema.optional(),
 				input: z.record(

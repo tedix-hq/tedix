@@ -115,6 +115,9 @@ export async function runMachineClaimRoundChecked(
 				tool: call.tool,
 				input,
 				...(commandSession === undefined ? {} : { commandSession }),
+				...(call.tool === "browser_tab"
+					? { browserOrganizationId: params.orgId }
+					: {}),
 				...(browserMessageAt === undefined ? {} : { browserMessageAt }),
 				...(browserAccess === undefined ? {} : { browserAccess }),
 				requestedBy: { type: call.requestedByType, id: call.requestedById },

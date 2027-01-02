@@ -476,6 +476,10 @@ export function createMachineToolsLoop(options: {
 					typeof call.commandSession === "string"
 						? call.commandSession
 						: undefined,
+				browserOrganizationId:
+					typeof call.browserOrganizationId === "string"
+						? call.browserOrganizationId
+						: undefined,
 				browserMessageAt:
 					typeof call.browserMessageAt === "number"
 						? call.browserMessageAt

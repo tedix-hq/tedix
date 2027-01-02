@@ -32,6 +32,7 @@ export interface PushedMachineToolCall {
 	tool: StoredMachineToolName;
 	input: MachineToolInput;
 	commandSession?: string;
+	browserOrganizationId?: string;
 	browserMessageAt?: number;
 	browserAccess?: BrowserAccess;
 	requestedBy?: { type: "user" | "tedi"; id: string };

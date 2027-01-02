@@ -29,6 +29,7 @@ export type MachineCommandContext = {
 	signal?: AbortSignal;
 	onChatText?: (text: string) => void;
 	commandSession?: string;
+	browserOrganizationId?: string;
 	browserMessageAt?: number;
 	browserAccess?: BrowserAccess;
 	largePicture?: true;

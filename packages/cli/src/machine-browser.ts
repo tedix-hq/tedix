@@ -44,11 +44,28 @@ export function desktopBrowser(
 				`A Tedi and a running Tedix Desktop on this ${computer} are required`,
 			);
 		const call = BrowserCallSchema.parse({
-			organization,
+			organization: context.browserOrganizationId ?? organization,
 			chat: context.commandSession,
 			requestedBy: context.requestedBy,
 			request,
 		});
+		if (context.browserAccess && call.request.action === "open") {
+			const path = await selectSignedInBrowser(
+				paths.filter((path) => path !== join(home, browserSocketNames.stable)),
+				call,
+				context.browserAccess,
+				context.signal,
+			);
+			return requestBrowser(
+				path,
+				{
+					...call,
+					browserAccess: context.browserAccess,
+					browserMessageAt: context.browserMessageAt,
+				},
+				context.signal,
+			);
+		}
 		const path = await selectBrowser(
 			paths,
 			call,
@@ -106,6 +123,35 @@ export function desktopBrowser(
 }
 
 type Call = ReturnType<typeof BrowserCallSchema.parse>;
+
+async function selectSignedInBrowser(
+	paths: string[],
+	call: Call,
+	access: BrowserAccess,
+	signal?: AbortSignal,
+) {
+	const matches = await Promise.all(
+		paths.map((path) =>
+			requestBrowser(
+				path,
+				{ route: call.chat, account: [call.organization, access.personId] },
+				signal,
+			).catch(() => null),
+		),
+	);
+	signal?.throwIfAborted();
+	// An account probe checks identity before reporting tab ownership. For a
+	// new tab, prefer Nightly over Local regardless of which chat is visible.
+	const index = matches.findIndex(
+		(match) =>
+			match === "signed-in" || match === "active-owner" || match === "owner",
+	);
+	if (index >= 0) return paths[index]!;
+	throw Error(
+		"Open Tedix Desktop Nightly or Local signed in to the same Tedix account and organization.",
+	);
+}
+
 async function selectBrowser(
 	paths: string[],
 	call: Call,
