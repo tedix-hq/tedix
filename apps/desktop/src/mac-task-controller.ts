@@ -4,16 +4,19 @@
  * already went out. It touches no screen, page or IPC, and grants nothing: the
  * main process still decides what may run.
  */
+import { macHeard } from "./mac-turns";
 
 /** Live voice heard or answered something and no request arrived. */
 export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
 
-export type MacTaskEvent = {
-	type: "missingDelegation";
-	reason: MacMissingDelegation;
-	/** What was heard and not yet delegated. Only for the screen, never a log. */
-	heard: string;
-};
+export type MacTaskEvent =
+	| { type: "spokenStop" }
+	| {
+			type: "missingDelegation";
+			reason: MacMissingDelegation;
+			/** What was heard and not yet delegated. Only for the screen, never a log. */
+			heard: string;
+	  };
 
 /** Where a transcript fragment falls on the live session's own timeline. */
 export type MacSpokenAt = { start?: number; end?: number };
@@ -65,7 +68,7 @@ export type MacDelegation =
 
 /** This long without more words or voice, and a live sentence is over. */
 export const SENTENCE_END_MS = 1200;
-/** A noisy room does not keep a sentence open for longer than this. */
+/** How long sound alone can keep a sentence open after its last words. */
 const SENTENCE_LIMIT_MS = 3000;
 /** How long after the last word a request may still arrive unremarked. */
 export const DELEGATION_WAIT_MS = 5000;
@@ -137,6 +140,12 @@ export function macTaskController({
 		sentenceTimer = undefined;
 		sentence = "";
 	};
+	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
+	const endSentence = () => {
+		const stop = !stopped && !muted && pendingStop();
+		forgetSentence();
+		if (stop) emit({ type: "spokenStop" });
+	};
 	const forgetWords = () => {
 		heard = said = "";
 		missed = false;
@@ -190,6 +199,8 @@ export function macTaskController({
 		stop() {
 			if (stopped) return false;
 			stopped = true;
+			onset = undefined;
+			forgetWords();
 			clearGapTimer();
 			forgetSentence();
 			dismissPause();
@@ -283,8 +294,9 @@ export function macTaskController({
 		},
 		/** The live session is gone. */
 		disconnected() {
+			endSentence();
+			if (stopped) return;
 			forgetWords();
-			forgetSentence();
 			delegated = false;
 			liveRevision = undefined;
 			awaitingWords = false;
@@ -298,29 +310,23 @@ export function macTaskController({
 
 		/**
 		 * Live voice marks no transcript as final and may send no request for
-		 * "Stop". This collects each sentence apart from the request being built
-		 * and reports it once it is over, never part way through.
+		 * "Stop". Keep the whole sentence so "Stop watching" and quoted words
+		 * do not end the session. Mute and disconnect also end the sentence.
 		 */
-		overhear(
-			delta: string,
-			speaking: () => boolean,
-			ended: (sentence: string) => void,
-		) {
+		overhear(delta: string, speaking: () => boolean) {
 			if (stopped || muted) return;
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			sentence = (sentence + delta).slice(0, MAX_WORDS);
-			let waited = 0;
-			const wait = () => {
+			const wait = (remaining: number) => {
+				const delay = Math.min(SENTENCE_END_MS, remaining);
 				sentenceTimer = setTimer(() => {
-					waited += SENTENCE_END_MS;
-					if (speaking() && waited < SENTENCE_LIMIT_MS) return wait();
-					const said = sentence;
-					forgetSentence();
-					if (!stopped && !muted) ended(said);
-				}, SENTENCE_END_MS);
+					if (remaining > delay && speaking()) return wait(remaining - delay);
+					endSentence();
+				}, delay);
 			};
-			wait();
+			wait(SENTENCE_LIMIT_MS);
 		},
+		endSentence,
 		/** What the person said, as the live session writes it down. */
 		hear(delta: string, { end }: MacSpokenAt = {}) {
 			if (heard.length + delta.length > MAX_WORDS) return "tooLong" as const;
@@ -369,11 +375,16 @@ export function macTaskController({
 		delegate(id: string): MacDelegation {
 			if (seen.has(id)) return { type: "ignore", reason: "duplicate" };
 			seen.add(id);
-			if (delegated) return { type: "ignore", reason: "late" };
+			// A delegation must not consume a possible Stop or send it to the
+			// planner while we are still waiting for the rest of the sentence.
+			if (stopped || delegated || pendingStop())
+				return { type: "ignore", reason: "late" };
 			const request = heard.trim();
 			heard = "";
 			if (!request) return { type: "unasked", id };
 			delegated = true;
+			// The next transcript can be a new request without a mic onset.
+			forgetSentence();
 			clearGapTimer();
 			return { type: "turn", id, words: request };
 		},

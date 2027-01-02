@@ -441,6 +441,8 @@ document.getElementById("allow")!.onclick = () => decide?.("once");
 document.getElementById("deny")!.onclick = () => decide?.(false);
 let resetSpeech: (() => void) | undefined;
 mute.onclick = () => {
+	if (!session.muted) session.endSentence();
+	if (session.stopped) return;
 	session.muted = !session.muted;
 	const muted = session.muted;
 	for (const stream of streams)
@@ -1031,6 +1033,7 @@ function send(event: object) {
 
 function finish(message?: string, ready = false) {
 	if (!session.stop()) return;
+	running = undefined;
 	forgetCorrection();
 	correction.hidden = true;
 	correction.value = "";
@@ -1107,7 +1110,9 @@ function traceEvent(source: string) {
 	void macVoice.timing(source).catch(() => {});
 }
 
-function onTaskEvent({ reason, heard }: MacTaskEvent) {
+function onTaskEvent(event: MacTaskEvent) {
+	if (event.type === "spokenStop") return stopRequest();
+	const { reason, heard } = event;
 	traceEvent(
 		reason === "noDelegation"
 			? "live-no-delegation-5s"
@@ -2801,11 +2806,12 @@ async function share(task?: string) {
 				wake = false;
 			const disconnect = () => {
 				remote = false;
+				session.disconnected();
+				if (session.stopped) return;
 				connection?.close();
 				connection = undefined;
 				hearMac(false);
 				events = undefined;
-				session.disconnected();
 			};
 			// Live owns transcription while connected. Only a fresh transcript
 			// paired with an unseen delegation may enter the normal approval path.
@@ -2825,9 +2831,6 @@ async function share(task?: string) {
 					session.overhear(
 						signal.delta,
 						() => performance.now() - loudAt < SENTENCE_END_MS,
-						(sentence) => {
-							if (macHeard(sentence) === "stop") stopRequest();
-						},
 					);
 				if (!session.listening()) return;
 				if (signal.type === "error")
@@ -3033,7 +3036,11 @@ async function share(task?: string) {
 								));
 						if (session.stopped || session.muted || session.revision !== v) {
 							// Newer words came before this answer. The task still waits.
-							if (tasksRun === before && v >= session.latestCorrection)
+							if (
+								!session.stopped &&
+								tasksRun === before &&
+								v >= session.latestCorrection
+							)
 								running ??= paused;
 							return;
 						}
@@ -3121,6 +3128,7 @@ async function share(task?: string) {
 					macVoice.liveEnded((reason, message) => {
 						if (session.stopped || !remote) return;
 						disconnect();
+						if (session.stopped) return;
 						if (reason !== "idle") return finish(message);
 						resetSpeech?.();
 						wake = true;

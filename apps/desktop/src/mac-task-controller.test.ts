@@ -9,19 +9,28 @@ import { spokenWords } from "./mac-turns";
 
 function controller() {
 	const events: MacTaskEvent[] = [];
-	let pending: (() => void) | undefined;
+	let pending: { run: () => void; delay: number } | undefined;
 	const session = macTaskController({
 		emit: (event) => events.push(event),
 		words: spokenWords,
-		setTimer: (run) => {
-			pending = run;
+		setTimer: (run, delay) => {
+			pending = { run, delay };
 			return 1 as unknown as ReturnType<typeof setTimeout>;
 		},
 		clearTimer: () => {
 			pending = undefined;
 		},
 	});
-	return { session, events, elapse: () => pending?.() };
+	return {
+		session,
+		events,
+		elapse() {
+			const timer = pending;
+			pending = undefined;
+			timer?.run();
+			return timer?.delay;
+		},
+	};
 }
 
 /** A live event as it arrives from Tedix Cloud or Azure. */
@@ -83,6 +92,24 @@ test("a missing delegation is reported once with its reason", () => {
 	delegated.session.delegate("a");
 	delegated.elapse();
 	expect(delegated.events).toEqual([]);
+});
+
+test("continuing sound holds a possible Stop for at most three seconds", () => {
+	const { session, events, elapse } = controller();
+	const speaking = () => true;
+	session.overhear("Open Notes", speaking);
+	session.hear("Open Notes");
+	expect(session.delegate("notes")).toMatchObject({ type: "turn" });
+	session.newTurn(true);
+	session.overhear(" Stop.", speaking);
+	session.hear(" Stop.");
+	expect(session.delegate("delayed")).toMatchObject({ type: "ignore" });
+	expect(elapse()).toBe(1200);
+	expect(elapse()).toBe(1200);
+	expect(events).toEqual([]);
+	expect(elapse()).toBe(600);
+	expect(events).toEqual([{ type: "spokenStop" }]);
+	expect(elapse()).toBeUndefined();
 });
 
 test("the rest of an old reply neither captions nor drops the next request", () => {

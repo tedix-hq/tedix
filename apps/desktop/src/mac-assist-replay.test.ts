@@ -690,8 +690,16 @@ async function replay(
 		/** The person ticked "allow this task in the current window". */
 		window?: boolean;
 	},
-	/** Live voice hears "Stop" and sends no request for it. */
-	spokenStop?: "beforeEnd" | "afterEnd" | "noOnset",
+	spokenStop?:
+		| "beforeEnd"
+		| "afterEnd"
+		| "noOnset"
+		| 600
+		| 1100
+		| "sound"
+		| "mute"
+		| "idle"
+		| "followUp",
 ) {
 	coveredClick = mode === "coveredClick";
 	protectedControl = acts === "refused";
@@ -935,8 +943,9 @@ async function replay(
 	};
 	const channel = Object.assign(new EventTarget(), {
 		readyState: "open",
-		send: noop,
+		send: mock((_data: string) => {}),
 	});
+	const closePeer = mock(noop);
 	if (mode === "liveVoice") {
 		replace(
 			globalThis,
@@ -960,7 +969,7 @@ async function replay(
 				createOffer = async () => this.localDescription;
 				setLocalDescription = async () => {};
 				setRemoteDescription = async () => {};
-				close = noop;
+				close = closePeer;
 			},
 		);
 	}
@@ -1067,6 +1076,8 @@ async function replay(
 		};
 	const visibleAnswer = "The shared window shows an apple.";
 	const plum = "Choose the plum";
+	const followUp = "After that, choose the plum.";
+	const combined = `${pear}\nWhen that is finished: ${followUp}`;
 	const afterApple = "Now choose the plum next to that result";
 	const orange = "Choose the orange";
 	const peach = "Choose the peach";
@@ -1088,6 +1099,7 @@ async function replay(
 		[pear, 250],
 		[apple, coveredClick ? 500 : 750],
 		[plum, 500],
+		[combined, 500],
 		[afterApple, 500],
 		[orange, 450],
 		[peach, 600],
@@ -1472,8 +1484,10 @@ async function replay(
 			const connect = voice.connect;
 			// Use the Azure offer path, with the replay planner behind the fake peer.
 			voice.connect = async (offer: string | null) => {
+				if (offer === null && spokenStop === "idle")
+					return { ...(await connect(null, fixtureModel)), live: true };
 				expect(offer).toBe("offer");
-				await connect(null, fixtureModel);
+				if (spokenStop !== "idle") await connect(null, fixtureModel);
 				return { sdp: "answer" };
 			};
 		}
@@ -2307,7 +2321,7 @@ async function replay(
 					InstanceType<typeof browser.HTMLSelectElement>
 				>("#model")!;
 			fixtureModel = picker.value;
-			picker.value = "";
+			if (spokenStop !== "idle") picker.value = "";
 			Object.assign(element("resource"), { value: "fixture" });
 		}
 		element("start").click();
@@ -2345,13 +2359,37 @@ async function replay(
 					element("label").textContent === "Sharing stopped";
 				transcript(pear);
 				request("pear");
+				const gap =
+					typeof spokenStop === "number"
+						? spokenStop
+						: spokenStop === "sound"
+							? 2000
+							: 600;
+				const afterRequest = Bun.sleep(gap);
 				await until(() => plans.length === 1, "live delegated plan");
 				oldPlan.resolve();
 				await until(() => !element("review").hidden, "pear review");
-				await sentenceOver();
+				const sound =
+					spokenStop === "sound"
+						? setInterval(() => audio(0.1), 64)
+						: undefined;
+				await afterRequest;
+				if (spokenStop === "followUp") {
+					voice(4, 0.1);
+					transcript(followUp);
+					request("plum");
+					await until(() => plans.length >= 2, "ordinary live follow-up");
+					expect(plans[1]?.task).toBe(combined);
+					live();
+					element("stop").click();
+					expect(inputs).toHaveLength(0);
+					return;
+				}
 				if (spokenStop === "noOnset") {
 					for (const other of [
-						['Type "stop" in the search field.'],
+						["Type “", "stop", "” into the filter."],
+						["Please don't ", "stop."],
+						["“", "Stop.", "”"],
 						["Did you see the game last night?"],
 						["Never mind."],
 						["Stop", " watching"],
@@ -2362,24 +2400,49 @@ async function replay(
 						expect(element("review").hidden).toBe(false);
 					}
 					transcript(" Stop.");
-				} else {
+				} else if (spokenStop === "beforeEnd" || spokenStop === "afterEnd") {
 					voice(4, 0.1);
 					if (spokenStop === "afterEnd") voice(8);
 					transcript(" Stop.");
 					if (spokenStop === "beforeEnd") voice(8);
+				} else {
+					transcript(spokenStop === 1100 ? "Please stop!" : " Stop.");
 				}
-				// Not while the sentence may still go on.
-				live();
-				await until(stopped, "spoken Stop ends the session");
+				try {
+					await Bun.sleep(40);
+					// Not while the sentence may still go on.
+					live();
+					if (spokenStop === 600)
+						deliver("session.output_transcript.delta", { delta: "All right." });
+					if (spokenStop === "sound") request("delayed");
+					if (spokenStop === "mute") element("mute").click();
+					if (spokenStop === "idle")
+						rendererEvents.emit("mac-assist:live-ended", {}, "idle", "Idle");
+					if (spokenStop === "mute" || spokenStop === "idle")
+						expect(stopped()).toBe(true);
+					else
+						await until(
+							stopped,
+							"spoken Stop ends the session",
+							spokenStop === "sound" ? 3400 : 1600,
+						);
+				} finally {
+					clearInterval(sound);
+				}
 				expect(microphone.stop).toHaveBeenCalledTimes(1);
 				expect(track.stop).toHaveBeenCalled();
+				expect(processor.onaudioprocess).toBeNull();
+				expect(channel.send).toHaveBeenCalledWith('{"type":"session.close"}');
+				expect(closePeer).toHaveBeenCalledTimes(1);
 				expect(element("review").hidden).toBe(true);
 				element("allow").click();
 				element("task").click();
+				request("late-stop");
 				transcript(" Then choose the plum");
 				request("plum");
 				await sentenceOver();
 				expect(plans).toHaveLength(1);
+				expect(calls("approve")).toBe(0);
 				expect(inputs).toHaveLength(0);
 				expect(calls("end")).toBe(1);
 				if (spokenStop !== "noOnset") return;
@@ -2810,6 +2873,14 @@ for (const [name, when] of [
 	["before the utterance ends", "beforeEnd"],
 	["after the utterance ends", "afterEnd"],
 	["with no local onset, unlike quoted, unrelated or longer words", "noOnset"],
+	["600 ms after delegation, with a live reply", 600],
+	["1100 ms after delegation, without a live reply", 1100],
+	[
+		"2 s after delegation, with continuing sound and a delayed handoff",
+		"sound",
+	],
+	["when muted before the quiet timer fires", "mute"],
+	["when live voice goes idle before the quiet timer fires", "idle"],
 ] as const)
 	test(
 		`a live "Stop" with no request ends Control Mac ${name}`,
@@ -2825,6 +2896,16 @@ for (const [name, when] of [
 			),
 		20000,
 	);
+test("a fresh ordinary live follow-up keeps the pending task", () =>
+	replay(
+		"liveVoice",
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		"followUp",
+	));
 test("a typed correction keeps completed steps and drops the action awaiting review", () =>
 	replay("typedCorrection"));
 test(
