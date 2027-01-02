@@ -6,8 +6,9 @@ import type {
 } from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
-import { withoutOpeners } from "./mac-commands";
+import { withoutAddress, withoutOpeners } from "./mac-commands";
 import { joinAnswers } from "./mac-german";
+import { macHeard } from "./mac-turns";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 import { OsCallError } from "./os-call";
@@ -93,6 +94,10 @@ async function handoffAnswer(
 	handoff: Handoff,
 	request: HandoffRequest,
 ): Promise<HandoffAnswer & { posting?: boolean }> {
+	if (request.do === "nothing")
+		return {
+			text: `I did not start a job for ${request.who}. To stop one, say “Stop ${request.who}”.`,
+		};
 	try {
 		if (request.do === "start") {
 			const started = await handoff.start(request);
@@ -306,8 +311,26 @@ export type StartRequest = {
 	project?: { name: string; job: string };
 };
 export type HandoffRequest =
+	| StartRequest
 	/** Without a name it is about the newest job. */
-	StartRequest | { do: "status" | "stop"; who?: string };
+	| { do: "status" | "stop"; who?: string }
+	/** Only calls something off after an agent's name. Posts and stops nothing. */
+	| { do: "nothing"; who: string };
+
+/** Call-offs that the words for a running task do not have. */
+const MORE_CALL_OFFS =
+	/\b(?:that(?:'s| is) (?:enough|all)|never ?mind (?:that|it)|nevermind|forget (?:it|that|about (?:it|that))|cancel it|drop it|leave it|don't bother|das reicht|lass (?:es|gut sein))\b/gi;
+
+/** Whether all that is said to the agent is to leave it. */
+function callsOff(words: string) {
+	const said = withoutAddress(words.replaceAll("’", "'"))
+		.replace(/,? (?:for now|then)(?=[.!…]*$)/i, "")
+		.replace(MORE_CALL_OFFS, "enough");
+	// "Let Codex know" names nothing to tell.
+	if (/^know[.!?]*$/i.test(said)) return true;
+	const heard = macHeard(said);
+	return heard === "stop" || heard === "cancel" || heard === "stop_watching";
+}
 
 /** "Fix the title in the Website project" → Website, "Fix the title". */
 function namedProject(job: string): StartRequest["project"] {
@@ -366,6 +389,17 @@ export function handoffRequest(
 		`(?:stopp?|stoppe|beende) ${who}[.!]*`,
 	);
 	if (stop) return { do: "stop", ...(stop.who && { who: stop.who }) };
+	// "Codex, never mind" and "Never mind, Codex" are no job, and "never mind"
+	// does not say which job to stop.
+	const pause = "[,.:;!?…—–-]";
+	for (const pattern of [
+		`(?:(?:ask|tell|get|have|let|lass|sag|sage|bitte) )?${who}(?:${pause}| )+(?:to )?(?<words>.+)`,
+		`(?<words>.+?)${pause} ?${who}[.!?]*`,
+	]) {
+		const found = find(pattern);
+		if (found && callsOff(found.words!))
+			return { do: "nothing", who: found.who! };
+	}
 	const start = find(
 		`(?:ask|tell|get) ${who} to (?<job>.+)`,
 		`(?:have|let) ${who} (?<job>.+)`,
@@ -376,6 +410,8 @@ export function handoffRequest(
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
 	if (!start) return undefined;
+	// "Hand this to Codex: never mind"
+	if (callsOff(start.job!)) return { do: "nothing", who: start.who! };
 	const project = namedProject(start.job!);
 	return {
 		do: "start",

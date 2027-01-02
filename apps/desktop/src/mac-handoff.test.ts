@@ -1499,3 +1499,51 @@ test("a place name reading like other news stays whole in German", async () => {
 	);
 	expect(inGerman("macOS changed a to b.")).toBe("macOS hat a zu b geändert.");
 });
+
+test("calling something off after a name posts and stops nothing", async () => {
+	const agents = ["Tedi", "Claude Code", "Codex"];
+	const touched: string[] = [];
+	const handoff = {
+		owner: () => ({ account: "", organization: "" }),
+		jobs: () => (touched.push("jobs"), []),
+		start: () => (touched.push("start"), Promise.reject(new Error())),
+		stop: () => (touched.push("stop"), Promise.reject(new Error())),
+		check: () => (touched.push("check"), Promise.reject(new Error())),
+	};
+	for (const said of [
+		"Codex, never mind",
+		"Claude, that’s enough for now.",
+		"Okay, Claude, that's enough",
+		"Ok Codex: never mind",
+		"Okay, let Claude know",
+		"Codex. Never mind.",
+		"Codex stop",
+		"Codex, no, forget it, thanks",
+		"Ask Codex to cancel",
+		"Sag Codex, vergiss es",
+		"Never mind, Codex",
+		"Tedi, never mind",
+	]) {
+		const request = handoffRequest(said, agents)!;
+		expect([said, request?.do]).toEqual([said, "nothing"]);
+		const { text } = await answerHandoff(handoff, request);
+		expect(text).toStartWith("I did not start a job for ");
+		expect(inGerman(text)).toStartWith("Ich habe für ");
+	}
+	expect(touched).toEqual([]);
+	for (const job of [
+		"add a never mind button",
+		'write "never mind" in the footer',
+		"say “that's enough” at the end",
+		"never mind the footer, fix the header",
+		"stop the dev server",
+		"leave it blank",
+	])
+		expect(handoffRequest(`Codex, ${job}`, agents)).toMatchObject({
+			do: "start",
+			job,
+		});
+	expect(
+		handoffRequest("Codex and Claude, never mind", agents),
+	).toBeUndefined();
+});
