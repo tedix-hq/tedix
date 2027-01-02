@@ -182,26 +182,60 @@ test("a screen that keeps changing ends the task, as in the app", async () => {
 	expect(seen.result.ended).toBe("screen-changing");
 });
 
-test("a queued follow-up runs on its screen and is dropped on another", async () => {
-	const first: ArenaReply = {
-		action: click,
-		then: Promise.resolve([
-			{ action: { ...click, text: "Next" }, routineEdit: true },
-		]),
-	};
-	const queued = await replay([first, end, end], { turns: 2 });
-	// The second turn used the queue: the next reply was asked for one turn later.
-	expect(queued.sent.slice(0, 2)).toEqual(["Start", "Next"]);
+const nextClick = { ...click, text: "Next" };
+const withFollowUp: ArenaReply = {
+	action: click,
+	then: Promise.resolve([{ action: nextClick, routineEdit: true }]),
+};
 
-	const next = await replay([first, end], {
+test("an incomplete tail does not prevent replanning or recording the next sequence", async () => {
+	const seen = await replay(
+		[{ action: click, then: Promise.resolve(undefined) }, withFollowUp, end],
+		{ turns: 3 },
+	);
+	expect(seen.sent).toEqual(["Start", "Start", "Next"]);
+	expect(seen.result.reused).toBe(1);
+	expect(seen.outcomes).toEqual([
+		"sent",
+		"sent",
+		"sent",
+		"not-sent:game-ended",
+	]);
+	expect(seen.records.filter((record) => record.type === "followUps")).toEqual([
+		{ type: "followUps", turn: 2, actions: [nextClick] },
+	]);
+});
+
+test("a stale reply records its follow-up without queueing any input", async () => {
+	const seen = await replay([withFollowUp, end], {
 		turns: 2,
-		screen: (turn) => (turn > 1 ? 200 : 0),
-		target: () => "changed",
+		screen: (turn) => (turn ? 200 : 0),
 	});
-	expect(next.sent).not.toContain("Next");
-	expect(next.records).toContainEqual({
+	expect(seen.sent).toEqual([]);
+	expect(seen.outcomes).toEqual([
+		"not-sent:screen-changed",
+		"not-sent:game-ended",
+	]);
+	expect(seen.records).toContainEqual({
 		type: "followUps",
 		turn: 1,
-		actions: [{ ...click, text: "Next" }],
+		actions: [nextClick],
 	});
+});
+
+test("a queued follow-up is dropped when its target changes", async () => {
+	let guards = 0;
+	const seen = await replay([withFollowUp, end], {
+		turns: 2,
+		target: () => (guards++ === 0 ? "same" : "changed"),
+	});
+	expect(seen.sent).toEqual(["Start"]);
+	expect(seen.records).toContainEqual(
+		expect.objectContaining({
+			type: "turn",
+			turn: 2,
+			queued: true,
+			outcome: "not-sent:target-changed",
+		}),
+	);
 });

@@ -49,7 +49,7 @@ export type ArenaReply = {
 	region?: Area;
 	show?: boolean;
 	routineEdit?: boolean;
-	then?: Promise<SequenceStep[]>;
+	then?: Promise<SequenceStep[] | undefined>;
 };
 
 /** One line of turns.jsonl. No pictures, heard words, prompts or credentials. */
@@ -266,7 +266,7 @@ export async function playTurns(game: ArenaGame, start: number) {
 		// Recorded whether or not anything of this reply is sent.
 		void step.then?.then(
 			(items) => {
-				if (items.length)
+				if (items?.length)
 					game.record({
 						type: "followUps",
 						turn: planned,
@@ -395,7 +395,10 @@ export async function playTurns(game: ArenaGame, start: number) {
 			previousFrame = frame;
 			const action = step.action;
 			const steps = queued && waiting ? waiting.steps.slice(1) : [];
-			const tail = step.then?.then((items) => followUps(action, items));
+			const tail = step.then?.then(
+				(items) => followUps(action, items ?? []),
+				() => [],
+			);
 			if (steps.length || tail)
 				pending = {
 					...game.scope,
