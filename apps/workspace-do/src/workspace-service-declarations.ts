@@ -428,10 +428,12 @@ interface Web {
  *   are blocked. With computer access off, file transfers and recordings are unavailable.
  *   When asked to use a visible tab the person opened, call list instead. That tab may need a share
  *   question and stays on the shared site.
- *   Snapshot reads page text and target ids for click or type. After navigation or a click, key,
- *   choice, drag, upload or download, take a fresh snapshot.
+ *   Click, type, press, select and scroll can return fresh page text and controls with the result.
+ *   Use those targets directly; if the step returns no snapshot, take one when the page is ready.
+ *   After navigation, drag, upload or download, take a fresh snapshot.
  *   A snapshot with incomplete holds only part of the page. Before you say what the page does or does not
- *   have, read the rest: snapshot with the textFrom or controlsFrom it names. Earlier targets stay valid.
+ *   have, read the rest: snapshot with the textFrom or controlsFrom it names. These continuation
+ *   reads keep the targets from that snapshot.
  *   scroll moves the page, or the area a target is in, by x and y pixels. hover takes a target or the exact
  *   text shown there, for menus that open under the pointer. press sends one key, such as Enter, Escape,
  *   ArrowDown, Shift+Tab or Meta+a, to a target or to what has the focus; copy and paste are not available.

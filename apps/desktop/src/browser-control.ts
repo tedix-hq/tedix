@@ -1,4 +1,6 @@
+import { setTimeout as wait } from "node:timers/promises";
 import type { BrowserAction } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { MACHINE_TOOL_RESULT_MAX_CHARS } from "@tedix/api-contract/schemas/machine-constants";
 import { closedFields } from "@tedix/api-contract/utils/browser-ask";
 import { isSecretField } from "@tedix/api-contract/utils/browser-secret-field";
 import {
@@ -89,6 +91,14 @@ const SHOWN = new Set<BrowserAction["action"]>([
 	"hover",
 	"scroll",
 ]);
+// Success answers from the page and native key handler, not refusals.
+const SNAPSHOT_AFTER: Partial<Record<BrowserAction["action"], RegExp>> = {
+	click: /^Clicked(?:$| “)/,
+	type: /^Typed$/,
+	press: /^Pressed /,
+	select: /^Selected /,
+	scroll: /^Scrolled\./,
+};
 
 /**
  * A tedi's use of one page. Only an agent-opened, protected profile tab can
@@ -176,11 +186,13 @@ export function controlPage(
 		host.allowsRequest,
 	);
 	let navigationEpoch = 0;
+	let navigationCount = 0;
 	function navigated(
 		event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
 	) {
-		if (!event.isMainFrame || event.isSameDocument) return;
-		if (host.publicSites) {
+		if (!event.isMainFrame) return;
+		navigationCount++;
+		if (host.publicSites && !event.isSameDocument) {
 			navigationEpoch = ++epochs;
 			epoch = navigationEpoch;
 			host.confirm.cancel();
@@ -513,8 +525,50 @@ export function controlPage(
 		return result;
 	}
 
+	async function snapshotAfter(tab: string, started: number, result: string) {
+		// Let the page handle the input, including a navigation it triggered.
+		await delay(SETTLE_MS);
+		const canRead = () =>
+			!page.isDestroyed() &&
+			!interrupted(started) &&
+			!page.isLoadingMainFrame() &&
+			!host.asking() &&
+			!host.confirm.waiting &&
+			!host.passkeys.waiting;
+		if (!canRead()) return;
+		const navigation = navigationCount;
+		const timer = new AbortController();
+		try {
+			const timeout = wait(1000, null, { signal: timer.signal });
+			const selected = await Promise.race([passwordSelected(), timeout]);
+			if (selected !== false || navigation !== navigationCount || !canRead())
+				return;
+			const read = await Promise.race([
+				inPage({ action: "snapshot", tab }),
+				timeout,
+			]);
+			if (
+				typeof read !== "string" ||
+				!read.startsWith("{") ||
+				navigation !== navigationCount ||
+				!canRead()
+			)
+				return;
+			const combined = JSON.stringify({ result, ...JSON.parse(read) });
+			if (combined.length <= MACHINE_TOOL_RESULT_MAX_CHARS) return combined;
+		} catch {
+			// A renderer that went away must not lose the step's result.
+		} finally {
+			timer.abort();
+		}
+	}
+
 	/** Adds what the tedi has not heard yet about a download or a passkey. */
-	function withNotice(action: BrowserAction, result: string) {
+	function withNotice(
+		action: BrowserAction,
+		result: string,
+		hasSnapshot: boolean,
+	) {
 		if (action.action === "take_picture") return result;
 		let notice = host.downloads.takeNotice();
 		if (host.passkeys.waiting && !toldPasskey) {
@@ -522,7 +576,7 @@ export function controlPage(
 			notice = `${notice} ${PASSKEY}`.trim();
 		}
 		if (!notice) return result;
-		return action.action === "snapshot" && result.startsWith("{")
+		return hasSnapshot && result.startsWith("{")
 			? JSON.stringify({ notice, ...JSON.parse(result) })
 			: `${result} ${notice}`;
 	}
@@ -746,10 +800,19 @@ export function controlPage(
 					recording === host.recorder.current
 				)
 					await recording.step(left());
+				const step = action.action;
+				const snapshot =
+					"tab" in action && SNAPSHOT_AFTER[step]?.test(result)
+						? await snapshotAfter(action.tab, started, result)
+						: undefined;
 				if (ended) return "The person ended your access to this tab.";
 				return started === epoch ||
 					(epoch === navigationEpoch && action.action === "navigate")
-					? withNotice(action, result)
+					? withNotice(
+							action,
+							snapshot ?? result,
+							Boolean(snapshot) || step === "snapshot",
+						)
 					: (interrupted(started) ?? paused);
 			} finally {
 				busy = false;

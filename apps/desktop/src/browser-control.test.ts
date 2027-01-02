@@ -12,9 +12,11 @@ function tab(startWithPersonAt?: number, publicSites?: true) {
 	let selectedSecret = false;
 	let asking = false;
 	let address = origin;
+	let loading = false;
+	const readPage = mock((_code: string) => "Snapshot read");
 	const page = Object.assign(new EventEmitter(), {
 		getURL: () => address,
-		isLoadingMainFrame: () => false,
+		isLoadingMainFrame: () => loading,
 		async loadURL(url: string) {
 			page.emit("did-start-navigation", { isMainFrame: true });
 			address = url;
@@ -33,8 +35,10 @@ function tab(startWithPersonAt?: number, publicSites?: true) {
 				onErrorOccurred() {},
 			},
 		},
-		executeJavaScriptInIsolatedWorld: async (world: number) =>
-			world === 102 ? selectedSecret : "Snapshot read",
+		executeJavaScriptInIsolatedWorld: async (
+			world: number,
+			[supplied]: { code: string }[],
+		) => (world === 102 ? selectedSecret : readPage(supplied!.code)),
 	});
 	const control = controlPage(page as unknown as Electron.WebContents, origin, {
 		shared: true,
@@ -65,12 +69,59 @@ function tab(startWithPersonAt?: number, publicSites?: true) {
 		control,
 		address: page.getURL,
 		input,
+		readPage,
+		load: () => (loading = true),
 		selectSecret: (next: boolean) => (selectedSecret = next),
 		ask: (next: boolean) => (asking = next),
 	};
 }
 
 afterEach(() => setSystemTime());
+
+test("a shared-tab click returns the page after the click, with its new targets", async () => {
+	const { control, readPage } = tab();
+	const next = { target: "12", label: "Next" };
+	let changed = false;
+	readPage.mockImplementation((code) => {
+		if (code.includes('{"action":"snapshot","tab":"shared"}')) {
+			expect(changed).toBe(true);
+			return JSON.stringify({ origin, text: "Page two", controls: [next] });
+		}
+		if (code.includes('"phase":"act"')) {
+			setTimeout(() => (changed = true), 25);
+			return "Clicked";
+		}
+		return "Aim";
+	});
+
+	const result = await control.run({
+		action: "click",
+		tab: "shared",
+		target: "11",
+	});
+	expect(JSON.parse(result)).toEqual({
+		result: "Clicked",
+		origin,
+		text: "Page two",
+		controls: [next],
+	});
+});
+
+test("a shared-tab click returns its plain result while navigation is loading", async () => {
+	const { control, load, readPage } = tab();
+	readPage.mockImplementation((code) => {
+		if (code.includes('"phase":"aim"')) return "Aim";
+		load();
+		return "Clicked";
+	});
+	const result = await control.run({
+		action: "click",
+		tab: "shared",
+		target: "11",
+	});
+	expect(result).toBe("Clicked");
+	expect(readPage).toHaveBeenCalledTimes(2);
+});
 
 test("only a protected agent tab can change sites, and human control still pauses it", async () => {
 	const next = {
