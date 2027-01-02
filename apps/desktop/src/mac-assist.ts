@@ -158,6 +158,22 @@ const CAPSULE = { min: 260, max: 450, height: 56 };
 const toolbarBlocked =
 	"There’s no room to move the Control Mac toolbar away from the target.";
 
+// Match quantities even when the planner wraps them in prose. Leave digits
+// attached to an identifier to the existing whole-text check.
+const quantity =
+	/(?<![\p{L}\p{M}\p{N}_])(?<![\p{L}\p{M}\p{N}_][-−./])(?:(?:(?<symbol>\p{Sc})|(?<prefix>[A-Z]{3})(?=\p{Zs}))\p{Zs}*)?(?<value>(?:[-+−]\p{Zs}*)?\p{Nd}+(?:[.,:]\p{Nd}+|[\u00a0\u202f]\p{Nd}{3})*%?)(?:\p{Zs}+(?<suffix>[A-Z]{3})(?![\p{L}\p{M}\p{N}_]))?(?![\p{L}\p{M}\p{N}_%]|[-−./]\p{L}|[-−./,:\u00a0\u202f]\p{Nd})/gu;
+const quantities = (text: string) =>
+	Array.from(text.matchAll(quantity), ({ groups }) => ({
+		value: groups!.value!,
+		unit: groups!.suffix ?? groups!.prefix,
+		symbol: groups!.symbol,
+	}));
+
+const fromWindow =
+	/\bfrom\s+(?:(?:the\s+)?(?:other|previous|source|first|second|open)|another|this|that)\s+(?:app|window)\b/i;
+const transferRequest =
+	/^(?:please\s+)?(?:copy|transfer|transcribe|extract|read|write|type|enter|put|paste|insert|record|fill in)\s+(?!(?:(?:a|an|your|my|the)\s+)?(?:reply|response|summary|draft|new note)\b)[^.!?;]*\bfrom\s+/i;
+
 function plannerStep(message: string | undefined): MacTurnStep {
 	if (message?.startsWith("blocked:")) return "plannerBlocked";
 	if (message?.startsWith("done:")) return "plannerDone";
@@ -1393,7 +1409,7 @@ export function createMacAssist(
 		let owed:
 			| {
 					taskId: string;
-					texts: { text: string; windows: string[] }[];
+					texts: { text: string; windows: string[]; numberMissing: boolean }[];
 					/** What the clipboard held at the first one. */
 					clipboard: string | undefined;
 			  }
@@ -2850,14 +2866,12 @@ export function createMacAssist(
 						wait: { region: next.region, deadline },
 					});
 				}
-				decided.step ??= plannerStep(next.message);
-				return {
-					message:
-						unchecked === command.input.taskId &&
-						next.message.startsWith("done:")
-							? notChecked
-							: next.message,
-				};
+				const message =
+					unchecked === command.input.taskId && next.message.startsWith("done:")
+						? notChecked
+						: next.message;
+				decided.step ??= plannerStep(message);
+				return { message };
 			}
 			const action = selected
 				? windowAction(next.action, before.rect, display.bounds, background)
@@ -3027,12 +3041,18 @@ export function createMacAssist(
 				});
 			const ticket = randomUUID();
 			const taskId = command.input.taskId;
-			// With nothing copied, this would paste what the person had copied.
+			const pasting = shortcutName(action) === "cmd+v";
 			if (
-				shortcutName(action) === "cmd+v" &&
-				owes(taskId) &&
-				(await pasteText(taskId)) === null
-			) {
+				pasting &&
+				owed?.taskId === taskId &&
+				owed.texts.some((text) => text.numberMissing)
+			)
+				return ends("sourceDiffers", {
+					message:
+						"Not pasted: I could not confirm the number in the source window. Copy it yourself, or bring a readable source window forward and ask again.",
+				});
+			// With nothing copied, this would paste what the person had copied.
+			if (pasting && owes(taskId) && (await pasteText(taskId)) === null) {
 				log("Control Mac step held back: nothing copied to paste");
 				return ends("sourceDiffers", {
 					message: "The text was not found in its source.",
@@ -3090,36 +3110,71 @@ export function createMacAssist(
 						: [];
 				if (signal.aborted) return;
 				const verdict = sourceVerdict(task, action.text, sources, copied);
+				const numbers = quantities(action.text);
+				const refersToWindow = fromWindow.test(task);
+				const numericTransfer =
+					numbers.length > 0 &&
+					!givenByPerson(task, action.text) &&
+					(named.length > 0 || refersToWindow) &&
+					transferRequest.test(task.trim());
+				const shown = numericTransfer ? sources.flatMap(quantities) : [];
+				const numberMissing =
+					numericTransfer &&
+					!numbers.every(({ value, unit, symbol }) =>
+						shown.some(
+							(source) =>
+								source.value === value &&
+								(!unit || source.unit === unit) &&
+								(!symbol || source.symbol === symbol),
+						),
+					);
 				copiedFromSource = copied && verdict === "shown";
 				if (owed?.taskId === taskId)
 					for (const held of owed.texts) held.windows.push(...sources);
-				const hold = async () => {
+				const hold = async (missingNumber = false) => {
 					if (owed?.taskId !== taskId)
 						owed = { taskId, texts: [], clipboard: await clipboardText() };
-					owed.texts.push({ text: action.text, windows: [...sources] });
+					owed.texts.push({
+						text: action.text,
+						windows: [...sources],
+						numberMissing: missingNumber,
+					});
 				};
-				// A request that names another app asks for its text. Finding no
-				// source for it is no proof.
-				unverified = verdict === "unknown" && named.length > 0;
-				// Copied text waits until it is found in a source. With no source
-				// to read, as within one window, it is not typed either.
-				if (copied && verdict === "unknown") {
-					await hold();
-					log("Control Mac step held back: source text not found");
+				// Naming an app is not required to refer to a source. For a clear
+				// numeric transfer the quantities above, not the prose, are checked.
+				unverified =
+					verdict === "unknown" &&
+					!numericTransfer &&
+					(named.length > 0 || (numbers.length > 0 && refersToWindow));
+				// A requested number or copied text waits for source evidence.
+				// Keep the existing character-by-character recovery for near misses.
+				if (
+					verdict !== "differs" &&
+					(numberMissing || (copied && verdict === "unknown"))
+				) {
+					await hold(numberMissing);
+					log(
+						numberMissing
+							? "Control Mac step held back: quantity not found in source"
+							: "Control Mac step held back: source text not found",
+					);
 					if (misread === taskId)
 						return ends("sourceDiffers", {
-							message:
-								"Not typed: I could not find this text in its source. Check the source and copy it yourself.",
+							message: numberMissing
+								? "Not typed: I could not confirm the number in the source window. Copy it yourself, or bring a readable source window forward and ask again."
+								: "Not typed: I could not find this text in its source. Check the source and copy it yourself.",
 						});
 					misread = taskId;
 					return ends("sourceDiffers", {
 						message: "The text was not found in its source.",
 						stale: true,
-						hint: "Not typed: the Mac cannot find exactly this text in the source. Bring the source window forward and read it again, then type exactly what it says, or select it there and copy it with cmd+c and paste it. Never guess.",
+						hint: numberMissing
+							? "Not typed: the Mac could not confirm the number. Bring the source window forward and read the number, including any currency, before typing it again. Never guess."
+							: "Not typed: the Mac cannot find exactly this text in the source. If you wrote the sentence yourself, retry with copied=false; any requested numbers from the source still need to match. For copied text, bring the source window forward and type exactly what it says, or select it there, copy it with cmd+c and paste it. Never guess.",
 					});
 				}
 				if (verdict === "differs") {
-					await hold();
+					await hold(numberMissing && refersToWindow);
 					log("Control Mac step held back: text differs from the screen");
 					if (misread === taskId)
 						return ends("sourceDiffers", {
@@ -3453,6 +3508,7 @@ export function createMacAssist(
 						: undefined,
 				completion:
 					!unverified &&
+					unchecked !== taskId &&
 					acts &&
 					watching &&
 					!background &&
@@ -4108,6 +4164,7 @@ export function createMacAssist(
 					last.remaining = afterTyping(request.typingTask, a.text, said);
 					if (
 						!due &&
+						unchecked !== request.taskId &&
 						(last.remaining === "" ||
 							(said.startsWith("Text inserted.") &&
 								(await request.completion) &&

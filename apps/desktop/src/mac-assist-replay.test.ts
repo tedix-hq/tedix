@@ -488,6 +488,7 @@ type Turn = {
 type TwoWindows = {
 	task: string;
 	plan: Turn[];
+	source?: App;
 	/** What each switch does, in order. */
 	switches: ("ok" | "late" | "refused")[];
 	/** Saving opens a sheet that asks where to. */
@@ -523,6 +524,7 @@ let two: TwoWindows | undefined;
 let twoRuns = 0;
 const frontApp = (): App =>
 	frontBundle === "com.apple.TextEdit" ? "TextEdit" : "Safari";
+const noteApp = (): App => (two?.source === "TextEdit" ? "Safari" : "TextEdit");
 function showApp(app: App) {
 	frontWindow = windows[app].window;
 	frontBundle = `com.apple.${app}`;
@@ -735,7 +737,7 @@ mock.module("node:child_process", () => ({
 							? reply(null, "")
 							: reply(Error("Window changed"), "Window changed");
 					}
-					if (two && mode === "inspect" && frontApp() === "TextEdit")
+					if (two && mode === "inspect" && frontApp() === noteApp())
 						return reply(
 							null,
 							two.sheet && inputs.some(({ text }) => text === "cmd+s")
@@ -757,7 +759,7 @@ mock.module("node:child_process", () => ({
 						const [own, pid, window, bounds] = args;
 						if (
 							Number(own) !== frontPid ||
-							pid !== "42" ||
+							Number(pid) !== (two ? windows[frontApp()].pid : 42) ||
 							Number(window) !== frontWindow ||
 							(bounds !== "0,0,800,600" && bounds !== "any")
 						)
@@ -1329,9 +1331,10 @@ async function replay(
 	const pasted: string[] = [];
 	if (two) {
 		// No monitor yet: the controller starts it.
-		frontPid = windows.Safari.pid;
-		frontWindow = windows.Safari.window;
-		frontBundle = "com.apple.Safari";
+		const source = two.source ?? "Safari";
+		frontPid = windows[source].pid;
+		frontWindow = windows[source].window;
+		frontBundle = `com.apple.${source}`;
 	}
 	class SyntheticCanvas {
 		constructor(
@@ -1558,11 +1561,11 @@ async function replay(
 			if (action === "type" && two?.afterPause) inputMonitor.write("input\n");
 			if (action === "type" && two?.moved) return Error("Control changed");
 			if (action === "type" && two?.receipt !== undefined) return two.receipt;
-			if (text === "cmd+c" && (two?.copies || frontApp() === "Safari")) {
+			if (text === "cmd+c" && (two?.copies || frontApp() !== noteApp())) {
 				const copied = values.shift();
 				if (copied !== undefined) fixtureClipboard = copied;
 			}
-			if (text === "cmd+v" && frontApp() === "TextEdit")
+			if (text === "cmd+v" && frontApp() === noteApp())
 				pasted.push(fixtureClipboard);
 			return action === "type" ? "Text inserted." : "";
 		};
@@ -11564,6 +11567,221 @@ test("two windows: composing with no other app named reads no window", async () 
 		cloudPlan = undefined;
 	}
 });
+
+const taxSlip = "Tax due 3714 USD. Order Rv8mark-7392-506.";
+const taxTransfer =
+	"Write the tax due from the other window into the open TextEdit note.";
+const numericHold = "Not typed: I could not confirm the number";
+const numericDone = "done: The note is written.";
+const quantityReplays: {
+	name: string;
+	task?: string;
+	source?: App;
+	read: string[];
+	text: string;
+	copied?: boolean[];
+	sent?: boolean;
+	paste?: boolean;
+	status: string;
+}[] = [
+	{
+		name: "extra zero in a sentence",
+		read: [taxSlip],
+		text: "The tax due is 37140 USD.",
+		status: numericHold,
+	},
+	{
+		name: "extra zero with a named source",
+		task: taxTransfer.replace("the other window", "Safari"),
+		read: [taxSlip],
+		text: "The tax due is 37140 USD.",
+		status: numericHold,
+	},
+	{
+		name: "number from an unreadable source",
+		read: [],
+		text: "37140",
+		status: numericHold,
+	},
+	{
+		name: "retry via an unchecked clipboard value",
+		read: [],
+		text: "37140",
+		copied: [false],
+		paste: true,
+		status: "Not pasted: I could not confirm the number",
+	},
+	{
+		name: "double zero in place of zero",
+		read: ["Tax due 0"],
+		text: "00",
+		status: numericHold,
+	},
+	{
+		name: "exact zero",
+		read: ["Tax due 0"],
+		text: "0",
+		sent: true,
+		status: numericDone,
+	},
+	{
+		name: "bare near miss",
+		read: [taxSlip],
+		text: "37140",
+		status: "Not typed:",
+	},
+	{
+		name: "exact bare number",
+		read: [taxSlip],
+		text: "3714",
+		sent: true,
+		status: numericDone,
+	},
+	{
+		name: "correct sentence with a mistaken copied flag, then corrected",
+		read: [taxSlip],
+		text: "The tax due is 3714 USD.",
+		copied: [true, false],
+		sent: true,
+		status: numericDone,
+	},
+	{
+		name: "wrong sentence marked copied, then reclassified",
+		read: [taxSlip],
+		text: "The tax due is 37140 USD.",
+		copied: [true, false],
+		status: numericHold,
+	},
+	{
+		name: "unseen currency with windows switched",
+		source: "TextEdit",
+		task: "Put the balance from the other window into the open Safari field.",
+		read: ["Balance 7 KWD"],
+		text: "The balance is 7 BHD.",
+		status: numericHold,
+	},
+	{
+		name: "exact short amount with windows switched",
+		source: "TextEdit",
+		task: "Put the balance from the other window into the open Safari field.",
+		read: ["Balance KWD 7"],
+		text: "The balance is 7 KWD.",
+		sent: true,
+		status: numericDone,
+	},
+	{
+		name: "composition with an unrelated window",
+		task: "Write a short payment reminder into the open TextEdit note.",
+		read: [taxSlip],
+		text: "Please pay within 14 days.",
+		sent: true,
+		status: numericDone,
+	},
+	{
+		name: "text explicitly supplied by the person",
+		task: 'Type "37140" into TextEdit, then use the amount from the other window.',
+		read: [taxSlip],
+		text: "37140",
+		sent: true,
+		status: numericDone,
+	},
+	{
+		name: "unclear source-dependent phrasing does not claim verification",
+		task: "Write a reply using the tax due from the other window in the open TextEdit note.",
+		read: [taxSlip],
+		text: "The tax due is 37140 USD.",
+		sent: true,
+		status: unconfirmed,
+	},
+];
+
+for (const scenario of quantityReplays)
+	for (const marked of [false, true])
+		for (const cards of [false, true])
+			test(`numeric transfer: ${scenario.name} (${marked ? "private" : "ordinary"}, ${cards ? "cards" : "no cards"})`, async () => {
+				const source = scenario.source ?? "Safari";
+				const destination = source === "Safari" ? "TextEdit" : "Safari";
+				const task = scenario.task ?? taxTransfer;
+				const bodies: string[] = [];
+				privateField = marked;
+				windowTexts = scenario.read;
+				textReads.length = 0;
+				log.mockClear();
+				try {
+					const run = await twoWindows({
+						task,
+						source,
+						plan: [
+							{ app: source, action: "open_app", text: destination },
+							...(
+								scenario.copied ?? (scenario.sent ? [false] : [false, false])
+							).map((copied): Turn => ({
+								app: destination,
+								action: "type",
+								text: scenario.text,
+								copied,
+							})),
+							...(scenario.paste
+								? (["cmd+c", "cmd+v"] as const).map((text): Turn => ({
+										app: destination,
+										action: "press",
+										text,
+									}))
+								: []),
+							{
+								app: destination,
+								action: "done",
+								text: "The note is written.",
+							},
+						],
+						switches: ["ok"],
+						cards,
+						bodies,
+						copies: scenario.paste ? ["new-clipboard-value"] : undefined,
+					});
+					expect(run.pictured.slice(0, 2)).toEqual([source, destination]);
+					if (!task.includes(scenario.text)) {
+						expect(textReads[0]!.slice(2)).toContain(
+							`window:${windows[source].window}`,
+						);
+						expect(textReads[0]![2]).toBe(String(windows[destination].window));
+					}
+					expect(run.status).toContain(scenario.status);
+					expect(run.status.includes("done:")).toBe(
+						scenario.status === numericDone,
+					);
+					const sent = [
+						destination,
+						...(scenario.sent ? [scenario.text] : []),
+						...(scenario.paste ? ["cmd+c"] : []),
+					];
+					expect(run.sent).toEqual(sent);
+					await Bun.sleep(400);
+					expect(inputs.map(({ action, text }) => text || action)).toEqual(
+						sent,
+					);
+					expect(run.pasted).toEqual([]);
+					const shown = [...run.steps, ...run.cards, run.status].join("\n");
+					const logs = log.mock.calls.flat().join("\n");
+					expect([...bodies, shown, logs].join("\n")).not.toContain("Rv8mark");
+					expect([...bodies, shown, logs].join("\n")).not.toContain(
+						"new-clipboard-value",
+					);
+					if (scenario.text.length > 2 && !task.includes(scenario.text)) {
+						expect(logs).not.toContain(scenario.text);
+						if (marked || !scenario.sent)
+							expect([...bodies, shown].join("\n")).not.toContain(
+								scenario.text,
+							);
+					}
+					if (scenario.copied?.[0] && scenario.sent)
+						expect(bodies.join("\n")).toContain("retry with copied=false");
+				} finally {
+					privateField = false;
+					windowTexts = [];
+					fixtureClipboard = "";
+				}
+			});
 
 // A private field's text must not come back to the planner as step history.
 for (const [how, afterPause, receipt] of [
