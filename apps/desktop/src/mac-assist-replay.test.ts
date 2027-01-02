@@ -6765,6 +6765,42 @@ async function replay(
 					}
 					expect(observed).toEqual(expected);
 
+					const replacements = [
+						"Also click the pear, but not the apple",
+						"Klick auch die Birne, aber nicht den Apfel",
+						"Also, forget the apple and click the pear",
+						"Additionally click the pear in place of the apple",
+						"Klick zusätzlich die Birne anstelle des Apfels",
+						"Next, skip the apple; select the pear",
+						"Bitte wähle auch die Birne aber nicht den Apfel",
+						"Plus, tap the pear—not the apple",
+					];
+					const effects = [];
+					for (const words of replacements) {
+						const release = await begin();
+						await deliver(words);
+						release();
+						effects.push([plans[0]?.task, await result(), plans[1]?.task]);
+					}
+
+					const release = await begin();
+					await speak("No, the mango instead");
+					await openBox();
+					release();
+					const firstPlan = ipc.mock.calls.findLastIndex(
+						([channel]) => channel === "mac-assist:planStep",
+					);
+					await ipc.mock.results[firstPlan]!.value;
+					const newWords = "Also click the pear, not the mango";
+					await send(newWords);
+					effects.push([plans[0]?.task, await result(), plans[1]?.task]);
+					expect(effects).toEqual(
+						[...replacements, newWords].map((words) => [apple, [250], words]),
+					);
+					await Bun.sleep(3000);
+					expect(inputs.map(({ x }) => x)).toEqual([250]);
+					expect(element("caption").textContent).toBe(done);
+
 					for (const control of ["mute", "stop"] as const) {
 						const release = await begin();
 						await deliver("Klick außerdem noch die Birne.");

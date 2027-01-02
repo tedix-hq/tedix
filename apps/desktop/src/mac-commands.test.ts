@@ -400,6 +400,25 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Andrea anrufen")).toBe("replace");
 	});
 
+	test("an exclusion wins over addition outside quoted or named targets", () => {
+		for (const text of [
+			"Also open the ledger not the calendar",
+			"Also open the ledger and skip the calendar",
+			"Then choose the room in place of the lobby",
+			'Also click the button named "Next", not the one named "Back"',
+		])
+			expect([text, macTurn(text)]).toEqual([text, "replace"]);
+
+		for (const text of [
+			"Also click the skip button",
+			"Also open the ledger, but not until tomorrow",
+			"Also choose the room, not only the lobby",
+			'Also click the button named "Skip, not Next"',
+			"Also open the room named Hall in Place of Street",
+		])
+			expect([text, macTurn(text)]).toEqual([text, "after"]);
+	});
+
 	test("a negative object of an agent activity clause asks for nothing", () => {
 		for (const text of [
 			"Stoppe nichts von dem, was Codex gerade macht",

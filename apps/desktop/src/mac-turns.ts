@@ -31,8 +31,12 @@ export type MacTurn =
 // A recognizer may end the sentence right after the opening word.
 const AFTER =
 	/^(?:and then|then|and|also|next|after that|afterwards|und dann|dann|und|danach|anschließend|außerdem|als nächstes)[,.;:!…—–-]* (?=\S)/;
-const CORRECTION =
+const CORRECTION_LEAD =
 	/^(?:actually|instead|no|i meant|nein|stattdessen|ich meinte)[,.;:!…—–-]* \S/;
+const DROP = "(?:forget|skip|vergiss|überspringe?)";
+// Dropping an object rules out appending it, without making a bare spoken
+// "skip it" a correction that inherits prior task context.
+const CORRECTION = new RegExp(`${CORRECTION_LEAD.source}|^${DROP} \\S`, "u");
 /** Opens a correction and asks for nothing by itself. */
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
@@ -58,8 +62,23 @@ const ADDITIVE_END = new RegExp(
 const TARGET_NAME =
 	/(?:^| )(?:(?:label(?:l)?ed|named|called|namens|beschriftet mit|with (?:the )?(?:label|name)|mit (?:dem namen|der beschriftung)) )/u;
 const QUOTED_TARGET_NAME = new RegExp(`${TARGET_NAME.source}""`, "gu");
-const REPLACEMENT =
-	/^(?:not|never|nicht|nie|niemals|instead|stattdessen)\b|(?:^| )(?:(?:instead of|rather than|anstatt|statt) |(?:instead|stattdessen)$)|[,;] (?:but rather|sondern) /u;
+const NEGATIVE_TARGET = "(?:not|never|nicht|nie|niemals)";
+const CONTRAST = "(?:but|aber|jedoch)";
+const CLAUSE_BREAK = "[,;:.!?…—–]";
+const CONTRAST_BREAK = `(?:${CLAUSE_BREAK} *(?:${CONTRAST} )?| ${CONTRAST} )`;
+// A negative after a contrast rejects a target. A time condition ("not until
+// …") or an extension ("not only …") does not reject the earlier request.
+const REPLACEMENT = new RegExp(
+	[
+		String.raw`^(?:${NEGATIVE_TARGET}|instead|stattdessen)\b`,
+		"(?:^| )(?:(?:instead of|rather than|in place of|anstelle|anstatt|statt) |(?:instead|stattdessen)$)",
+		`(?:${CLAUSE_BREAK} *| )(?:but rather|sondern) `,
+		String.raw`${CONTRAST_BREAK}${NEGATIVE_TARGET} (?!(?:only|just|nur|bloß|until|before|yet|bis|bevor)\b)\S`,
+		` ${NEGATIVE_TARGET} (?:the|that|this|den|der|die|das|diesen|diese|dieses) `,
+		`(?:${CONTRAST_BREAK}| (?:and|und) )${DROP} `,
+	].join("|"),
+	"u",
+);
 const GERMAN_REQUEST =
 	/^(?:(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie) /u;
 
@@ -227,7 +246,7 @@ export function mayCallOff(text: string): boolean {
 			(names.length > 0 &&
 				SPEAKER.test(clause) &&
 				!ASKS_FOR.test(clause) &&
-				!CORRECTION.test(clause) &&
+				!CORRECTION_LEAD.test(clause) &&
 				!/^(?:i mean|ich meine)(?![\p{L}])/u.test(clause));
 		if (takesBack) off = true;
 		// Something named after a call-off replaces what was called off.
@@ -353,7 +372,8 @@ export const spokenWords = (text: string) =>
 /** Only explicit corrections and continuations inherit unfinished work. */
 export function spokenRedirect(text: string) {
 	if (macTurn(text) === "after") return "continue";
-	if (CORRECTION.test(plain(text)) || refersToPriorTurn(text)) return "correct";
+	if (CORRECTION_LEAD.test(plain(text)) || refersToPriorTurn(text))
+		return "correct";
 }
 
 /** The recognizer closed the sentence. Trailing dots only mark a pause. */
