@@ -3626,6 +3626,35 @@ window.addEventListener("blur", () => {
 document.addEventListener("keyup", (event) => {
 	if (event.key === correctionReleaseKey) void closeCorrection();
 });
+/**
+ * A typed Stop or cancel. What is under way or waiting is dropped at once; a
+ * session that ends does so when the keyboard has gone back.
+ */
+function callOffTyped(meant: "stop" | "cancel", released: Promise<void>) {
+	void interrupt("typed-correction");
+	// Nothing from before these words is taken up again.
+	session.corrected();
+	resetSpeech?.();
+	session.followSpeech();
+	dropWatch();
+	lesson.hidden = true;
+	clearCaption();
+	if (liveDelegation) {
+		const { id, channel } = liveDelegation;
+		liveDelegation = undefined;
+		replyToDelegation(id, channel, cancelledTurn);
+	}
+	if (meant === "stop") void released.then(stopRequest);
+	else if (typedSession)
+		// A typed request is all there is to its session.
+		void released.then(() => finish("Task cancelled.", true));
+	else {
+		state(session.muted ? "needs-you" : "listening");
+		label.textContent = session.muted
+			? mutedStatus
+			: onScreen("Cancelled · Listening");
+	}
+}
 correction.addEventListener("keydown", (event) => {
 	if (event.key !== "Escape" && event.key !== "Enter") return;
 	event.stopPropagation();
@@ -3646,6 +3675,11 @@ correction.addEventListener("keydown", (event) => {
 	// Sent or dropped, the text is no longer an unsent one.
 	forgetCorrection();
 	if (event.key === "Escape") return;
+	// Bare Stop and cancel mean what they mean aloud, and are never planned.
+	// Typed brackets are words, not a recognizer's note of a sound.
+	const meant = macHeard(task.replace(/[[\]()*]/g, " "));
+	if (meant === "stop" || meant === "cancel")
+		return callOffTyped(meant, edit.promise);
 	const prior = lastTask;
 	const draft = takeDraft();
 	if (running) correctionHeld = true;

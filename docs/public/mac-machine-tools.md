@@ -123,6 +123,10 @@ Open **Control Mac** in the sidebar or press **Option + Shift + Space**
 Choose **Start voice** or type a task. **Settings** saves your model, Azure
 resource and teaching preference on this Mac. Stop ends sharing. In a live
 voice session, saying “Stop” on its own, followed by a short pause, ends it too.
+“Stop” or “cancel” typed on its own in the correction box
+(**Option + Shift + Return**) does the same. “Never mind” or “wait” typed there
+drops the task and a watch: a voice session keeps listening, and a typed task
+ends. Longer text, such as “Type stop”, is still a request.
 Mute leaves video on.
 
 Control Mac shares one display. With several, it takes the one your front window

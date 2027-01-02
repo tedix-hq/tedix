@@ -778,6 +778,10 @@ async function replay(
 		| "lessonSessionLesson"
 		| "lessonSessionTask"
 		| "lessonSessionWatch"
+		| "lessonSessionOff"
+		| "lessonOffTask"
+		| "lessonOffWatch"
+		| "lessonOffLesson"
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1339,7 +1343,8 @@ async function replay(
 					mode === "lessonPriorWatch" ||
 					mode === "lessonControls" ||
 					mode === "lessonTypedLesson" ||
-					mode === "lessonTypedJob") &&
+					mode === "lessonTypedJob" ||
+					mode === "lessonOffLesson") &&
 				request.startsWith("How do I choose the apple?");
 			if (request === "Open the vault")
 				return answer({ action: "blocked", text: "Locked", showOnly: false });
@@ -1356,7 +1361,9 @@ async function replay(
 			if (
 				showOnly ||
 				mode === "lessonTypedRunning" ||
-				mode === "lessonSessionTask"
+				mode === "lessonSessionTask" ||
+				mode === "lessonSessionOff" ||
+				mode === "lessonOffTask"
 			)
 				await holdLesson?.promise;
 			if (rejectHeld) {
@@ -2692,6 +2699,23 @@ async function replay(
 				expect(calls("approve")).toBe(0);
 				expect(calls("end")).toBe(0);
 				element("stop").click();
+				return;
+			}
+			if (mode === "lessonSessionOff") {
+				// Calling off the only request ends its session, as its result would.
+				const held = (holdLesson = Promise.withResolvers<void>());
+				run(apple);
+				await until(() => plans.length === 1, "typed request planned");
+				await typed("Never mind.");
+				await until(() => calls("end") === 1, "session ended");
+				holdLesson = undefined;
+				held.resolve();
+				await Bun.sleep(600);
+				expect(calls("end")).toBe(1);
+				expect(element("status").textContent).toBe("Task cancelled.");
+				expect(plans).toHaveLength(1);
+				expect(inputs).toHaveLength(0);
+				expect(element("review").hidden).toBe(true);
 				return;
 			}
 			if (mode === "lessonSessionTask") {
@@ -4148,6 +4172,139 @@ async function replay(
 				element("stop").click();
 				return;
 			}
+			const cancelled = () =>
+				until(
+					() => element("label").textContent === "Cancelled · Listening",
+					"called off",
+				);
+			/** The session is over, and what was out changes nothing. */
+			const ended = async () => {
+				const planned = plans.length;
+				await until(() => calls("end") === 1, "session ended");
+				await Bun.sleep(600);
+				expect(element("label").textContent).toBe("Sharing stopped");
+				expect(element("lesson").hidden).toBe(true);
+				expect(element("watch").hidden).toBe(true);
+				expect(plans).toHaveLength(planned);
+				expect(inputs).toHaveLength(0);
+			};
+			if (mode === "lessonOffTask") {
+				/** A request whose first reply is held back. */
+				const pending = async () => {
+					const held = (holdLesson = Promise.withResolvers<void>());
+					const before = plans.length;
+					await speak(apple);
+					await until(() => plans.length === before + 1, "plan held");
+					return () => {
+						holdLesson = undefined;
+						held.resolve();
+					};
+				};
+				for (const words of [["No, never mind!"], [pear, "Wait."]]) {
+					const release = await pending();
+					// The second time, another request replaces it first.
+					for (const said of words) await typed(said);
+					await cancelled();
+					const planned = plans.length;
+					release();
+					await quiet(600);
+					expect(plans).toHaveLength(planned);
+					for (const { task } of plans)
+						expect(task).not.toContain(words.at(-1)!);
+				}
+				if (!acts) {
+					await speak(apple);
+					await until(() => !element("review").hidden, "card");
+					const approved = calls("approve");
+					await typed("never mind");
+					await cancelled();
+					// An Allow that comes too late.
+					element("allow").click();
+					await quiet(600);
+					expect(calls("approve")).toBe(approved);
+				}
+				// The next request stands alone.
+				plans.length = 0;
+				await speak(apple);
+				await ran(apple);
+				await until(
+					() => (acts ? calls("done") > 0 : !element("review").hidden),
+					"next request settled",
+				);
+				if (!acts) element("allow").click();
+				await until(
+					() => element("caption").textContent === "The apple is selected.",
+					"next request done",
+				);
+				inputs.length = 0;
+				const release = await pending();
+				await typed("(cancel)");
+				release();
+				await ended();
+				return;
+			}
+			if (mode === "lessonOffWatch") {
+				const posted = (agentJobs = []) as string[];
+				await armWatch();
+				// Words to write, a job and the watch keep their own meaning.
+				for (const said of ["Stop Codex", "stop watching"]) await typed(said);
+				await until(() => element("watch").hidden, "watch stopped");
+				expect(posted).toEqual(["stop"]);
+				expect(calls("end")).toBe(0);
+				expect(plans).toHaveLength(0);
+				for (const said of ["Type stop", '"Stop"']) {
+					await typed(said);
+					await ran(said);
+					if (!acts) element("allow").click();
+					await until(
+						() => element("caption").textContent === "The apple is selected.",
+						`written: ${said}`,
+					);
+					inputs.length = plans.length = 0;
+				}
+				await armWatch();
+				await typed("Enough…");
+				await cancelled();
+				expect(element("watch").hidden).toBe(true);
+				appeared = true;
+				await Bun.sleep(1100);
+				expect(plans).toHaveLength(0);
+				expect(inputs).toHaveLength(0);
+				await armWatch();
+				await typed("Stopp!");
+				appeared = true;
+				await ended();
+				return;
+			}
+			if (mode === "lessonOffLesson") {
+				for (const failed of [false, true]) {
+					if (failed) await failedFirst(lesson);
+					else {
+						await speak(lesson);
+						await shown();
+					}
+					await typed("Vergiss es");
+					await cancelled();
+					expect(element("lesson").hidden).toBe(true);
+					await Bun.sleep(600);
+					expect(inputs).toHaveLength(0);
+					// Nothing of the lesson comes along.
+					plans.length = 0;
+					await speak(apple);
+					await ran(apple);
+					if (!acts) element("allow").click();
+					await until(
+						() => element("caption").textContent === "The apple is selected.",
+						"next request done",
+					);
+					inputs.length = 0;
+				}
+				await speak(lesson);
+				await shown();
+				await typed("Tedix, stop.");
+				await ended();
+				return;
+			}
 			if (mode === "lessonTyped") {
 				await armWatch();
 				await failedFirst(lesson);
@@ -5059,6 +5216,10 @@ for (const acts of [undefined, "runs"] as const)
 		["a typed lesson takes no typed job request", "lessonSessionLesson"],
 		["typed commands keep a typed task to its end", "lessonSessionTask"],
 		["a typed watch session takes typed commands", "lessonSessionWatch"],
+		["a typed never mind ends a typed task's session", "lessonSessionOff"],
+		["typed Stop and cancel call off a task and its card", "lessonOffTask"],
+		["typed Stop and cancel call off a watch", "lessonOffWatch"],
+		["typed Stop and cancel call off a lesson", "lessonOffLesson"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)
