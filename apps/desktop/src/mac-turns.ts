@@ -32,6 +32,18 @@ const CORRECTION =
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
 
+const ADDITIVE_ADVERB = "(?:also|in addition|auch|ebenfalls|zusätzlich)";
+const ADDITIVE_LEAD = new RegExp(`^${ADDITIVE_ADVERB},? `, "u");
+// German "noch" can mean "still" or "again" rather than adding an object.
+const ADDITIVE_MIDDLE = new RegExp(
+	String.raw`^\S+ (?:${ADDITIVE_ADVERB} |noch (?!nicht\b|nie\b|einmal\b|mal\b|immer\b))\S`,
+	"u",
+);
+const ADDITIVE_END = new RegExp(
+	`[ ,]+(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?)$`,
+	"u",
+);
+
 /** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
 const NOTE = String.raw`\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪`;
 const SOUND_NOTES = new RegExp(NOTE, "gu");
@@ -156,14 +168,20 @@ function keptOn(said: string) {
 export function macTurn(text: string): MacTurn {
 	const said = plain(text);
 	if (calledOff(said)) return "stop";
-	const action = unquoted(said).replace(/^(?:please|bitte) /u, "");
-	// An additive adverb can come after the verb or at the end. In a
-	// dictation it may be part of the text, even without quotes.
+	const request = unquoted(said)
+		.replace(POLITE_QUESTION, "")
+		.replace(/^(?:please|bitte)[,.]? /u, "");
+	const action = request.replace(ADDITIVE_LEAD, "");
+	// Read additive modifiers by their position around an imperative, never
+	// inside its quoted target or the payload of a dictation.
+	const command = startsScreenAction(action) ? withoutAddress(action) : "";
 	const additive =
-		startsScreenAction(action) &&
-		!/^(?:type|enter|tipp(?:e)?|gib)(?: |$)/u.test(action) &&
-		(/^[^ ]+ (?:auch|ebenfalls) \S/u.test(action) ||
-			/ (?:too|auch|ebenfalls)$/u.test(action));
+		!!command &&
+		!/^(?:type|enter|tipp(?:e)?|gib)(?: |$)/u.test(command) &&
+		(action !== request ||
+			ADDITIVE_MIDDLE.test(command) ||
+			ADDITIVE_END.test(command));
+	if (additive && / (?:instead|stattdessen)$/u.test(command)) return "replace";
 	// "Next tab" is a new command, even when a review is still open.
 	return (AFTER.test(said) || additive) && !keyCommand(text)
 		? "after"

@@ -385,10 +385,18 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Und dann speichern")).toBe("after");
 		expect(macTurn("Select the pear too")).toBe("after");
 		expect(macTurn("Öffne auch die Einstellungen")).toBe("after");
+		expect(macTurn("Could you open Settings as well, please?")).toBe("after");
+		expect(macTurn("Zusätzlich, öffne die Einstellungen.")).toBe("after");
 		expect(macTurn('Click "Send too"')).toBe("replace");
+		expect(macTurn('Open "Help in addition"')).toBe("replace");
 		expect(macTurn("Type me too")).toBe("replace");
+		expect(macTurn("Tippe ich komme noch dazu")).toBe("replace");
 		expect(macTurn("Is the door open too?")).toBe("replace");
 		expect(macTurn("No, the blue one")).toBe("replace");
+		expect(macTurn("Also click the orange instead")).toBe("replace");
+		expect(macTurn("Wähle auch die Orange stattdessen")).toBe("replace");
+		expect(macTurn("Klick noch einmal auf die Birne")).toBe("replace");
+		expect(macTurn("Klick noch nicht auf die Birne")).toBe("replace");
 		expect(macTurn("Andrea anrufen")).toBe("replace");
 	});
 

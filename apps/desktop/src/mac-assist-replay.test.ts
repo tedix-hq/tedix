@@ -973,6 +973,7 @@ async function replay(
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
 		| "lessonReplacement"
+		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects"}`
 		| "lessonBlocked"
 		| "lessonGone"
@@ -1683,8 +1684,17 @@ async function replay(
 					showOnly,
 				});
 			if (mode.startsWith("lessonQueued")) {
-				const targets =
-					request === "click the pear"
+				const targets = mode.startsWith("lessonQueuedAdditiveMarkers")
+					? request
+							.split("\n")
+							.map((line) =>
+								/\b(?:pear|birne)\b/i.test(line)
+									? 250
+									: /\b(?:orange)\b/i.test(line)
+										? 500
+										: 750,
+							)
+					: request === "click the pear"
 						? [undefined, 250]
 						: [750, 250, 500].slice(0, request.split("\n").length);
 				const x = targets[inputs.length];
@@ -6198,6 +6208,74 @@ async function replay(
 					]);
 					expect(element("review").hidden).toBe(true);
 				};
+				if (mode.startsWith("lessonQueuedAdditiveMarkers")) {
+					const deliver = mode.endsWith("Typed") ? typed : speak;
+					const done = "The requested steps are done.";
+					const result = async () => {
+						await click(0);
+						if (!acts) {
+							await until(
+								() =>
+									!element("review").hidden ||
+									element("caption").textContent === done,
+								"another card or completion",
+							);
+							if (!element("review").hidden) await click(1);
+						}
+						await says(done);
+						await Bun.sleep(200);
+						expect(inputs.every(({ action }) => action === "click")).toBe(true);
+						expect(posted).toEqual([]);
+						expect(watchChecks).toBe(0);
+						expect(element("review").hidden).toBe(true);
+						return inputs.map(({ x }) => x);
+					};
+					const observed: [string, readonly number[]][] = [];
+					const expected: typeof observed = [];
+					for (const [words, targets] of [
+						["Click the pear as well", [750, 250]],
+						["Select the pear as well", [750, 250]],
+						["Click the pear also", [750, 250]],
+						["Click the pear in addition", [750, 250]],
+						["Klick noch die Birne", [750, 250]],
+						["Klick zusätzlich die Birne", [750, 250]],
+						["Klick die Birne noch dazu", [750, 250]],
+						["Please also tap the pear.", [750, 250]],
+						["Wähle die Birne zusätzlich, bitte.", [750, 250]],
+						["Tap the pear, as well, please.", [750, 250]],
+						["Actually, also select the orange.", [500]],
+						["Select the orange instead.", [500]],
+					] as const) {
+						const release = await begin();
+						await deliver(words);
+						release();
+						observed.push([words, await result()]);
+						expected.push([words, targets]);
+					}
+					expect(observed).toEqual(expected);
+
+					for (const control of ["mute", "stop"] as const) {
+						const release = await begin();
+						await deliver("Klick die Birne noch dazu.");
+						await Bun.sleep(300);
+						element(control).click();
+						release();
+						await Bun.sleep(500);
+						expect(plans.map(({ task }) => task)).toEqual([apple]);
+						expect(inputs).toEqual([]);
+						expect(posted).toEqual([]);
+						expect(watchChecks).toBe(0);
+						expect(element("review").hidden).toBe(true);
+						expect(element("caption").textContent).not.toBe(done);
+						if (control === "mute") {
+							// A new typed request while muted cannot revive a queued input.
+							await typed("Select the orange instead.");
+							expect(await result()).toEqual([500]);
+							element("mute").click();
+						}
+					}
+					return;
+				}
 				if (
 					mode === "lessonQueuedUnpunctuated" ||
 					mode === "lessonQueuedAdditive"
@@ -8603,6 +8681,8 @@ for (const acts of [undefined, "runs"] as const)
 		"Conditional",
 		"Unpunctuated",
 		"Additive",
+		"AdditiveMarkersSpoken",
+		"AdditiveMarkersTyped",
 		"Clarification",
 		"SpokenJobs",
 		"TypedJobs",
