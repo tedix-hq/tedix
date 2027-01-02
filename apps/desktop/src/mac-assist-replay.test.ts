@@ -870,6 +870,10 @@ async function replay(
 		| "lessonSessionStopCancelled"
 		| "lessonSessionStopNextSession"
 		| "lessonSessionStopScreenLost"
+		| "lessonSessionStopOnTime"
+		| "lessonSessionStopOnTimeTwo"
+		| "lessonSessionStopOnTimeConfirmed"
+		| "lessonSessionStopOnTimeWatch"
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -3072,6 +3076,69 @@ async function replay(
 					holdLesson = undefined;
 					page.part("stop").click();
 					await page.close();
+				} else if (mode === "lessonSessionStopOnTime") {
+					// Refused while still the newest command, with the task to do.
+					release(true);
+					await until(() => noted() === failed[0], "told at once");
+					goOn();
+					await finished();
+					expect(inputs).toHaveLength(1);
+					await ends(failed);
+				} else if (mode === "lessonSessionStopOnTimeTwo") {
+					// The newer of two stops is refused while the older is out.
+					const releaseOther = server.hold(other);
+					await typed("Stop Claude Code");
+					await until(() => server.asked.length === 2, "second stop sent");
+					releaseOther(true);
+					const second = `Claude Code may not have been stopped: ${other}\nTedix did not do that: No.`;
+					await until(() => noted() === second, "told at once");
+					goOn();
+					await finished();
+					release(true);
+					expect(inputs).toHaveLength(1);
+					await ends([second, ...failed]);
+				} else if (mode === "lessonSessionStopOnTimeConfirmed") {
+					release(false);
+					await Bun.sleep(200);
+					goOn();
+					await finished();
+					expect(inputs).toHaveLength(1);
+					await ends([]);
+				} else if (mode === "lessonSessionStopOnTimeWatch") {
+					// Only a watch is left, and its task takes the caption.
+					release(false);
+					await typed(watchWords);
+					goOn();
+					if (!acts) {
+						await until(() => !element("review").hidden, "card", 6000);
+						element("allow").click();
+					}
+					await until(
+						() => element("caption").textContent === "The apple is selected.",
+						"task done",
+						6000,
+					);
+					const releaseOther = server.hold(other);
+					await typed("Stop Claude Code");
+					releaseOther(true);
+					await until(() => noted() !== "", "told beside the watch");
+					const note = noted()!;
+					expect(note).toStartWith("Claude Code may not have been stopped");
+					appeared = true;
+					await until(
+						() => plans.at(-1)?.task === "click the pear",
+						"watched task",
+						6000,
+					);
+					await until(
+						() => {
+							if (!element("review").hidden) element("allow").click();
+							return calls("end") === 1;
+						},
+						"session ended",
+						6000,
+					);
+					await ends([note]);
 				} else if (mode === "lessonSessionStopScreenLost") {
 					// No result to reopen with: this page stays and tells it.
 					(track as { onended?: () => void }).onended!();
@@ -3081,7 +3148,9 @@ async function replay(
 					goOn();
 				}
 				expect(server.stopped.includes(title)).toBe(
-					mode === "lessonSessionStopConfirmed" ||
+					mode === "lessonSessionStopOnTimeConfirmed" ||
+						mode === "lessonSessionStopOnTimeWatch" ||
+						mode === "lessonSessionStopConfirmed" ||
 						mode === "lessonSessionStopRepeated",
 				);
 				return;
@@ -5620,6 +5689,25 @@ async function replay(
 				]);
 				note().querySelector("button")!.click();
 				await neverMind();
+				// Refused while still the newest, with a task on its card: the note
+				// keeps it while the task goes on.
+				if (!acts) {
+					const asked = plans.length;
+					await speak(apple);
+					await until(
+						() => !element("review").hidden,
+						"task on its card",
+						6000,
+					);
+					answer = await stopOut();
+					await answer(failed("Tedix did not answer."), true);
+					await until(() => plans.length > asked + 1, "task goes on", 6000);
+					expect(noted()).toBe(failed("Tedix did not answer."));
+					expect(note().hidden).toBe(false);
+					posted.pop();
+					note().querySelector("button")!.click();
+					await neverMind();
+				}
 				// Muted, it is still shown.
 				answer = await stopOut();
 				element("mute").click();
@@ -6064,6 +6152,10 @@ for (const acts of [undefined, "runs"] as const)
 				"Cancelled",
 				"NextSession",
 				"ScreenLost",
+				"OnTime",
+				"OnTimeTwo",
+				"OnTimeConfirmed",
+				"OnTimeWatch",
 			] as const
 		).map(
 			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,

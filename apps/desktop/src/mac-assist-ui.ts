@@ -1491,6 +1491,8 @@ async function drive(
 		correctionSteps: string[];
 		speechHistory: string;
 	},
+	/** A task waits behind these words, and what it says takes the caption. */
+	waits = false,
 ): Promise<string> {
 	/** These words go on with a lesson: nothing they lead to sends input. */
 	const taught = !!paused && (teach.checked || !!paused.show);
@@ -1541,6 +1543,9 @@ async function drive(
 		return handed?.text ?? "Task cancelled.";
 	}
 	offerJob(handed?.job);
+	// A watch's task replaces the caption too.
+	if (handed?.unstopped && (waits || watching || watchedFollowUp || following))
+		warnUnstopped(handed.text);
 	if (handed) return answered(timing, handed.text);
 	if (reply && "held" in reply && !taught) return answered(timing, heldStart);
 	if (replace) {
@@ -3469,6 +3474,8 @@ async function share(task?: string) {
 									undefined,
 									progress,
 									redirect || taught || paused?.unanswered ? paused : undefined,
+									undefined,
+									!!paused,
 								));
 						if (session.stopped || session.muted || session.revision !== v) {
 							// Newer words came before this answer. The task still waits.
@@ -3818,6 +3825,7 @@ correction.addEventListener("keydown", (event) => {
 			undefined,
 			taught || paused?.unanswered ? paused : undefined,
 			replace,
+			!!paused,
 		).finally(() => routed.resolve());
 		if (correctionEdit) await correctionEdit.promise;
 		if (session.stopped) return;
