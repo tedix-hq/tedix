@@ -23,7 +23,6 @@ import {
 	runUnreservedTokenCalls,
 } from "./production-reports-core-store";
 import { runUnapprovedRulesInGraph } from "./production-reports-graph";
-import { runGatewayFileReads } from "./production-reports-gateway-file-reads";
 import { runOlderHomeChats } from "./production-reports-older-chats";
 import {
 	countOldLiveRecords,
@@ -107,7 +106,6 @@ const RUNNERS: Record<
 	unapproved_rules_in_graph: runUnapprovedRulesInGraph,
 	catalog_link_health: runCatalogLinkHealth,
 	older_home_chats: runOlderHomeChats,
-	gateway_file_reads: runGatewayFileReads,
 	count_old_live_records: countOldLiveRecords,
 	delete_old_live_records: deleteOldLiveRecords,
 };

@@ -20,7 +20,6 @@ export const PRODUCTION_REPORT_IDS = [
 	"unapproved_rules_in_graph",
 	"catalog_link_health",
 	"older_home_chats",
-	"gateway_file_reads",
 	"count_old_live_records",
 	"delete_old_live_records",
 ] as const;
