@@ -1193,6 +1193,11 @@ let running:
 			ended?: boolean;
 			/** What the first reply declares. Undefined: none came. */
 			declaring?: Promise<boolean | undefined>;
+			/**
+			 * What was asked after this and has not started: it goes on in this
+			 * task's place, also when other words take the turn that would run it.
+			 */
+			next?: string;
 			/** No reply said what this asks for, so later words come with it. */
 			unanswered?: boolean;
 	  }
@@ -1715,7 +1720,7 @@ async function drive(
 	}
 	return runTask(
 		// The lesson's request stays, whatever these words turn out to mean.
-		taught ? lessonTask(paused.task, task) : task,
+		taught ? lessonTask(taskOf(paused), task) : task,
 		version,
 		timing,
 		{ speechHistory, spoken: conversing, paused, show: taught, ...typedMuted },
@@ -1759,6 +1764,7 @@ function followedBy(task: string, lead: string, words: string) {
 	const said = `\n${lead}: ${words.slice(0, 600)}`;
 	return task.slice(0, 3000 - said.length) + said;
 }
+const taskOf = (held: NonNullable<typeof running>) => held.next ?? held.task;
 const lessonTask = (task: string, words: string) =>
 	followedBy(task, "While being shown the way, they then said", words);
 const unansweredTask = (task: string, words: string) =>
@@ -3447,7 +3453,7 @@ async function share(task?: string) {
 			});
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
-				void runTask(paused.task, version, undefined, {
+				void runTask(taskOf(paused), version, undefined, {
 					spoken: true,
 					paused,
 					show: paused.show,
@@ -3500,6 +3506,15 @@ async function share(task?: string) {
 						stopRequest();
 						return;
 					}
+					// Kept before any wait: words said meanwhile take this turn, and
+					// the step asked for after the task must still follow it.
+					const before = running ?? parked ?? teaching ?? unanswered;
+					if (before && spokenRedirect(words) === "continue")
+						before.next =
+							`${taskOf(before)}\nWhen that is finished: ${words}`.slice(
+								0,
+								3000,
+							);
 					const held = await heldTask(
 						() => !session.stopped && !session.muted && session.revision === v,
 					);
@@ -3569,20 +3584,12 @@ async function share(task?: string) {
 						const redirect =
 							paused && !paused.unanswered && spokenRedirect(words);
 						const response = await (paused && redirect === "continue"
-							? runTask(
-									`${paused.task}\nWhen that is finished: ${words}`.slice(
-										0,
-										3000,
-									),
-									v,
-									timing,
-									{
-										speechHistory: progress,
-										spoken: true,
-										paused,
-										show: paused.show,
-									},
-								)
+							? runTask(taskOf(paused), v, timing, {
+									speechHistory: progress,
+									spoken: true,
+									paused,
+									show: paused.show,
+								})
 							: drive(
 									words,
 									v,
@@ -3990,7 +3997,7 @@ correction.addEventListener("keydown", (event) => {
 		else if (dropped) label.textContent = dropped;
 		if (!resume) return;
 		if (session.pause) showHold();
-		const after = await runTask(resume.task, version, undefined, {
+		const after = await runTask(taskOf(resume), version, undefined, {
 			paused: resume,
 			show: resume.show,
 			spoken: !typedSession,

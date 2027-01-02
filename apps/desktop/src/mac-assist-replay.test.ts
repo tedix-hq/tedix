@@ -933,6 +933,7 @@ async function replay(
 		| "lessonOffLesson"
 		| "lessonPairs"
 		| "lessonSessionPairs"
+		| "lessonFollowOn"
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1542,7 +1543,8 @@ async function replay(
 				mode === "lessonSessionOff" ||
 				mode === "lessonOffTask" ||
 				mode === "lessonPairs" ||
-				mode === "lessonSessionPairs"
+				mode === "lessonSessionPairs" ||
+				mode === "lessonFollowOn"
 			)
 				await holdLesson?.promise;
 			if (rejectHeld) {
@@ -5424,6 +5426,123 @@ async function replay(
 				element("stop").click();
 				return;
 			}
+			if (mode === "lessonFollowOn") {
+				const posted = (agentJobs = []) as string[];
+				const next = "After that, click the pear";
+				const more = "After that, choose the plum";
+				const queued = `${apple}\nWhen that is finished: ${next}`;
+				/** A first plan that is held, with a step to do after it. */
+				const behind = async (...steps: ((words: string) => unknown)[]) => {
+					inputs.length = plans.length = posted.length = 0;
+					const held = (holdLesson = Promise.withResolvers<void>());
+					await speak(apple);
+					await until(() => plans.length === 1, "plan held");
+					for (const [i, step] of steps.entries()) await step(i ? more : next);
+					return () => {
+						holdLesson = undefined;
+						held.resolve();
+					};
+				};
+				/** The queued step is the one request planned from then on. */
+				const carried = async (task: string) => {
+					await ran(task);
+					if (!acts) element("allow").click();
+					await says("The apple is selected.");
+					await Bun.sleep(300);
+					expect(inputs).toHaveLength(1);
+					const from = plans.findIndex((plan) => plan.task === task);
+					expect(from).toBe(1);
+					expect(plans.slice(from).every((plan) => plan.task === task)).toBe(
+						true,
+					);
+				};
+				const controls = [
+					"stop watching",
+					"Tedi, stop watching",
+					"What is Codex doing?",
+					"Stop Codex",
+					"Ask Codex to delete the apple file",
+					"Codex, never mind",
+					"[cough]",
+				];
+				for (const control of controls)
+					// Typed brackets are words, so a noise is only ever heard.
+					for (const how of control === "[cough]" ? [speak] : [speak, typed]) {
+						const release = await behind(speak);
+						await how(control);
+						await Bun.sleep(100);
+						release();
+						await carried(queued);
+					}
+				// Typed after a spoken control, and two controls, answered either way round.
+				for (const reversed of [false, true]) {
+					jobHolds = [];
+					const release = await behind(speak);
+					await speak("What is Codex doing?");
+					// The first reply says what the task is, and the command goes out.
+					release();
+					await until(() => jobHolds?.length === 1, "status out", 6000);
+					await typed("Stop Codex");
+					await until(() => jobHolds?.length === 2, "stop out", 6000);
+					const order = [...jobHolds!];
+					jobHolds = undefined;
+					if (reversed) order.reverse();
+					for (const job of order) {
+						job.resolve();
+						await Bun.sleep(150);
+					}
+					await carried(queued);
+					expect(posted).toEqual(["status", "stop"]);
+				}
+				// A second step keeps the first one, in the order they were said.
+				for (const between of [[], ["What is Codex doing?"]]) {
+					const release = await behind(speak);
+					for (const words of between) await speak(words);
+					await speak(more);
+					await speak("stop watching");
+					release();
+					await carried(`${queued}\nWhen that is finished: ${more}`);
+				}
+				// Calling it off drops the queued step and the task, for good.
+				for (const off of ["never mind", "wait"])
+					for (const how of [speak, typed]) {
+						const release = await behind(speak);
+						await speak("What is Codex doing?");
+						await how(off);
+						await until(
+							() => element("label").textContent === "Cancelled · Listening",
+							"called off",
+						);
+						release();
+						await speak("stop watching");
+						await Bun.sleep(500);
+						expect(inputs).toHaveLength(0);
+						expect(plans).toHaveLength(1);
+					}
+				// Words that replace it run alone, also said after a control.
+				for (const how of [speak, typed]) {
+					const other = "Open the Codex settings";
+					const release = await behind(speak);
+					await speak("stop watching");
+					await how(other);
+					release();
+					await ran(other);
+					if (!acts) element("allow").click();
+					await says("The apple is selected.");
+					await Bun.sleep(300);
+					expect(inputs).toHaveLength(1);
+					for (const { task } of plans.slice(1)) expect(task).toBe(other);
+				}
+				// Stop ends the session with a step queued.
+				const release = await behind(speak);
+				await speak("stop watching");
+				element("stop").click();
+				release();
+				await Bun.sleep(600);
+				expect(plans).toHaveLength(1);
+				expect(inputs).toHaveLength(0);
+				return;
+			}
 			// An ordinary correction is still carried out, with what it corrects.
 			if (
 				mode === "lessonCorrectedFailure" ||
@@ -6834,6 +6953,7 @@ for (const acts of [undefined, "runs"] as const)
 		),
 		["two quick commands keep the running task", "lessonPairs"],
 		["input while a command is pending holds the task", "lessonWaitingInput"],
+		["a command keeps the step queued behind a plan", "lessonFollowOn"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)
