@@ -3841,6 +3841,35 @@ async function replay(
 						element("allow").click();
 						expect(inputs).toHaveLength(0);
 					}
+					// Before the note expires, nothing tells these words from its sound.
+					if (note !== "closed" && at < 1800) {
+						request("fresh");
+						oldPlan.resolve();
+						await until(() => receipts("fresh").length > 0, "held words reply");
+						expect(receipts("fresh")).toEqual([cancellation]);
+						expect(receipts(planner)).toEqual([cancellation]);
+						expect(element("caption").textContent).toBe(cancellation);
+						expect(plans.map(({ task }) => task)).toEqual([pear]);
+						expect(inputs).toHaveLength(0);
+						voice(8);
+						voice(4, 0.1);
+						transcript(" " + apple);
+						request("again");
+						if (!acts) {
+							await until(() => !element("review").hidden, "repeated review");
+							expect(element("intent").textContent).toBe(apple);
+							element("allow").click();
+						}
+						await until(
+							() => receipts("again").length > 0,
+							"repeated request reply",
+						);
+						expect(receipts("again")).toEqual(["done: The apple is selected."]);
+						expect(inputs.map(({ x }) => x)).toEqual([750]);
+						expect(calls("end")).toBe(0);
+						element("stop").click();
+						return;
+					}
 					if (acts) {
 						request("fresh");
 						request("fresh");

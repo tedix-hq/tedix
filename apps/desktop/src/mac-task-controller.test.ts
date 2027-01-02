@@ -739,17 +739,18 @@ test("an onset before the hold ends survives a transcript on either side of expi
 		until(3000);
 		expect(await old).toEqual({ type: "cancelled", id: "old" });
 		expect(events).toEqual([{ type: "stopInDoubt", revision: 1 }]);
-		expect(await fresh).toEqual({
-			type: "turn",
-			id: "new",
-			words: "Choose the apple",
-		});
+		// Words that arrive before the expiry may still be inside the note.
+		expect(await fresh).toEqual(
+			at < 1800
+				? { type: "cancelled", id: "new" }
+				: { type: "turn", id: "new", words: "Choose the apple" },
+		);
 	}
 });
 
 test("split note fragments never reach the request or become a spoken Stop", () => {
 	for (const [first, pieces, fresh, expected, said] of [
-		["[noi", [" Stop.", " Choose the apple"], false, [], ""],
+		["[noi", [" Stop.", " Choose the apple"], false, ["stopInDoubt"], ""],
 		["[noi Stop.", ["]"], true, [], ""],
 		["[room", [" noise]"], true, [], ""],
 		["[room", [" noise", "]"], true, [], ""],
@@ -873,7 +874,7 @@ test("pieces of a slow split note restart its quiet timer after a second onset",
 	}
 });
 
-test("sound held from a note never closed is not a request", async () => {
+test("words held for a note never closed cancel the step and plan nothing", async () => {
 	for (const pieces of [
 		[[700, " blowing"]],
 		[
@@ -898,8 +899,12 @@ test("sound held from a note never closed is not a request", async () => {
 			hear(piece);
 		}
 		at(9000);
-		expect([events, state.started, state.accepted]).toEqual([[], 0, ""]);
-		expect(await delegation).toEqual({ type: "ignore", reason: "late" });
+		expect([events, state.started, state.accepted]).toEqual([
+			[{ type: "abandonedNote", revision: 1 }],
+			0,
+			"",
+		]);
+		expect(await delegation).toEqual({ type: "cancelled", id: "sound" });
 		expect(session.waitForStop()).toBeUndefined();
 	}
 });
@@ -947,10 +952,7 @@ test("a note never closed after a second onset gives way within a bound", async 
 		onset();
 		hear(" apple");
 		at(9000);
-		expect([state.cancelledAt, state.accepted]).toEqual([
-			spoken + 1200,
-			"Choose the apple",
-		]);
+		expect([state.cancelledAt, state.accepted]).toEqual([spoken + 1200, ""]);
 	}
 	// Words that never pause cannot hold the old step for ever.
 	const { session, state, at, hear, onset } = onsetInNote();
@@ -966,7 +968,51 @@ test("a note never closed after a second onset gives way within a bound", async 
 		hear(" and on");
 	}
 	expect(state.cancelledAt).toBe(3700);
-	expect(await request).toMatchObject({ type: "turn", id: "long" });
+	expect(await request).toEqual({ type: "cancelled", id: "long" });
+});
+
+test("letters, script and language do not decide what held words are", () => {
+	for (const [held, stops] of [
+		[" choose the apple", false],
+		[" Choose the apple", false],
+		[" actually, the pear", false],
+		[" wähle die Birne", false],
+		[" Rauschen", false],
+		[" 3 fans", false],
+		[" 雨声", false],
+		[" stop watching", false],
+		[" please don't stop", false],
+		[" Blowing Stop", true],
+		[" 雨声 stop", true],
+	] as const) {
+		for (const onsets of [1, 2]) {
+			const { session, events, state, at, hear, onset } = onsetInNote();
+			onset();
+			hear("[wind");
+			if (onsets === 2) {
+				at(500);
+				onset();
+			}
+			state.started = 0;
+			at(700);
+			hear(held);
+			at(9000);
+			expect([held, events.map(({ type }) => type), state.accepted]).toEqual([
+				held,
+				stops ? ["abandonedNote", "spokenStop"] : ["abandonedNote"],
+				stops ? held.slice(held.search(/stop/i)) : "",
+			]);
+			if (stops) continue;
+			// Asked again after a fresh onset, the same words are planned.
+			onset();
+			hear("Choose the apple");
+			expect(session.delegate("again")).toEqual({
+				type: "turn",
+				id: "again",
+				words: "Choose the apple",
+			});
+		}
+	}
 });
 
 test("idle split noise and its delegation cannot spill into a later live request", async () => {

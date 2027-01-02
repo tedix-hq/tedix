@@ -96,14 +96,13 @@ const SAME_REPLY_MS = 1000;
 const MAX_WORDS = 2000;
 
 /**
- * Where speech starts in words held for a note that was never closed. The rest
- * of a sound is written in lower case, so speech starts at a capital, a digit,
- * a letter of a script without capitals, or a "stop".
+ * The "stop" that words held for an unclosed note end in, or nothing. No event
+ * says whether the words before it were sound, and ending is the safe reading.
  */
-function spokenFrom(held: string) {
+function endingStop(held: string) {
 	for (const { index } of held.matchAll(/(?<![\p{L}\p{N}'’])[\p{L}\p{N}]/gu)) {
 		const rest = held.slice(index);
-		if (/^[\p{Lu}\p{Lt}\p{Lo}\p{N}]/u.test(rest) || macHeard(rest) === "stop")
+		if (macHeard(rest) === "stop" && !leadsOn(held.slice(0, index)))
 			return rest;
 	}
 	return "";
@@ -501,13 +500,15 @@ export function macTaskController({
 			if (held) text = held.text + text;
 			const combined = openNote + text;
 			if (
-				onset?.note &&
+				// A note already open, and the mic's sound still unresolved.
+				onset &&
+				openNote &&
 				openNote.startsWith(onset.note) &&
 				!closesOpenNote(combined)
 			) {
 				if (stopInOpenNote(sentence + combined) && !inDoubt()) {
 					// A first Stop inside the note is still in doubt, even after a mic onset.
-					onset = undefined;
+					if (onset.note) onset = undefined;
 				} else if (
 					!mayStop() &&
 					!leadsOn(sentence) &&
@@ -516,10 +517,9 @@ export function macTaskController({
 					if (possibleSpeech?.stop !== undefined)
 						clearTimer(possibleSpeech.stop);
 					possibleSpeech = {
-						stop:
-							macHeard(spokenFrom(text)) === "stop"
-								? setTimer(() => settle(true), SENTENCE_LIMIT_MS)
-								: undefined,
+						stop: endingStop(text)
+							? setTimer(() => settle(true), SENTENCE_LIMIT_MS)
+							: undefined,
 						text: text.slice(0, MAX_WORDS + 1),
 						speaking,
 						accept,
@@ -565,7 +565,7 @@ export function macTaskController({
 		},
 		/** The live session is gone. */
 		disconnected() {
-			discardPossibleSpeech();
+			if (possibleSpeech) finishPossibleSpeech();
 			settle();
 			if (stopped) return;
 			holdNote("");
@@ -706,25 +706,31 @@ export function macTaskController({
 		const said = controller.overhear(text, speaking);
 		if (said && listening()) accept(said);
 	};
-	/** False if the held words were only sound: they are dropped. */
+	/**
+	 * The note was never closed, so the held words may be sound or speech. They
+	 * are not planned, and the step planned before them is cancelled out loud:
+	 * it must not go on past words that may correct it. Only a Stop is kept.
+	 */
 	const finishPossibleSpeech = () => {
 		const next = onset;
-		const speech = possibleSpeech && spokenFrom(possibleSpeech.text);
-		if (!speech || !next || stopped || muted) {
+		if (!possibleSpeech || !next || stopped || muted) {
 			discardPossibleSpeech();
 			clearDoubt();
 			return false;
 		}
 		const piece = takePossibleSpeech()!;
-		// The note timed out without a closer. Cancel before allowing input or
-		// handing the new words to a delegation.
+		const stop = endingStop(piece.text);
+		// Without a Stop, only a fresh onset may open a turn.
+		if (!stop) onset = undefined;
 		cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");
-		next.start();
-		heardAfterNoteExpiry = true;
-		acceptPiece(speech, piece.speaking, piece.accept);
-		if (piece.stop !== undefined) {
-			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
-			sentenceTimer = piece.stop;
+		if (stop) {
+			next.start();
+			heardAfterNoteExpiry = true;
+			acceptPiece(stop, piece.speaking, piece.accept);
+			if (piece.stop !== undefined) {
+				if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
+				sentenceTimer = piece.stop;
+			}
 		}
 		piece.delegation?.resolve(delegate(piece.delegation.id));
 		return true;
