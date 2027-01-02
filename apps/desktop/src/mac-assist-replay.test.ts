@@ -774,6 +774,8 @@ async function replay(
 		| "lessonTypedControls"
 		| "lessonTypedRunning"
 		| "lessonTypedLesson"
+		| "lessonTypedJob"
+		| "lessonSessionLesson"
 		| "lessonSessionTask"
 		| "lessonSessionWatch"
 		| "lessonBlocked"
@@ -1325,7 +1327,8 @@ async function replay(
 					mode === "lessonUnansweredWatch" ||
 					mode === "lessonPriorWatch" ||
 					mode === "lessonControls" ||
-					mode === "lessonTypedLesson") &&
+					mode === "lessonTypedLesson" ||
+					mode === "lessonTypedJob") &&
 				request.startsWith("How do I choose the apple?");
 			if (request === "Open the vault")
 				return answer({ action: "blocked", text: "Locked", showOnly: false });
@@ -2639,7 +2642,7 @@ async function replay(
 			if (spokenStop !== "idle") picker.value = "";
 			Object.assign(element("resource"), { value: "fixture" });
 		}
-		if (mode === "lessonSessionTask" || mode === "lessonSessionWatch") {
+		if (mode.startsWith("lessonSession")) {
 			// A typed request, with no voice: its session ends by itself.
 			const posted = (agentJobs = []) as string[];
 			const field =
@@ -2664,6 +2667,22 @@ async function replay(
 				element("run").click();
 			};
 			const watchWords = "When the pear appears, click the pear";
+			if (mode === "lessonSessionLesson") {
+				const lesson = "How do I choose the apple?";
+				run(lesson);
+				await until(() => !element("lesson").hidden, "lesson step shown", 6000);
+				await typed("Have Claude rename the pear folder");
+				await until(() => plans.length === 2, "planned with the lesson", 6000);
+				await until(() => !element("lesson").hidden, "lesson goes on", 6000);
+				await Bun.sleep(400);
+				expect(plans[1]?.task).toStartWith(lesson);
+				expect(posted).toEqual([]);
+				expect(inputs).toHaveLength(0);
+				expect(calls("approve")).toBe(0);
+				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
 			if (mode === "lessonSessionTask") {
 				const held = (holdLesson = Promise.withResolvers<void>());
 				run(apple);
@@ -4129,13 +4148,7 @@ async function replay(
 				await quiet();
 				heard("siguiente", lesson);
 				none(controls);
-				// A typed job request is a new request: it ends the lesson.
-				await typed(jobWords);
-				await until(() => posted.length === 3, "job posted");
-				await quiet(600);
-				expect(posted).toEqual(["status", "stop", "start"]);
-				expect(element("lesson").hidden).toBe(true);
-				none([jobWords]);
+				await neverMind();
 				// One whose first plan failed stays too.
 				posted.length = plans.length = 0;
 				await failedFirst(lesson);
@@ -4160,6 +4173,88 @@ async function replay(
 				await typed(apple);
 				await ran(apple);
 				expect(element("watch").hidden).toBe(true);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonTypedJob") {
+				const posted = (agentJobs = []) as string[];
+				/** Shown like any other words: no job, no input, no card. */
+				const taught = async (words: string) => {
+					await until(
+						() => plans.at(-1)?.task.includes(words) === true,
+						`planned with the lesson: ${words}`,
+						6000,
+					);
+					await shown();
+					await quiet();
+					heard(words, lesson);
+					expect(posted).toEqual([]);
+				};
+				const teach =
+					browser.document.querySelector<
+						InstanceType<typeof browser.HTMLInputElement>
+					>("#teach")!;
+				// A step on the screen, in both languages and for other agents.
+				await speak(lesson);
+				await shown();
+				for (const words of [
+					"Tell Claude Code to sort the photos",
+					"No, Codex: empty the pear folder",
+					"Lass Codex den Ordner aufräumen",
+				]) {
+					await typed(words);
+					await taught(words);
+				}
+				await neverMind();
+				// Before the first reply.
+				const held = (holdLesson = Promise.withResolvers<void>());
+				let before = plans.length;
+				await speak(lesson);
+				await until(() => plans.length === before + 1, "first plan held");
+				await typed("Have Claude rename the pear folder");
+				await quiet();
+				expect(plans).toHaveLength(before + 1);
+				expect(posted).toEqual([]);
+				holdLesson = undefined;
+				held.resolve();
+				await taught("Have Claude rename the pear folder");
+				await neverMind();
+				// After a first plan that failed.
+				await failedFirst(lesson);
+				await typed("Ask Claude Code to tidy the downloads");
+				await taught("Ask Claude Code to tidy the downloads");
+				await neverMind();
+				// While muted, which keeps the lesson.
+				await speak(lesson);
+				await shown();
+				element("mute").click();
+				await quiet(100);
+				before = plans.length;
+				await typed("Get Codex to file the receipts");
+				await until(() => plans.length > before, "planned while muted", 6000);
+				await taught("Get Codex to file the receipts");
+				element("mute").click();
+				const muted = recognizer;
+				audio();
+				await until(() => recognizer !== muted, "speech starts again");
+				utterance = 0;
+				deaf = undefined;
+				await neverMind();
+				// With Teach me on, for a request that declared nothing.
+				teach.checked = true;
+				await speak(lesson);
+				await shown();
+				await typed("Tell Codex to archive the notes");
+				await taught("Tell Codex to archive the notes");
+				await neverMind();
+				teach.checked = false;
+				expect(inputs).toHaveLength(0);
+				expect(calls("approve")).toBe(0);
+				// Their own way out, then the same kind of request is one job.
+				await typed("Ask Codex to tidy the folder");
+				await until(() => posted.length === 1, "ordinary job", 6000);
+				await Bun.sleep(400);
+				expect(posted).toEqual(["start"]);
 				element("stop").click();
 				return;
 			}
@@ -4799,6 +4894,8 @@ for (const acts of [undefined, "runs"] as const)
 			"typed commands keep a lesson, a new request ends it",
 			"lessonTypedLesson",
 		],
+		["a typed job request in a lesson is only shown", "lessonTypedJob"],
+		["a typed lesson takes no typed job request", "lessonSessionLesson"],
 		["typed commands keep a typed task to its end", "lessonSessionTask"],
 		["a typed watch session takes typed commands", "lessonSessionWatch"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],

@@ -1815,7 +1815,11 @@ export function createMacAssist(
 			if (!request || !(request.who || handoff.jobs().length)) return;
 			// In a lesson these words are shown, and in a background window no job
 			// is started. Asking after a job and stopping it send the Mac nothing.
-			if ((background || lesson) && request.do === "start") return;
+			// A lesson is told, so that typed words do not replace it either.
+			if (request.do === "start") {
+				if (lesson) return { held: true };
+				if (background) return;
+			}
 			return answerHandoff(handoff, request);
 		});
 		handle("showJob", (id) => {

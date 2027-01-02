@@ -191,8 +191,11 @@ declare const macVoice: {
 		unconfirmed?: boolean;
 	}>;
 	drop: (ticket: string, expired?: boolean) => Promise<void>;
-	/** In a lesson no job is posted. */
-	handoff: (text: string, lesson: boolean) => Promise<JobNews | undefined>;
+	/** In a lesson no job is posted: a request to start one is "held". */
+	handoff: (
+		text: string,
+		lesson: boolean,
+	) => Promise<JobNews | { held: true } | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
 	showJob: (id: string) => Promise<void>;
 	look: (input: object) => Promise<string | undefined>;
@@ -1453,9 +1456,18 @@ async function drive(
 		if (version !== session.revision || session.stopped || session.muted)
 			return "Task cancelled.";
 	}
-	const handed = refuseAction
+	const reply = refuseAction
 		? undefined
 		: await macVoice.handoff(task, taught || pending).catch(() => undefined);
+	const handed = reply && "held" in reply ? undefined : reply;
+	// Typed or spoken, a job start in a lesson is only more words of the lesson.
+	let typedMuted: { correctionSteps: string[] } | undefined;
+	if (reply && "held" in reply) {
+		// Muting ends a spoken task, so typed words have to say they are typed.
+		if (replace && session.muted)
+			typedMuted = { correctionSteps: paused!.sent };
+		replace = undefined;
+	}
 	if (version !== session.revision || session.stopped) {
 		if (handed?.unstopped && !session.stopped) warnUnstopped(handed.text);
 		return handed?.text ?? "Task cancelled.";
@@ -1484,6 +1496,7 @@ async function drive(
 			spoken: conversing,
 			paused,
 			show: taught,
+			...typedMuted,
 		});
 	if (!teach.checked && noteRequest(task) === "visible") {
 		refuseAction?.();
@@ -1524,7 +1537,7 @@ async function drive(
 		taught ? lessonTask(paused.task, task) : task,
 		version,
 		timing,
-		{ speechHistory, spoken: conversing, paused, show: taught },
+		{ speechHistory, spoken: conversing, paused, show: taught, ...typedMuted },
 	);
 }
 /**
