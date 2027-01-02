@@ -137,6 +137,8 @@ const MESSAGES: Record<string, string> = {
 	"Cancelled. Ask again.": "Abgebrochen. Frag noch einmal.",
 	"Cancelled. Wait for a new request.":
 		"Abgebrochen. Warte auf eine neue Anfrage.",
+	"Cancelled, and stopped watching. Wait for a new request.":
+		"Abgebrochen, und das Beobachten ist beendet. Warte auf eine neue Anfrage.",
 	"Cancelled at the Mac.": "Am Mac abgebrochen.",
 	"Step limit reached. Ask to continue.":
 		"Die Höchstzahl an Schritten ist erreicht. Bitte darum, weiterzumachen.",

@@ -1072,6 +1072,9 @@ let liveDelegation:
 	| { id: string; channel: RTCDataChannel | undefined }
 	| undefined;
 const cancelledTurn = "Cancelled. Wait for a new request.";
+/** Held words also called off what was watched for: say so. */
+const cancelledWatch =
+	"Cancelled, and stopped watching. Wait for a new request.";
 let sharing = false;
 /** macOS 27 gave the Accessibility page in Privacy & Security a new name. */
 let deviceControl = false;
@@ -1255,16 +1258,17 @@ function onTaskEvent(event: MacTaskEvent) {
 			event.revision,
 		);
 		lastTask = undefined;
+		const told = hasWatch() ? cancelledWatch : cancelledTurn;
 		dropWatch();
 		lesson.hidden = true;
 		clearCaption();
-		caption.textContent = onScreen(cancelledTurn);
+		caption.textContent = onScreen(told);
 		state("listening");
 		label.textContent = onScreen("Cancelled · Listening");
 		if (liveDelegation) {
 			const { id, channel } = liveDelegation;
 			liveDelegation = undefined;
-			replyToDelegation(id, channel, cancelledTurn);
+			replyToDelegation(id, channel, told);
 		}
 		return;
 	}
@@ -1463,6 +1467,8 @@ let watches = 0;
 let following = 0;
 /** What was watched for showed up while the correction box held it. */
 let behindBox = 0;
+/** Something is still waited for, or its next task has yet to start. */
+const hasWatch = () => !!(watching || watchedFollowUp || behindBox);
 function dropWatch() {
 	watches++;
 	watchedFollowUp = undefined;
@@ -1613,8 +1619,7 @@ async function drive(
 	/** These words go on with a lesson: nothing they lead to sends input. */
 	const taught = !!paused && (teach.checked || !!paused.show);
 	if (stopsWatching(task)) {
-		if (!watching && !watchedFollowUp && !behindBox)
-			return answered(timing, "Nothing is being watched.");
+		if (!hasWatch()) return answered(timing, "Nothing is being watched.");
 		dropWatch();
 		return answered(timing, "Stopped watching.");
 	}

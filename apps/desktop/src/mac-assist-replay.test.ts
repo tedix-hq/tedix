@@ -1005,6 +1005,19 @@ async function replay(
 		| "splitSoundWithStop"
 		| "splitSoundSlow"
 		| {
+				/** Live words while a typed watch stands. */
+				watch: {
+					/** Heard before and after a new mic onset. */
+					sound?: [string, string];
+					/** One delivery of the sound only: nothing is held. */
+					oneOnset?: boolean;
+					/** A spoken request is under way beside the watch. */
+					pending?: boolean;
+					/** The held words call the watch off. */
+					ends?: boolean;
+				};
+		  }
+		| {
 				doubt: "freshSpeech";
 				at: number;
 				note?: "closed" | "no-stop" | "pointer";
@@ -1485,6 +1498,25 @@ async function replay(
 				return result ? [result[1]!] : [];
 			},
 		);
+		if (
+			typeof spokenStop === "object" &&
+			"watch" in spokenStop &&
+			request.startsWith(
+				"Only look at this picture. Do not act. The person waits for this",
+			)
+		)
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								action: appeared ? "done" : "wait",
+								text: "The pear is there.",
+							}),
+						},
+					},
+				],
+			});
 		if (mode.startsWith("lesson") || watchIntent) {
 			const answer = (step: object) =>
 				Response.json({
@@ -1927,11 +1959,13 @@ async function replay(
 			(agent?.space ? `-space-${agent.space.role}` : "") +
 			(typeof spokenStop === "object" && "pauses" in spokenStop
 				? `-pauses-${spokenStop.pauses.join("-")}-${spokenStop.then ?? "end"}`
-				: typeof spokenStop === "object"
-					? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
-					: spokenStop
-						? `-${spokenStop}`
-						: "") +
+				: typeof spokenStop === "object" && "watch" in spokenStop
+					? `-watch-${++twoRuns}`
+					: typeof spokenStop === "object"
+						? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
+						: spokenStop
+							? `-${spokenStop}`
+							: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -3756,6 +3790,67 @@ async function replay(
 							event.delegation_id === id,
 					)
 					.map((event) => event.content);
+			if (typeof spokenStop === "object" && "watch" in spokenStop) {
+				const { sound, oneOnset, pending, ends } = spokenStop.watch;
+				const planned = () => plans.map(({ task }) => task);
+				const field = element("correction") as InstanceType<
+					typeof browser.HTMLInputElement
+				>;
+				element("revise").click();
+				await until(() => !field.hidden, "typed watch opens");
+				field.value = "When the pear appears, click the pear";
+				for (const type of ["keydown", "keyup"])
+					field.dispatchEvent(
+						new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+					);
+				await until(() => !element("watch").hidden, "watching");
+				if (pending) {
+					voice(4, 0.1);
+					transcript(pear);
+					request("pear");
+					await until(() => plans.length === 1, "pear plan");
+					if (!acts) {
+						oldPlan.resolve();
+						await until(() => !element("review").hidden, "pear review");
+					}
+					// Quiet, so that the sound below opens a new mic onset.
+					voice(8);
+				}
+				if (sound) {
+					transcript(sound[0]);
+					await Bun.sleep(500);
+					if (!oneOnset) voice(4, 0.1);
+					await Bun.sleep(20);
+					transcript(sound[1]);
+					await Bun.sleep(2500);
+				}
+				oldPlan.resolve();
+				const notice =
+					"Cancelled, and stopped watching. Wait for a new request.";
+				if (ends) {
+					expect(element("watch").hidden).toBe(true);
+					expect(element("caption").textContent).toBe(notice);
+					expect(receipts("pear")).toEqual(pending ? [notice] : []);
+					if (pending && !acts) element("allow").click();
+				} else expect(element("watch").hidden).toBe(false);
+				// What was watched for shows up only now.
+				appeared = true;
+				if (ends) {
+					await Bun.sleep(3500);
+					expect(planned()).toEqual(pending ? [pear] : []);
+					expect(inputs).toHaveLength(0);
+					expect(element("caption").textContent).toBe(notice);
+					expect(element("review").hidden).toBe(true);
+				} else
+					await until(
+						() => planned().includes("click the pear"),
+						"watched task",
+						8000,
+					);
+				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
 			if (typeof spokenStop === "object" && "pauses" in spokenStop) {
 				const { pauses, then } = spokenStop;
 				const done = "done: The apple is selected.";
@@ -7520,6 +7615,47 @@ for (const [name, pauses, acts, then] of [
 				then,
 			}),
 		15000,
+	);
+for (const [name, watch, acts] of [
+	["noise, watch alone", { sound: ["[wind", " pitter patter"] }],
+	["noise, watch alone", { sound: ["[wind", " pitter patter"] }, "runs"],
+	[
+		"noise, pending task",
+		{ sound: ["[wind", " pitter patter"], pending: true },
+	],
+	[
+		"noise, pending task",
+		{ sound: ["[wind", " pitter patter"], pending: true },
+		"runs",
+	],
+	[
+		"other noise, pending task",
+		{ sound: ["(kettle", " hissing softly"], pending: true },
+		"runs",
+	],
+	["correction", { sound: ["[wind", " no wait, leave the pear"] }],
+	["stop watching", { sound: ["[wind", " stop watching"], pending: true }],
+] as const)
+	test(
+		`a held ${name} says the watch ended (${acts ?? "card"})`,
+		() =>
+			replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+				watch: { ...watch, sound: [...watch.sound], ends: true },
+			}),
+		20000,
+	);
+for (const [name, watch, acts] of [
+	["closed note", { sound: ["[wind", " pitter patter]"] }, "runs"],
+	["note with no new onset", { sound: ["[wind", " pitter"], oneOnset: true }],
+	["silence", {}],
+] as const)
+	test(
+		`a live watch still fires after a ${name} (${acts ?? "card"})`,
+		() =>
+			replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+				watch: "sound" in watch ? { ...watch, sound: [...watch.sound] } : watch,
+			}),
+		20000,
 	);
 test("a fresh ordinary live follow-up keeps the pending task", () =>
 	replay(
