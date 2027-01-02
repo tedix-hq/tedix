@@ -273,7 +273,6 @@ export async function useWorkspaceMachine(
 						request.call.tool === "browser_tab"
 							? request.browserMessageAt
 							: undefined,
-					sharedBrowserOnly: Boolean(browser),
 					underGrant: request.underGrant,
 					workspaceCommandRetryOwner: request.retryOnReconnect
 						? member.userId
