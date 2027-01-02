@@ -62,9 +62,10 @@ import { follow, followedPosition, type Follow } from "./mac-follow";
 import { keepPointing } from "./mac-teach";
 import {
 	macWatch,
+	startsWatchRequest,
 	waitForRegion,
+	watchIntent,
 	type WatchRequest,
-	watchRequest,
 	watchResult,
 } from "./mac-watch";
 import {
@@ -1391,12 +1392,11 @@ function resumeWatch() {
 /**
  * Waits for something on the shared screen. In a conversation the person can
  * go on meanwhile, so this returns once it watches and tells the end later.
- * Nothing when the screen could never show it: then it is a normal task.
  */
 async function watchFor(
 	{ until, then }: WatchRequest,
 	conversing: boolean,
-): Promise<string | undefined> {
+): Promise<string> {
 	dropWatch();
 	const watch = macWatch({
 		until,
@@ -1472,13 +1472,9 @@ async function watchFor(
 	});
 	if (!conversing) {
 		label.textContent = onScreen("Watching · Screen shared");
-		const end = await watch.ended;
-		return end.type === "cannot" ? undefined : ended;
+		return ended;
 	}
-	if (!(await watch.begun)) {
-		const end = await watch.ended;
-		return end.type === "cannot" ? undefined : ended;
-	}
+	if (!(await watch.begun)) return ended;
 	void ended.then((result) => {
 		if (session.stopped || session.latestCorrection > watchRevision) return;
 		// Only a typed command watches beside a typed task, and may outlast it.
@@ -1540,16 +1536,37 @@ async function drive(
 	// take the new words out of context before the planner can say whether the
 	// unanswered request was a lesson.
 	const pending = !!paused?.unanswered;
-	const wait = teach.checked || pending ? undefined : watchRequest(task);
+	const intent = watchIntent(task);
+	if (intent === "clarify")
+		return answered(
+			timing,
+			wording(
+				"Is that a question or a screen label to wait for? If it’s a label, put it in quotes or start with “Once”.",
+				"Ist das eine Frage oder ein Text, auf den ich warten soll? Setze den Text in Anführungszeichen oder beginne mit „Sobald“.",
+			),
+		);
+	if (intent === "question") {
+		const said = await lookAt(
+			`Only look at this picture. Do not act. Answer this question from what is visible, in the language it was asked. If the picture does not answer it, say so: ${JSON.stringify(task)}`,
+			capturePicture(),
+		).catch(() => undefined);
+		return answered(
+			timing,
+			said ||
+				wording(
+					"I can't tell from this picture.",
+					"Das kann ich auf diesem Bild nicht erkennen.",
+				),
+		);
+	}
+	const wait = teach.checked || pending ? undefined : intent;
 	// A task to do once something shows up would act in the middle of a lesson.
 	if (wait && !(taught && typeof wait.then === "object")) {
 		if (typeof wait.then === "object") refuseAction?.();
 		const ran = tasksRun;
 		const answer = await watchFor(wait, conversing);
 		// What was watched for may have started a task, which logged itself.
-		if (answer) return tasksRun === ran ? answered(timing, answer) : answer;
-		if (version !== session.revision || session.stopped || session.muted)
-			return "Task cancelled.";
+		return tasksRun === ran ? answered(timing, answer) : answer;
 	}
 	let reply: Awaited<ReturnType<typeof macVoice.handoff>> | undefined;
 	if (!refuseAction) {
@@ -2029,7 +2046,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		draft.tried === text ||
 		macTurn(text) !== "replace" ||
 		stopsWatching(text) ||
-		watchRequest(text) ||
+		startsWatchRequest(text) ||
 		/^(?:please )?(?:read |summari[sz]|(?:put|save|write|add) (?:that|this|the) summary)/i.test(
 			text,
 		) ||

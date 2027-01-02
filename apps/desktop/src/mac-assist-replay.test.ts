@@ -823,7 +823,14 @@ let desktopCase: {
 type WatchIntent = {
 	words: string;
 	source: "typed" | "spoken";
-	result: "question" | "tell" | "stop" | "cancel" | { task: string };
+	result:
+		| "question"
+		| "clarify"
+		| "cannot"
+		| "tell"
+		| "stop"
+		| "cancel"
+		| { task: string };
 };
 
 /** How a voice session's sharing can end without the person ending it. */
@@ -1464,6 +1471,8 @@ async function replay(
 				watchChecks++;
 				if (appeared && watchIntent?.result === "cancel")
 					await lateLook.promise;
+				if (watchIntent?.result === "cannot")
+					return answer({ action: "blocked", text: "Not visible here." });
 				return answer({
 					action: appeared ? "done" : "wait",
 					text: "The pear is there.",
@@ -1480,8 +1489,7 @@ async function replay(
 			plans.push({ task: request, steps: previousSteps });
 			if (watchIntent)
 				return answer(
-					inputs.length ||
-						(watchIntent.result === "question" && request === watchIntent.words)
+					inputs.length
 						? { action: "done", text: "Read the display." }
 						: { ...step, x: 250, text: "Click pear" },
 				);
@@ -2103,6 +2111,11 @@ async function replay(
 		if (watchIntent) {
 			const { words: said, source, result } = watchIntent;
 			const spoken = source === "spoken";
+			const clarification = () =>
+				visibleText(element("status"))
+					.concat(visibleText(element("caption")))
+					.join(" ")
+					.includes("put it in quotes");
 			if (spoken) {
 				element("start").click();
 				await until(() => processor.onaudioprocess !== null, "speech listener");
@@ -2113,6 +2126,7 @@ async function replay(
 				await Bun.sleep(400);
 				expect(element("review").hidden).toBe(true);
 				expect(inputs).toHaveLength(0);
+				expect(plans).toHaveLength(0);
 				await say(words("final", 1, said));
 			} else {
 				const prompt = Object.assign(element("prompt"), { value: said });
@@ -2120,18 +2134,22 @@ async function replay(
 				element("run").click();
 			}
 			await until(
-				() => watchChecks > 0 || plans.length > 0,
-				"watch look or ordinary plan",
+				() =>
+					watchChecks > 0 || looked > 0 || plans.length > 0 || clarification(),
+				"watch look, question read or clarification",
 			);
-			if (!watchChecks && result !== "question")
-				await until(
-					() => !element("review").hidden || inputs.length > 0,
-					"unexpected early approval or input",
-				);
-			if (watchChecks) await Bun.sleep(1100);
+			if (result === "clarify") expect(clarification()).toBe(true);
+			if (result === "question") expect(looked).toBe(1);
+			const waits = !["clarify", "question", "cannot"].includes(
+				typeof result === "object" ? "" : result,
+			);
+			if (result === "cannot") expect(watchChecks).toBe(1);
+			if (watchChecks && waits) await Bun.sleep(1100);
+			if (result === "cannot")
+				await until(() => element("watch").hidden, "blocked watch ended");
 			const before = {
 				watching: !element("watch").hidden,
-				planned: plans[0]?.task,
+				plans: plans.length,
 				card: !element("review").hidden,
 				inputs: inputs.length,
 			};
@@ -2141,7 +2159,7 @@ async function replay(
 				element("watch").querySelector("button")!.click();
 				lateLook.resolve();
 			}
-			if (watchChecks)
+			if (watchChecks && waits)
 				await until(() => element("watch").hidden, "watch ended", 6000);
 			if (typeof result === "object" && watchChecks)
 				await until(
@@ -2156,8 +2174,8 @@ async function replay(
 			}
 			await Bun.sleep(1250);
 			expect(before).toEqual({
-				watching: result !== "question",
-				planned: result === "question" ? said : undefined,
+				watching: waits,
+				plans: 0,
 				card: false,
 				inputs: 0,
 			});
@@ -2169,9 +2187,9 @@ async function replay(
 			} else {
 				expect(whileCard).toBe(false);
 				expect(inputs).toHaveLength(0);
-				expect(plans.map(({ task }) => task)).toEqual(
-					result === "question" ? [said] : [],
-				);
+				expect(plans).toHaveLength(0);
+				if (result === "question" || result === "clarify")
+					expect(watchChecks).toBe(0);
 			}
 			if (result === "stop")
 				expect(element("status").textContent).toContain("Sharing stopped");
@@ -6985,18 +7003,40 @@ test("a typed watch reads the selected window while a sibling has focus", () =>
 	replay("readWatch"));
 for (const [words, result] of [
 	[
-		"When are you sure is visible, click the pear, please",
+		"When “Are you sure, really?” is visible, click the pear, please",
 		{ task: "click the pear, please" },
 	],
 	[
 		"Wenn did not finish zu sehen ist, klicke auf die Birne",
 		{ task: "klicke auf die Birne" },
 	],
+	["When Are you sure is on screen, click the pear.", "clarify"],
+	["When Was this helpful shows, click the pear.", "clarify"],
+	["When is ready turns true, click the pear.", "clarify"],
+	["When Did Not Finish becomes visible, click the pear.", "clarify"],
+	["Tell me when Should I stay shows.", "clarify"],
+	["When Could Be Better can be seen, click the pear.", "clarify"],
 	["When Is The Meeting, do you know?", "question"],
+	["Tell me when Is The Meeting, please.", "clarify"],
 	["When are tonight's shows, do you know?", "question"],
-	["Tell me when are you sure is visible", "tell"],
-	["Stop when are we done vanishes", "stop"],
-	["When does not compute is gone, click the pear", "cancel"],
+	["When are all shows, do you know?", "question"],
+	["When might the ferry leave, do you know?", "question"],
+	["When exactly is the dentist, do you know?", "question"],
+	["When is the day the plumber shows up, do you know?", "question"],
+	["Tell me when might the ferry leave.", "clarify"],
+	["When couldn't the warning have appeared, can anyone answer?", "question"],
+	["Wenn ist das Meeting, weisst du das?", "question"],
+	["Sag mir Bescheid, wenn das Meeting ist.", "tell"],
+	["Gib mir Bescheid, wenn die Pause ist, bitte.", "tell"],
+	["Tell me when “Are you sure” is visible", "tell"],
+	["Stop once are we done vanishes", "stop"],
+	["When “Does not compute” is gone, click the pear", "cancel"],
+	["Once Should I stay loads, click the pear.", { task: "click the pear" }],
+	[
+		"As soon as is ready turns true, click the pear.",
+		{ task: "click the pear" },
+	],
+	["When the invisible timer expires, click the pear.", "cannot"],
 ] as const)
 	for (const source of ["typed", "spoken"] as const)
 		for (const acts of [undefined, "runs"] as const)

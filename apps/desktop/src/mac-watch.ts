@@ -82,47 +82,50 @@ export interface WatchRequest {
 }
 
 const WHEN = "(?:(?<when>when)|once|as soon as)";
-const WENN = "(?:wenn|sobald)";
+const WENN = "(?:(?<wenn>wenn)|sobald)";
 const TELL = [
-	`(?:tell me|let me know|notify me|alert me|warn me|give me a shout|say something) ${WHEN} (?<until>.+)`,
-	`(?:sag(?:e)? mir(?: bescheid)?|sag(?:e)? bescheid|gib mir bescheid|gib bescheid|melde dich|informiere mich|warne mich),? ${WENN} (?<until>.+)`,
+	`(?:tell me|let me know|notify me|alert me|warn me|give me a shout|say something) ${WHEN}`,
+	`(?:sag(?:e)? mir(?: bescheid)?|sag(?:e)? bescheid|gib mir bescheid|gib bescheid|melde dich|informiere mich|warne mich),? ${WENN}`,
 ];
 const STOP = [
-	`(?:stop|finish|end)(?: (?:sharing|watching|control mac|the session))? ${WHEN} (?<until>.+)`,
-	`(?:stopp?|hör auf|höre auf|beende(?: das)?),? ${WENN} (?<until>.+)`,
+	`(?:stop|finish|end)(?: (?:sharing|watching|control mac|the session))? ${WHEN}`,
+	`(?:stopp?|hör auf|höre auf|beende(?: das)?),? ${WENN}`,
 ];
 const NEXT = [
-	`wait until (?<until>.+?)(?:, and then|, then| and then|,) (?<task>.+)`,
-	`${WHEN} (?<until>.+?)(?:, then| then|,) (?<task>.+)`,
-	`warte,? bis (?<until>.+?)(?:, und dann|, dann| und dann|,) (?<task>.+)`,
-	`${WENN} (?<until>.+?)(?:, dann| dann|,) (?<task>.+)`,
+	["wait until", "(?:, and then|, then| and then|,)"],
+	[WHEN, "(?:, then| then|,)"],
+	["warte,? bis", "(?:, und dann|, dann| und dann|,)"],
+	[WENN, "(?:, dann| dann|,)"],
 ];
 /** "Tell me when the meeting is" asks for a time and waits for nothing. */
 const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
-/** In a direct time question, an auxiliary comes before the subject. */
-const INVERTED =
-	/^(?:am|is|are|was|were|do|does|did|has|have|had|will|would|can|could|should) /i;
-/**
- * An unquoted screen label can itself start with an auxiliary. Look for a
- * separate finite display predicate after the label. In particular, a passive
- * participle alone doesn't count: the initial auxiliary may already govern it.
- */
-const DISPLAY_PREDICATE =
-	/ (?:appears|disappears|vanishes|pops up|comes up|shows up|(?:is|are|was|were) (?:visible|in view|hidden|shown|displayed|gone)|erscheint|verschwindet|(?:wird|werden) \p{L}+)$/iu;
-/**
- * Bare "shows" and "turns" can be nouns in inverted questions. After a
- * subjectless negation or a single pronoun with do-support, respectively,
- * their inflected verb forms belong to a separate clause.
- */
-const DISPLAY_AFTER_DO =
-	/^(?:do|does|did) (?:not .+ shows|(?:i|you|he|she|it|we|they) turns \S+)$/i;
+const ENGLISH_AUX =
+	"(?:(?:am|is|are|was|were|do|does|did|has|have|had|will|would|shall|should|can|could|may|might|must|ought)(?:n['’]t)?|(?:can|won|shan)['’]t)";
+const GERMAN_AUX =
+	"(?:bin|bist|ist|sind|seid|war|warst|waren|wart|habe|hast|hat|haben|habt|hatte|hattest|hatten|hattet|werde|wirst|wird|werden|werdet|wurde|wurdest|wurden|wurdet)";
+const ENGLISH_INVERSION = new RegExp(`^${ENGLISH_AUX}(?: |$)`, "i");
+const GERMAN_INVERSION = new RegExp(`^${GERMAN_AUX}(?: |$)`, "i");
+const QUESTION_HEAD = new RegExp(
+	`^(?:${ENGLISH_AUX}|${GERMAN_AUX}|who|what|when|where|why|which|how|wer|was|wann|wo|warum|wieso|wie)(?: |$)`,
+	"i",
+);
+/** Bare "do" and "have" can also start commands. */
+const IMPERATIVE_OR_AUX = /^(?:do|have)(?: |$)/i;
+const AUX_WITH_SUBJECT = /^(?:do|have) (?:i|you|he|she|we|they) /i;
 const ONLY_TELL =
 	/^(?:tell me|let me know|notify me|sag(?:e)? (?:mir )?bescheid|sag(?:e)? es mir|gib (?:mir )?bescheid|melde dich)$/i;
 const ONLY_STOP = /^(?:stop|stopp?|hör auf|höre auf)$/i;
 
 const whole = (patterns: string[]) =>
-	patterns.map((pattern) => new RegExp(`^${pattern}$`, "i"));
-const [tells, stops, nexts] = [TELL, STOP, NEXT].map(whole) as RegExp[][];
+	patterns.map((pattern) => new RegExp(`^${pattern}$`, "di"));
+const tells = whole(TELL.map((prefix) => `${prefix} (?<until>.+)`));
+const stops = whole(STOP.map((prefix) => `${prefix} (?<until>.+)`));
+const nexts = whole(
+	NEXT.map(([prefix, split]) => `${prefix} (?<until>.+?)${split} (?<task>.+)`),
+);
+const watchPrefixes = [...TELL, ...STOP, ...NEXT.map(([prefix]) => prefix)].map(
+	(prefix) => new RegExp(`^${prefix}(?: |$)`, "i"),
+);
 
 const PLEASE = "(?:pretty please|please|bitte(?: schön| sehr)?)";
 const THANKS =
@@ -146,51 +149,92 @@ const CLOSERS = new RegExp(
  */
 const unpolite = (words: string) => words.replace(CLOSERS, "");
 
-function asksForTime(until: string) {
-	const clause = unpolite(until);
-	return (
-		ASKS_FOR_A_TIME.test(clause) ||
-		(INVERTED.test(clause) &&
-			!DISPLAY_PREDICATE.test(clause) &&
-			!DISPLAY_AFTER_DO.test(clause))
-	);
-}
-
-/** The wait that this whole sentence asks for, or nothing. */
-export function watchRequest(text: string): WatchRequest | undefined {
-	const said = withoutOpeners(
+const watchWords = (text: string) =>
+	withoutOpeners(
 		text
 			.normalize("NFC")
 			.replace(/\s+/g, " ")
 			.trim()
 			.replace(/[.!…]+$/u, ""),
 	);
-	const find = (patterns: RegExp[]) => {
+
+/** Partial speech must not plan a watch before its condition or task is heard. */
+export const startsWatchRequest = (text: string) =>
+	watchPrefixes.some((prefix) => prefix.test(watchWords(text)));
+
+/** Don't split on punctuation within a label or mistake its words for syntax. */
+const maskQuotes = (text: string) =>
+	text.replace(
+		/"[^"]*"|“[^”]*”|„[^“]*“|«[^»]*»|‘[^’]*’|(?<!\S)'[^']*'/gu,
+		(quote) => "_".repeat(quote.length),
+	);
+
+function isQuestionTail(tail: string) {
+	const asked = unpolite(tail);
+	// Punctuation within quoted text was masked. Bare tell/stop requests
+	// still work with the question mark that often ends a polite command.
+	if (/\?$/.test(tail) && !ONLY_TELL.test(asked) && !ONLY_STOP.test(asked))
+		return true;
+	return (
+		QUESTION_HEAD.test(asked) &&
+		(!IMPERATIVE_OR_AUX.test(asked) || AUX_WITH_SUBJECT.test(asked))
+	);
+}
+
+/** An ambiguous label needs clarification; an inquiry needs a read-only answer. */
+export function watchIntent(
+	text: string,
+): WatchRequest | "clarify" | "question" | undefined {
+	const said = watchWords(text);
+	const syntax = maskQuotes(said);
+	const find = (patterns: RegExp[], then?: "tell" | "stop") => {
 		for (const pattern of patterns) {
-			const found = pattern.exec(said)?.groups;
-			// English "when" can introduce either a question or a condition.
-			// German "wenn" introduces a condition; "wann" doesn't match.
-			if (found?.until && !(found.when && asksForTime(found.until)))
-				return found;
+			const match = pattern.exec(syntax);
+			if (!match) continue;
+			const found = match.groups!;
+			const clause = unpolite(found.until!);
+			if (!clause) continue;
+			const task = found.task;
+			// A second question is part of an inquiry, not a task to run later.
+			const tail = task ?? found.until!.split(", ").slice(1).at(-1);
+			if (tail && isQuestionTail(tail)) return "question" as const;
+			if (found.when && then === "tell" && ASKS_FOR_A_TIME.test(clause))
+				return "question" as const;
+			// Inversion could be a question or part of an unquoted screen label.
+			// A predicate at the end doesn't settle that: it could be nested.
+			if (
+				(found.when && ENGLISH_INVERSION.test(clause)) ||
+				(found.wenn && GERMAN_INVERSION.test(clause))
+			)
+				return then === "tell" && /\?$/.test(syntax)
+					? ("question" as const)
+					: ("clarify" as const);
+			if (task && ONLY_POLITENESS.test(task)) return undefined;
+			const range = match.indices!.groups!;
+			const until = said.slice(...range.until!);
+			if (then) return { until, then };
+			const asked = unpolite(task!);
+			return {
+				until,
+				then: ONLY_TELL.test(asked)
+					? "tell"
+					: ONLY_STOP.test(asked)
+						? "stop"
+						: { task: said.slice(...range.task!) },
+			} satisfies WatchRequest;
 		}
 		return undefined;
 	};
-	const tell = find(tells!);
-	if (tell) return { until: tell.until!, then: "tell" };
-	const stop = find(stops!);
-	if (stop) return { until: stop.until!, then: "stop" };
-	const next = find(nexts!);
-	if (!next || ONLY_POLITENESS.test(next.task!)) return undefined;
-	const task = next.task!;
-	const asked = unpolite(task);
-	return {
-		until: next.until!,
-		then: ONLY_TELL.test(asked)
-			? "tell"
-			: ONLY_STOP.test(asked)
-				? "stop"
-				: { task },
-	};
+	const intent = find(tells, "tell") ?? find(stops, "stop") ?? find(nexts);
+	if (intent) return intent;
+	if (/^when(?: |$)/i.test(said)) return "question";
+	if (watchPrefixes.some((prefix) => prefix.test(said))) return "clarify";
+}
+
+/** The wait that this whole sentence asks for, if it can be armed. */
+export function watchRequest(text: string): WatchRequest | undefined {
+	const intent = watchIntent(text);
+	return typeof intent === "object" ? intent : undefined;
 }
 
 /**

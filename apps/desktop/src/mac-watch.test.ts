@@ -4,7 +4,9 @@ import { screenPlanner } from "./mac-control";
 import { type Glance, macGuard } from "./mac-picture";
 import {
 	macWatch,
+	startsWatchRequest,
 	waitForRegion,
+	watchIntent,
 	watchRequest,
 	watchResult,
 } from "./mac-watch";
@@ -286,26 +288,13 @@ test("understands who waits for what", () => {
 	expect(until("When the pear appears, “please”.")?.then).toEqual({
 		task: "“please”",
 	});
-	// A name on the screen may start like a question.
+	// Quoted labels and explicit condition introducers settle the ambiguity.
 	for (const name of [
-		"Are you sure appears",
-		"Did Not Finish shows",
-		"Does Not Compute appears",
-		"Do It turns green",
-		"Was Successful wird angezeigt",
+		"“Are you sure?” appears",
+		"“Did Not Finish” shows",
+		"“Are we there, yet?” goes away",
 		"is-ready turns true",
 		"are-you-sure pops up",
-		"are you sure appears",
-		"did not finish shows",
-		"are you sure is visible",
-		"did not finish is shown",
-		"did not finish is gone",
-		"are you sure vanishes",
-		"are the results final is displayed",
-		"are the results final IS HIDDEN",
-		"does not apply shows",
-		"will-retry is visible",
-		"“are we there” shows",
 	]) {
 		expect(until(`When ${name}, click it.`)).toEqual({
 			until: name,
@@ -313,12 +302,17 @@ test("understands who waits for what", () => {
 		});
 		expect(until(`Tell me when ${name}, please.`)?.then).toBe("tell");
 	}
+	expect(until("Once Was Successful wird angezeigt, do it.")).toEqual({
+		until: "Was Successful wird angezeigt",
+		then: { task: "do it" },
+	});
 	for (const condition of [
 		"are you sure angezeigt wird",
 		"did not finish zu sehen ist",
 		"are you sure verschwindet",
-		"ist das so sichtbar wird",
+		"„Ist das so?“ sichtbar wird",
 		"“kommt es an” eingeblendet wird",
+		"die Pause ist",
 	]) {
 		expect(until(`Wenn ${condition}, klicke auf die Birne.`)).toEqual({
 			until: condition,
@@ -363,6 +357,40 @@ test("understands who waits for what", () => {
 		"Scroll down",
 	])
 		expect(until(other)).toBeUndefined();
+});
+
+test("leaves ambiguous labels for clarification and never takes a question tail as an action", () => {
+	for (const clause of [
+		"Are you sure is on screen",
+		"Was this helpful shows",
+		"is ready turns true",
+		"Did Not Finish becomes visible",
+		"Should I stay shows",
+		"Could Be Better can be seen",
+		"Can't Continue has disappeared",
+	]) {
+		expect(watchIntent(`When ${clause}, click the pear.`)).toBe("clarify");
+		expect(watchIntent(`Tell me when ${clause}.`)).toBe("clarify");
+	}
+	for (const inquiry of [
+		"When might the ferry leave, do you know?",
+		"When exactly is the dentist, do you know",
+		"When exactly is the dentist, any idea?",
+		"When is the day the plumber shows up, do you know?",
+		"When on earth will the address appear, can anyone answer?",
+		"When isn't the booth staffed, who can tell me?",
+		"When could the forecast change, does the screen say?",
+		"When might the ferry leave",
+		"Tell me when might the ferry leave?",
+		"Wenn ist das Meeting, weisst du das?",
+		"Wenn kommt der Bus, weißt du das?",
+	])
+		expect(watchIntent(inquiry)).toBe("question");
+	expect(watchIntent("Tell me when might the ferry leave.")).toBe("clarify");
+	expect(watchIntent("Wenn ist das Meeting, öffne es.")).toBe("clarify");
+	expect(watchIntent("Open the export folder")).toBeUndefined();
+	expect(startsWatchRequest("Please tell me when")).toBe(true);
+	expect(startsWatchRequest("As soon as the export")).toBe(true);
 });
 
 test("drops a click when its place changed, and asks when it keeps changing", () => {
