@@ -67,23 +67,24 @@ const output = local
 			? "dist/nightly"
 			: "dist";
 
-if (local) {
+const fetchWorkspace =
+	!local && !test && !linux && process.env.DESKTOP_WORKSPACE === "fetch";
+if (local)
 	execFileSync("bun", ["scripts/fetch-cli.ts", archs[0]!], {
 		stdio: "inherit",
 	});
-	// The local build carries the on-this-Mac workspace, built from the
-	// committed source, so it can be tried with no account and no cloud.
-	execFileSync("bun", ["scripts/package-local-workspace.ts", archs[0]!], {
-		stdio: "inherit",
-	});
-}
 execFileSync("bun", ["run", "compile"], {
 	stdio: "inherit",
 	env: {
 		...process.env,
 		DESKTOP_CHANNEL: channel,
-		// With a source commit, compile also packs the Mac's local workspace.
-		...(local || linux ? { DESKTOP_SOURCE_SHA: "" } : {}),
+		...(linux
+			? { DESKTOP_SOURCE_SHA: "", DESKTOP_ARCHS: "", DESKTOP_WORKSPACE: "" }
+			: {}),
+		// Developer and test builds have no published files to download.
+		...(local || test
+			? { DESKTOP_ARCHS: archs.join(" "), LOCAL_WORKSPACE_FOLDER: "" }
+			: {}),
 	},
 });
 const config = {
@@ -108,7 +109,11 @@ const config = {
 	// no local workspace yet.
 	extraResources: linux
 		? [pkg.build.extraResources[0], { from: "cli/linux-${arch}", to: "cli" }]
-		: pkg.build.extraResources,
+		: fetchWorkspace
+			? pkg.build.extraResources.filter(
+					({ to }) => to !== "local-workspace.tar.gz",
+				)
+			: pkg.build.extraResources,
 	protocols:
 		nightly || local
 			? [{ name, schemes: [`tedix-${channel}`] }]

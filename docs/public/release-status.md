@@ -57,11 +57,12 @@ tag. If there are changes, it tags and publishes that commit. On a supervised
 standalone install, the host agent checks for a new version once an hour, so it
 can take up to an hour to pick up a release; `tedix update` installs a release
 right away. The CLI has no nightly, candidate, or long-term-support channel.
-Tedix for Mac also ships a separate Tedix Nightly build, which updates from its
-own nightly releases; the regular app follows stable releases only.
+Tedix Nightly is available for Macs with Apple silicon as an update ZIP
+without a disk image. It updates from its own nightly releases. The regular
+app for Apple silicon and Intel follows stable releases only.
 
 When `main` passes the deploy gate with changes to the Mac app, the CLI it
-bundles, or the Tedix OS screens it bundles, private operations builds, signs
+bundles, or the screens in its local workspace, private operations builds, signs
 and publishes a new Tedix Nightly from that commit. One build runs at a time;
 commits that land while it runs are covered by the next build.
 

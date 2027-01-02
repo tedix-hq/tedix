@@ -28,6 +28,7 @@ import {
 	type CloudflareAccount,
 	cloudflareSignedOut,
 	demoInference,
+	prepareRuntime,
 	startBundledLocal,
 	type DemoCloudflare,
 	signInToCloudflare,
@@ -285,16 +286,24 @@ async function loadCloudflare(signIn = false) {
 	const message = signIn
 		? "Finish signing in in your browser"
 		: "Getting Cloudflare setup ready";
-	showProgress(
-		message,
-		"This connects Cloudflare for chat in your local workspace.",
-	);
-	const page = setupPage;
+	let page = setupPage;
+	const progress = (text: string, detail?: string) => {
+		if (window !== owner || setupPage !== page) return;
+		showProgress(text, detail);
+		page = setupPage;
+	};
 	let signedIn = false;
 	try {
-		if (signIn) await signInToCloudflare();
+		progress("Getting Cloudflare setup ready");
+		const runtime = await prepareRuntime(progress);
+		if (window !== owner || setupPage !== page) return;
+		progress(
+			message,
+			"This connects Cloudflare for chat in your local workspace.",
+		);
+		if (signIn) await signInToCloudflare(runtime);
 		signedIn = signIn;
-		const available = await cloudflareAccounts();
+		const available = await cloudflareAccounts(runtime);
 		if (window !== owner || setupPage !== page) return;
 		accounts = available;
 		if (!accounts.length)
@@ -312,6 +321,8 @@ async function loadCloudflare(signIn = false) {
 			`local: ${signIn && !signedIn ? "Cloudflare sign-in" : "reading Cloudflare accounts"} failed${signedOut ? " (signed out)" : ""}: ${detail}`,
 		);
 		if (window !== owner || setupPage !== page) return;
+		if (error instanceof LocalStartError)
+			return showError(error.message, "cloudflare", error.details);
 		if (signIn && (!signedIn || signedOut))
 			showError(
 				"Cloudflare sign-in did not finish. Check your browser and try again.",

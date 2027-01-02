@@ -47,8 +47,10 @@ files.
 
 1. Choose **Try on this Mac**. The folder picker opens. For a first try,
    create an empty folder called **Supplier review**, select it and click
-   **Use folder**. Choose **Cancel** to go back. The first launch can take a
-   few minutes. You need no account, AI app or API key.
+   **Use folder**. Choose **Cancel** to go back. Stay connected to the
+   internet the first time you open a local workspace after installing or
+   updating Tedix. It downloads the files it needs, which can take a few
+   minutes. You need no account, AI app or API key.
 2. In the **Tasks** app, enter “Check the delivery date before we order again.”
    Under **Who should do this task?**, choose **Me**, then **Post task**.
 3. Your task is ready under the form. Choose **Mark done** when you finish it.
@@ -154,9 +156,10 @@ what the chat reads goes there.
   Gateway name if you use one. Cloudflare may charge that account for chat
   requests. Prompts and content used for the reply go to Cloudflare.
 
-The local workspace keeps its data on this Mac, in a database that comes with
-the app, so you do not need Docker. If you used the local workspace in an
-earlier version, its data moves to that database the first time you open it.
+The local workspace keeps its data on this Mac. The workspace download
+includes the database, so you do not need Docker. If you used the local
+workspace in an earlier version, its data moves to that database the first
+time you open it.
 The old files stay where they are.
 
 Choose **Sign in or change setup** or close the window to return to sign-in.

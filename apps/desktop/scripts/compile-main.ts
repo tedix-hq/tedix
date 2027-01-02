@@ -1,12 +1,22 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const appRoot = join(import.meta.dirname, "..");
 if (process.platform === "darwin") {
 	const dir = join(appRoot, "out/mac-control");
-	for (const arch of process.env.DESKTOP_SOURCE_SHA
-		? ["arm64", "x64"]
-		: [process.arch]) {
+	// A release signs the workspace it built and then packages the app with
+	// neither variable set, so that step does not build the workspace again.
+	const workspace = process.env.DESKTOP_SOURCE_SHA || process.env.DESKTOP_ARCHS;
+	const archs = workspace
+		? (process.env.DESKTOP_ARCHS?.trim() || "arm64 x64").split(/\s+/)
+		: [process.arch];
+	if (workspace)
+		execFileSync(process.execPath, ["run", "bundle:local", ...archs], {
+			cwd: appRoot,
+			stdio: "inherit",
+		});
+	for (const arch of archs) {
 		for (const helper of ["mac-control", "mac-speech", "mac-screen"]) {
 			mkdirSync(join(appRoot, "out", helper), { recursive: true });
 			const build = Bun.spawnSync(

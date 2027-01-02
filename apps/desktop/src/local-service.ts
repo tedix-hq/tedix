@@ -26,6 +26,9 @@ import { folderAccess } from "./local-folder-access";
 import { stopLeftovers } from "./local-leftovers";
 import { chooseLocalPorts, localAddress } from "./local-ports";
 import { log } from "./log";
+import { downloadReleaseAsset } from "./release-download";
+import { findWorkspace } from "./update-feed";
+import { isDiskFull, problemOf } from "./update-problem";
 
 const run = promisify(execFile);
 /**
@@ -92,7 +95,7 @@ export function stopBundledLocal(): void {
 }
 
 export function bundledLocalAvailable(): boolean {
-	return app.isPackaged && existsSync(payload());
+	return app.isPackaged && process.platform === "darwin";
 }
 
 export function bundledLocalRunning(): boolean {
@@ -106,9 +109,9 @@ function runtimeUnpacked(): boolean {
 /** Streams the archive through tar so the share read is known while it unpacks. */
 async function unpack(
 	directory: string,
+	source: string,
 	onPercent?: (percent: number) => void,
-	source = payload(),
-	signal = shutdown.signal,
+	background?: AbortSignal,
 ) {
 	if (existsSync(join(directory, "bin", "bun"))) return;
 	const temporary = await mkdtemp(join(directory, "..", "install-"));
@@ -118,9 +121,9 @@ async function unpack(
 		await new Promise<void>((resolve, reject) => {
 			const child = spawn("/usr/bin/tar", ["-xzf", "-", "-C", temporary], {
 				stdio: ["pipe", "ignore", "ignore"],
-				signal,
+				signal: background ?? shutdown.signal,
 			});
-			if (source !== payload()) yieldToTheMac(child);
+			if (background) yieldToTheMac(child);
 			const archive = createReadStream(source);
 			let read = 0;
 			let reported = 0;
@@ -208,8 +211,8 @@ export async function prepareNextRuntime(
 		nextRuntime = name;
 		await unpack(
 			join(localData(), name),
-			undefined,
 			source,
+			undefined,
 			AbortSignal.any([
 				stop,
 				shutdown.signal,
@@ -289,17 +292,60 @@ export async function removeOldRuntimes(): Promise<void> {
 /** Whether Tedix on this Mac is opening; it removes old files itself then. */
 export const bundledLocalStarting = () => startup !== undefined;
 
-function prepareRuntime(
-	onPercent?: (percent: number) => void,
-): Promise<string> {
+async function downloadWorkspace(file: string, progress: DemoProgress) {
+	progress("Looking for the files Tedix needs to run on this Mac");
+	try {
+		const asset = await findWorkspace(shutdown.signal);
+		if (!asset)
+			throw new LocalStartError(
+				"This version of Tedix has no local workspace for this Mac. Try again later or check for updates.",
+			);
+		const size = Math.ceil(asset.size / 1_000_000);
+		const message = `Downloading what Tedix needs to run on this Mac (${size} MB)`;
+		progress(message);
+		await downloadReleaseAsset(
+			asset,
+			file,
+			shutdown.signal,
+			(received, total) => {
+				progress(`${message} · ${Math.floor((received * 100) / total)}%`);
+			},
+		);
+	} catch (error) {
+		if (error instanceof LocalStartError) throw error;
+		throw new LocalStartError(
+			isDiskFull(error)
+				? "There isn’t enough room for the local workspace. Free some space on this Mac and try again."
+				: problemOf(error)?.kind === "damaged"
+					? "The downloaded files didn’t match this version of Tedix. Tedix removed them. Try again."
+					: "Tedix couldn’t download the local workspace. Check your internet connection and try again.",
+			String(error),
+		);
+	}
+}
+
+export function prepareRuntime(progress: DemoProgress): Promise<string> {
 	return (preparingRuntime ??= (async () => {
 		const state = localData();
 		await mkdir(state, { recursive: true, mode: 0o700 });
 		await keepOldKey();
 		const runtime = join(state, runtimeName());
-		if (!runtimeUnpacked() && !(await roomToUnpack(payload())))
-			await removeOldRuntimes();
-		await unpack(runtime, onPercent);
+		shutdown.signal.throwIfAborted();
+		if (runtimeUnpacked()) return runtime;
+		const bundled = existsSync(payload());
+		const source = bundled ? payload() : join(state, ARCHIVE);
+		try {
+			if (!bundled) await downloadWorkspace(source, progress);
+			if (!(await roomToUnpack(source))) await removeOldRuntimes();
+			await unpack(runtime, source, (percent) =>
+				progress(
+					"Unpacking Tedix on this Mac",
+					stageDetail("unpack", true, `${percent}%`),
+				),
+			);
+		} finally {
+			if (!bundled) await rm(source, { force: true });
+		}
 		shutdown.signal.throwIfAborted();
 		return runtime;
 	})().finally(() => {
@@ -307,8 +353,7 @@ function prepareRuntime(
 	}));
 }
 
-async function wrangler(args: string[], timeout: number) {
-	const runtime = await prepareRuntime();
+async function wrangler(runtime: string, args: string[], timeout: number) {
 	return run(
 		join(runtime, "bin", "node"),
 		[join(runtime, "node_modules", "wrangler", "bin", "wrangler.js"), ...args],
@@ -326,8 +371,10 @@ async function wrangler(args: string[], timeout: number) {
 	);
 }
 
-export async function cloudflareAccounts(): Promise<CloudflareAccount[]> {
-	const { stdout } = await wrangler(["whoami", "--json"], 25_000);
+export async function cloudflareAccounts(
+	runtime: string,
+): Promise<CloudflareAccount[]> {
+	const { stdout } = await wrangler(runtime, ["whoami", "--json"], 25_000);
 	const { accounts } = JSON.parse(stdout) as { accounts?: CloudflareAccount[] };
 	return (accounts ?? []).filter(
 		(account) =>
@@ -352,8 +399,9 @@ export function cloudflareSignedOut(error: unknown): boolean {
 	}
 }
 
-export async function signInToCloudflare(): Promise<void> {
+export async function signInToCloudflare(runtime: string): Promise<void> {
 	await wrangler(
+		runtime,
 		[
 			"login",
 			"--scopes",
@@ -440,12 +488,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	const state = localData();
 	progress("Getting Tedix ready on this Mac");
 	const unpacking = !runtimeUnpacked();
-	const runtime = await prepareRuntime((percent) =>
-		progress(
-			"Unpacking Tedix on this Mac",
-			stageDetail("unpack", true, `${percent}%`),
-		),
-	);
+	const runtime = await prepareRuntime(progress);
 	progress("Checking the files Tedix needs");
 	const sourceSha = (
 		await readFile(join(runtime, "source-sha"), "utf8")

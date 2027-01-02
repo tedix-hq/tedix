@@ -227,9 +227,11 @@ computer that runs them. Ask “What is it doing?” or say “Stop the job” a
 time. The job continues when you close Control Mac. Control Mac tells you about
 a job only while the account and organization that handed it over are open.
 
-To work without internet, choose **On This Mac** in Tedix and open Ollama or
-LM Studio. Control Mac needs a model that reads pictures. It lists the ones you
-have and picks one if you have not chosen another service. If you have none,
+Before working offline, choose **On This Mac** while connected to the internet
+so Tedix can download the local workspace. Do this again after an app update.
+Open Ollama or LM Studio. Control Mac needs a model that reads pictures.
+It lists your models and picks one if you have not chosen another service.
+If you have none,
 **Settings** offers one with its size: choose **Download** and keep Control Mac
 open until it is ready. This works with Ollama. In LM Studio, download the model
 there. On recent versions of macOS, speech is recognized on

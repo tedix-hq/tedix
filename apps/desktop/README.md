@@ -233,10 +233,10 @@ from the repository root with Tedix Local Build closed. They share a profile.
   - It then says "Preparing update…" and does the slow parts of the first
     start while the current version keeps running. It runs the new app once
     without opening it, because macOS checks a new app when it first runs.
-    Where Tedix on this Mac was opened in this version, it also unpacks the
-    new version's workspace files beside the ones in use. If that is
-    interrupted, or there is no room for it, the new version unpacks them
-    when it opens. A newer update replaces the prepared files.
+    The first time you use **On this Mac** after installing or updating
+    Tedix, it downloads the workspace for that version and your Mac's chip.
+    It checks the size and SHA-256 before unpacking the files in the app's
+    data folder. Later starts of that version use the files already there.
   - Then **Restart to update** appears at the bottom of the Tedix OS sidebar,
     above the account row (in the bottom-left corner without a sidebar). The
     app draws it over the page and moves the account row up while it is
@@ -360,15 +360,18 @@ from the repository root with Tedix Local Build closed. They share a profile.
 - To keep installed apps from offering a CLI version, do not move
   `latest.json` to it; the app has no pin of its own.
 
+## Package the regular Mac app
+
+From `apps/desktop`, replace `X.Y.Z` with the release version. The following
+builds the app and disk image for each chip. See [Files a release must
+publish](#files-a-release-must-publish) for signing and publication.
+
 ```sh
 bun install --frozen-lockfile
 bun scripts/fetch-cli.ts arm64
 bun scripts/fetch-cli.ts x64
-bun run compile
-node_modules/.bin/electron-builder --publish never --mac dmg --arm64 --x64 -c.extraMetadata.version=X.Y.Z
-ditto -c -k --keepParent dist/mac-arm64/Tedix.app Tedix-X.Y.Z-darwin-arm64.zip
-ditto -c -k --keepParent dist/mac/Tedix.app Tedix-X.Y.Z-darwin-x64.zip
-shasum -a 256 Tedix-X.Y.Z-darwin-*.zip dist/Tedix-X.Y.Z-darwin-*.dmg
+DESKTOP_SOURCE_SHA=$(git rev-parse HEAD) DESKTOP_WORKSPACE=fetch \
+  bun run package stable X.Y.Z arm64 x64
 ```
 
 An installed app replaces itself only when it runs from a folder it can write
@@ -445,7 +448,8 @@ cp -R /Volumes/Tedix*/Tedix.app /Applications/
 open /Applications/Tedix.app
 ```
 
-For a nightly or an older version, use that release's DMG link and app name.
+For an older regular version, use that release's DMG. For Nightly on Apple
+silicon, unzip the release ZIP and copy `Tedix Nightly.app` to Applications.
 For steps without an account, choose **Try on this Mac**.
 
 - Take a screenshot after every step. A click or a typed letter can be missed.
@@ -535,14 +539,30 @@ for builds on the same day.
 
 ```sh
 bun scripts/fetch-cli.ts arm64
-bun scripts/fetch-cli.ts x64
-bun run package nightly 0.2.0-nightly.20261130.1 arm64 x64 --dir
+DESKTOP_SOURCE_SHA=$(git rev-parse HEAD) DESKTOP_WORKSPACE=fetch DESKTOP_ARCHS=arm64 \
+  bun run package nightly 0.2.0-nightly.20261130.1 arm64 --dir
 ```
 
-Pass an exact published CLI version after the architecture to pin both
-builds to the same CLI release. Use `--file path` in its place to bundle a
-separately built CLI. Set `DESKTOP_SOURCE_SHA` to the product commit when
-the package should include the bundled local workspace.
+Packaging writes `dist/nightly/mac-arm64/Tedix Nightly.app`. Nightly is
+published for Apple silicon only, as an update ZIP without a disk image.
+Pass an exact published CLI version after the architecture in the
+`fetch-cli.ts` command to pin the CLI. Use `--file path` in its place to
+bundle a separately built CLI.
+
+## Build the local workspace
+
+Set `DESKTOP_WORKSPACE=fetch` on `bun run package` for a published Mac build.
+It leaves the local workspace out of the app. By default the packager copies
+the archive into the app.
+`bun run build`, `bun run build:local` and test Mac builds with `--test` keep
+the archive so they work without a published release.
+
+With `DESKTOP_SOURCE_SHA` set to the product commit, `bun run compile` builds
+the workspace and Mac helpers for `arm64 x64` by default. Set `DESKTOP_ARCHS`
+to a space-separated list to choose which to build. Use the same chips as
+the arguments to `bun run package`.
+With neither variable set, `bun run compile` builds no workspace: a release
+that has already built and signed it packages the app that way.
 
 The local workspace brings its own Node.js, Bun and PostgreSQL 17, so **On
 this Mac** needs no Docker or developer tools. PostgreSQL starts and stops with
@@ -554,18 +574,38 @@ other chat settings than the packaged ones builds once and keeps the result.
 Building for the other Mac architecture needs no Rosetta: the screens are built
 with the packaging Mac's own tools.
 
-Packaging writes `dist/nightly/mac-arm64/Tedix Nightly.app` and
-`dist/nightly/mac/Tedix Nightly.app`. Omit `--dir` to also generate DMGs.
-These are ad-hoc signed inputs. For publication, sign and notarize the app,
-rebuild and sign the DMG from that app, and create
-`Tedix-Nightly-<version>-darwin-<arch>.zip` with `ditto -c -k --keepParent`.
+## Files a release must publish
 
-Publish the files under `desktop/nightly/releases/<version>/` with
-`manifest.json` containing the same `version` and an `assets` array
-with `name`, `sha256` and `size` for each final file. After those assets
-are available, publish `{"version":"<version>"}` to
-`desktop/nightly/latest.json`. The download page is
-[tedix.dev/download/?channel=nightly](https://tedix.dev/download/?channel=nightly).
+Sign and notarize the app before making its update ZIP with
+`ditto -c -k --keepParent`. For the regular app, rebuild and sign the disk
+image from that app. For example, create the regular app's update ZIPs
+after signing and notarization with these commands.
+
+```sh
+ditto -c -k --keepParent dist/mac-arm64/Tedix.app Tedix-X.Y.Z-darwin-arm64.zip
+ditto -c -k --keepParent dist/mac/Tedix.app Tedix-X.Y.Z-darwin-x64.zip
+```
+
+For the regular app, publish `Tedix-<version>-darwin-<arch>.dmg`,
+`Tedix-<version>-darwin-<arch>.zip` and
+`Tedix-<version>-local-workspace-darwin-<arch>.tar.gz` for both `arm64` and
+`x64` under `desktop/releases/<version>/`.
+
+For Nightly, publish `Tedix-Nightly-<version>-darwin-arm64.zip` and
+`Tedix-Nightly-<version>-local-workspace-darwin-arm64.tar.gz` under
+`desktop/nightly/releases/<version>/`.
+
+The workspace archive comes from `local-workspace/<arch>/local-workspace.tar.gz`.
+With `LOCAL_WORKSPACE_FOLDER=1`, the build instead leaves
+`local-workspace/<arch>/workspace/`. Sign the programs inside and pack the
+contents of that folder at the root of the archive. In either case publish
+the archive with signed programs under the release name above.
+
+Put `manifest.json` beside the files with the same `version` and an `assets`
+array with each final file's `name`, `sha256` (64 lowercase hex digits) and
+`size` in bytes. Once the files are available, publish
+`{"version":"<version>"}` to `desktop/latest.json` or
+`desktop/nightly/latest.json` for the matching channel.
 
 ## Where things are
 

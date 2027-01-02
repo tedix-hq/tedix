@@ -9,12 +9,12 @@
 	"scripts": {
 		"clean": "rm -rf out dist local-workspace",
 		"bundle:local": "bun scripts/package-local-workspace.ts",
-		"compile": "if [ -n \"$DESKTOP_SOURCE_SHA\" ]; then bun run bundle:local arm64 x64 || exit; fi; bun scripts/compile-main.ts && bun scripts/fetch-keyring.ts && bun build src/onboarding.ts src/update-button.ts src/question-window.ts src/input-bar.ts src/login-banner.ts src/local-settings.ts src/sign-in-page.ts src/mac-assist-ui.ts --root src --outdir out --target browser && bun build ui.css --outdir out --target browser && bun scripts/package-agent-plugins.ts",
+		"compile": "bun scripts/compile-main.ts && bun scripts/fetch-keyring.ts && bun build src/onboarding.ts src/update-button.ts src/question-window.ts src/input-bar.ts src/login-banner.ts src/local-settings.ts src/sign-in-page.ts src/mac-assist-ui.ts --root src --outdir out --target browser && bun build ui.css --outdir out --target browser && bun scripts/package-agent-plugins.ts",
 		"dev": "bun run compile && node node_modules/electron/install.js && electron .",
 		"dev:watch": "bun scripts/dev-watch.ts",
 		"build:local": "bun scripts/package.ts local",
 		"package": "bun scripts/package.ts",
-		"build": "bun run compile && electron-builder --dir --publish never",
+		"build": "DESKTOP_ARCHS=$(bun -p 'process.arch') LOCAL_WORKSPACE_FOLDER= bun run compile && electron-builder --dir --publish never",
 		"test:run": "bun test --isolate src",
 		"test:browser": "bun test --isolate src/browser-*.test.ts src/navigation.test.ts src/sign-in-import.test.ts",
 		"type-check": "python3 ../../scripts/dev/tsc-slot.py --noEmit --checkers 1"

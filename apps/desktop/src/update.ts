@@ -1,8 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
-	createReadStream,
-	createWriteStream,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -10,12 +7,11 @@ import {
 	rmSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { app } from "electron";
 import { desktopName } from "./channel";
 import { log } from "./log";
-import { fetchReleaseAsset, type FoundUpdate } from "./update-feed";
+import { checksum, downloadReleaseAsset } from "./release-download";
+import type { FoundUpdate } from "./update-feed";
 import {
 	freeBytes,
 	isDiskFull,
@@ -53,7 +49,6 @@ let downloading:
 
 /** A hung ditto must not hold the update at 99% or the restart forever. */
 const DITTO_TIMEOUT_MS = 5 * 60_000;
-const DOWNLOAD_IDLE_MS = 60_000;
 
 function ditto(
 	args: string[],
@@ -95,13 +90,6 @@ function runAppOnce(bundle: string, signal: AbortSignal): Promise<void> {
  */
 function keptFolder(): string {
 	return join(app.getPath("temp"), `${desktopName}-kept-update`);
-}
-
-async function checksum(file: string, signal: AbortSignal): Promise<string> {
-	const hash = createHash("sha256");
-	for await (const chunk of createReadStream(file, { signal }))
-		hash.update(chunk);
-	return hash.digest("hex");
 }
 
 /** Moves the kept download of this release to `zip`, if it still checks out. */
@@ -153,47 +141,11 @@ async function fetchApp(
 		if (checked) progress.received = progress.total;
 		else {
 			failing = "connection";
-			const download = await fetchReleaseAsset(update, signal);
-			const length = Number(download.headers.get("content-length"));
-			if (size <= 0 && length > 0) progress.total = length;
-			let shown = 0;
-			const idle = setTimeout(() => {
-				stop.abort(new Error("No update data arrived for one minute."));
-			}, DOWNLOAD_IDLE_MS).unref();
-			try {
-				await pipeline(
-					Readable.fromWeb(download.body as never),
-					async function* (chunks: AsyncIterable<Buffer>) {
-						for await (const chunk of chunks) {
-							if (chunk.length > 0) idle.refresh();
-							progress.received += chunk.length;
-							if (size > 0 && progress.received > size)
-								throw withProblem(
-									new Error("The download exceeds its release manifest size"),
-									{ kind: "damaged" },
-								);
-							// About ten times a second is enough for a progress bar.
-							if (Date.now() - shown > 100) {
-								shown = Date.now();
-								changed();
-							}
-							yield chunk;
-						}
-					},
-					createWriteStream(zip),
-					{ signal },
-				);
-			} finally {
-				clearTimeout(idle);
-			}
-			failing = "damaged";
-			if (size > 0 && progress.received !== size)
-				throw new Error(
-					"The download is smaller than its release manifest size",
-				);
-			changed();
-			if ((await checksum(zip, signal)) !== sha256)
-				throw new Error("The download did not match its checksum");
+			await downloadReleaseAsset(update, zip, signal, (received, total) => {
+				progress.received = received;
+				progress.total = total;
+				changed();
+			});
 			checked = true;
 		}
 		failing = "damaged";

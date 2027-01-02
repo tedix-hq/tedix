@@ -13,7 +13,9 @@ const RELEASES = nightly
 	? "https://downloads.tedix.dev/desktop/nightly"
 	: "https://downloads.tedix.dev/desktop";
 
-/** A newer published app for this Mac, found but not downloaded yet. */
+const prefix = nightly ? "Tedix-Nightly" : "Tedix";
+
+/** A file from a particular Desktop release. */
 export interface FoundUpdate {
 	version: string;
 	name: string;
@@ -87,25 +89,56 @@ export async function findUpdate(): Promise<UpdateResult> {
 		return { kind: "current" };
 	if (downloadsByHand) return { kind: "download", version };
 
-	const name = `${nightly ? "Tedix-Nightly" : "Tedix"}-${version}-darwin-${process.arch}.zip`;
+	const update = await releaseAsset(
+		version,
+		`${prefix}-${version}-darwin-${process.arch}.zip`,
+	);
+	if (!update)
+		return {
+			kind: "unavailable",
+			reason:
+				nightly && process.arch === "x64"
+					? "Tedix Nightly is now built for Macs with Apple silicon only. Install the regular Tedix app on this Mac."
+					: "This update isn’t available for this Mac. Try again later.",
+		};
+	return { kind: "found", update };
+}
+
+/** The workspace has to match the running app, even when a newer release exists. */
+export async function findWorkspace(stop: AbortSignal) {
+	const version = app.getVersion();
+	const name = `${prefix}-${version}-local-workspace-darwin-${process.arch}.tar.gz`;
+	const asset = await releaseAsset(version, name, stop);
+	if (asset && !asset.size)
+		throw new Error(`Release ${version} has no size for ${name}`);
+	return asset;
+}
+
+async function releaseAsset(
+	version: string,
+	name: string,
+	stop?: AbortSignal,
+): Promise<FoundUpdate | undefined> {
 	const manifest = (await (
-		await get(`${RELEASES}/releases/${version}/manifest.json`, 30_000)
+		await get(`${RELEASES}/releases/${version}/manifest.json`, 30_000, stop)
 	).json()) as {
 		version?: unknown;
 		assets?: { name?: unknown; sha256?: unknown; size?: unknown }[];
 	};
-	const asset = Array.isArray(manifest.assets)
-		? manifest.assets.find((candidate) => candidate.name === name)
-		: undefined;
-	const sha256 = asset?.sha256;
+	if (manifest.version !== version || !Array.isArray(manifest.assets))
+		throw new Error(`Release ${version} has an invalid manifest`);
+	const asset = manifest.assets.find((candidate) => candidate.name === name);
+	if (!asset) return;
+	const { sha256, size = 0 } = asset;
 	if (
-		manifest.version !== version ||
 		typeof sha256 !== "string" ||
-		!/^[0-9a-f]{64}$/.test(sha256)
+		!/^[0-9a-f]{64}$/.test(sha256) ||
+		typeof size !== "number" ||
+		!Number.isSafeInteger(size) ||
+		(asset.size !== undefined && size <= 0)
 	)
 		throw new Error(`Release ${version} has no valid ${name}`);
-	const size = typeof asset?.size === "number" ? asset.size : 0;
-	return { kind: "found", update: { version, name, sha256, size } };
+	return { version, name, sha256, size };
 }
 
 export function fetchReleaseAsset(
