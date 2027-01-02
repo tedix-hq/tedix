@@ -3143,7 +3143,8 @@ async function share(task?: string) {
 				const completed = turn(delegation.words);
 				const v = session.running();
 				const response = await completed;
-				if (remote && liveDelegation === own && session.current(v)) {
+				// A pause or takeover raises the revision but replaces no request.
+				if (remote && liveDelegation === own && session.sameRequest(v)) {
 					liveDelegation = undefined;
 					replyToDelegation(
 						delegation.id,
@@ -3349,7 +3350,8 @@ async function share(task?: string) {
 								(!taught || teaching === taught)
 							)
 								running ??= paused;
-							return;
+							// After only a takeover, this is still the request's answer.
+							return session.sameRequest(v) ? response : undefined;
 						}
 						resumeWatch();
 						const result = withoutMark(response);

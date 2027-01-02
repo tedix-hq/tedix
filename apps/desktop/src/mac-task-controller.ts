@@ -111,6 +111,8 @@ export function macTaskController({
 	let revision = 0;
 	/** A cancelled turn can answer late delegations until fresh speech. */
 	let cancelledRevision = -1;
+	/** The revision the last interrupt made. A takeover does not move it. */
+	let interrupted = 0;
 	let stopped = false;
 	let muted = false;
 	let tookOver = -1;
@@ -276,7 +278,7 @@ export function macTaskController({
 			gapReported = false;
 		} else if (source !== "draft-revision") clearGapTimer();
 		dismissPause();
-		revision++;
+		interrupted = ++revision;
 	};
 	const current = (version: number, fromKeyboard = false) =>
 		!stopped &&
@@ -345,6 +347,19 @@ export function macTaskController({
 			return onset?.start;
 		},
 		current,
+		/**
+		 * True if only takeovers moved the revision since this one: the request
+		 * was paused or ended by them, and nothing newer took its place. For
+		 * reporting its result only, never for sending input.
+		 */
+		sameRequest(version: number) {
+			return (
+				!stopped &&
+				!muted &&
+				version >= interrupted &&
+				version !== cancelledRevision
+			);
+		},
 		waitForStop,
 		/** True only the first time. Nothing is current afterwards. */
 		stop() {

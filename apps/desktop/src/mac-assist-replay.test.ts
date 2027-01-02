@@ -832,6 +832,11 @@ async function replay(
 		| {
 				doubt: "move" | "click" | "crossing" | "delegation" | "review";
 				at: number;
+		  }
+		| {
+				/** Takeovers while the delegated request is planned. */
+				pauses: ("move" | "click")[];
+				then?: "newer" | "stop";
 		  },
 ) {
 	coveredClick = mode === "coveredClick";
@@ -1697,11 +1702,13 @@ async function replay(
 			(routineWindow ? "-routine-" + routineWindow : "") +
 			(agent ? `-agent-${agent.answer}-${!!agent.window}` : "") +
 			(agent?.space ? `-space-${agent.space.role}` : "") +
-			(typeof spokenStop === "object"
-				? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
-				: spokenStop
-					? `-${spokenStop}`
-					: "") +
+			(typeof spokenStop === "object" && "pauses" in spokenStop
+				? `-pauses-${spokenStop.pauses.join("-")}-${spokenStop.then ?? "end"}`
+				: typeof spokenStop === "object"
+					? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
+					: spokenStop
+						? `-${spokenStop}`
+						: "") +
 			(acts ? `-${acts}` : "") +
 			(noteCase ? `-${noteCase}` : "") +
 			(two || madeUp ? `-${++twoRuns}` : "") +
@@ -2726,19 +2733,92 @@ async function replay(
 				deliver("session.delegation.created", { delegation: { id } });
 			/** Past the quiet after which a sentence is over. */
 			const sentenceOver = () => Bun.sleep(1400);
+			const receipts = (id: string) =>
+				channel.send.mock.calls
+					.map(([data]) => JSON.parse(data))
+					.filter(
+						(event) =>
+							event.type === "session.thinking.append" &&
+							event.delegation_id === id,
+					)
+					.map((event) => event.content);
+			if (typeof spokenStop === "object" && "pauses" in spokenStop) {
+				const { pauses, then } = spokenStop;
+				const done = "done: The apple is selected.";
+				transcript(pear);
+				request("pear");
+				await until(() => plans.length === 1, "delegated plan pending");
+				for (const [index, pause] of pauses.entries()) {
+					inputMonitor.write(pause === "move" ? "move\n" : "input\n");
+					// A click needs Continue. A still pointer resumes by itself.
+					await until(
+						() =>
+							element("continue").hidden === (pause === "move" || !acts) &&
+							element("label").textContent?.startsWith("Paused") === true,
+						`takeover ${index}`,
+					);
+					expect(receipts("pear")).toEqual([]);
+					// The last pause is left standing for what ends it.
+					if (then && index === pauses.length - 1) break;
+					// Cards: a takeover ends the task instead of pausing it.
+					if (!acts) break;
+					if (pause === "click") element("continue").click();
+					await until(
+						() => calls("continue") === index + 1 && element("continue").hidden,
+						`resume ${index}`,
+					);
+					// The main process has answered; the task is looking again.
+					await Bun.sleep(50);
+				}
+				if (then === "stop") {
+					element("stop").click();
+					oldPlan.resolve();
+					await Bun.sleep(900);
+					expect(receipts("pear")).toEqual([]);
+					expect(inputs).toHaveLength(0);
+					return;
+				}
+				if (then === "newer") {
+					const field = element("correction") as InstanceType<
+						typeof browser.HTMLInputElement
+					>;
+					element("revise").click();
+					await until(() => !field.hidden, "typed correction opens");
+					field.value = apple;
+					for (const type of ["keydown", "keyup"])
+						field.dispatchEvent(
+							new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+						);
+					oldPlan.resolve();
+					await until(() => inputs.length === 1, "newer request clicks");
+					await Bun.sleep(900);
+					expect(receipts("pear")).toEqual([]);
+					expect(inputs.map(({ x }) => x)).toEqual([750]);
+					element("stop").click();
+					return;
+				}
+				oldPlan.resolve();
+				await until(() => receipts("pear").length > 0, "delegation reply");
+				await Bun.sleep(900);
+				if (acts) {
+					expect(receipts("pear")).toEqual([done]);
+					expect(element("caption").textContent).toBe("The apple is selected.");
+					expect(inputs.map(({ x }) => x)).toEqual([250]);
+				} else {
+					expect(receipts("pear")).toEqual([
+						"You used the mouse or keyboard, so I stopped. Ask again to go on.",
+					]);
+					expect(inputs).toHaveLength(0);
+					expect(element("review").hidden).toBe(true);
+				}
+				expect(calls("end")).toBe(0);
+				element("stop").click();
+				return;
+			}
 			if (typeof spokenStop === "object") {
 				const { doubt, at } = spokenStop;
 				const planner = "Cancelled planner";
 				const cancellation = "Cancelled. Wait for a new request.";
-				const receipts = (id: string) =>
-					channel.send.mock.calls
-						.map(([data]) => JSON.parse(data))
-						.filter(
-							(event) =>
-								event.type === "session.thinking.append" &&
-								event.delegation_id === id,
-						)
-						.map((event) => event.content);
 				if (doubt === "freshSpeech") {
 					const { note } = spokenStop;
 					transcript(pear);
@@ -4721,6 +4801,29 @@ for (const [name, when] of [
 				when,
 			),
 		40000,
+	);
+for (const [name, pauses, acts, then] of [
+	["with no takeover", [], "runs"],
+	["after an automatic resume", ["move"], "runs"],
+	["after Continue", ["click"], "runs"],
+	["after repeated takeovers", ["move", "click", "move"], "runs"],
+	["that a takeover ends", ["move"], undefined],
+	[
+		"replaced during a pause, for the newer one only",
+		["click"],
+		"runs",
+		"newer",
+	],
+	["stopped during a pause with none", ["click"], "runs", "stop"],
+] as const)
+	test(
+		`a live delegation is answered once ${name}`,
+		() =>
+			replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+				pauses: [...pauses],
+				then,
+			}),
+		15000,
 	);
 test("a fresh ordinary live follow-up keeps the pending task", () =>
 	replay(
