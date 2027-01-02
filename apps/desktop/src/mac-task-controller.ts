@@ -153,8 +153,23 @@ export function macTaskController({
 		openNote = open;
 		// A note that is never closed must not swallow later words.
 		openNoteTimer = open
-			? setTimer(() => holdNote(""), SENTENCE_END_MS)
+			? setTimer(() => {
+					const wentOn = takeOpenWords();
+					holdNote("");
+					if (wentOn) endSentence(true);
+				}, SENTENCE_END_MS)
 			: undefined;
+	};
+	/**
+	 * A note still unclosed after an unclosed "Stop" may be the rest of the
+	 * sentence, as in "Stop (watching": read it as words before judging.
+	 */
+	const takeOpenWords = () => {
+		if (!pendingStop() || sentenceClosed(sentence) || !words(openNote))
+			return false;
+		sentence += openNote;
+		openNote = "";
+		return true;
 	};
 	const clearGapTimer = () => {
 		if (gapTimer !== undefined) clearTimer(gapTimer);
@@ -186,6 +201,7 @@ export function macTaskController({
 	const waitForStop = () =>
 		mayStop() || waiting ? untilSentenceEnds() : undefined;
 	const endSentence = (finished = false) => {
+		takeOpenWords();
 		const stop = !stopped && !muted && pendingStop();
 		if (finished && !stop && leadsOn(sentence)) {
 			// Keep "Please don't" so that a "stop" after the pause is read with it.

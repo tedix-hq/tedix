@@ -365,8 +365,43 @@ test("a sound note neither makes a Stop nor carries one over other words", () =>
 			[600, " [noi"],
 			[700, "se] stop."],
 		],
+		// A note that never closes may hold the rest of the sentence.
+		[
+			[0, " Stop"],
+			[600, " (watching"],
+		],
+		[
+			[0, " Stop"],
+			[600, " *the"],
+			[900, " music."],
+		],
+		[
+			[0, " Stop"],
+			[600, " [noi"],
+			[900, " watching."],
+		],
+		[
+			[0, " Stop"],
+			[2500, " (watching"],
+		],
 	] satisfies [number, string][][])
 		expect([pieces, spoken(pieces)]).toEqual([pieces, false]);
+});
+
+test("disconnect reads an unclosed note after Stop as words", async () => {
+	const { session, events } = controller();
+	session.takeover(1, "manual");
+	session.overhear(" Stop", () => false);
+	session.overhear(" (watching", () => false);
+	session.disconnected();
+	expect(events).toEqual([]);
+	// A late Allow still resumes the waiting task.
+	expect(
+		await session.resume(
+			() => undefined,
+			async () => true,
+		),
+	).toBe("resumed");
 });
 
 test("a note split over two pieces is not speech", () => {

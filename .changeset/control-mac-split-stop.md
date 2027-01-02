@@ -2,4 +2,4 @@
 "@tedix/desktop": patch
 ---
 
-A background sound no longer breaks a spoken "Stop" apart in a live Control Mac session, and a sound name written in two pieces is no longer read as words.
+In a live Control Mac session, a written sound name such as "[noise]" in the middle of "Stop" no longer breaks the word apart, if the sound arrives within 1.2 seconds of the first half and the rest within 2.4 seconds. Longer pauses, or a sound name left unfinished inside the word, can still lose the Stop.
