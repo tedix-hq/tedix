@@ -566,6 +566,27 @@ const RULES: Rule[] = [
 			return `${who} ${JOB[state!]}: ${[title, ...(own ? more.map(inGerman) : more)].join("\n")}`;
 		},
 	],
+	// A job message ends with its place, whose name may read like the ones below.
+	[
+		/^Posted\. An owner or admin has to accept it before it starts: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
+		([title, kind, name]) =>
+			`Erstellt. Ein Inhaber oder Admin muss es annehmen, bevor es startet: ${title}\nIn: ${KIND[kind!]} ${name}.`,
+	],
+	[
+		/^Posted, but not started\. Open it to start it: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
+		([title, kind, name]) =>
+			`Erstellt, aber nicht gestartet. Öffne es, um es zu starten: ${title}\nIn: ${KIND[kind!]} ${name}.`,
+	],
+	[
+		/^I don't know whether ([^:\n]+?) got the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.\nLook on the Work page before you ask again\.$/,
+		([who, title, kind, name]) =>
+			`Ich weiß nicht, ob ${who} den Auftrag bekommen hat: ${title}\nIn: ${KIND[kind!]} ${name}.\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.`,
+	],
+	[
+		/^([^:\n]+?) has the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
+		([who, title, kind, name]) =>
+			`${who} hat den Auftrag: ${title}\nIn: ${KIND[kind!]} ${name}.`,
+	],
 	[
 		/^([\s\S]+) Sharing stopped\.$/,
 		([a]) => `${inGerman(a!)} Freigabe beendet.`,
@@ -627,26 +648,6 @@ const RULES: Rule[] = [
 			`Die Bildschirmanalyse von Azure ist ausgelastet. Versuche es in ${seconds} ${seconds === "1" ? "Sekunde" : "Sekunden"} noch einmal.`,
 	],
 	[
-		/^Posted\. An owner or admin has to accept it before it starts: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
-		([title, kind, name]) =>
-			`Erstellt. Ein Inhaber oder Admin muss es annehmen, bevor es startet: ${title}\nIn: ${KIND[kind!]} ${name}.`,
-	],
-	[
-		/^Posted, but not started\. Open it to start it: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
-		([title, kind, name]) =>
-			`Erstellt, aber nicht gestartet. Öffne es, um es zu starten: ${title}\nIn: ${KIND[kind!]} ${name}.`,
-	],
-	[
-		/^I don't know whether ([^:\n]+?) got the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.\nLook on the Work page before you ask again\.$/,
-		([who, title, kind, name]) =>
-			`Ich weiß nicht, ob ${who} den Auftrag bekommen hat: ${title}\nIn: ${KIND[kind!]} ${name}.\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.`,
-	],
-	[
-		/^([^:\n]+?) has the job: ([\s\S]+)\nIn (project|folder|workspace) (.+)\.$/,
-		([who, title, kind, name]) =>
-			`${who} hat den Auftrag: ${title}\nIn: ${KIND[kind!]} ${name}.`,
-	],
-	[
 		/^There is no job from here\.$/,
 		() => "Von hier aus gibt es keinen Auftrag.",
 	],
@@ -691,19 +692,49 @@ const MARK = "\u2063";
 
 /**
  * Several job answers as one. An agent's own lines may read like another job,
- * so each start is marked with more of MARK than any answer holds.
+ * so each start is marked with more of MARK than any answer holds. The marks
+ * stay inside the app: show, say, cut and send only what `unmarked` or
+ * `inGerman` returns.
  */
 export function joinAnswers(answers: string[]): string {
 	let mark = MARK;
 	while (answers.some((answer) => answer.includes(mark))) mark += MARK;
-	return answers.map((answer) => mark + answer).join("\n");
+	return marked(answers, mark);
+}
+
+const marked = (answers: string[], mark: string) =>
+	answers.map((answer) => mark + answer).join("\n");
+
+/** The job answers in a joined one, and their mark. Other text is not split. */
+function split(text: string): { answers: string[]; mark: string } {
+	const mark = /^\u2063+/.exec(text)?.[0] ?? "";
+	const answers = mark ? text.slice(mark.length).split(`\n${mark}`) : [];
+	// A joined answer has at least two jobs: a lone mark is someone's own text.
+	return answers.length > 1 ? { answers, mark } : { answers: [text], mark };
+}
+
+/** A message without job marks. The jobs' own words stay as written. */
+export const unmarked = (text: string) => split(text).answers.join("\n");
+
+/** At most `limit` characters besides the job marks, which stay for German. */
+export function shorten(text: string, limit: number): string {
+	const { answers, mark } = split(text);
+	if (answers.length === 1) return text.slice(0, limit);
+	const kept: string[] = [];
+	let left = limit;
+	for (const answer of answers) {
+		if (kept.length) left -= 1;
+		if (left <= 0) break;
+		kept.push(answer.slice(0, left));
+		left -= answer.length;
+	}
+	return kept.length > 1 ? marked(kept, mark) : (kept[0] ?? "");
 }
 
 /** A message in German. Words the app did not write stay unchanged. */
 export function inGerman(text: string): string {
-	const mark = /^\u2063+/.exec(text)?.[0];
-	if (mark)
-		return text.slice(mark.length).split(`\n${mark}`).map(inGerman).join("\n");
+	const { answers } = split(text);
+	if (answers.length > 1) return answers.map(inGerman).join("\n");
 	const whole = known(text);
 	if (whole !== undefined) return whole;
 	// A result the caller marked, shown with or without its mark.

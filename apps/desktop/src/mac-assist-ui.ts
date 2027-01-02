@@ -57,7 +57,7 @@ import {
 	largestDifference,
 	type Place,
 } from "./mac-picture";
-import { inGerman, stepInGerman } from "./mac-german";
+import { inGerman, stepInGerman, unmarked } from "./mac-german";
 import { follow, followedPosition, type Follow } from "./mac-follow";
 import { keepPointing } from "./mac-teach";
 import {
@@ -272,7 +272,7 @@ function wording(en: string, de: string) {
 	return german ? de : en;
 }
 /** Messages stay English inside; only what goes on screen is translated. */
-const onScreen = (text: string) => (german ? inGerman(text) : text);
+const onScreen = (text: string) => (german ? inGerman(text) : unmarked(text));
 const shownStep = (step: string) => (german ? stepInGerman(step) : step);
 const withoutMark = (result: string) =>
 	onScreen(result).replace(/^(done|blocked):\s*/, "");
@@ -3021,7 +3021,7 @@ async function share(task?: string) {
 					send({
 						type: "session.thinking.append",
 						delegation_id: delegation.id,
-						content: (response || "Cancelled").slice(0, 450),
+						content: unmarked(response || "Cancelled").slice(0, 450),
 					});
 			};
 			const startLive = async () => {
@@ -3674,7 +3674,9 @@ void macVoice.options().then((options) => {
 		if (options.report) showReport(runList, options.report, wording, german);
 		result.hidden = false;
 		result.textContent = withoutMark(options.result).split("\n")[0] ?? "";
-		result.title = german ? withoutMark(options.result) : options.result;
+		result.title = german
+			? withoutMark(options.result)
+			: unmarked(options.result);
 		if (options.recap) {
 			handoff.value = options.recap;
 			document.getElementById("transfer")!.hidden = false;

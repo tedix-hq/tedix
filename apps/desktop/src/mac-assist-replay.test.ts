@@ -266,13 +266,17 @@ mock.module("./mac-cloud", () => ({
 }));
 /** Set while a replay counts the jobs an agent would get, without posting. */
 let agentJobs: string[] | undefined;
+/** What a counted job request is answered with. */
+let agentAnswer = "Codex has the job.";
+let jobsSeen: { caption: string; told: string } | undefined;
+const { inGerman, joinAnswers } = await import("./mac-german");
 const { answerHandoff, ...handoffModule } = await import("./mac-handoff");
 mock.module("./mac-handoff", () => ({
 	...handoffModule,
 	answerHandoff: async (...args: Parameters<typeof answerHandoff>) => {
 		if (!agentJobs) return answerHandoff(...args);
 		agentJobs.push(args[1].do);
-		return { text: "Codex has the job." };
+		return { text: agentAnswer };
 	},
 }));
 mock.module("./local-model-scan", () => ({
@@ -1646,7 +1650,8 @@ async function replay(
 			(two || madeUp ? `-${++twoRuns}` : "") +
 			(empty ? `-${desktopCase.step[0]}-${desktopCase.sent.length}` : "") +
 			// The same import twice would not run the panel again.
-			(language === "en-US" ? "" : `-${language}`);
+			(language === "en-US" ? "" : `-${language}`) +
+			(agentJobs && mode === "liveVoice" ? "-jobs" : "");
 		focused = agent?.space;
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (
@@ -2556,6 +2561,23 @@ async function replay(
 				deliver("session.delegation.created", { delegation: { id } });
 			/** Past the quiet after which a sentence is over. */
 			const sentenceOver = () => Bun.sleep(1400);
+			if (agentJobs) {
+				voice(1, 0.1);
+				voice(8);
+				transcript("Stop Codex");
+				request("jobs");
+				const told = () =>
+					channel.send.mock.calls
+						.map(([data]) => JSON.parse(data))
+						.find(({ type }) => type === "session.thinking.append");
+				await until(() => !!told(), "live voice told of the jobs");
+				jobsSeen = {
+					caption: element("caption").textContent ?? "",
+					told: told().content,
+				};
+				element("stop").click();
+				return;
+			}
 			if (spokenStop) {
 				const live = () => {
 					expect(microphone.stop).not.toHaveBeenCalled();
@@ -3619,6 +3641,37 @@ test(
 	() => replay("voice"),
 	10000,
 );
+test("job marks reach neither the caption nor the live model, nor count in its limit", async () => {
+	// An agent's own marks make ours 301 long.
+	const own = "\u2063".repeat(300);
+	const news = [
+		`Codex may not have been stopped: ${own}\n${"x".repeat(100)}`,
+		"Codex is done: second job\nSharing stopped.",
+	];
+	const joined = joinAnswers(news);
+	try {
+		for (const [tag, caption] of [
+			["en-US", news.join("\n")],
+			["de-DE", inGerman(joined)],
+		] as const) {
+			language = tag;
+			agentJobs = [];
+			agentAnswer = joined;
+			jobsSeen = undefined;
+			await replay("liveVoice");
+			expect(jobsSeen as { caption: string; told: string } | undefined).toEqual(
+				{
+					caption,
+					told: news.join("\n").slice(0, 450),
+				},
+			);
+		}
+	} finally {
+		language = "en-US";
+		agentJobs = undefined;
+		agentAnswer = "Codex has the job.";
+	}
+}, 20000);
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
 for (const [name, when] of [

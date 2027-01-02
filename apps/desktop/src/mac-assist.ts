@@ -36,6 +36,7 @@ import {
 	handoffRequest,
 	macHandoff,
 } from "./mac-handoff";
+import { shorten } from "./mac-german";
 import {
 	clearRecentRequests,
 	recentRequests,
@@ -4223,7 +4224,7 @@ export function createMacAssist(
 				"recap" in value &&
 				typeof value.recap === "string"
 					? {
-							result: value.result.slice(0, 1000),
+							result: shorten(value.result, 1000),
 							recap: value.recap.slice(0, 4000),
 							report:
 								"report" in value ? (value.report as MacReport) : undefined,

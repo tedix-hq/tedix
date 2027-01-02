@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { MacAccount } from "./mac-cloud";
 import { cloudPlace, jobOwner } from "./mac-cloud-jobs";
-import { inGerman, joinAnswers } from "./mac-german";
+import { inGerman, joinAnswers, shorten, unmarked } from "./mac-german";
 import {
 	answerHandoff,
 	folderPlace,
@@ -1134,4 +1134,47 @@ test("a switch while a job is being posted never asks for it again", async () =>
 		expect(count("cancel") + count("stopAttempt")).toBe(0);
 		expect(sent.every((call) => call.startsWith("https://acme."))).toBe(true);
 	}
+});
+
+test("cut and shown job answers keep the jobs' words and no job mark", () => {
+	const run = "\u2063".repeat(300);
+	const news = [
+		`Tedi is done: ${run}\n${"a".repeat(200)}`,
+		`Codex is done: ${"b".repeat(900)}`,
+	];
+	const english = news.join("\n");
+	const joined = joinAnswers(news);
+	expect(unmarked(joined)).toBe(english);
+	for (const limit of [400, 450, 1000]) {
+		const cut = shorten(joined, limit);
+		expect(unmarked(cut)).toBe(english.slice(0, limit));
+		expect(inGerman(cut).startsWith("Tedi ist fertig: ")).toBe(true);
+		expect(inGerman(cut).includes("\u2063".repeat(301))).toBe(false);
+		if (limit > news[0]!.length + 20)
+			expect(inGerman(cut)).toContain("\nCodex ist fertig: b");
+	}
+	// Text that only looks joined is someone's own.
+	for (const own of ["\u2063a", "a\n\u2063b", run])
+		expect([unmarked(own), inGerman(own)]).toEqual([own, own]);
+});
+
+test("a place name reading like other news stays whole in German", async () => {
+	for (const name of [
+		"Notes Sharing stopped.",
+		"What macOS changed today. Notes",
+	])
+		for (const [message, german] of [
+			["Tedi has the job: fix it", "Tedi hat den Auftrag: fix it"],
+			[
+				"Posted, but not started. Open it to start it: fix it",
+				"Erstellt, aber nicht gestartet. Öffne es, um es zu starten: fix it",
+			],
+		])
+			expect(inGerman(`${message}\nIn folder ${name}.`)).toBe(
+				`${german}\nIn: Ordner ${name}.`,
+			);
+	expect(inGerman("Live voice disconnected. Sharing stopped.")).toBe(
+		"Live-Sprache wurde getrennt. Freigabe beendet.",
+	);
+	expect(inGerman("macOS changed a to b.")).toBe("macOS hat a zu b geändert.");
 });
