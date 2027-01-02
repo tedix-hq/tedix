@@ -55,7 +55,7 @@ export async function holdPausedCloseout(
 				"comment",
 				receipt.itemId,
 				"--body",
-				`Attempt ${receipt.attemptId} was stopped while paused, but Tedix refused to settle it: an owner update on this Work is unacknowledged. The paused agent never read it, so the runner did not acknowledge it. The Attempt stays unsettled and this runner does not resume it; it checks again every 15 minutes. To end it, the Work's accountable owner can cancel the open request "Acknowledge the owner update before closeout" (tedix work interaction-list, then interaction-cancel). Otherwise it ends when its paused hold expires.`,
+				`Attempt ${receipt.attemptId} was stopped while paused, but Tedix refused to settle it: an owner update on this Work is unacknowledged. The paused agent never read it, so the runner did not acknowledge it. The Attempt stays unsettled and this runner does not resume it; it checks again every 15 minutes. To end it, the Work's accountable owner can cancel each open request "Acknowledge the owner update before closeout": list them with tedix work interaction-outbox-list --input '{"workItemId":"${receipt.itemId}","states":["open"]}', then run tedix work interaction-cancel <request id> --input '{"expectedRequestVersion":<its version>}'. Otherwise it ends when its paused hold expires.`,
 				"--idempotency-key",
 				`paused-hold:${receipt.attemptId}`,
 			]);
