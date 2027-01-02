@@ -1,3 +1,4 @@
+import { T3_CHAT_PROVIDER } from "@tedix/api-contract/schemas/chat-import";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { runInDurableObject } from "cloudflare:test";
 import {
@@ -40,7 +41,12 @@ import {
 	seedCore,
 	coreSql,
 } from "./storage-fence-setup";
-import { newWorkspace, toolResults, codeReturn } from "./workspace-do-suite";
+import {
+	newWorkspace,
+	toolResults,
+	codeReturn,
+	tediRow,
+} from "./workspace-do-suite";
 
 beforeEach(seedCore);
 
@@ -50,17 +56,17 @@ describe("a guest tedi's own skills and tools", () => {
 		input: Record<string, unknown>;
 		at: number;
 	};
-	const guestStub = () =>
+	const guestStub = (objectId = "tedi-object-1") =>
 		durableObjectStubByName(
 			testEnv.TEDI_AGENT,
 			testEnv,
-			"tedi-object-1",
+			objectId,
 		) as unknown as {
 			guestCalls(): Promise<GuestCall[]>;
 			askForBrowserApproval(workspaceId: string): Promise<void>;
 		};
-	const guestCalls = async (conversationId: string) =>
-		(await guestStub().guestCalls()).filter(
+	const guestCalls = async (conversationId: string, objectId?: string) =>
+		(await guestStub(objectId).guestCalls()).filter(
 			(call) => call.input.conversationId === conversationId,
 		);
 	const ask = async (
@@ -94,6 +100,134 @@ describe("a guest tedi's own skills and tools", () => {
 		).run();
 		return fixture;
 	};
+
+	test("the cloud browser follows the asking person's own last message in a shared chat", async () => {
+		const { own, ws } = await setup();
+		await coreSql.batch([
+			tediRow(own.organizationId, "browser-tedi", "Browser Tedi"),
+			...["browser-writer", "browser-reader"].map((userId) =>
+				fixtureSql(
+					`INSERT INTO organization_members (id, organization_id, user_id, email, role, status, kind)
+					VALUES (?, ?, ?, ?, 'member', 'active', 'human')`,
+					userId,
+					own.organizationId,
+					userId,
+					`${userId}@example.test`,
+				),
+			),
+		]);
+
+		const send = async (
+			actorId: string,
+			tediId: string,
+			text: string,
+			conversationId?: string,
+		) => {
+			await ws.scriptModel(own, [{ text: "Ready." }]);
+			const turn = await ws.sendTurn(own, {
+				actorKind: "user",
+				actorId,
+				tediId,
+				text,
+				conversationId,
+			});
+			await expectFinished(ws, own, turn.turnId);
+			return turn;
+		};
+		const { conversationId } = await send("u1", "tedi1", "My first message.");
+		await send("u1", "browser-tedi", "My latest message.", conversationId);
+		await send("browser-writer", "tedi1", "My message too.", conversationId);
+
+		// Store newer non-message turns by u1. Give each a different tedi from
+		// u1's latest message so selecting any of them changes the result.
+		await runInDurableObject(ws, (_instance, { storage }) => {
+			const at = new Date(Date.now() + 60_000).toISOString();
+			const origins = {
+				app: { fromAppId: "notes" },
+				import: { importedFrom: T3_CHAT_PROVIDER },
+				report: { runReport: { workItemId: "w1", title: "Run report" } },
+			};
+			for (const [turnId, origin] of Object.entries(origins)) {
+				const { seq } = storage.sql
+					.exec<{ seq: number }>(
+						`INSERT INTO events (conversation_id, turn_id, at, type, body)
+						VALUES (?, ?, ?, 'turn.started', ?) RETURNING seq`,
+						conversationId,
+						turnId,
+						at,
+						JSON.stringify({
+							type: "turn.started",
+							turnId,
+							authorId: "u1",
+							authorKind: "person",
+							...origin,
+						}),
+					)
+					.one();
+				storage.sql.exec(
+					`INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, tedi_id, first_seq)
+					VALUES (?, ?, ?, ?, 'finished', 'u1', 'user', 'tedi1', ?)`,
+					turnId,
+					conversationId,
+					at,
+					at,
+					seq,
+				);
+			}
+		});
+
+		const command = { type: "status" };
+		const browserStatus = (actorId: string) =>
+			ws.fetch(
+				new Request("https://workspace.test/chat-actions", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Workspace-Org": own.organizationId,
+						"X-Workspace-Id": own.workspaceId,
+						"X-Workspace-Actor-Id": actorId,
+					},
+					body: JSON.stringify({
+						type: "cloud_browser",
+						conversationId,
+						command,
+					}),
+				}),
+			);
+		for (const actorId of ["u1", "browser-writer"]) {
+			const response = await browserStatus(actorId);
+			expect(response.status, actorId).toBe(200);
+			expect(await response.json()).toEqual({ state: "closed" });
+		}
+		const reader = await browserStatus("browser-reader");
+		expect(reader.status).toBe(403);
+		expect(await reader.json()).toEqual({
+			state: "error",
+			message:
+				"Send a tedi a message in this chat first, then open the cloud browser.",
+		});
+
+		const browserCalls = async (objectId?: string) =>
+			(await guestCalls(conversationId, objectId))
+				.filter(({ method }) => method === "workspaceCloudBrowser")
+				.map(({ input }) => input);
+		expect(await browserCalls("browser-tedi-object")).toMatchObject([
+			{
+				tediId: "browser-tedi",
+				senderUserId: "u1",
+				othersCanOpen: true,
+				command,
+			},
+		]);
+		expect(await browserCalls()).toMatchObject([
+			{
+				tediId: "tedi1",
+				senderUserId: "browser-writer",
+				othersCanOpen: true,
+				command,
+			},
+		]);
+	});
 
 	test("are offered only on a turn a person sent to the tedi, with who else can open the workspace", async () => {
 		const { own, ws } = await setup();
