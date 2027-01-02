@@ -81,6 +81,26 @@ export interface WatchRequest {
 	then: "tell" | "stop" | { task: string };
 }
 
+// A completion clause can refer back to the running task without naming a
+// screen target. Require a pronoun and a completion predicate; an explicit
+// subject or object (e.g. "the download") is still a screen condition.
+const REFERENCE = "(?:it|that|this)";
+const EN_COMPLETION = "(?:done|finished|complete(?:d)?)";
+const DE_REFERENCE = "(?:das|es|dies)";
+const DE_COMPLETION = "(?:fertig|erledigt|abgeschlossen|beendet)";
+const taskCompletion = new RegExp(
+	`^(?:${REFERENCE}(?: (?:is|has been)|['’]s) ${EN_COMPLETION}` +
+		`|you(?: are|['’]re) ${EN_COMPLETION}(?: with ${REFERENCE})?` +
+		`|you(?: have|['’]ve) (?:finished(?: ${REFERENCE})?|(?:completed|done) ${REFERENCE})` +
+		`|you (?:finish(?: up)?|complete)(?: ${REFERENCE})?` +
+		`|${DE_REFERENCE} ${DE_COMPLETION} (?:ist|wurde)` +
+		`|du (?:(?:damit )?(?:fertig|durch) bist|${DE_REFERENCE} ${DE_COMPLETION} hast))$`,
+	"iu",
+);
+
+export const waitsForTaskCompletion = (request: WatchRequest) =>
+	typeof request.then === "object" && taskCompletion.test(request.until);
+
 const WHEN = "(?:(?<when>when)|once|as soon as)";
 const WENN = "(?:(?<wenn>wenn)|sobald)";
 const TELL = [

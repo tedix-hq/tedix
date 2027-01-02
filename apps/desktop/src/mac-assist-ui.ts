@@ -63,6 +63,7 @@ import { keepPointing } from "./mac-teach";
 import {
 	macWatch,
 	startsWatchRequest,
+	waitsForTaskCompletion,
 	waitForRegion,
 	watchIntent,
 	type WatchRequest,
@@ -1778,18 +1779,28 @@ const replacementLost = wording(
 	"Ich habe die neue Anfrage nicht ausgeführt und die vorige Aufgabe nicht fortgesetzt. Bitte frage noch einmal.",
 );
 
-function rememberPendingWords(words: string, version: number) {
+/** Record the new turn before waiting for the first reply or an earlier command. */
+function queuePendingTurn(words: string, version: number) {
 	const paused = running ?? parked ?? teaching ?? unanswered;
+	if (!paused) return {};
+	const intent = watchIntent(words);
 	if (
-		!paused?.firstReplyPending ||
+		macTurn(words) === "after" ||
+		(typeof intent === "object" && waitsForTaskCompletion(intent))
+	) {
+		paused.next = followedBy(taskOf(paused), "When that is finished", words);
+		return { followOn: true };
+	}
+	if (
+		!paused.firstReplyPending ||
 		paused.show ||
 		teach.checked ||
 		stopsWatching(words) ||
-		watchIntent(words)
+		intent
 	)
-		return;
+		return {};
 	(paused.pendingWords ??= new Map()).set(version, words);
-	return paused.pendingWords;
+	return { pending: paused.pendingWords };
 }
 
 /**
@@ -3603,20 +3614,8 @@ async function share(task?: string) {
 						stopRequest();
 						return;
 					}
-					// Kept before any wait: words said meanwhile take this turn, and
-					// the step asked for after the task must still follow it.
-					const before = running ?? parked ?? teaching ?? unanswered;
-					const followOn = spokenRedirect(words) === "continue";
-					const pending =
-						words && meant !== "noise" && !followOn
-							? rememberPendingWords(words, v)
-							: undefined;
-					if (before && followOn)
-						before.next =
-							`${taskOf(before)}\nWhen that is finished: ${words}`.slice(
-								0,
-								3000,
-							);
+					const { followOn, pending } =
+						words && meant !== "noise" ? queuePendingTurn(words, v) : {};
 					const held = await heldTask(v, () => session.current(v));
 					if (!held) return;
 					const { paused, taught, lost } = held;
@@ -3683,7 +3682,7 @@ async function share(task?: string) {
 						const progress = speechProgress(draft?.sent ?? []);
 						const redirect =
 							paused && !paused.unanswered && spokenRedirect(words);
-						const response = await (paused && redirect === "continue"
+						const response = await (paused && followOn
 							? runTask(taskOf(paused), v, timing, {
 									speechHistory: progress,
 									spoken: true,
@@ -4017,7 +4016,7 @@ correction.addEventListener("keydown", (event) => {
 	// Hold the task as speech does: these words may leave it alone.
 	const cancelled = interrupt("typed-command", true);
 	const version = session.revision;
-	const pending = rememberPendingWords(task, version);
+	const { followOn, pending } = queuePendingTurn(task, version);
 	resetSpeech?.();
 	session.followSpeech();
 	clearCaption();
@@ -4052,16 +4051,28 @@ correction.addEventListener("keydown", (event) => {
 		if (!held) return routed.resolve();
 		const { paused, taught, lost } = held;
 		const before = tasksRun;
-		const result = await drive(
-			task,
-			version,
-			true,
-			macTurnTiming(),
-			undefined,
-			undefined,
-			taught || paused?.unanswered ? paused : undefined,
-			replace,
-			paused,
+		const timing = macTurnTiming();
+		const result = await (
+			followOn
+				? paused
+					? runTask(taskOf(paused), version, timing, {
+							paused,
+							show: paused.show,
+							spoken: !typedSession,
+							...(session.muted && { correctionSteps: paused.sent }),
+						})
+					: Promise.resolve("")
+				: drive(
+						task,
+						version,
+						true,
+						timing,
+						undefined,
+						undefined,
+						taught || paused?.unanswered ? paused : undefined,
+						replace,
+						paused,
+					)
 		).finally(() => routed.resolve());
 		if (correctionEdit) await correctionEdit.promise;
 		if (session.stopped) return;

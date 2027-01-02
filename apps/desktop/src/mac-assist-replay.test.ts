@@ -946,6 +946,7 @@ async function replay(
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
 		| "lessonReplacement"
+		| `lessonQueued${"After" | "Conditional"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1590,7 +1591,8 @@ async function replay(
 				mode === "lessonPairs" ||
 				mode === "lessonSessionPairs" ||
 				mode === "lessonFollowOn" ||
-				mode === "lessonReplacement"
+				mode === "lessonReplacement" ||
+				mode.startsWith("lessonQueued")
 			)
 				await holdLesson?.promise;
 			if (rejectHeld) {
@@ -1607,6 +1609,18 @@ async function replay(
 					y2: 300,
 					showOnly,
 				});
+			if (mode.startsWith("lessonQueued")) {
+				const targets =
+					request === "click the pear"
+						? [undefined, 250]
+						: [750, 250, 500].slice(0, request.split("\n").length);
+				const x = targets[inputs.length];
+				return answer(
+					x === undefined
+						? { action: "done", text: "The requested steps are done." }
+						: { ...step, x, text: `Click target ${x}` },
+				);
+			}
 			return answer(
 				inputs.length
 					? { action: "done", text: "The apple is selected." }
@@ -5547,6 +5561,121 @@ async function replay(
 			};
 			const says = (text: string) =>
 				until(() => element("caption").textContent === text, text, 6000);
+			if (mode === "lessonQueuedAfter" || mode === "lessonQueuedConditional") {
+				const posted = (agentJobs = []) as string[];
+				const begin = async () => {
+					plans.length = inputs.length = posted.length = 0;
+					watchChecks = 0;
+					const held = (holdLesson = Promise.withResolvers<void>());
+					await speak(apple);
+					await until(() => plans.length === 1, "first plan held");
+					return () => {
+						expect(inputs).toHaveLength(0);
+						holdLesson = undefined;
+						held.resolve();
+					};
+				};
+				const click = async (index: number) => {
+					if (!acts) {
+						await until(
+							() => !element("review").hidden,
+							"review for next step",
+						);
+						expect(inputs).toHaveLength(index);
+						element("allow").click();
+					}
+					await until(() => inputs.length > index, `step ${index + 1} sent`);
+				};
+				const complete = async (tasks: string[], targets: number[]) => {
+					await until(
+						() => plans.length > 1 || watchChecks > 0,
+						"the follow-on was routed",
+						6000,
+					);
+					expect(watchChecks).toBe(0);
+					expect(plans[1]?.task).toBe(tasks[1]!);
+					for (const index of targets.keys()) await click(index);
+					await says("The requested steps are done.");
+					await Bun.sleep(200);
+					expect(inputs.map(({ x }) => x)).toEqual(targets);
+					expect([...new Set(plans.map(({ task }) => task))]).toEqual(tasks);
+					expect(element("review").hidden).toBe(true);
+				};
+				const conditional = mode === "lessonQueuedConditional";
+				const first = conditional
+					? "As soon as you've completed it, click the pear"
+					: "And then click the pear";
+				const second = conditional
+					? "Sobald du damit durch bist, klick die Pflaume"
+					: "Anschließend klick die Pflaume";
+				for (const how of [typed, speak]) {
+					const exact = conditional
+						? "When you're done, click the pear"
+						: "After that, click the pear";
+					const release = await begin();
+					await how(exact);
+					release();
+					await complete(
+						[apple, `${apple}\nWhen that is finished: ${exact}`],
+						[750, 250],
+					);
+					expect(posted).toEqual([]);
+				}
+				for (const [one, two] of [
+					[typed, speak],
+					[speak, typed],
+				] as const) {
+					const release = await begin();
+					await one(first);
+					await speak("What is Codex doing?");
+					await two(second);
+					await speak("What is Codex doing?");
+					release();
+					await complete(
+						[
+							apple,
+							`${apple}\nWhen that is finished: ${first}\nWhen that is finished: ${second}`,
+						],
+						[750, 250, 500],
+					);
+					expect(posted).toEqual(["status"]);
+				}
+				if (conditional) {
+					for (const how of [typed, speak]) {
+						const release = await begin();
+						appeared = false;
+						await how("When the progress bar has finished, click the pear");
+						release();
+						await until(() => !element("watch").hidden, "screen watch armed");
+						await click(0);
+						await says("The requested steps are done.");
+						expect(inputs.map(({ x }) => x)).toEqual([750]);
+						appeared = true;
+						await click(1);
+						await says("The requested steps are done.");
+						await Bun.sleep(200);
+						expect(inputs.map(({ x }) => x)).toEqual([750, 250]);
+						expect(plans.at(-1)?.task).toBe("click the pear");
+					}
+				} else {
+					const replacement = "Instead, select the orange";
+					let release = await begin();
+					await typed(first);
+					await typed(replacement);
+					release();
+					await complete([apple, replacement], [750]);
+					release = await begin();
+					await typed(first);
+					await typed("Stop");
+					release();
+					await Bun.sleep(600);
+					element("allow").click();
+					expect(inputs).toHaveLength(0);
+					expect(plans.map(({ task }) => task)).toEqual([apple]);
+				}
+				element("stop").click();
+				return;
+			}
 			/** Status, stop and a new job, each posted once and never planned. */
 			const jobs = async (
 				posted: string[],
@@ -7373,6 +7502,13 @@ for (const acts of [undefined, "runs"] as const)
 			`${name}, ${acts ? "without" : "with"} cards`,
 			() => replay(mode, undefined, acts),
 			40_000,
+		);
+for (const acts of [undefined, "runs"] as const)
+	for (const kind of ["After", "Conditional"] as const)
+		test(
+			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonQueued${kind}`, undefined, acts),
+			25_000,
 		);
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, pair] of [
