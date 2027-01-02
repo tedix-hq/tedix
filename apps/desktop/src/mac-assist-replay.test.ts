@@ -742,6 +742,12 @@ async function replay(
 		| "lessonDeclared"
 		| "lessonWatch"
 		| "lessonJob"
+		| "lessonUnansweredJob"
+		| "lessonUnansweredWatch"
+		| "lessonUnansweredJobAction"
+		| "lessonUnansweredWatchAction"
+		| "lessonPriorWatch"
+		| "lessonPriorWatchStop"
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -1206,6 +1212,7 @@ async function replay(
 	let rejectHeld = false;
 	/** What the person watches for has happened. */
 	let appeared = false;
+	let watchChecks = 0;
 	const plans: {
 		task: string;
 		steps: string[];
@@ -1249,11 +1256,17 @@ async function replay(
 				});
 			const click = { action: "click", x: 750, y: 600, x2: 0, y2: 0 };
 			const step = { ...click, text: "Click apple", routineEdit: true };
-			if (request.includes("The person waits for this"))
+			if (
+				request.startsWith(
+					"Only look at this picture. Do not act. The person waits for this",
+				)
+			) {
+				watchChecks++;
 				return answer({
 					action: appeared ? "done" : "wait",
 					text: "The pear is there.",
 				});
+			}
 			if (request.startsWith("Only look at this picture.")) {
 				looked++;
 				const said = looks.shift() ?? "blocked";
@@ -1266,7 +1279,11 @@ async function replay(
 			// Without a first reply, only the planner can still tell from the
 			// request it gets that the person wants to be shown.
 			const unanswered =
-				(mode === "lessonFailed" || mode === "lessonCapture") &&
+				(mode === "lessonFailed" ||
+					mode === "lessonCapture" ||
+					mode === "lessonUnansweredJob" ||
+					mode === "lessonUnansweredWatch" ||
+					mode === "lessonPriorWatch") &&
 				request.startsWith("How do I choose the apple?");
 			if (request === "Open the vault")
 				return answer({ action: "blocked", text: "Locked", showOnly: false });
@@ -3161,6 +3178,127 @@ async function replay(
 				await speak(words);
 				await until(() => calls("done") > before, "first plan failed");
 			};
+			const watchWords = "When the pear appears, click the pear";
+			const jobWords = "Ask Codex to delete the apple file";
+			const armWatch = async () => {
+				appeared = false;
+				await speak(watchWords);
+				await until(() => !element("watch").hidden, "watching");
+			};
+			const seePear = async () => {
+				appeared = true;
+				await until(() => element("watch").hidden, "pear seen", 6000);
+			};
+			if (mode.startsWith("lessonUnanswered")) {
+				const job = mode.startsWith("lessonUnansweredJob");
+				const ordinaryReply = mode.endsWith("Action");
+				const said = job ? jobWords : watchWords;
+				const posted = (agentJobs = []) as string[];
+				for (const interrupted of [false, true]) {
+					const before = plans.length;
+					appeared = false;
+					if (interrupted) {
+						slowCapture = 1500;
+						await speak(lesson);
+						await until(() => slowCapture === 0, "first capture in flight");
+					} else await failedFirst(lesson);
+					await speak(said);
+					await until(
+						() =>
+							plans.slice(before).some(({ task }) => task.includes(said)) ||
+							posted.length > 0 ||
+							!element("watch").hidden,
+						"follow-up was handled",
+						6000,
+					);
+					if (ordinaryReply) {
+						expect(posted).toEqual([]);
+						expect(element("watch").hidden).toBe(true);
+						await ran(said, lesson);
+						if (!acts) {
+							expect(inputs).toHaveLength(0);
+							element("allow").click();
+							await until(() => inputs.length === 1, "approved action");
+						}
+						expect(inputs).toHaveLength(1);
+						await until(
+							() => element("caption").textContent === "The apple is selected.",
+							"ordinary action complete",
+						);
+						inputs.length = 0;
+					} else {
+						await seePear();
+						await quiet(1100);
+						expect(posted).toEqual([]);
+						await shown();
+						heard(said, lesson);
+						// A later correction still belongs to the lesson, in any language.
+						await speak("no, el otro");
+						await shown();
+						await quiet();
+						heard("no, el otro", lesson);
+						if (interrupted) {
+							lessonDone = true;
+							element("next").click();
+							await until(
+								() => element("caption").textContent === "That was all.",
+								"lesson complete",
+							);
+						} else await neverMind();
+					}
+					expect(posted).toEqual([]);
+					expect(watchChecks).toBe(0);
+				}
+				if (!ordinaryReply) {
+					// The same follow-up, asked on its own after resolution, works.
+					if (job) {
+						await speak(jobWords);
+						await until(() => posted.length === 1, "ordinary job posted");
+						expect(posted).toEqual(["start"]);
+					} else {
+						await armWatch();
+						await seePear();
+						await carriedOut("click the pear");
+					}
+				}
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonPriorWatch") {
+				for (const end of ["cancel", "complete"] as const) {
+					await armWatch();
+					await failedFirst(lesson);
+					await seePear();
+					await quiet(600);
+					const before = calls("done");
+					planFails = true;
+					await speak("no, el otro");
+					await until(() => calls("done") > before, "joint plan failed again");
+					await quiet(600);
+					if (end === "cancel") {
+						await neverMind();
+						await quiet(600);
+					} else {
+						await speak("siguiente");
+						await shown();
+						await quiet();
+						lessonDone = true;
+						element("next").click();
+						await carriedOut("click the pear");
+					}
+				}
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonPriorWatchStop") {
+				await armWatch();
+				await failedFirst(lesson);
+				await seePear();
+				element("stop").click();
+				await quiet(1100);
+				expect(plans.map(({ task }) => task)).toEqual([lesson]);
+				return;
+			}
 			// An ordinary correction is still carried out, with what it corrects.
 			if (
 				mode === "lessonCorrectedFailure" ||
@@ -3178,7 +3316,10 @@ async function replay(
 				return;
 			}
 			if (mode === "lessonTyped") {
+				await armWatch();
 				await failedFirst(lesson);
+				await seePear();
+				await quiet(600);
 				const field =
 					browser.document.querySelector<
 						InstanceType<typeof browser.HTMLInputElement>
@@ -3194,6 +3335,8 @@ async function replay(
 				key("keyup");
 				// Typed words replace the request: nothing of it comes along.
 				await ran(apple);
+				await Bun.sleep(600);
+				expect(plans.some(({ task }) => task === "click the pear")).toBe(false);
 				element("stop").click();
 				return;
 			}
@@ -3591,6 +3734,7 @@ async function replay(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
 	} finally {
+		if (mode.startsWith("lesson")) agentJobs = undefined;
 		alert.resolve("none");
 		screenAlert = undefined;
 		element("stop").click();
@@ -3623,6 +3767,21 @@ for (const acts of [undefined, "runs"] as const)
 		["a first reply without a step still makes a lesson", "lessonDeclared"],
 		["a watched task waits for the lesson to end", "lessonWatch"],
 		["no job is handed over during a lesson", "lessonJob"],
+		["an unanswered lesson does not hand off a job", "lessonUnansweredJob"],
+		["an unanswered lesson does not arm a watch", "lessonUnansweredWatch"],
+		[
+			"a joint job request with an ordinary reply uses normal action consent",
+			"lessonUnansweredJobAction",
+		],
+		[
+			"a joint watch request with an ordinary reply uses normal action consent",
+			"lessonUnansweredWatchAction",
+		],
+		["a prior watch waits for an unanswered lesson", "lessonPriorWatch"],
+		[
+			"Stop discards a watch waiting behind an unanswered lesson",
+			"lessonPriorWatchStop",
+		],
 		["a lesson whose first plan failed is still shown", "lessonFailed"],
 		["a lesson corrected during capture is still shown", "lessonCapture"],
 		["a failed request can be corrected", "lessonCorrectedFailure"],

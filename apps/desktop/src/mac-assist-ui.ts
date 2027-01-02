@@ -1050,7 +1050,7 @@ function finish(message?: string, ready = false) {
 	cleanup?.();
 	hearMac(false);
 	mixed?.close();
-	watching?.stop();
+	dropWatch();
 	stopScreenWait?.();
 	nextStep?.();
 	settings.hidden = home.hidden = true;
@@ -1213,21 +1213,21 @@ macVoice.told((news) => {
 });
 const watchLine = document.getElementById("watch")!;
 let watching: { stop: () => void } | undefined;
-/** The next task of a watch that saw its thing in the middle of a lesson. */
-let afterLesson: (() => void) | undefined;
+/** The next task of a watch that saw its thing before the current request ended. */
+let watchedFollowUp: (() => void) | undefined;
 /** Counts up when the person calls off what was watched for. */
 let watches = 0;
 function dropWatch() {
 	watches++;
-	afterLesson = undefined;
+	watchedFollowUp = undefined;
 	watching?.stop();
 }
-watchLine.querySelector("button")!.onclick = () => watching?.stop();
-/** Whether a lesson is not over. The first reply may still have to say so. */
-async function lessonOpen() {
-	const task = running ?? teaching;
-	if (task && !task.show && (await task.declaring)) task.show = true;
-	return !!(teaching?.show || running?.show);
+watchLine.querySelector("button")!.onclick = dropWatch;
+function resumeWatch() {
+	if (running || teaching || unanswered) return;
+	const follow = watchedFollowUp;
+	watchedFollowUp = undefined;
+	follow?.();
 }
 /**
  * Waits for something on the shared screen. In a conversation the person can
@@ -1238,7 +1238,7 @@ async function watchFor(
 	{ until, then }: WatchRequest,
 	conversing: boolean,
 ): Promise<string | undefined> {
-	watching?.stop();
+	dropWatch();
 	const watch = macWatch({
 		until,
 		// The clock in the menu bar changes without saying anything.
@@ -1256,6 +1256,7 @@ async function watchFor(
 	});
 	watching = watch;
 	const watchRevision = session.revision;
+	const asked = watches;
 	const ended = watch.ended.then(async (end) => {
 		if (watching === watch) {
 			watching = undefined;
@@ -1265,6 +1266,7 @@ async function watchFor(
 		if (correctionEdit) await correctionEdit.promise;
 		if (
 			end.type !== "seen" ||
+			asked !== watches ||
 			session.stopped ||
 			session.latestCorrection > watchRevision
 		)
@@ -1288,16 +1290,13 @@ async function watchFor(
 			}
 			return outcome;
 		};
-		const version = session.revision;
-		const asked = watches;
-		const lesson = await lessonOpen();
-		if (asked !== watches || session.stopped) return result;
-		if (!lesson) return follow(version);
-		// After the lesson, not in it.
-		afterLesson = () => {
+		if (!running && !teaching && !unanswered) return follow(session.revision);
+		// A request without a reply may still be a lesson.
+		watchedFollowUp = () => {
 			if (session.muted || session.latestCorrection > watchRevision) return;
-			void follow(session.revision).then((outcome) => {
-				if (!session.stopped) tell(outcome);
+			const version = session.revision;
+			void follow(version).then((outcome) => {
+				if (session.current(version) && asked === watches) tell(outcome);
 			});
 		};
 		return result;
@@ -1337,14 +1336,23 @@ async function drive(
 	speechHistory?: string,
 	paused?: typeof running,
 ) {
+	/** These words go on with a lesson: nothing they lead to sends input. */
+	const taught = !!paused && (teach.checked || !!paused.show);
+	// A shortcut would take the new words out of context before the planner
+	// can say whether the unanswered request was a lesson.
+	if (paused?.unanswered)
+		return runTask(unansweredTask(paused.task, task), version, timing, {
+			speechHistory,
+			spoken: conversing,
+			paused,
+			show: taught,
+		});
 	if (stopsWatching(task)) {
-		if (!watching && !afterLesson)
+		if (!watching && !watchedFollowUp)
 			return answered(timing, "Nothing is being watched.");
 		dropWatch();
 		return answered(timing, "Stopped watching.");
 	}
-	/** These words go on with a lesson: nothing they lead to sends input. */
-	const taught = !!paused && (teach.checked || !!paused.show);
 	const wait = teach.checked ? undefined : watchRequest(task);
 	// A task to do once something shows up would act in the middle of a lesson.
 	if (wait && !(taught && typeof wait.then === "object")) {
@@ -1399,11 +1407,7 @@ async function drive(
 	}
 	return runTask(
 		// The lesson's request stays, whatever these words turn out to mean.
-		taught
-			? lessonTask(paused.task, task)
-			: paused?.unanswered
-				? unansweredTask(paused.task, task)
-				: task,
+		taught ? lessonTask(paused.task, task) : task,
 		version,
 		timing,
 		{ speechHistory, spoken: conversing, paused, show: taught },
@@ -1581,10 +1585,7 @@ function runTask(
 					? { ...own, ended: true }
 					: undefined;
 			if (running === own) running = undefined;
-			if (!teaching && afterLesson) {
-				afterLesson();
-				afterLesson = undefined;
-			}
+			resumeWatch();
 			if (
 				version !== firstVersion &&
 				!mute.hidden &&
@@ -3133,10 +3134,8 @@ async function share(task?: string) {
 						else if (shows === undefined) {
 							paused.unanswered = true;
 							// Kept through a mute, and it stays until it is answered.
-							if (paused === teaching) {
-								unanswered = paused;
-								teaching = undefined;
-							}
+							unanswered = paused;
+							if (paused === teaching) teaching = undefined;
 						}
 						// Kept through a mute in case it was one. It was not.
 						else if (paused === teaching) paused = teaching = undefined;
@@ -3197,13 +3196,15 @@ async function share(task?: string) {
 								) {
 									tell(result);
 									state("listening");
+									resumeWatch();
 								}
 								return result;
 							}
 						}
 						const before = tasksRun;
 						const progress = speechProgress(draft?.sent ?? []);
-						const redirect = paused && spokenRedirect(words);
+						const redirect =
+							paused && !paused.unanswered && spokenRedirect(words);
 						const response = await (paused && redirect === "continue"
 							? runTask(
 									`${paused.task}\nWhen that is finished: ${words}`.slice(
@@ -3239,6 +3240,7 @@ async function share(task?: string) {
 								running ??= paused;
 							return;
 						}
+						resumeWatch();
 						const result = withoutMark(response);
 						caption.textContent = result;
 						sayAloud(result);
