@@ -930,6 +930,7 @@ async function replay(
 		| "lessonTypedControls"
 		| "lessonTypedRunning"
 		| "lessonWaitingInput"
+		| "lessonEmptyFinal"
 		| "lessonTypedLesson"
 		| "lessonTypedJob"
 		| "lessonHeldStart"
@@ -1550,6 +1551,7 @@ async function replay(
 				showOnly ||
 				mode === "lessonTypedRunning" ||
 				mode === "lessonWaitingInput" ||
+				mode === "lessonEmptyFinal" ||
 				mode === "lessonSessionTask" ||
 				mode === "lessonSessionOff" ||
 				mode === "lessonOffTask" ||
@@ -4783,7 +4785,7 @@ async function replay(
 			let utterance = 0;
 			/** A correction reset the recognizer. */
 			let deaf: typeof recognizer | undefined;
-			const speak = async (text: string) => {
+			const beginSpeech = async () => {
 				if (deaf) {
 					const old = deaf;
 					deaf = undefined;
@@ -4791,10 +4793,14 @@ async function replay(
 					await until(() => recognizer !== old, "speech starts again");
 					utterance = 0;
 				}
-				utterance++;
-				await say(started(utterance));
+				const id = ++utterance;
+				await say(started(id));
+				return (text: string) => say(words("final", id, text));
+			};
+			const speak = async (text: string) => {
+				const end = await beginSpeech();
 				await Bun.sleep(40);
-				await say(words("final", utterance, text));
+				await end(text);
 			};
 			const pointedAt = (count: number) =>
 				until(
@@ -6232,7 +6238,7 @@ async function replay(
 				expect(inputs).toHaveLength(0);
 				return;
 			}
-			if (mode === "lessonWaitingInput") {
+			if (mode === "lessonWaitingInput" || mode === "lessonEmptyFinal") {
 				const posted = (agentJobs = []) as string[];
 				const label = () => element("label").textContent ?? "";
 				const paused = () => label().startsWith("Paused");
@@ -6280,6 +6286,97 @@ async function replay(
 					expect(inputs).toHaveLength(1);
 					expect(plans.every((plan) => plan.task === apple)).toBe(true);
 				};
+				if (mode === "lessonEmptyFinal") {
+					for (const [send, two, reversed, event, when] of [
+						[speak, false, false, "", "before"],
+						[typed, false, false, "move\n", "before"],
+						[speak, true, true, "", "between"],
+						[typed, true, false, "move\n", "after-onset"],
+						[speak, false, false, "input\n", "before"],
+						[typed, false, false, "click 32 32\n", "before"],
+						[typed, true, true, "input\n", "continue"],
+						[speak, true, true, "", "cancel"],
+						[typed, true, false, "", "stop"],
+					] as const) {
+						(await ask(send, two))();
+						await until(
+							() => jobHolds!.length === (two ? 2 : 1),
+							"commands out",
+						);
+						const replies = [...jobHolds!];
+						jobHolds = undefined;
+						if (reversed) replies.reverse();
+						const manual = event !== "" && event !== "move\n";
+						if (event) {
+							inputMonitor.write(event);
+							await until(paused, "takeover");
+						}
+						await Bun.sleep(when === "after-onset" ? 700 : 150);
+						const end = await beginSpeech();
+						if (when === "between") {
+							replies.shift()!.resolve();
+							await Bun.sleep(800);
+							nothingSent();
+						}
+						if (when === "after-onset") {
+							for (const reply of replies.splice(0)) reply.resolve();
+							await Bun.sleep(150);
+						}
+						await end("");
+						if (when !== "after-onset") {
+							await Bun.sleep(800);
+							nothingSent();
+							expect(plans).toHaveLength(1);
+							expect(element("continue").hidden).toBe(!(acts && manual));
+						}
+						if (when === "continue" && acts) {
+							element("continue").click();
+							await until(() => element("continue").hidden, "continued");
+							nothingSent();
+						}
+						if (when === "cancel") {
+							await speak("never mind");
+							await until(
+								() => label() === "Cancelled · Listening",
+								"cancelled",
+							);
+						}
+						if (when === "stop") {
+							await speak("stop");
+							await until(() => calls("end") === 1, "stopped");
+						}
+						for (const [index, reply] of replies.entries()) {
+							reply.resolve();
+							if (index < replies.length - 1) {
+								await Bun.sleep(800);
+								nothingSent();
+							}
+						}
+						expect(posted).toEqual(two ? ["status", "stop"] : ["status"]);
+						if (when === "cancel" || when === "stop") {
+							await Bun.sleep(700);
+							nothingSent();
+							expect(plans).toHaveLength(1);
+						} else if (event && !acts) {
+							await until(
+								() => label().startsWith("Paused task cancelled"),
+								"card mode explains takeover",
+							);
+							expect(element("caption").textContent).toBe(agentAnswer);
+							nothingSent();
+						} else {
+							if (manual && when !== "continue") {
+								await says(agentAnswer);
+								await Bun.sleep(700);
+								nothingSent();
+								expect(element("continue").hidden).toBe(false);
+								element("continue").click();
+							}
+							await finished();
+						}
+					}
+					return;
+				}
 				const events = ["move\n", "input\n", "click 32 32\n"] as const;
 				for (const event of events)
 					for (const [send, two, reversed, early] of [
@@ -7171,6 +7268,7 @@ for (const acts of [undefined, "runs"] as const)
 		),
 		["two quick commands keep the running task", "lessonPairs"],
 		["input while a command is pending holds the task", "lessonWaitingInput"],
+		["an empty final leaves a pending command in charge", "lessonEmptyFinal"],
 		["a command keeps the step queued behind a plan", "lessonFollowOn"],
 		["a command cannot revive a replaced pending plan", "lessonReplacement"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],

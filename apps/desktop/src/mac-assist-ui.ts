@@ -1078,7 +1078,10 @@ let deviceControl = false;
 const session = macTaskController({ emit: onTaskEvent, words: spokenWords });
 function onSpeech(start: () => void) {
 	return () =>
-		session.onset(start, !!running || (session.delegated && stateIsWorking()));
+		session.onset(
+			start,
+			!!(running ?? parked) || (session.delegated && stateIsWorking()),
+		);
 }
 let advancing = Promise.resolve();
 const streams: MediaStream[] = [];
@@ -1190,6 +1193,8 @@ let running:
 			held?: boolean;
 			/** Words took over: whoever reads them decides whether it goes on. */
 			waits?: boolean;
+			/** Handoff answers still out for words that interrupted this task. */
+			commands?: Set<Promise<unknown>>;
 			/** The step shown to them last. */
 			step?: string;
 			/** A lesson that stopped before its end. Only new words go on with it. */
@@ -1603,7 +1608,7 @@ async function drive(
 		speechHistory: string;
 	},
 	/** A task waits behind these words, and what it says takes the caption. */
-	waits = false,
+	waitingTask?: typeof running,
 ): Promise<string> {
 	/** These words go on with a lesson: nothing they lead to sends input. */
 	const taught = !!paused && (teach.checked || !!paused.show);
@@ -1654,9 +1659,13 @@ async function drive(
 	if (!refuseAction) {
 		asked = ++handoffs;
 		unheard.add(asked);
-		reply = await macVoice
+		const command = macVoice
 			.handoff(task, taught || pending, asked)
 			.catch(() => undefined);
+		const commands = waitingTask && (waitingTask.commands ??= new Set());
+		commands?.add(command);
+		reply = await command;
+		commands?.delete(command);
 		unheard.delete(asked);
 	}
 	const handed = reply && "held" in reply ? undefined : reply;
@@ -1677,9 +1686,19 @@ async function drive(
 		noteStops(
 			{ asked, ...handed.stops },
 			// A watch's task replaces the caption too.
-			overtaken || waits || !!watching || !!watchedFollowUp || following > 0,
+			overtaken ||
+				!!waitingTask ||
+				!!watching ||
+				!!watchedFollowUp ||
+				following > 0,
 		);
 	if (overtaken || session.stopped) return handed?.text ?? "Task cancelled.";
+	// An answer may arrive out of order. The latest turn owns resuming the
+	// task, but must leave it parked while an earlier command is still out.
+	if (handed && waitingTask?.commands?.size) {
+		await Promise.all(waitingTask.commands);
+		if (version !== session.revision || session.stopped) return handed.text;
+	}
 	offerJob(handed?.job);
 	if (handed) return answered(timing, handed.text);
 	if (reply && "held" in reply && !taught) return answered(timing, heldStart);
@@ -3675,7 +3694,7 @@ async function share(task?: string) {
 									progress,
 									redirect || taught || paused?.unanswered ? paused : undefined,
 									undefined,
-									!!paused,
+									paused,
 								));
 						if (session.stopped || session.muted || session.revision !== v) {
 							// Newer words came before this answer. The task still waits.
@@ -4037,7 +4056,7 @@ correction.addEventListener("keydown", (event) => {
 			undefined,
 			taught || paused?.unanswered ? paused : undefined,
 			replace,
-			!!paused,
+			paused,
 		).finally(() => routed.resolve());
 		if (correctionEdit) await correctionEdit.promise;
 		if (session.stopped) return;
