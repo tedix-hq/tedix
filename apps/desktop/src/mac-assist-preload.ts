@@ -99,11 +99,15 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		told: (callback: (news: { text: string; job?: string }) => void) =>
 			ipcRenderer.on("mac-assist:told", (_, news) => callback(news)),
 		showJob: (id: string) => ipcRenderer.invoke("mac-assist:showJob", id),
-		handoff: (text: string) => ipcRenderer.invoke("mac-assist:handoff", text),
+		handoff: (text: string, lesson: boolean) =>
+			ipcRenderer.invoke("mac-assist:handoff", { text, lesson }),
 		options: () => ipcRenderer.invoke("mac-assist:options"),
 		connect: (sdp: string | null, model?: string, automatic?: boolean) =>
 			ipcRenderer.invoke("mac-assist:connect", { sdp, model, automatic }),
-		cancelActions: () => ipcRenderer.invoke("mac-assist:cancel-actions"),
+		cancelActions: (speech: boolean) =>
+			ipcRenderer.invoke("mac-assist:cancel-actions", speech),
+		declared: (taskId: string) =>
+			ipcRenderer.invoke("mac-assist:declared", taskId),
 		finder: (action: string, revision: number) =>
 			ipcRenderer.invoke("mac-assist:finder", { action, revision }),
 		end: (message: string, recap?: string, report?: object) =>

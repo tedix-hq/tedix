@@ -137,6 +137,8 @@ declare const macVoice: {
 		revision: number,
 	) => Promise<{
 		timing: MacPlanTiming;
+		/** The planner declared that the person wants to be shown. */
+		show?: boolean;
 		request:
 			| {
 					ticket: string;
@@ -189,7 +191,8 @@ declare const macVoice: {
 		unconfirmed?: boolean;
 	}>;
 	drop: (ticket: string, expired?: boolean) => Promise<void>;
-	handoff: (text: string) => Promise<JobNews | undefined>;
+	/** In a lesson no job is posted. */
+	handoff: (text: string, lesson: boolean) => Promise<JobNews | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
 	showJob: (id: string) => Promise<void>;
 	look: (input: object) => Promise<string | undefined>;
@@ -247,7 +250,10 @@ declare const macVoice: {
 	hear: (on: boolean) => Promise<boolean>;
 	/** Without a part it ended by itself. */
 	sound: (cb: (part?: Uint8Array) => void) => void;
-	cancelActions: () => Promise<number>;
+	/** After speech, the first reply of a task may still arrive. */
+	cancelActions: (speech: boolean) => Promise<number>;
+	/** Whether the first reply for this task declared a lesson. */
+	declared: (taskId: string) => Promise<boolean>;
 	finder: (action: string, revision: number) => Promise<string>;
 	end: (message: string, recap?: string, report?: MacReport) => Promise<void>;
 	stop: () => void;
@@ -1102,6 +1108,8 @@ let running:
 			step?: string;
 			/** A lesson that stopped before its end. Only new words go on with it. */
 			ended?: boolean;
+			/** What the first reply declares, while it is not known here yet. */
+			declaring?: Promise<boolean>;
 	  }
 	| undefined;
 /**
@@ -1141,7 +1149,13 @@ function interrupt(source: string, bySpeech = false) {
 	session.interrupt(source);
 	continueButton.hidden = true;
 	if (source === "typed-correction") teaching = undefined;
-	else if (running && (teach.checked || running.show))
+	else if (
+		running &&
+		(teach.checked ||
+			running.show ||
+			// Its first reply may still make it a lesson.
+			(source === "mute" && running.declaring))
+	)
 		teaching = { ...running, ended: source === "mute" };
 	// Speech may be about something else, and then the task goes on.
 	if (!bySpeech || stopScreenWait) {
@@ -1154,7 +1168,7 @@ function interrupt(source: string, bySpeech = false) {
 	stopScreenWait?.();
 	nextStep?.();
 	decide?.(false);
-	advancing = macVoice.cancelActions().then(
+	advancing = macVoice.cancelActions(bySpeech || source === "mute").then(
 		() => {},
 		() => {
 			if (!session.stopped)
@@ -1192,7 +1206,22 @@ macVoice.told((news) => {
 });
 const watchLine = document.getElementById("watch")!;
 let watching: { stop: () => void } | undefined;
+/** The next task of a watch that saw its thing in the middle of a lesson. */
+let afterLesson: (() => void) | undefined;
+/** Counts up when the person calls off what was watched for. */
+let watches = 0;
+function dropWatch() {
+	watches++;
+	afterLesson = undefined;
+	watching?.stop();
+}
 watchLine.querySelector("button")!.onclick = () => watching?.stop();
+/** Whether a lesson is not over. The first reply may still have to say so. */
+async function lessonOpen() {
+	const task = running ?? teaching;
+	if (task && !task.show && (await task.declaring)) task.show = true;
+	return !!(teaching?.show || running?.show);
+}
 /**
  * Waits for something on the shared screen. In a conversation the person can
  * go on meanwhile, so this returns once it watches and tells the end later.
@@ -1239,18 +1268,32 @@ async function watchFor(
 		}
 		if (then === "tell" || session.muted) return result;
 		if (conversing) caption.textContent = onScreen(result);
+		const follow = async (version: number) => {
+			const outcome = await drive(then.task, version);
+			if (
+				conversing &&
+				!session.stopped &&
+				!session.muted &&
+				session.revision === version
+			) {
+				state("listening");
+				label.textContent = onScreen("Listening · Screen shared");
+			}
+			return outcome;
+		};
 		const version = session.revision;
-		const outcome = await drive(then.task, version);
-		if (
-			conversing &&
-			!session.stopped &&
-			!session.muted &&
-			session.revision === version
-		) {
-			state("listening");
-			label.textContent = onScreen("Listening · Screen shared");
-		}
-		return outcome;
+		const asked = watches;
+		const lesson = await lessonOpen();
+		if (asked !== watches || session.stopped) return result;
+		if (!lesson) return follow(version);
+		// After the lesson, not in it.
+		afterLesson = () => {
+			if (session.muted || session.latestCorrection > watchRevision) return;
+			void follow(session.revision).then((outcome) => {
+				if (!session.stopped) tell(outcome);
+			});
+		};
+		return result;
 	});
 	if (!conversing) {
 		label.textContent = onScreen("Watching · Screen shared");
@@ -1288,8 +1331,9 @@ async function drive(
 	paused?: typeof running,
 ) {
 	if (stopsWatching(task)) {
-		if (!watching) return answered(timing, "Nothing is being watched.");
-		watching.stop();
+		if (!watching && !afterLesson)
+			return answered(timing, "Nothing is being watched.");
+		dropWatch();
 		return answered(timing, "Stopped watching.");
 	}
 	/** These words go on with a lesson: nothing they lead to sends input. */
@@ -1307,7 +1351,7 @@ async function drive(
 	}
 	const handed = refuseAction
 		? undefined
-		: await macVoice.handoff(task).catch(() => undefined);
+		: await macVoice.handoff(task, taught).catch(() => undefined);
 	if (version !== session.revision || session.stopped)
 		return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
@@ -1505,6 +1549,10 @@ function runTask(
 					? { ...own, ended: true }
 					: undefined;
 			if (running === own) running = undefined;
+			if (!teaching && afterLesson) {
+				afterLesson();
+				afterLesson = undefined;
+			}
 			if (
 				version !== firstVersion &&
 				!mute.hidden &&
@@ -1834,7 +1882,11 @@ async function execute(
 		sent?: string[];
 		fromKeyboard?: boolean;
 		run?: MacRun;
-		lesson: { show?: boolean; step?: string };
+		lesson: {
+			show?: boolean;
+			step?: string;
+			declaring?: Promise<boolean>;
+		};
 	},
 	resuming = false,
 	speechHistory?: string,
@@ -1910,7 +1962,7 @@ async function execute(
 			const frame = canvas.toDataURL("image/jpeg", 0.88);
 			encoded();
 			const planned = timing.plan();
-			const { request, timing: planTiming } = await macVoice
+			const planning = macVoice
 				.planStep(
 					{
 						turn: progress.turns++,
@@ -1942,6 +1994,14 @@ async function execute(
 					planned();
 					throw error;
 				});
+			// Words can come before the first reply says whether this is a lesson.
+			if (progress.turns === 1 && !partial && !progress.lesson.show)
+				progress.lesson.declaring = macVoice
+					.declared(taskId)
+					.catch(() => false);
+			const { request, timing: planTiming, show } = await planning;
+			// Also when the first reply is no step, such as blocked or wait.
+			if (show) progress.lesson.show = true;
 			const discardPlan = planned(planTiming);
 			result = undefined;
 			pointing?.abort();
@@ -3017,24 +3077,34 @@ async function share(task?: string) {
 					if (session.stopped || session.muted || session.revision !== v)
 						return;
 					clearCaption();
-					const paused = running ?? teaching;
-					running = undefined;
-					const taught =
-						!!paused && (teach.checked || !!paused.show) ? paused : undefined;
-					if (taught) teaching = taught;
 					const meant = macHeard(words);
 					if (meant === "cancel") {
-						teaching = undefined;
+						running = teaching = undefined;
 						forgetCorrection();
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
-						watching?.stop();
+						dropWatch();
 						return;
 					}
 					if (meant === "stop") {
 						stopRequest();
 						return;
 					}
+					let paused = running ?? teaching;
+					// Nothing is planned from these words until the first reply has
+					// said whether the task they follow is a lesson.
+					if (paused && !paused.show && paused.declaring) {
+						const shows = await paused.declaring;
+						if (session.stopped || session.muted || session.revision !== v)
+							return;
+						if (shows) paused.show = true;
+						// Kept through a mute in case it was one. It was not.
+						else if (paused === teaching) paused = teaching = undefined;
+					}
+					running = undefined;
+					const taught =
+						!!paused && (teach.checked || !!paused.show) ? paused : undefined;
+					if (taught) teaching = taught;
 					// "Done" says that the step was done, and is no new task.
 					if (words && meant !== "noise" && taught) {
 						const said = await lookAt(
@@ -3368,7 +3438,7 @@ correction.addEventListener("keydown", (event) => {
 	const version = session.corrected();
 	resetSpeech?.();
 	session.followSpeech();
-	watching?.stop();
+	dropWatch();
 	clearCaption();
 	void (async () => {
 		await Promise.all([cancelled, edit.promise, previous]);

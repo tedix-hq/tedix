@@ -253,6 +253,8 @@ pointer follows the control when the page scrolls or rearranges. If the control
 disappears, the pointer goes away and Control Mac looks again. Say that you did
 it or choose **Next step** if it does not notice. Until the last step is done,
 anything else you say is also only shown, even when the look at the screen fails.
+A request for a named agent posts no job, and a task that a watch was to do waits
+for the last step. Words you say before the first answer wait for that answer.
 Say “never mind” or choose **Stop** first to have something done for you. The
 model can misread a request: one taken as a task asks for approval as usual. Select **Teach me** in
 **Settings** to always be shown, without giving control. Choose **Draw** to sketch

@@ -1057,6 +1057,8 @@ export function screenPlanner(
 		shown?: Action["action"],
 		/** A program that asks cannot be shown anything. */
 		mayShow = true,
+		/** Only the declaration of the first reply is still wanted. */
+		abandoned?: () => boolean,
 	): Promise<ScreenPlan> => {
 		const {
 			task,
@@ -1410,6 +1412,8 @@ export function screenPlanner(
 				if (!proposed || typeof proposed !== "object")
 					throw Error("No next action");
 				declared ||= !!context.declaresShow && proposed.showOnly === true;
+				if (abandoned?.())
+					return { message: "", ...(declared && { show: true }) };
 				if (!memory || !context.timeline || show || declared || look) break;
 				if (proposed.action === "recall") {
 					if (recallUsed || !context.timeline.recallRange)

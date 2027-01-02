@@ -632,6 +632,10 @@ export function createMacAssist(
 		let guiding = false;
 		/** The task whose planner declared that the person wants to be shown. */
 		let shownTask: string | undefined;
+		/** The first plan of the latest task, and whether it declares a lesson. */
+		let declaring: { task: unknown; shows: Promise<boolean> } | undefined;
+		/** Ends a first plan that speech left running for its declaration. */
+		let asking = new AbortController();
 		let routineWindow = false;
 		let teach = false,
 			background = false,
@@ -1600,7 +1604,12 @@ export function createMacAssist(
 			return resumed;
 		});
 		let stepFocusRevision = 0;
-		const cancel = () => {
+		/** `speech` is true when words interrupt, which keeps `asking`. */
+		const cancel = (speech?: unknown) => {
+			if (speech !== true) {
+				asking.abort();
+				asking = new AbortController();
+			}
 			pause.clear();
 			resumedWindow = undefined;
 			sequence = undefined;
@@ -1788,11 +1797,14 @@ export function createMacAssist(
 			return next.action ? "" : next.message;
 		});
 		// "Ask Codex to …": the answer, or nothing when it is another request.
-		handle("handoff", (text) => {
+		handle("handoff", (value) => {
+			const { text, lesson } = value as { text?: unknown; lesson?: unknown };
 			if (background || job || typeof text !== "string") return;
 			const request = handoffRequest(text, JOB_AGENTS);
 			// Without a job here, "What is it doing?" is about the screen.
 			if (!request || !(request.who || handoff.jobs().length)) return;
+			// In a lesson these words are shown, not handed to an agent.
+			if (lesson && request.do === "start") return;
 			return answerHandoff(handoff, request);
 		});
 		handle("showJob", (id) => {
@@ -1824,18 +1836,34 @@ export function createMacAssist(
 		handle("waitFocus", async (taskId) =>
 			Boolean(await waitFront(taskId, actionController.signal)),
 		);
+		handle("declared", (task) =>
+			declaring && declaring.task === task ? declaring.shows : false,
+		);
 		handle("planStep", async (value) => {
 			const timing: MacPlanTiming = { freshnessMs: 0, completionMs: 0 };
 			const { input } = value as {
-				input: { taskId?: unknown; capturedAt?: unknown };
+				input: {
+					taskId?: unknown;
+					capturedAt?: unknown;
+					turn?: unknown;
+					partial?: unknown;
+				};
 			};
+			const first =
+				input.turn === 0 && input.partial !== true
+					? Promise.withResolvers<boolean>()
+					: undefined;
+			if (first) declaring = { task: input.taskId, shows: first.promise };
 			ledger.plan(input.taskId, input.capturedAt);
 			const signal = actionController.signal;
 			const decided: { step?: MacTurnStep } = {};
-			const request = await planStep(value, timing, decided).catch((error) => {
-				ledger.step("planFailed", signal);
-				throw error;
-			});
+			const request = await planStep(value, timing, decided, first?.resolve)
+				.catch((error) => {
+					ledger.step("planFailed", signal);
+					throw error;
+				})
+				// Ignored once the model was asked: its reply then settles it.
+				.finally(() => first?.resolve(false));
 			const step =
 				decided.step ??
 				(!request
@@ -1853,12 +1881,18 @@ export function createMacAssist(
 			)
 				ledger.discard(step);
 			else ledger.step(step, signal);
-			return { request, timing };
+			return {
+				request,
+				timing,
+				...(shownTask !== undefined &&
+					shownTask === input.taskId && { show: true }),
+			};
 		});
 		async function planStep(
 			value: unknown,
 			timing: MacPlanTiming,
 			decided: { step?: MacTurnStep },
+			declare?: (shows: Promise<boolean>) => void,
 		) {
 			// Names why this call ends without an action to send.
 			const ends = <T>(step: MacTurnStep, response: T) => {
@@ -2461,6 +2495,56 @@ export function createMacAssist(
 			if (signal.aborted) return;
 			/** The connection broke before an action came: look and plan again. */
 			let lookAgain = false;
+			const planner = plan;
+			const ask = () => {
+				// Speech must not lose whether the first reply declares a lesson, so
+				// that reply is read to its end even when the task is over.
+				const first = show || job ? undefined : declare;
+				const planned = planner(
+					background
+						? {
+								...command.input,
+								task:
+									"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
+									command.input.task,
+							}
+						: remaining
+							? { ...command.input, task: remaining }
+							: command.input,
+					first ? AbortSignal.any([controller.signal, asking.signal]) : signal,
+					false,
+					show,
+					memory,
+					stepwise,
+					(ms) => (timing.completionMs += ms),
+					command.input.changed && last?.taskId === command.input.taskId
+						? last.action.action
+						: undefined,
+					!job,
+					() => signal.aborted,
+				).catch((error: unknown) => {
+					decided.step = "planFailed";
+					lookAgain =
+						!signal.aborted && !!cloud?.replans(error, command.input.taskId);
+					return {
+						action: undefined,
+						routineEdit: false,
+						message: screenPlanError(error, !!cloud),
+					};
+				});
+				if (!first) return planned;
+				first(planned.then((next) => "show" in next && !!next.show));
+				// The task that asked does not wait for a reply it no longer wants.
+				return Promise.race([
+					planned,
+					new Promise<Awaited<typeof planned>>((resolve) => {
+						const over = () =>
+							resolve({ action: undefined, routineEdit: false, message: "" });
+						if (signal.aborted) over();
+						else signal.addEventListener("abort", over, { once: true });
+					}),
+				]);
+			};
 			const next = page
 				? { action: page, routineEdit: true, message: "Cannot open that site." }
 				: namedWindow
@@ -2482,41 +2566,7 @@ export function createMacAssist(
 								routineEdit: local.routine,
 								message: "Unsupported command.",
 							}
-						: (noteStep ??
-							openingStep ??
-							queued?.step ??
-							(await plan(
-								background
-									? {
-											...command.input,
-											task:
-												"Background window. Only drag inside the same window, click a named button or use type with x,y at the center of a named empty text field. Do not click a field first. Never enter credentials. Request: " +
-												command.input.task,
-										}
-									: remaining
-										? { ...command.input, task: remaining }
-										: command.input,
-								signal,
-								false,
-								show,
-								memory,
-								stepwise,
-								(ms) => (timing.completionMs += ms),
-								command.input.changed && last?.taskId === command.input.taskId
-									? last.action.action
-									: undefined,
-								!job,
-							).catch((error: unknown) => {
-								decided.step = "planFailed";
-								lookAgain =
-									!signal.aborted &&
-									!!cloud?.replans(error, command.input.taskId);
-								return {
-									action: undefined,
-									routineEdit: false,
-									message: screenPlanError(error, !!cloud),
-								};
-							})));
+						: (noteStep ?? openingStep ?? queued?.step ?? (await ask()));
 			timing.readyAt = sequenceNow();
 			if (fronted?.taskId !== command.input.taskId)
 				fronted = { taskId: command.input.taskId, windows: new Set() };

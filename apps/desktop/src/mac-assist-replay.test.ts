@@ -264,6 +264,17 @@ mock.module("./mac-cloud", () => ({
 				}
 			: macCloud(...args),
 }));
+/** Set while a replay counts the jobs an agent would get, without posting. */
+let agentJobs: string[] | undefined;
+const { answerHandoff, ...handoffModule } = await import("./mac-handoff");
+mock.module("./mac-handoff", () => ({
+	...handoffModule,
+	answerHandoff: async (...args: Parameters<typeof answerHandoff>) => {
+		if (!agentJobs) return answerHandoff(...args);
+		agentJobs.push(args[1].do);
+		return { text: "Codex has the job." };
+	},
+}));
 mock.module("./local-model-scan", () => ({
 	discoverLocalModels: async () => [
 		{ provider: "compatible", port: 8080, label: "Replay", ids: ["fixture"] },
@@ -715,6 +726,10 @@ async function replay(
 		| "wordEffect"
 		| "twoWindows"
 		| "lesson"
+		| "lessonPending"
+		| "lessonDeclared"
+		| "lessonWatch"
+		| "lessonJob"
 		| "note"
 		| "desktop",
 	delayed?: {
@@ -909,6 +924,8 @@ async function replay(
 					this.replaced = !!source?.replaced;
 				},
 				getImageData: () => {
+					if (appeared)
+						return { data: pixels(this.width, this.height).fill(32) };
 					const data =
 						noteCase === "unverified" || two?.navigates
 							? pixels(this.width, this.height).fill(shade)
@@ -1160,6 +1177,13 @@ async function replay(
 	let looked = 0;
 	/** The next plan fails too, as in an outage. */
 	let planFails = false;
+	/** The first plan of each lesson request waits for this. */
+	let holdLesson: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+	/** What the lesson request is answered with, instead of a step. */
+	let declares: "blocked" | "wait" | undefined;
+	let lessonDone = false;
+	/** What the person watches for has happened. */
+	let appeared = false;
 	const plans: {
 		task: string;
 		steps: string[];
@@ -1196,13 +1220,18 @@ async function replay(
 				return result ? [result[1]!] : [];
 			},
 		);
-		if (mode === "lesson") {
+		if (mode.startsWith("lesson")) {
 			const answer = (step: object) =>
 				Response.json({
 					choices: [{ message: { content: JSON.stringify(step) } }],
 				});
 			const click = { action: "click", x: 750, y: 600, x2: 0, y2: 0 };
 			const step = { ...click, text: "Click apple", routineEdit: true };
+			if (request.includes("The person waits for this"))
+				return answer({
+					action: appeared ? "done" : "wait",
+					text: "The pear is there.",
+				});
 			if (request.startsWith("Only look at this picture.")) {
 				looked++;
 				const said = looks.shift() ?? "blocked";
@@ -1216,11 +1245,27 @@ async function replay(
 				planFails = false;
 				return new Response("", { status: 500 });
 			}
-			// Only the first reply declares it. Every later one would click.
+			if (lessonDone) {
+				lessonDone = false;
+				return answer({ action: "done", text: "That was all." });
+			}
+			// Only the lesson request declares it. Every other reply would click.
+			const showOnly = request === "How do I choose the apple?";
+			if (showOnly) await holdLesson?.promise;
+			if (showOnly && declares)
+				return answer({
+					action: declares,
+					text: "Not there yet",
+					x: 100,
+					y: 100,
+					x2: 300,
+					y2: 300,
+					showOnly,
+				});
 			return answer(
 				inputs.length
 					? { action: "done", text: "The apple is selected." }
-					: { ...step, showOnly: plans.length === 1 },
+					: { ...step, showOnly },
 			);
 		}
 		plans.push({ task: request, steps: previousSteps, signal: init?.signal });
@@ -1578,7 +1623,7 @@ async function replay(
 		if (
 			mode === "voiceDraft" ||
 			mode === "shortcut" ||
-			((agent || mode === "lesson") && acts)
+			((agent || mode.startsWith("lesson")) && acts)
 		)
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
@@ -1740,7 +1785,7 @@ async function replay(
 			mode !== "voice" &&
 			mode !== "liveVoice" &&
 			mode !== "voiceDraft" &&
-			mode !== "lesson" &&
+			!mode.startsWith("lesson") &&
 			mode !== "typedCorrection"
 		) {
 			const schedule = globalThis.setTimeout;
@@ -2745,10 +2790,13 @@ async function replay(
 				end_ms: 1500,
 			});
 			await until(
-				() => plans[0]?.signal?.aborted === true,
+				() =>
+					element("label").textContent?.includes("I heard more speech") ===
+					true,
 				"new speech interrupts live plan",
 			);
-			expect(element("label").textContent).toContain("I heard more speech");
+			// The first reply is still read, for whether it was a lesson.
+			expect(plans[0]?.signal?.aborted).toBe(false);
 			oldPlan.resolve();
 			// The rest of the old reply is not an answer to the new words.
 			deliver("session.output_transcript.delta", {
@@ -2894,7 +2942,7 @@ async function replay(
 			return;
 		}
 
-		if (mode === "lesson") {
+		if (mode.startsWith("lesson")) {
 			let utterance = 0;
 			const speak = async (text: string) => {
 				utterance++;
@@ -2913,6 +2961,170 @@ async function replay(
 				expect(element("review").hidden).toBe(true);
 			};
 			const lesson = "How do I choose the apple?";
+			/** Nothing was sent or asked for a while. */
+			const quiet = async (ms = 400) => {
+				await Bun.sleep(ms);
+				untouched();
+			};
+			const shown = () =>
+				until(() => !element("lesson").hidden, "lesson step shown", 6000);
+			const neverMind = async () => {
+				await speak("never mind");
+				await until(
+					() => element("label").textContent === "Cancelled · Listening",
+					"lesson cancelled",
+				);
+			};
+			/** With cards the request is asked about; without them it runs. */
+			const carriedOut = async (task: string) => {
+				await until(
+					() => (acts ? inputs.length === 1 : !element("review").hidden),
+					"ordinary request carried out",
+					6000,
+				);
+				expect(plans.at(-1)?.task).toBe(task);
+			};
+			if (mode === "lessonPending") {
+				for (const words of [
+					["next"],
+					["no, the other one"],
+					["næsta, takk"],
+					["open downloads"],
+					["次へ", "a noise, then siguiente"],
+				]) {
+					const held = (holdLesson = Promise.withResolvers<void>());
+					const before = plans.length;
+					await speak(lesson);
+					await until(() => plans.length === before + 1, "first plan held");
+					for (const said of words) await speak(said);
+					await quiet();
+					// Nothing else is planned until the first reply is in.
+					expect(plans).toHaveLength(before + 1);
+					holdLesson = undefined;
+					held.resolve();
+					await shown();
+					await quiet();
+					for (const { task } of plans.slice(before))
+						expect(task).toStartWith(lesson);
+					expect(plans.at(-1)?.task).toContain(words.at(-1)!);
+					await neverMind();
+				}
+				// Their own way out does not wait for the reply.
+				holdLesson = Promise.withResolvers<void>();
+				await speak(lesson);
+				await quiet(100);
+				await neverMind();
+				holdLesson.resolve();
+				holdLesson = undefined;
+				// A task that is no lesson is still corrected, once its reply is in.
+				const pear = "Click the pear";
+				await speak(pear);
+				await speak("no, click the apple");
+				await carriedOut("no, click the apple");
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonDeclared") {
+				for (const reply of ["blocked", "wait"] as const)
+					for (const said of ["next", "weiter"]) {
+						declares = reply;
+						const before = plans.length;
+						await speak(lesson);
+						await until(() => plans.length === before + 1, "declared");
+						await Bun.sleep(200);
+						declares = undefined;
+						await speak(said);
+						await shown();
+						await quiet();
+						for (const { task } of plans.slice(before))
+							expect(task).toStartWith(lesson);
+						await neverMind();
+					}
+				await speak(apple);
+				await carriedOut(apple);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonJob") {
+				const posted = (agentJobs = []) as string[];
+				await speak(lesson);
+				await shown();
+				for (const said of [
+					"Ask Codex to delete the apple file",
+					"No, ask Codex to delete the apple file",
+				]) {
+					const before = plans.length;
+					await speak(said);
+					await until(() => plans.length > before, "shown instead");
+					await shown();
+					await quiet();
+					expect(plans.at(-1)?.task).toStartWith(lesson);
+				}
+				expect(posted).toEqual([]);
+				// Asking after a job and stopping it send the Mac nothing.
+				await speak("What is Codex doing?");
+				await until(() => posted.length === 1, "job asked after");
+				await speak("Stop Codex");
+				await until(() => posted.length === 2, "job stopped");
+				await quiet();
+				expect(posted).toEqual(["status", "stop"]);
+				await neverMind();
+				await speak("Ask Codex to delete the apple file");
+				await until(() => posted.length === 3, "job posted");
+				expect(posted.at(-1)).toBe("start");
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonWatch") {
+				const watch = async () => {
+					appeared = false;
+					await speak("When the pear appears, click the pear");
+					await until(() => !element("watch").hidden, "watching");
+					await Bun.sleep(100);
+					await speak(lesson);
+					await shown();
+				};
+				const seen = async () => {
+					appeared = true;
+					await until(() => element("watch").hidden, "pear seen", 6000);
+				};
+				// Calling the lesson off calls off what waited for its end.
+				await watch();
+				looks.push("failed");
+				planFails = true;
+				await speak("next");
+				await until(() => calls("done") > 0 && !planFails, "plan failed");
+				await seen();
+				await neverMind();
+				await quiet(600);
+				// The look at the screen is still out when the pear appears.
+				await watch();
+				const before = looked;
+				looks.push("late");
+				await speak("next");
+				await until(() => looked > before, "look held");
+				await seen();
+				await quiet(600);
+				lateLook.resolve();
+				await shown();
+				// The look and the new plan both fail.
+				looks.push("failed");
+				planFails = true;
+				const failed = calls("done");
+				await speak("weiter");
+				await until(() => calls("done") > failed, "lesson plan failed");
+				await quiet(600);
+				// The lesson is still there, and what waited runs after its end.
+				await speak("次へ");
+				await shown();
+				await quiet();
+				expect(plans.at(-1)?.task).toStartWith(lesson);
+				lessonDone = true;
+				element("next").click();
+				await carriedOut("click the pear");
+				element("stop").click();
+				return;
+			}
 			await speak(lesson);
 			await pointedAt(1);
 			looks.push("failed");
@@ -3014,8 +3226,13 @@ async function replay(
 		await say(started(2), words("partial", 2, "..."));
 		expect(plans[0]?.signal?.aborted).toBe(false);
 		await say(words("partial", 2, apple), words("final", 1, pear));
-		await until(() => plans[0]?.signal?.aborted === true, "old plan cancelled");
-		expect(element("label").textContent).toContain("I heard more speech");
+		await until(
+			() =>
+				element("label").textContent?.includes("I heard more speech") === true,
+			"old plan interrupted",
+		);
+		// Its reply is still read, for whether it was a lesson, and sends nothing.
+		expect(plans[0]?.signal?.aborted).toBe(false);
 		oldPlan.resolve();
 		expect(calls("planStep")).toBe(1);
 		expect(inputs).toEqual([]);
@@ -3166,11 +3383,18 @@ async function replay(
 }
 
 for (const acts of [undefined, "runs"] as const)
-	test(
-		`no follow-up in a lesson becomes input, ${acts ? "without" : "with"} cards`,
-		() => replay("lesson", undefined, acts),
-		20_000,
-	);
+	for (const [name, mode] of [
+		["no follow-up in a lesson becomes input", "lesson"],
+		["words before a lesson's first reply are only shown", "lessonPending"],
+		["a first reply without a step still makes a lesson", "lessonDeclared"],
+		["a watched task waits for the lesson to end", "lessonWatch"],
+		["no job is handed over during a lesson", "lessonJob"],
+	] as const)
+		test(
+			`${name}, ${acts ? "without" : "with"} cards`,
+			() => replay(mode, undefined, acts),
+			40_000,
+		);
 test(
 	"delayed speech drives Control Mac without sending input to a stale target",
 	() => replay("voice"),
