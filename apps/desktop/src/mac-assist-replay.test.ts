@@ -6884,6 +6884,20 @@ async function replay(
 						["Select the pear in addition to that", [750, 250]],
 						["Select the pear along with it", [750, 250]],
 						["Click the pear too and then the fig", [750, 250, 625]],
+						["Follow that by clicking the pear", [750, 250]],
+						["Oh, and click the pear as well", [750, 250]],
+						["As an extra step, tap the pear", [750, 250]],
+						["Klick im Anschluss die Birne an", [750, 250]],
+						["Ah, also click the pear", [750, 250]],
+						["Im Anschluss klick die Birne", [750, 250]],
+						["Finally, click the pear", [750, 250]],
+						["Zuletzt klick die Birne", [750, 250]],
+						["Could you follow it up by selecting the pear?", [750, 250]],
+						["For the final step, choose the pear", [750, 250]],
+						["Kannst du im Anschluss die Birne anklicken?", [750, 250]],
+						["Follow that by tapping the pear instead of the apple", [250]],
+						["Oh, click the pear", [250]],
+						['Click the pear named "finally and then the fig"', [250]],
 						["I also want the pear clicked", [750, 250]],
 						["I'd like the pear clicked too", [750, 250]],
 						["Bitte auch noch die Birne klicken", [750, 250]],
@@ -6913,7 +6927,7 @@ async function replay(
 					] as const) {
 						const release = await begin();
 						await deliver(words);
-						if (words.startsWith("Would you additionally")) {
+						if (words.startsWith("Follow that by clicking")) {
 							await Bun.sleep(3000);
 							expect(plans.map(({ task }) => task)).toEqual([apple]);
 							expect(inputs).toEqual([]);
@@ -7136,7 +7150,7 @@ async function replay(
 					const isTyped = mode === "lessonQueuedReplacementTyped";
 					const replace = isTyped ? typed : speak;
 					const follow = isTyped ? speak : typed;
-					const next = "and then click the pear";
+					const next = "Follow that by clicking the pear";
 					const cases = isTyped
 						? ([
 								["Instead, select the orange", next, follow],
@@ -7148,7 +7162,7 @@ async function replay(
 							] as const)
 						: ([
 								["No, the lime instead", next, replace],
-								["Choose the orange", next, follow],
+								['Click the orange named "and then the plum"', next, follow],
 								[
 									"Wähle das blaue Feld",
 									"Und dann klick auf die Birne",

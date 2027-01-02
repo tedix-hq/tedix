@@ -42,17 +42,22 @@ const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
 
 const TURN_PREAMBLE =
-	/^(?:(?:ok(?:ay)?|alright|now|jetzt|gut|bitte|please)[,.;:!…—–-]* )+/u;
+	/^(?:(?:ok(?:ay)?|alright|now|jetzt|gut|bitte|please|oh|ah|ach)[,.;:!…—–-]* )+/u;
 const ADDITIVE_ADVERB =
 	"(?:also|additionally|in addition|auch|außerdem|ebenfalls|obendrein|zusätzlich)";
+// A sequencing adjunct can introduce the request or follow its verb.
+// "Im Anschluss an ..." supplies its own reference, rather than the prior turn.
+const ORDER_ADJUNCT = String.raw`(?:finally|zuletzt|im anschluss(?! an\b))`;
+const STEP_ADJUNCT =
+	"(?:as|for) (?:an (?:extra|additional)|a final|the (?:next|last|final)) step";
 const ADDITIVE_LEAD = new RegExp(
-	`^(?:${ADDITIVE_ADVERB}|further(?:more)?|moreover|plus|(?:besides|on top of) (?:that|this)|(?:right |immediately )?after(?: this)?)[,.;:!…—–-]* `,
+	`^(?:${ADDITIVE_ADVERB}|${ORDER_ADJUNCT}|${STEP_ADJUNCT}|further(?:more)?|moreover|plus|(?:besides|on top of) (?:that|this)|(?:right |immediately )?after(?: this)?)[,.;:!…—–-]* `,
 	"u",
 );
 // German "noch" can mean "still" or "again" rather than adding an object.
 // "On top of that" inside a command needs a pause to distinguish it from a location.
 const ADDITIVE_MIDDLE = new RegExp(
-	String.raw`^(?:(?:please|bitte)[, ]+)?(?:(?:${ADDITIVE_ADVERB}|noch(?! (?:einmal|mal|immer)\b))[, ]+|on top of that, )+`,
+	String.raw`^(?:(?:please|bitte)[, ]+)?(?:(?:${ADDITIVE_ADVERB}|${ORDER_ADJUNCT}|noch(?! (?:einmal|mal|immer)\b))[, ]+|on top of that, )+`,
 	"u",
 );
 const ADDITIVE_END = new RegExp(
@@ -65,6 +70,7 @@ const ADDITIVE_COMPLEMENT =
 const POLITE_ASIDE = /^(?:if (?:you (?:can|could)|possible))[,;] /u;
 const TRAILING_ASIDE = /[,;] if (?:you (?:can|could)|possible)$/u;
 const GERUND_REQUEST = /^mind /u;
+const FOLLOW_BY = /^follow (?:that|this|it) (?:up )?by /u;
 const INFINITIVE_REQUEST = /^make sure to /u;
 const ENGLISH_WISH = new RegExp(
 	String.raw`^i (?<addition>${ADDITIVE_ADVERB} )?(?:want |would like )|^i'd (?<contractedAddition>${ADDITIVE_ADVERB} )?like `,
@@ -335,14 +341,15 @@ function actionObject(request: string) {
 	const wish = ENGLISH_WISH.exec(action);
 	const body = action.slice(wish?.[0].length ?? 0);
 	const beforeVerb = body.replace(ADDITIVE_MIDDLE, "");
+	const follow = FOLLOW_BY.exec(beforeVerb)?.[0];
 	const gerund =
-		POLITE_QUESTION.test(addressed) && GERUND_REQUEST.test(beforeVerb);
-	const verbPhrase = beforeVerb.replace(
-		gerund ? GERUND_REQUEST : INFINITIVE_REQUEST,
-		"",
-	);
+		!!follow ||
+		(POLITE_QUESTION.test(addressed) && GERUND_REQUEST.test(beforeVerb));
+	const verbPhrase = follow
+		? beforeVerb.slice(follow.length)
+		: beforeVerb.replace(gerund ? GERUND_REQUEST : INFINITIVE_REQUEST, "");
 	const bare = verbPhrase.replace(ADDITIVE_MIDDLE, "");
-	const fronted = beforeVerb !== body || bare !== verbPhrase;
+	const fronted = !!follow || beforeVerb !== body || bare !== verbPhrase;
 	const german =
 		GERMAN_REQUEST.test(addressed) || GERMAN_FRONTED_OBJECT.test(bare);
 	let verb: string;
