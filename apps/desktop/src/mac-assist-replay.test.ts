@@ -977,6 +977,15 @@ const afterUnmute = {
 	Plain: "Click the pear.",
 } as const;
 
+const localCallOffCases = {
+	english: ["Please disregard my earlier request.", "drop"],
+	german: ["Ach, vergiss die Anfrage.", "drop"],
+	negated: ["Oh, don’t scratch that.", "keep"],
+	negatedGerman: ["Ach, das nehme ich nicht zurück.", "keep"],
+	quoted: ["Type “disregard my earlier request”.", "plan"],
+	replacement: ["Click the orange instead.", "plan"],
+} as const;
+
 async function replay(
 	scenario:
 		| WatchIntent
@@ -1074,6 +1083,7 @@ async function replay(
 		| `lessonQueuedAfterMute${"Plain" | "ClosedBox" | "OpenBox" | "PendingSpeech" | "LatePlan" | `Unmuted${keyof typeof afterUnmute}`}`
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
+		| `lessonQueuedCallOff:${"typed" | "spoken"}:${keyof typeof localCallOffCases}`
 		| `lessonQueuedEditing${(typeof correctionScenarios)[number]}`
 		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "JobSelection" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
@@ -7000,6 +7010,33 @@ async function replay(
 					]);
 					expect(element("review").hidden).toBe(true);
 				};
+				if (mode.startsWith("lessonQueuedCallOff:")) {
+					const [, input, sample] = mode.split(":");
+					const [text, expected] =
+						localCallOffCases[sample as keyof typeof localCallOffCases];
+					const release = await begin();
+					await (input === "typed" ? typed : speak)(text);
+					release();
+					const receipt =
+						"I didn't start that. Say it again if you still want it.";
+					const done = "The requested steps are done.";
+					await until(
+						() =>
+							[receipt, done].includes(element("caption").textContent ?? ""),
+						"call-off or task result",
+					);
+					if (expected === "drop") await quiet();
+					expect({
+						caption: element("caption").textContent,
+						planned: [...new Set(plans.map(({ task }) => task))],
+						clicks: inputs.length,
+					}).toEqual({
+						caption: expected === "drop" ? receipt : done,
+						planned: expected === "plan" ? [apple, text] : [apple],
+						clicks: expected === "drop" ? 0 : 1,
+					});
+					return;
+				}
 				if (mode.startsWith("lessonQueuedAdditiveMarkers")) {
 					const deliver = mode.endsWith("Typed") ? typed : speak;
 					const done = "The requested steps are done.";
@@ -10183,6 +10220,12 @@ for (const acts of [undefined, "runs"] as const)
 			() => replay(`lessonQueuedEditing${scenario}`, undefined, acts),
 			40_000,
 		);
+for (const input of ["typed", "spoken"] as const)
+	for (const sample of Object.keys(
+		localCallOffCases,
+	) as (keyof typeof localCallOffCases)[])
+		test(`pending local call-off: ${input} ${sample}`, () =>
+			replay(`lessonQueuedCallOff:${input}:${sample}`, undefined, "runs"));
 for (const acts of [undefined, "runs"] as const)
 	for (const how of ["Typed", "Spoken"] as const)
 		test(

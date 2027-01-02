@@ -278,6 +278,8 @@ function negatedRetraction(clause: string) {
 }
 const CALLOFF_ASIDE =
 	/^(?:(?:oh|ah|ach|oops|ups|um|uh|äh|ähm|sorry|bitte|please)(?: |$))+/u;
+const callOffClause = (part: string) =>
+	part.replace(CALLOFF_ASIDE, "").replace(/ (?:please|bitte)$/u, "");
 
 /**
  * Whether words said after a request may take it back. A pronoun identifies
@@ -299,9 +301,7 @@ export function mayCallOff(text: string): boolean {
 	/** Something was named: "the blue one, not that" says which. */
 	let something = false;
 	for (const part of clausesOf(said)) {
-		const clause = part
-			.replace(CALLOFF_ASIDE, "")
-			.replace(/ (?:please|bitte)$/u, "");
+		const clause = callOffClause(part);
 		if (!clause || negatedRetraction(clause)) continue;
 		const names = named(clause);
 		const refuses = NEGATED.test(clause);
@@ -615,4 +615,26 @@ export function macHeard(text: string): MacHeard {
 	const redirect = spokenRedirect(words);
 	if (redirect) return redirect === "continue" ? "follow_up" : "redirect";
 	return "unclear";
+}
+
+/** A finished local or typed turn while a screen request is waiting. */
+export function macPendingHeard(text: string): MacHeard | "unsure_cancel" {
+	const meant = macHeard(text);
+	if (meant !== "unclear" && meant !== "redirect") return meant;
+	const words = plain(text);
+	const clauses = clausesOf(words).map(callOffClause).filter(Boolean);
+	if (
+		!text.includes("?") &&
+		words.search(QUOTED) < 0 &&
+		(keptOn(words, true) ||
+			(clauses.some(negatedRetraction) &&
+				clauses.every(
+					(clause) => negatedRetraction(clause) || LEAD_IN.test(clause),
+				)))
+	)
+		return "noise";
+	// A job command belongs to Work, not to the pending screen request.
+	if (clauses.some((clause) => ending(clause, AGENTS)?.what === "job"))
+		return meant;
+	return mayCallOff(text) ? "unsure_cancel" : meant;
 }

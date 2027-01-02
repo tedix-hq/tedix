@@ -28,6 +28,7 @@ import {
 import type { SpeechEvent } from "./mac-listener";
 import {
 	macHeard,
+	macPendingHeard,
 	macTurn,
 	spokenPronounAddition,
 	spokenRedirect,
@@ -1281,6 +1282,9 @@ let parked: typeof running;
  * shown, so the next words are planned with it.
  */
 let unanswered: typeof running;
+const waitingScreenTask = () => running ?? parked ?? teaching ?? unanswered;
+const hearLocalTurn = (words: string) =>
+	waitingScreenTask() ? macPendingHeard(words) : macHeard(words);
 let tasksRun = 0;
 /** The record of the latest task, and steps taken while it was still spoken. */
 let currentRun: MacRun | undefined;
@@ -1336,8 +1340,10 @@ function onTaskEvent(event: MacTaskEvent) {
 		forgetClarification();
 		clearCaption();
 		showCaption(onScreen(told));
-		state("listening");
-		label.textContent = onScreen("Cancelled · Listening");
+		state(session.muted ? "needs-you" : "listening");
+		label.textContent = session.muted
+			? mutedStatus
+			: onScreen("Cancelled · Listening");
 		if (liveDelegation) {
 			const { id, channel } = liveDelegation;
 			liveDelegation = undefined;
@@ -2459,9 +2465,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		session.muted ||
 		teach.checked ||
 		// A correction is planned with what the task already did.
-		running ||
-		teaching ||
-		unanswered ||
+		waitingScreenTask() ||
 		(pendingMacCommand(text) &&
 			!earlyMacCommand(text, {
 				apps,
@@ -3924,7 +3928,8 @@ async function share(task?: string) {
 					if (session.stopped || session.muted || session.revision !== v)
 						return;
 					clearCaption();
-					const meant = delegated?.meant ?? macHeard(words);
+					const meant = delegated?.meant ?? hearLocalTurn(words);
+					if (meant === "unsure_cancel") return session.holdCallOff();
 					if (meant === "cancel") {
 						if (hasPendingJobs()) tell(pendingJobCancelled);
 						running = parked = teaching = unanswered = undefined;
@@ -4295,10 +4300,25 @@ document.addEventListener("keyup", (event) => {
 	if (event.key === correctionReleaseKey) void closeCorrection();
 });
 /**
- * A typed Stop or cancel. What is under way or waiting is dropped at once; a
+ * A typed Stop or call-off. What is waiting is dropped at once; a
  * session that ends does so when the keyboard has gone back.
  */
-function callOffTyped(meant: "stop" | "cancel", released: Promise<void>) {
+function callOffTyped(
+	meant: "stop" | "cancel" | "unsure_cancel",
+	released: Promise<void>,
+) {
+	if (meant === "unsure_cancel") {
+		session.holdCallOff();
+		resetSpeech?.();
+		if (typedSession) {
+			const version = session.corrected();
+			void released.then(() => {
+				if (!session.stopped && session.revision === version)
+					endTyped(onScreen(notStarted));
+			});
+		}
+		return;
+	}
 	const cancelledPending = hasPendingJobs();
 	void interrupt("typed-correction");
 	// Nothing from before these words is taken up again.
@@ -4355,10 +4375,10 @@ correction.addEventListener("keydown", (event) => {
 	if (event.key === "Escape") return;
 	// Bare Stop and cancel mean what they mean aloud, and are never planned.
 	// Typed brackets are words, not a recognizer's note of a sound.
-	const meant = macHeard(task.replace(/[[\]()*]/g, " "));
+	const meant = hearLocalTurn(task.replace(/[[\]()*]/g, " "));
 	// "Don't cancel" leaves the task, its next step and the watch alone.
 	if (meant === "noise") return;
-	if (meant === "stop" || meant === "cancel")
+	if (meant === "stop" || meant === "cancel" || meant === "unsure_cancel")
 		return callOffTyped(meant, edit.promise);
 	const prior = lastTask;
 	const draft = takeDraft();

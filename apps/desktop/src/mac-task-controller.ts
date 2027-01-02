@@ -573,6 +573,9 @@ export function macTaskController({
 			return true;
 		},
 		interrupt,
+		holdCallOff() {
+			cancelSpeech("unsureCancel");
+		},
 		/** A typed correction replaces everything asked before it. */
 		corrected() {
 			latestCorrection = revision;
