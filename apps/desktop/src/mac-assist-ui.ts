@@ -101,6 +101,8 @@ declare const macVoice: {
 	save: (config: object) => Promise<boolean>;
 	windows: () => Promise<[string, string, boolean][]>;
 	ink: (enabled: boolean) => Promise<void>;
+	eraseDrawings: () => Promise<unknown>;
+	drawings: (callback: (count: number) => void) => void;
 	/**
 	 * Moves the callout of the shown step, or removes it without a place.
 	 * Answers where Control Mac is in the picture by now.
@@ -661,6 +663,11 @@ draw.onclick = () => {
 	void macVoice.ink(inking);
 };
 document.getElementById("next")!.onclick = () => nextStep?.();
+const erase = document.getElementById("erase-drawings")!;
+erase.onclick = () => void macVoice.eraseDrawings();
+macVoice.drawings((count) => {
+	erase.hidden = !count;
+});
 document.getElementById("draft")!.onclick = async () => {
 	if (!(await macVoice.draft(handoff.value)))
 		statusMessage.textContent = onScreen(

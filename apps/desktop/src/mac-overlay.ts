@@ -6,7 +6,15 @@ import type { BrowserWindow, Rectangle } from "electron";
 
 /**
  * What the model draws, on one click-through panel for each display. It only
- * shows: nothing here can send input, so no command needs approval.
+ * shows: nothing here can send input, so no command needs approval. The one
+ * thing that takes the mouse is the small control that erases the drawing under
+ * the pointer.
+ *
+ * A reply is drawn only while the picture it was planned from is still the
+ * latest one: not after a newer picture, another task, input by the person, an
+ * erase of everything or a change of the displays. A drawing is painted whole,
+ * so a cancel never leaves part of a stroke: what was painted goes with the
+ * rest, and what had not arrived yet is not drawn.
  */
 
 type Shape = Exclude<ScreenDrawing, { kind: "remove" } | { kind: "clear" }>;
@@ -15,6 +23,13 @@ type Point = { x: number; y: number };
 type Playing = { duration: number; started?: number; shown: number };
 type Placed = Shape & { play?: Playing; source?: string };
 type Display = { id: number; bounds: Rectangle };
+type Screens = {
+	getCursorScreenPoint(): { x: number; y: number };
+	on(event: string, listener: (...args: any[]) => void): unknown;
+	off(event: string, listener: (...args: any[]) => void): unknown;
+};
+/** Taken when a picture is planned, and asked for again when its reply draws. */
+export type DrawingStamp = { epoch: number; shot: number };
 
 /** More shapes on one display push out the oldest. */
 const MOST_SHAPES = 64;
@@ -30,12 +45,23 @@ const FRAME_MS = 16;
 /** How far from a corner a stroke starts to turn, and in how many pieces. */
 const TURN = 12;
 const PIECES = 5;
+/** The erase control, and how often the pointer is looked up while it may show. */
+const CONTROL = 22;
+const HOVER_MS = 80;
+const NEAR = 6;
 
 const PAGE =
 	"data:text/html;charset=utf-8," +
 	encodeURIComponent(
 		`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">` +
 			`<style>*{pointer-events:none;user-select:none}html,body{margin:0;overflow:hidden;background:transparent}svg{display:block;width:100vw;height:100vh;filter:drop-shadow(0 0 1px #000a);font:14px/18px system-ui}</style><body></body>`,
+	);
+const ERASE =
+	"data:text/html;charset=utf-8," +
+	encodeURIComponent(
+		`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">` +
+			`<style>*{user-select:none}html,body{margin:0;overflow:hidden;background:transparent}button{display:block;width:100vw;height:100vh;padding:0;border:1px solid #fff;border-radius:50%;background:${PLATTER};color:#fff;font:16px/1 system-ui;cursor:pointer}</style>` +
+			`<button aria-label="Erase this drawing" title="Erase this drawing">×</button>`,
 	);
 
 const text = (value: string) =>
@@ -115,6 +141,54 @@ function lines(value: string) {
 	return found;
 }
 
+/** Where a label goes: kept on the display, so that it can be read near an edge. */
+function labelBox(shape: Extract<Shape, { kind: "label" }>, size: Rectangle) {
+	const rows = lines(shape.text);
+	const width = Math.max(0, ...rows.map((row) => row.length)) * 8;
+	const height = rows.length * 18;
+	return {
+		rows,
+		width,
+		height,
+		x: Math.max(4, Math.min(shape.x, size.width - width - 4)),
+		y: Math.max(4, Math.min(shape.y, size.height - height - 4)),
+	};
+}
+
+/** What a shape covers, in the panel's own points. */
+function covers(shape: Shape, size: Rectangle): Rectangle {
+	if (shape.kind === "label") return labelBox(shape, size);
+	if (shape.kind === "circle" || shape.kind === "arc") {
+		const { x, y, radius: r } = shape;
+		return { x: x - r, y: y - r, width: 2 * r, height: 2 * r };
+	}
+	const points =
+		shape.kind === "polyline"
+			? shape.points
+			: [
+					{ x: shape.x, y: shape.y },
+					{ x: shape.x2, y: shape.y2 },
+				];
+	const x = Math.min(...points.map((p) => p.x));
+	const y = Math.min(...points.map((p) => p.y));
+	return {
+		x,
+		y,
+		width: Math.max(...points.map((p) => p.x)) - x,
+		height: Math.max(...points.map((p) => p.y)) - y,
+	};
+}
+
+const within = (
+	point: { x: number; y: number },
+	{ x, y, width, height }: Rectangle,
+	near = 0,
+) =>
+	point.x >= x - near &&
+	point.x <= x + width + near &&
+	point.y >= y - near &&
+	point.y <= y + height + near;
+
 /** One shape, already in the panel's own points. */
 function element(shape: Shape, size: Rectangle) {
 	const colour = text(shape.colour ?? COLOUR);
@@ -156,14 +230,7 @@ function element(shape: Shape, size: Rectangle) {
 		case "polyline":
 			return `<polyline ${id} points="${shape.points.map((p) => `${n(p.x)},${n(p.y)}`).join(" ")}" ${stroke}/>`;
 		case "label": {
-			const rows = lines(shape.text);
-			const wide = Math.max(0, ...rows.map((row) => row.length)) * 8;
-			// Kept on the display, so that it can be read near an edge.
-			const x = Math.max(4, Math.min(shape.x, size.width - wide - 4));
-			const y = Math.max(
-				4,
-				Math.min(shape.y, size.height - rows.length * 18 - 4),
-			);
+			const { rows, x, y } = labelBox(shape, size);
 			const look =
 				shape.textStyle === "bold"
 					? ' font-weight="700"'
@@ -180,13 +247,22 @@ function element(shape: Shape, size: Rectangle) {
 	}
 }
 
-/**
- * With `still` true, for Reduce Motion, a stroke shows complete at once.
- */
 export function macOverlay(
 	Window: typeof BrowserWindow,
 	protect: boolean,
-	still: () => boolean = () => false,
+	screens: Screens,
+	{
+		still = () => false,
+		busy = () => false,
+		changed: told = () => {},
+	}: {
+		/** For Reduce Motion: a stroke shows complete at once. */
+		still?: () => boolean;
+		/** Input is being sent: no control may be where it could be clicked. */
+		busy?: () => boolean;
+		/** How many drawings are shown. */
+		changed?: (count: number) => void;
+	} = {},
 ) {
 	const panels = new Map<
 		number,
@@ -231,17 +307,71 @@ export function macOverlay(
 		play.shown = time * time * (3 - 2 * time);
 		return { ...shape, points: upTo(shape.points, play.shown) };
 	}
+	let epoch = 0;
+	let shot = 0;
+	let task: unknown;
+	/** The reply to the latest picture drew something. */
+	let drew = false;
+	/** Erased by the person and not yet told to the planner. */
+	let erasures: string[] = [];
+	/** Erased since the latest picture: its reply may not bring them back. */
+	const gone = new Set<string>();
+	let shown = 0;
+	let watching: ReturnType<typeof setInterval> | undefined;
+	let control: BrowserWindow | undefined;
+	/** The drawing the control would erase, while it is shown. */
+	let aimed: { display: number; id: string; at: Rectangle } | undefined;
 
+	/** After any change to what is shown. */
+	function counted() {
+		let count = 0;
+		for (const panel of panels.values()) count += panel.shapes.size;
+		if (aimed && !panels.get(aimed.display)?.shapes.has(aimed.id)) unaim();
+		if (count && !watching && !closed) watching = setInterval(hover, HOVER_MS);
+		if (!count && watching) {
+			clearInterval(watching);
+			watching = undefined;
+		}
+		if (count !== shown) told((shown = count));
+	}
 	function drop(display: number) {
 		const panel = panels.get(display);
 		panels.delete(display);
 		if (panel && !panel.window.isDestroyed()) panel.window.destroy();
+		counted();
 	}
-	function clear() {
+	/**
+	 * For an interruption: strokes stay as far as they have been shown, and no
+	 * further frame follows.
+	 */
+	function stop() {
 		halt();
+		for (const { shapes } of panels.values())
+			for (const [id, shape] of shapes) {
+				const { play } = shape;
+				if (!play || shape.kind !== "polyline") continue;
+				delete shape.play;
+				if (play.started === undefined) shapes.delete(id);
+				else shape.points = upTo(shape.points, play.shown);
+			}
+		counted();
+	}
+	/** Takes the drawings off the screen. A reply still on its way may draw. */
+	function wipe() {
+		halt();
+		erasures = [];
 		for (const display of panels.keys()) drop(display);
 	}
-	function open({ id, bounds }: Display) {
+	function clear() {
+		epoch++;
+		wipe();
+	}
+	function unaim() {
+		aimed = undefined;
+		if (control && !control.isDestroyed()) control.hide();
+	}
+	/** One click-through or control window, above menus and on every space. */
+	function float(bounds: Rectangle, extra: object = {}) {
 		const window = new Window({
 			type: "panel",
 			...bounds,
@@ -260,15 +390,113 @@ export function macOverlay(
 				contextIsolation: true,
 				nodeIntegration: false,
 			},
+			...extra,
 		});
 		window.setContentProtection(protect);
-		window.setIgnoreMouseEvents(true);
 		// Above menus.
 		window.setAlwaysOnTop(true, "screen-saver");
 		window.setVisibleOnAllWorkspaces(true, {
 			visibleOnFullScreen: true,
 			skipTransformProcessType: true,
 		});
+		return window;
+	}
+	function makeControl() {
+		const window = float(
+			{ x: 0, y: 0, width: CONTROL, height: CONTROL },
+			// The first click counts, without bringing Tedix forward.
+			{ acceptFirstMouse: true },
+		);
+		const pressed = () => {
+			if (window.isDestroyed()) return;
+			void window.webContents
+				.executeJavaScript(
+					`new Promise((done) => addEventListener("click", () => done(1), { once: true }))`,
+				)
+				.then(() => {
+					if (window.isDestroyed()) return;
+					if (aimed) erase(aimed.display, aimed.id);
+					pressed();
+				})
+				.catch(() => {});
+		};
+		void window
+			.loadURL(ERASE)
+			.then(pressed)
+			.catch(() => {
+				if (control === window) control = undefined;
+				if (!window.isDestroyed()) window.destroy();
+			});
+		return window;
+	}
+	/** Shows the control on the smallest drawing under the pointer. */
+	function hover() {
+		const at = screens.getCursorScreenPoint();
+		if (busy()) return unaim();
+		// Kept while the pointer is on it, also past the drawing's edge.
+		if (aimed && within(at, aimed.at)) return;
+		let best: (NonNullable<typeof aimed> & { area: number }) | undefined;
+		for (const [display, panel] of panels) {
+			const { size } = panel;
+			const local = { x: at.x - size.x, y: at.y - size.y };
+			for (const shape of panel.shapes.values()) {
+				const box = covers(shape, size);
+				const area = box.width * box.height;
+				if (!within(local, box, NEAR) || (best && area > best.area)) continue;
+				// On the top right corner, and wholly on the display.
+				const place = (value: number, most: number) =>
+					Math.round(Math.max(0, Math.min(value - CONTROL / 2, most)));
+				best = {
+					display,
+					id: shape.id,
+					area,
+					at: {
+						x: size.x + place(box.x + box.width, size.width - CONTROL),
+						y: size.y + place(box.y, size.height - CONTROL),
+						width: CONTROL,
+						height: CONTROL,
+					},
+				};
+			}
+		}
+		if (!best) return unaim();
+		aimed = best;
+		control ??= makeControl();
+		control.setBounds(best.at);
+		control.showInactive();
+	}
+	function erase(display: number, id: string) {
+		const panel = panels.get(display);
+		const shape = panel?.shapes.get(id);
+		if (!panel || !shape) return;
+		panel.shapes.delete(id);
+		gone.add(`${display}:${id}`);
+		const name =
+			shape.kind === "label"
+				? `label “${shape.text.replace(/\s+/g, " ")}”`
+				: `${shape.kind} with id “${shape.id}”`;
+		erasures.push(
+			`The person erased your drawing, the ${name}. It is no longer on the screen.`,
+		);
+		if (!panel.shapes.size) drop(display);
+		else {
+			paint(display);
+			counted();
+		}
+	}
+	/** A changed work area, such as a Dock that hides, moves nothing drawn. */
+	const displays = (_event: unknown, _display: unknown, what?: string[]) => {
+		if (!what?.every((one) => one === "workArea")) clear();
+	};
+	const displayEvents = [
+		"display-added",
+		"display-removed",
+		"display-metrics-changed",
+	];
+	for (const event of displayEvents) screens.on(event, displays);
+	function open({ id, bounds }: Display) {
+		const window = float(bounds);
+		window.setIgnoreMouseEvents(true);
 		const loaded = window.loadURL(PAGE).then(() => {
 			if (window.isDestroyed()) return;
 			window.showInactive();
@@ -307,21 +535,8 @@ export function macOverlay(
 	}
 
 	return {
-		/**
-		 * For an interruption or the end of a task: strokes stay as far as they
-		 * have been shown, and no further frame follows.
-		 */
-		stop() {
-			halt();
-			for (const { shapes } of panels.values())
-				for (const [id, shape] of shapes) {
-					const { play } = shape;
-					if (!play || shape.kind !== "polyline") continue;
-					delete shape.play;
-					if (play.started === undefined) shapes.delete(id);
-					else shape.points = upTo(shape.points, play.shown);
-				}
-		},
+		/** Strokes stay as far as they have been shown. */
+		stop,
 		/**
 		 * Commands are in the coordinates of `picture`, which shows `shown` of the
 		 * screen. Local plans count in thousandths: give 1000 by 1000. What does
@@ -332,8 +547,11 @@ export function macOverlay(
 			commands: readonly unknown[],
 			picture: { width: number; height: number },
 			shown: Rectangle = display.bounds,
+			/** Of the picture the commands were planned from. */
+			since?: DrawingStamp,
 		) {
 			if (closed) return;
+			if (since && (since.epoch !== epoch || since.shot !== shot)) return;
 			const schema = screenDrawingSchema(picture);
 			const sx = shown.width / picture.width;
 			const sy = shown.height / picture.height;
@@ -345,7 +563,7 @@ export function macOverlay(
 				if (!parsed.success) continue;
 				const command = parsed.data;
 				if (command.kind === "clear") {
-					clear();
+					wipe();
 					continue;
 				}
 				let panel = panels.get(display.id);
@@ -353,6 +571,8 @@ export function macOverlay(
 					changed = !!panel?.shapes.delete(command.id) || changed;
 					continue;
 				}
+				if (gone.has(`${display.id}:${command.id}`)) continue;
+				drew = true;
 				panel ??= open(display);
 				let shape: Placed =
 					command.kind === "polyline"
@@ -404,15 +624,57 @@ export function macOverlay(
 			if (panels.get(display.id)?.shapes.size === 0) drop(display.id);
 			else {
 				paint(display.id);
+				counted();
 				const shapes = panels.get(display.id)?.shapes;
 				if (shapes && playing(shapes)) frames ??= setInterval(tick, FRAME_MS);
 			}
 		},
+		/**
+		 * A picture is about to be planned for this task. Another task's
+		 * drawings go.
+		 */
+		stamp(of?: unknown): DrawingStamp {
+			if (task !== undefined && of !== task) clear();
+			task = of;
+			drew = false;
+			gone.clear();
+			return { epoch, shot: ++shot };
+		},
+		/** The person's input. What is shown stays; replies on their way don't draw. */
+		interrupt() {
+			epoch++;
+			unaim();
+			stop();
+		},
+		/** The task is over. Drawings in its last reply are the answer, and stay. */
+		finish() {
+			if (!drew) wipe();
+			erasures = [];
+		},
 		clear,
+		/** The person erases everything. */
+		eraseAll() {
+			if (!shown) return;
+			clear();
+			erasures = [
+				"The person erased all your drawings. None is on the screen.",
+			];
+		},
+		/** Puts what the person erased in the planner's next history. */
+		tell(memory: { record(kind: "plan", text: string): void }) {
+			for (const note of erasures) memory.record("plan", note);
+			erasures = [];
+		},
+		/** The point is on the erase control, so a click there is for it alone. */
+		owns: (point: { x: number; y: number }) =>
+			!!aimed && within(point, aimed.at),
 		/** Nothing is drawn after this, also by a reply that arrives late. */
 		close() {
 			closed = true;
 			clear();
+			for (const event of displayEvents) screens.off(event, displays);
+			if (control && !control.isDestroyed()) control.destroy();
+			control = undefined;
 		},
 	};
 }

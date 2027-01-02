@@ -635,11 +635,15 @@ export function createMacAssist(
 		let hideableNow: Hidden = new Map();
 		const pictures = macScreen(root);
 		/** What the model draws. Shown only: it never reaches the input helper. */
-		const overlay = macOverlay(
-			BrowserWindow,
-			!showOwnWindows(),
-			() => systemPreferences.getAnimationSettings().prefersReducedMotion,
-		);
+		const overlay = macOverlay(BrowserWindow, !showOwnWindows(), screen, {
+			still: () =>
+				systemPreferences.getAnimationSettings().prefersReducedMotion,
+			busy: () => delivering,
+			changed: (count) => {
+				if (!contents.isDestroyed())
+					contents.send("mac-assist:drawings", count);
+			},
+		});
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
 		/** The task whose planner declared that the person wants to be shown. */
@@ -1020,6 +1024,8 @@ export function createMacAssist(
 								y! < bar.y + bar.height
 							)
 								return;
+							// Erasing a drawing is no step of a lesson or takeover.
+							if (overlay.owns({ x: x!, y: y! })) return;
 							event = "input";
 						}
 						if (event === "escape") {
@@ -1042,7 +1048,7 @@ export function createMacAssist(
 						if (!acting) return;
 						const target = pending ?? reviewing;
 						const pausing = pausable();
-						cancel(false, undefined, pausing);
+						cancel(false, undefined, pausing, true);
 						if (pausing) {
 							pausedTarget = target;
 							touched = event !== "move";
@@ -1073,6 +1079,7 @@ export function createMacAssist(
 			ink = undefined;
 		}
 		controller.signal.addEventListener("abort", clearInk, { once: true });
+		handle("erase-drawings", () => overlay.eraseAll());
 		handle("ink", (enabled) => {
 			clearInk();
 			if (!(teach || guiding) || !connected || enabled !== true) return;
@@ -1669,7 +1676,12 @@ export function createMacAssist(
 			cancelledRevision?: number,
 			/** A takeover pause keeps what the task has done and noted. */
 			pausing?: boolean,
+			/** The person's mouse or keyboard took over. */
+			byInput?: boolean,
 		) => {
+			// Input by the person, also words, leaves what is already drawn.
+			if (speech === true || pausing || byInput) overlay.interrupt();
+			else overlay.clear();
 			if (speech !== true) {
 				asking.abort();
 				asking = new AbortController();
@@ -1692,7 +1704,6 @@ export function createMacAssist(
 			initial = undefined;
 			grant = undefined;
 			pending = undefined;
-			overlay.stop();
 			clearMarkers();
 			actionController.abort();
 			actionController = new AbortController();
@@ -1718,6 +1729,7 @@ export function createMacAssist(
 			screenWait = undefined;
 			// A paused run ends too, and its task is not done.
 			if (!pause.active()) {
+				overlay.finish();
 				clearContext();
 				taskNotes = undefined;
 				lastSeen = undefined;
@@ -2189,6 +2201,9 @@ export function createMacAssist(
 				};
 			}
 			const memory = observations!.memory;
+			// Also ends the drawings of another task.
+			overlay.stamp(command.input.taskId);
+			overlay.tell(memory);
 			/** A result this context already has, with what came of it. */
 			const known = (result: string) =>
 				memory

@@ -457,6 +457,7 @@ const MESSAGES: Record<string, string> = {
 	"Sharing stopped": "Freigabe beendet",
 	// Buttons and short lines the page writes itself.
 	Draw: "Zeichnen",
+	"Erase drawings": "Zeichnungen löschen",
 	Dismiss: "Schließen",
 	"Clear drawing": "Zeichnung löschen",
 	"Try again.": "Versuche es noch einmal.",
