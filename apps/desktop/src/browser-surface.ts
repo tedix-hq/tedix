@@ -64,6 +64,8 @@ export function createBrowserSurface(
 	devTools = false,
 	/** A page that another tab opened; it keeps its profile and its opener. */
 	opened?: Electron.WebContents,
+	/** A tedi can read this tab even before it has been on screen. */
+	renderInBackground = false,
 ) {
 	const bounds = parent.getContentBounds();
 	const width = Math.min(560, bounds.width),
@@ -90,6 +92,7 @@ export function createBrowserSurface(
 			: { webPreferences: { ...pagePreferences(devTools), partition } },
 	);
 	const page = view.webContents;
+	if (renderInBackground) page.setBackgroundThrottling(false);
 	guests.add(page);
 	const session = page.session;
 	if (!restrictedSessions.has(session)) {
@@ -245,8 +248,9 @@ export function createBrowserSurface(
 	function applyShown(focus = false) {
 		if (closed) return;
 		rehome();
-		for (const contents of [chrome, page])
-			if (!contents.isDestroyed()) contents.setBackgroundThrottling(!shown);
+		if (!chrome.isDestroyed()) chrome.setBackgroundThrottling(!shown);
+		if (!page.isDestroyed())
+			page.setBackgroundThrottling(!shown && !renderInBackground);
 		if (docked || !shown) {
 			if (win.isVisible()) win.hide();
 		} else if (focus) win.show();

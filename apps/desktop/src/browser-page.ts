@@ -166,12 +166,11 @@ export function operatePage(
 	};
 	/** The page's text, and where what is on screen starts in a long one. */
 	function pageText() {
-		const all = document.body.innerText;
+		const body = document.body;
+		const all = body?.innerText ?? "";
+		if (!body) return { all, shown: 0 };
 		if (all.length <= 5000) return { all, shown: 0 };
-		const walker = document.createTreeWalker(
-			document.body,
-			NodeFilter.SHOW_TEXT,
-		);
+		const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
 		let text = "";
 		let shown = -1;
 		let pinned = -1;

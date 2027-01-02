@@ -73,6 +73,9 @@ const PICK_MS = 95_000;
 /** From the start of a step, including a file picker or recording consent. */
 const CALL_MS = 112_000;
 const WAIT_SECONDS = 10;
+const SNAPSHOT_WAIT_MS = 2_000;
+const PAGE_LOADING =
+	"The page is loading. Take a fresh snapshot once it opens.";
 const MOUSE_EVENTS = {
 	mouseMoved: "mouseMove",
 	mousePressed: "mouseDown",
@@ -116,6 +119,8 @@ export function controlPage(
 		onInput?: () => void;
 		/** A person's own tab can resume from a new chat message. */
 		shared?: true;
+		/** This tab can be read without having been on screen. */
+		background?: boolean;
 		/** This agent-opened tab can navigate across public HTTPS sites. */
 		publicSites?: true;
 		/** A remembered share found by list starts with the person's last input. */
@@ -187,11 +192,46 @@ export function controlPage(
 	);
 	let navigationEpoch = 0;
 	let navigationCount = 0;
+	let httpError: number | undefined;
+	let browserError: string | undefined;
+	function committed(_event: Electron.Event, url: string, status: number) {
+		if (url.startsWith("chrome-error:")) return;
+		browserError = undefined;
+		httpError = status >= 400 ? status : undefined;
+	}
+	function failed(
+		_event: Electron.Event,
+		code: number,
+		description: string,
+		url: string,
+		main: boolean,
+	) {
+		const target = URL.parse(url);
+		if (!main || code === -3 || !target || !allowedSite(target)) return;
+		browserError = `The browser could not load the page (${description}).`;
+	}
+	function loadIssue() {
+		if (ended || page.isDestroyed()) return;
+		if (browserError) return browserError;
+		const url = URL.parse(page.getURL());
+		if (!url || !allowedSite(url)) return;
+		if (httpError) return `${url.host} returned HTTP ${httpError}.`;
+		// LinkedIn can send the tab to its not-found page with a successful status.
+		if (
+			["www.linkedin.com", "linkedin.com"].includes(url.hostname) &&
+			(url.pathname === "/404/" || url.pathname === "/404")
+		)
+			return `LinkedIn opened its not-found page (${url.host}${url.pathname}).`;
+	}
 	function navigated(
 		event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
 	) {
 		if (!event.isMainFrame) return;
 		navigationCount++;
+		if (!event.isSameDocument && !event.url?.startsWith("chrome-error:")) {
+			browserError = undefined;
+			httpError = undefined;
+		}
 		if (host.publicSites && !event.isSameDocument) {
 			navigationEpoch = ++epochs;
 			epoch = navigationEpoch;
@@ -201,6 +241,8 @@ export function controlPage(
 		}
 	}
 	page.on("did-start-navigation", navigated);
+	page.on("did-navigate", committed);
+	page.on("did-fail-load", failed);
 	// The tedi's keys do not pass here; its mouse steps do.
 	function personInput() {
 		if (host.shared) personAt = Math.max(Date.now(), latestMessageAt);
@@ -286,6 +328,18 @@ export function controlPage(
 		if (started !== epoch)
 			return epoch === navigationEpoch ? NAVIGATED : paused;
 		return onSite() ? undefined : OFF_SITE;
+	}
+	async function stopForSecret(started: number) {
+		const atField = await Promise.race([
+			passwordSelected().catch(() => false),
+			delay(1000).then(() => false),
+		]);
+		const stop = interrupted(started);
+		if (stop) return stop;
+		if (atField) {
+			transfer(true);
+			return atSecret;
+		}
 	}
 	/** Shows the person the element first. Says why the step may not go on. */
 	async function aim(action: BrowserAction, started: number) {
@@ -525,6 +579,42 @@ export function controlPage(
 		return result;
 	}
 
+	async function readSnapshot(action: Action<"snapshot">, started: number) {
+		const until = Date.now() + SNAPSHOT_WAIT_MS;
+		const navigation = navigationCount;
+		while (true) {
+			const stop = interrupted(started);
+			if (stop) return stop;
+			if (navigation !== navigationCount) return NAVIGATED;
+			const issue = loadIssue();
+			if (issue) return issue;
+			if (!page.isLoadingMainFrame()) {
+				const beforeRead = await stopForSecret(started);
+				if (beforeRead) return beforeRead;
+				if (navigation !== navigationCount) return NAVIGATED;
+				const read = await inPage(action).catch((error) => {
+					const stop = interrupted(started);
+					if (stop) return stop;
+					throw error;
+				});
+				const afterRead = interrupted(started);
+				if (afterRead) return afterRead;
+				if (navigation !== navigationCount) return NAVIGATED;
+				if (typeof read !== "string" || !read.startsWith("{")) return read;
+				const { text, controls } = JSON.parse(read);
+				// Controls-only reads and text pagination can be empty by design.
+				if (typeof text !== "string" || text.trim() || action.textFrom)
+					return read;
+				if (Date.now() >= until)
+					return controls?.length
+						? read
+						: "The page opened but has no readable text or controls yet. Take a fresh snapshot.";
+			}
+			if (Date.now() >= until) return PAGE_LOADING;
+			await delay(100);
+		}
+	}
+
 	async function snapshotAfter(tab: string, started: number, result: string) {
 		// Let the page handle the input, including a navigation it triggered.
 		await delay(SETTLE_MS);
@@ -532,6 +622,7 @@ export function controlPage(
 			!page.isDestroyed() &&
 			!interrupted(started) &&
 			!page.isLoadingMainFrame() &&
+			!loadIssue() &&
 			!host.asking() &&
 			!host.confirm.waiting &&
 			!host.passkeys.waiting;
@@ -690,6 +781,7 @@ export function controlPage(
 		}
 	}
 	return {
+		loadIssue,
 		get human() {
 			return human;
 		},
@@ -714,6 +806,8 @@ export function controlPage(
 			host.confirm.clear();
 			diagnostics.stop();
 			page.off("did-start-navigation", navigated);
+			page.off("did-navigate", committed);
+			page.off("did-fail-load", failed);
 			if (recording && recording === host.recorder.current)
 				void host.recorder.stop();
 			host.downloads.dropTedi();
@@ -751,11 +845,19 @@ export function controlPage(
 				transfer();
 				return "Waiting for human control to finish";
 			}
-			if (!onSite()) return OFF_SITE;
-			if (host.publicSites && page.isLoadingMainFrame())
-				return "The page is loading. Take a fresh snapshot once it opens.";
+			if (action.action === "snapshot" && !human && host.background) {
+				const issue = loadIssue();
+				if (issue) return issue;
+			}
 			if (host.confirm.waiting)
 				return "The tab is asking the person about the last step. Wait, then take a snapshot.";
+			if (!onSite()) return OFF_SITE;
+			if (
+				host.publicSites &&
+				page.isLoadingMainFrame() &&
+				!(host.background && action.action === "snapshot")
+			)
+				return PAGE_LOADING;
 			busy = true;
 			callEnds = Date.now() + CALL_MS;
 			try {
@@ -779,17 +881,14 @@ export function controlPage(
 				const started = epoch;
 				if (!(await host.passkeys.ready()))
 					return "Passkeys could not be turned off for this tab, so nothing was done. Request human control.";
-				// A page that is loading answers later; its fields stay closed anyway.
-				const atField = await Promise.race([
-					passwordSelected().catch(() => false),
-					delay(1000).then(() => false),
-				]);
-				let stop = interrupted(started);
-				if (stop) return stop;
-				if (atField) {
-					transfer(true);
-					return atSecret;
+				if (host.background && action.action === "snapshot") {
+					const read = String(await readSnapshot(action, started));
+					const stop = interrupted(started);
+					if (stop) return atPassword && read === atSecret ? atSecret : stop;
+					return withNotice(action, read, true);
 				}
+				let stop = await stopForSecret(started);
+				if (stop) return stop;
 				if (NEEDS_SCREEN.has(action.action) && !host.drawn()) return OFF_SCREEN;
 				if (action.action === "download") stop = host.downloads.noPlace();
 				if (stop) return stop;

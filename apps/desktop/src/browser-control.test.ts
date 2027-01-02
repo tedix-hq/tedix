@@ -7,7 +7,11 @@ const { controlPage } = await import("./browser-control");
 const origin = "https://example.test";
 const snapshot = { action: "snapshot", tab: "shared" } as const;
 
-function tab(startWithPersonAt?: number, publicSites?: true) {
+function tab(
+	startWithPersonAt?: number,
+	publicSites?: true,
+	background = false,
+) {
 	let attached = false;
 	let selectedSecret = false;
 	let asking = false;
@@ -43,6 +47,7 @@ function tab(startWithPersonAt?: number, publicSites?: true) {
 	const control = controlPage(page as unknown as Electron.WebContents, origin, {
 		shared: true,
 		publicSites,
+		background,
 		startWithPersonAt,
 		onTransfer() {},
 		onClose: () => "Closed",
@@ -67,10 +72,11 @@ function tab(startWithPersonAt?: number, publicSites?: true) {
 	}
 	return {
 		control,
+		page,
 		address: page.getURL,
 		input,
 		readPage,
-		load: () => (loading = true),
+		load: (next = true) => (loading = next),
 		selectSecret: (next: boolean) => (selectedSecret = next),
 		ask: (next: boolean) => (asking = next),
 	};
@@ -191,4 +197,48 @@ test("a remembered share waits for a fresh request and leaves protected input wi
 	expect(await control.run(snapshot, false, 2_000)).toBe("Snapshot read");
 	expect(control.human).toBe(false);
 	control.end();
+});
+
+test("a background snapshot waits for a feed to render without showing the tab", async () => {
+	const { control, readPage } = tab(undefined, true, true);
+	const readable = JSON.stringify({ text: "Feed author", controls: [] });
+	readPage
+		.mockReturnValueOnce(JSON.stringify({ text: "", controls: [] }))
+		.mockReturnValueOnce(readable);
+	expect(await control.run(snapshot)).toBe(readable);
+});
+
+test("Stop fences a background snapshot that is waiting for content", async () => {
+	const { control, readPage } = tab(undefined, true, true);
+	readPage.mockImplementation(() => {
+		control.end();
+		return JSON.stringify({ text: "", controls: [] });
+	});
+	expect(await control.run(snapshot)).toContain("ended your access");
+	expect(readPage).toHaveBeenCalledTimes(1);
+});
+
+test("background snapshots distinguish a not-found route, HTTP errors, and browser failures", async () => {
+	const { control, page, readPage, load } = tab(undefined, true, true);
+	const site = "https://www.linkedin.com";
+	await page.loadURL(`${site}/404/`);
+	page.emit("did-navigate", {}, page.getURL(), 200);
+	const notFound = await control.run(snapshot);
+	expect(notFound).toContain("www.linkedin.com/404/");
+	expect(notFound).not.toContain("HTTP");
+
+	await page.loadURL(`${site}/feed/`);
+	page.emit("did-navigate", {}, page.getURL(), 503);
+	load();
+	expect(control.loadIssue()).toContain("HTTP 503");
+	expect(await control.run(snapshot)).toContain("HTTP 503");
+
+	page.emit("did-fail-load", {}, -2, "ERR_FAILED", page.getURL(), true);
+	expect(await control.run(snapshot)).toContain("browser could not load");
+	expect(readPage).not.toHaveBeenCalled();
+
+	await page.loadURL(`${site}/feed/`);
+	page.emit("did-navigate", {}, page.getURL(), 200);
+	load(false);
+	expect(await control.run(snapshot)).toBe("Snapshot read");
 });

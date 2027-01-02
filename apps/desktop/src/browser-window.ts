@@ -82,6 +82,9 @@ export async function openBrowserWindow(
 		parent,
 		signedIn ? DEFAULT_TAB_PARTITION : randomUUID(),
 		onClose,
+		false,
+		undefined,
+		background,
 	);
 	const { chrome, page, close, place } = surface;
 	const address = () => URL.parse(page.getURL());
@@ -118,7 +121,6 @@ export async function openBrowserWindow(
 		timer = setTimeout(close, IDLE_MS);
 	}
 	surface.onClosed(() => clearTimeout(timer));
-	surface.onClosed(() => confirm.cancel());
 	function refused(reason: string) {
 		if (surface.closed) return;
 		refusedRequest = reason;
@@ -193,6 +195,7 @@ export async function openBrowserWindow(
 	});
 	const control = controlPage(page, origin, {
 		...(signedIn ? { publicSites: true, shared: true } : {}),
+		background,
 		confirm,
 		askToRecord: true,
 		allowsRequest({ url: target, resourceType }) {
@@ -242,6 +245,7 @@ export async function openBrowserWindow(
 			);
 		},
 	});
+	surface.onClosed(control.end);
 	layoutToolbar();
 	page.on("input-event", () => {
 		if (control.human) used();
@@ -416,10 +420,11 @@ export async function openBrowserWindow(
 		async load() {
 			try {
 				await page.loadURL(url);
-				return refusedRequest;
+				return refusedRequest ?? control.loadIssue();
 			} catch {
 				const note =
 					refusedRequest ??
+					control.loadIssue() ??
 					`${site} could not open in this tab. Check the link or open the site in your own tab.`;
 				refused(note);
 				return note;
