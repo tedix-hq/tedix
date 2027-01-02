@@ -459,7 +459,7 @@ describe("SettingsPage", () => {
 		}
 	});
 
-	it("loads three independent defaults for the current member and organization and restores inheritance", async () => {
+	it("loads the memory default for the current member and organization and switches it off again", async () => {
 		let scope = { userId: "pine", organizationId: "first" };
 		const rows = new Map<string, OsUserPreferences>();
 		const state = () => ({
@@ -477,21 +477,16 @@ describe("SettingsPage", () => {
 				return state();
 			},
 		);
-		const choices = ["Automatic when allowed"];
-		const customize = "Customize organization defaults for your account";
-		async function renderDefaults(inherited: boolean) {
+		const memory = (page: HTMLElement) =>
+			page.querySelector<HTMLElement>('[aria-label="Private memory learning"]');
+		async function renderDefaults() {
 			const page = await render();
-			await vi.waitFor(() => {
-				expect(button(page, inherited ? customize : choices[0]!)).toBeDefined();
-			});
-			if (inherited) await act(async () => button(page, customize)!.click());
+			await vi.waitFor(() => expect(memory(page)).not.toBeNull());
 			return page;
 		}
-		const first = await renderDefaults(true);
-		for (const choice of choices) {
-			await act(async () => button(first, choice)!.click());
-			await flush();
-		}
+		const first = await renderDefaults();
+		await act(async () => memory(first)!.click());
+		await flush();
 		expect(state().preferences.autonomy).toEqual({
 			privateLearning: true,
 		});
@@ -499,19 +494,13 @@ describe("SettingsPage", () => {
 			for (const organizationId of ["second", "first"]) {
 				scope = { userId, organizationId };
 				const enabled = userId === "pine" && organizationId === "first";
-				const reloaded = await renderDefaults(!enabled);
-				for (const choice of choices) {
-					expect(button(reloaded, choice)?.getAttribute("aria-pressed")).toBe(
-						String(enabled),
-					);
-				}
+				const reloaded = await renderDefaults();
+				expect(memory(reloaded)!.getAttribute("aria-checked")).toBe(
+					String(enabled),
+				);
 				if (enabled) {
-					for (const reset of [...reloaded.querySelectorAll("button")].filter(
-						(b) => b.textContent === "Inherit",
-					)) {
-						await act(async () => reset.click());
-						await flush();
-					}
+					await act(async () => memory(reloaded)!.click());
+					await flush();
 				}
 			}
 		}

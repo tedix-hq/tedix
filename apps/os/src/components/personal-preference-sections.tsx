@@ -9,14 +9,8 @@ import {
 } from "@phosphor-icons/react";
 import {
 	PERSONAL_AGENT_DEFAULTS,
-	PERSONAL_DEFAULT_KEYS,
 	type OsUserPreferences,
 } from "@tedix/api-contract/schemas/user-settings";
-import {
-	Collapsible,
-	CollapsibleDefaultTrigger,
-	CollapsibleDefaultContent,
-} from "@/components/kumo/collapsible";
 import { SettingsSection } from "@/components/kumo/page";
 import { Radio } from "@/components/kumo/radio";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
@@ -166,64 +160,27 @@ export function AgentDefaultsSection({
 	draft,
 	onChange,
 }: PreferenceSectionProps) {
-	const overrides = PERSONAL_DEFAULT_KEYS.filter(
-		(key) => draft.autonomy?.[key],
-	).length;
+	const { title, description } = PERSONAL_AGENT_DEFAULTS.privateLearning;
 	return (
 		<SettingsSection
 			heading={germanCopy(
 				"Agent defaults",
 				"Standardeinstellungen für Agenten",
 			)}
-			description={germanCopy(
-				"A chat choice or a stricter policy takes precedence.",
-				"Eine Auswahl im Chat oder eine strengere Richtlinie hat Vorrang.",
-			)}
 		>
-			<Collapsible defaultOpen={overrides > 0}>
-				<CollapsibleDefaultTrigger>
-					{overrides
-						? `${overrides} custom ${overrides === 1 ? "setting" : "settings"}`
-						: germanCopy(
-								"Customize organization defaults for your account",
-								"Passe die Voreinstellungen deiner Organisation für dein Konto an",
-							)}
-				</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent>
-					<SettingsRows>
-						{PERSONAL_DEFAULT_KEYS.map((key) => {
-							const { title, label, description } =
-								PERSONAL_AGENT_DEFAULTS[key];
-							return (
-								<SettingsRow key={key} title={title} description={description}>
-									<SegmentedControl
-										ariaLabel={title}
-										compact
-										options={[
-											{
-												value: "inherit",
-												label: germanCopy("Inherit", "Übernehmen"),
-											},
-											{ value: "enabled", label },
-										]}
-										value={draft.autonomy?.[key] ? "enabled" : "inherit"}
-										onValueChange={(choice) => {
-											const autonomy = { ...draft.autonomy };
-											if (choice === "enabled") autonomy[key] = true;
-											else delete autonomy[key];
-											onChange({
-												autonomy: Object.keys(autonomy).length
-													? autonomy
-													: undefined,
-											});
-										}}
-									/>
-								</SettingsRow>
-							);
-						})}
-					</SettingsRows>
-				</CollapsibleDefaultContent>
-			</Collapsible>
+			<SettingsRows>
+				<SettingsRow title={title} description={description}>
+					<Switch
+						aria-label={title}
+						checked={draft.autonomy?.privateLearning === true}
+						onCheckedChange={(on) =>
+							onChange({
+								autonomy: on ? { privateLearning: true } : undefined,
+							})
+						}
+					/>
+				</SettingsRow>
+			</SettingsRows>
 		</SettingsSection>
 	);
 }

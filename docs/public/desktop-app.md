@@ -117,8 +117,8 @@ the message box names the folder. For example, ask “Which orders are missing
 boxes?” or “Add today's delivery to notes.md”.
 
 - **Changes ask first.** The card shows the lines before and after. To let
-  changes happen without asking, choose **Auto** under **Approval mode** in the
-  chat's settings.
+  changes happen without asking, choose **Auto** with the approval mode button
+  beside the model in the message box.
 - **Undo a change** on its card, or choose **Open** or **Show in Finder** to
   look at the file. Undo leaves the file alone if it changed again since. The
   last 100 changes can be undone.

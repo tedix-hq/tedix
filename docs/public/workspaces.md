@@ -245,7 +245,7 @@ recorded with the name of who made it.
 
 ## Workspace Chat approval modes
 
-Open **Chat settings → Approval mode** under the message box to pick how
+Use the approval mode button beside the model in the message box to pick how
 often your own chat turns ask. People with build access can set the
 workspace limit under **Workspace actions → Edit workspace → Most freedom
 members may give the agent**. The initial limit is Auto. Computer access has

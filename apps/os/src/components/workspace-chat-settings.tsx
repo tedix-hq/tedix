@@ -1,5 +1,4 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { isLocalSession } from "@/lib/local-inference";
 import { type ReactNode, useId, useState } from "react";
 import { ChatSetting, ChatSettingsPopover } from "./chat-message-box";
 import { Button } from "@/components/kumo/button";
@@ -35,7 +34,7 @@ import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-a
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { osQueryKeys } from "@/lib/os-query-options";
 
-/** What a workspace conversation can set: approvals, the model and how it reads. */
+/** What a workspace conversation can set: the model and approval mode as buttons, the rest behind the settings button. */
 export function WorkspaceChatSettings({
 	workspaceId,
 	modelControl,
@@ -98,23 +97,21 @@ export function WorkspaceChatSettings({
 	return (
 		<>
 			{modelControl}
+			{approval && disabledReason === null ? (
+				<ApprovalModePicker
+					state={
+						draft && draftMode ? { ...approval, mode: draftMode } : approval
+					}
+					onChange={changeApprovalMode}
+					onRaise={raiseApprovalMode}
+					disabled={client === null || raisingMode}
+				/>
+			) : null}
 			<ChatSettingsPopover>
 				{modelHint ? (
 					<Text role="caption" tone="secondary" data-chat-model-hint>
 						{modelHint}
 					</Text>
-				) : null}
-				{(conversationId || draft) && approval && disabledReason === null ? (
-					<ChatSetting label="Approval mode">
-						<ApprovalModePicker
-							state={
-								draft && draftMode ? { ...approval, mode: draftMode } : approval
-							}
-							onChange={changeApprovalMode}
-							onRaise={raiseApprovalMode}
-							disabled={client === null || raisingMode}
-						/>
-					</ChatSetting>
 				) : null}
 				{state.commandRules.length > 0 && disabledReason === null ? (
 					<Collapsible>

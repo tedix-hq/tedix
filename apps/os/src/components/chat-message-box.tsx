@@ -14,7 +14,6 @@ import {
 	type ReactNode,
 	useEffect,
 	useEffectEvent,
-	useId,
 	useRef,
 	useState,
 } from "react";
@@ -419,7 +418,7 @@ export function ChatRecipientMenu({
 	);
 }
 
-/** What a key opens directly, with Cmd or Ctrl+Shift. Effort sits beside the models. */
+/** What a key opens, with Cmd or Ctrl+Shift: each is a button in the message box. Effort sits beside the models. */
 const SETTING_KEYS: Record<string, string> = {
 	m: "[data-chat-model-picker]",
 	a: "[data-chat-approval-mode]",
@@ -429,7 +428,6 @@ const SETTING_KEYS: Record<string, string> = {
 /** The rest of this chat's settings; the model has its own button beside it. */
 export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
-	const settingsId = useId();
 	const settingsLabel = germanCopy("Chat settings", "Chat-Einstellungen");
 	const trigger = useRef<HTMLButtonElement>(null);
 	const openSetting = useEffectEvent((event: KeyboardEvent) => {
@@ -453,21 +451,10 @@ export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 			document.querySelectorAll<HTMLElement>('[data-slot="chat-message-box"]'),
 		).filter(isVisible);
 		if (boxes.length > 1 && !box?.contains(event.target as Node)) return;
-		const direct =
-			key === "a" ? null : box?.querySelector<HTMLElement>(setting);
-		if (key !== "a" && !direct) return;
+		const direct = box?.querySelector<HTMLElement>(setting);
+		if (!direct) return;
 		event.preventDefault();
-		if (direct) {
-			direct.click();
-			return;
-		}
-		setOpen(true);
-		requestAnimationFrame(() =>
-			document
-				.getElementById(settingsId)
-				?.querySelector<HTMLElement>(setting)
-				?.click(),
-		);
+		direct.click();
 	});
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => openSetting(event);
@@ -503,9 +490,7 @@ export function ChatSettingsPopover({ children }: { children: ReactNode }) {
 				className="grid w-80 max-w-[calc(100vw-1rem)] gap-3 p-3"
 			>
 				<PopoverTitle className="sr-only">{settingsLabel}</PopoverTitle>
-				<div id={settingsId} className="contents">
-					{children}
-				</div>
+				{children}
 			</PopoverContent>
 		</PopoverRoot>
 	);
