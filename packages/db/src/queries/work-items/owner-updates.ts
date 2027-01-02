@@ -173,6 +173,57 @@ export function ownerCommentUpdateStatements(
 	];
 }
 
+/**
+ * The run an owner update was written to (its run message has the request's ID),
+ * only while `responder` still holds it: newest, unsettled, lease not lapsed.
+ * A paused run still holds. A tedi request carries no run identity, so this
+ * cannot tell two runs of one tedi apart.
+ */
+export function ownerUpdateHolder(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		interactionId: string;
+		responder: {
+			type: string;
+			id: string;
+			sessionId?: string;
+			externalSessionKey?: string;
+		};
+		at: string;
+	},
+) {
+	const attempts = workAttempts;
+	const messages = workAttemptMessages;
+	const { type, id, sessionId, externalSessionKey } = p.responder;
+	return and(
+		eq(attempts.orgId, p.orgId),
+		eq(attempts.workItemId, p.workItemId),
+		// bound-params: a subquery keyed by one message ID
+		inArray(
+			attempts.id,
+			db
+				.select({ attemptId: messages.attemptId })
+				.from(messages)
+				.where(
+					and(
+						eq(messages.orgId, p.orgId),
+						eq(messages.workItemId, p.workItemId),
+						eq(messages.id, p.interactionId),
+					),
+				),
+		),
+		sql`${attempts.executorType} = ${type} AND ${attempts.executorId} = ${id}`,
+		type === "external_agent"
+			? sql`${attempts.executorSessionId} = ${sessionId ?? null} AND ${attempts.externalSessionKey} = ${externalSessionKey ?? null}`
+			: undefined,
+		inArray(attempts.runtimeState, ACTIVE_ATTEMPT_STATES),
+		sql`${attempts.outcome} IS NULL AND ${attempts.expiresAt} > ${p.at}`,
+		sql`NOT EXISTS (SELECT 1 FROM ${attempts} successor WHERE successor.org_id=${attempts.orgId} AND successor.work_item_id=${p.workItemId} AND successor.attempt_number>${attempts.attemptNumber})`,
+	);
+}
+
 /** Only this run's explicit response counts; a native delivery receipt does not. */
 export function unacknowledgedOwnerUpdates(
 	db: DbQueryClient,

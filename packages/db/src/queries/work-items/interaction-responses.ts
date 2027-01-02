@@ -16,6 +16,8 @@ import { LANE_FAILURE_DECISION_SOURCE } from "./lane-failure-decisions";
 import { answersAsTarget } from "./approval-actors";
 import { answersAsCover } from "./away-cover";
 import { outboundInteractionOverlays } from "./outbound-overlays";
+import { ownerUpdateHolder } from "./owner-updates";
+import { workAttempts } from "../../schema-pg/tables/work";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import { auditWriteTable } from "../audit-delivery/tables";
 import {
@@ -38,6 +40,7 @@ import {
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
 import { and, eq, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkInteractionKind,
@@ -251,6 +254,15 @@ export async function respondToWorkInteraction(
 				)
 			: [];
 	const answer = { ...p, resolvesRequest };
+	// Only the run an owner update was written to may acknowledge it.
+	const holder =
+		request.metadata.source === "owner-comment-update"
+			? ownerUpdateHolder(db, {
+					...p,
+					workItemId: request.workItemId!,
+					at: p.now,
+				})
+			: undefined;
 	const resolutionFence = crypto.randomUUID();
 	const resolvedVersion = p.expectedVersion + 1;
 	const responseInsert = db
@@ -307,6 +319,8 @@ export async function respondToWorkInteraction(
 						eq(workInteractions.id, p.interactionId),
 						eq(workInteractions.version, p.expectedVersion),
 						accessGrants?.valid,
+						holder &&
+							sql`EXISTS (SELECT 1 FROM ${workAttempts} WHERE ${holder})`,
 						corrects
 							? eq(workInteractions.status, "resolved")
 							: and(
@@ -323,10 +337,27 @@ export async function respondToWorkInteraction(
 				),
 		)
 		.returning();
+	let inserts:
+		| readonly [typeof responseInsert]
+		| readonly [BatchItem<"sqlite">, typeof responseInsert] = [responseInsert];
+	if (holder) {
+		// Settlement writes the run's row: share-lock it so it cannot finish
+		// between the check and the insert. Nothing on the run changes.
+		const lock = db
+			.select({ id: workAttempts.id })
+			.from(workAttempts)
+			.where(holder);
+		inserts = [
+			(lock as typeof lock & { for(strength: "share"): typeof lock }).for(
+				"share",
+			),
+			responseInsert,
+		];
+	}
 	let responses: WorkInteractionResponse[];
 	try {
-		[responses] = await db.batch([
-			responseInsert,
+		const results = await db.batch([
+			...inserts,
 			// A closure that asks for no delivery (`metadata.delivery: "none"`) is
 			// ledgered with the answer as already settled (no channel), so no
 			// client wakes or hands off for it; the overlay reads the marker from
@@ -526,6 +557,7 @@ export async function respondToWorkInteraction(
 					),
 				),
 		]);
+		responses = results[inserts.length - 1] as WorkInteractionResponse[];
 	} catch (error) {
 		if (error instanceof D1ReadTimeoutError) throw error;
 		if (isTransientD1ReadError(error))
@@ -548,7 +580,23 @@ export async function respondToWorkInteraction(
 		throw new Error("Could not save interaction response", { cause: error });
 	}
 	const response = responses[0];
-	if (!response) throw new WorkControlError("CONFLICT", RESPONSE_RACE_MESSAGE);
+	if (!response) {
+		const held =
+			!holder ||
+			(
+				await db
+					.select({ id: workAttempts.id })
+					.from(workAttempts)
+					.where(holder)
+					.limit(1)
+			).length > 0;
+		throw new WorkControlError(
+			"CONFLICT",
+			held
+				? RESPONSE_RACE_MESSAGE
+				: "Only the run this owner update was written to can acknowledge it, while it still holds the Work. It stays unacknowledged.",
+		);
+	}
 	if (
 		p.responder.type === "user" &&
 		(resolvesRequest || corrects) &&

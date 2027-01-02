@@ -6,6 +6,8 @@ import { pauseWorkItemAttempt, resumeWorkItemAttempt } from "./attempt-pause";
 import { settleWorkItemAttempt } from "./attempt-settlement";
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
+import { createWorkInteraction } from "./interaction-creation";
+import { respondToWorkInteraction } from "./interaction-responses";
 
 const NOW = "2026-10-01T00:00:00.000Z";
 const PAUSED_AT = "2026-10-01T00:10:00.000Z";
@@ -238,5 +240,112 @@ describe("settling a run with an unread owner update", () => {
 		await expect(
 			settle(db, "cancelled", "2026-10-01T00:30:00.000Z"),
 		).rejects.toThrow(/owner-update/);
+	});
+});
+
+describe("acknowledging an owner update", () => {
+	const SECOND = "55555555-5555-4555-8555-555555555555";
+	const LIVE = "2026-10-01T00:30:00.000Z";
+	const acknowledge = (db: DbQueryClient, interactionId: string, now = LIVE) =>
+		respondToWorkInteraction(db, {
+			id: crypto.randomUUID(),
+			orgId: "org",
+			interactionId,
+			expectedVersion: 1,
+			responder: HOLDER,
+			responseKind: "coordination_update",
+			body: "Read it.",
+			resolvesRequest: false,
+			now,
+		});
+	const ENDED = {
+		code: "CONFLICT",
+		message: expect.stringContaining("stays unacknowledged"),
+	};
+
+	async function updated() {
+		const { engine, db } = await fixture();
+		const update = await ownerUpdates(db, engine);
+		const { id } = await update("Please read");
+		const answers = async () =>
+			(
+				await engine.query(
+					"SELECT count(*)::int AS n FROM work_interaction_responses",
+				)
+			).rows;
+		return { engine, db, update, id, answers };
+	}
+
+	it("refuses the stopped run after settlement, but not an unrelated question", async () => {
+		const { db, id, answers } = await updated();
+		await createWorkInteraction(db, {
+			id: "question",
+			orgId: "org",
+			workItemId: WORK,
+			kind: "question",
+			subject: "Which file?",
+			prompt: "Which file did you change?",
+			creator: { type: "user", id: "owner" },
+			targetType: "tedi",
+			targetId: "worker",
+			now: PAUSED_AT,
+		});
+		await pause(db);
+		await stop(db);
+		await settle(db, "cancelled");
+		await expect(acknowledge(db, id, RESUMED_AT)).rejects.toMatchObject(ENDED);
+		expect(await answers()).toEqual([{ n: 0 }]);
+		await expect(
+			respondToWorkInteraction(db, {
+				id: "reply",
+				orgId: "org",
+				interactionId: "question",
+				expectedVersion: 1,
+				responder: HOLDER,
+				responseKind: "answer",
+				body: "None.",
+				resolvesRequest: true,
+				now: RESUMED_AT,
+			}),
+		).resolves.toMatchObject({ responseKind: "answer" });
+	});
+
+	it("refuses a replaced run's update to the same tedi, not the new run's", async () => {
+		const { engine, db, update, id, answers } = await updated();
+		await pause(db);
+		await stop(db);
+		await settle(db, "cancelled");
+		await engine.exec(`
+			INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
+			SELECT '${SECOND}',org_id,id,version,admission_spec_revision,'tedi','worker','admitted','${RESUMED_AT}','2026-10-01T06:00:00.000Z','${RESUMED_AT}' FROM work_items WHERE id='${WORK}';
+			INSERT INTO work_attempts (id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+			VALUES ('${SECOND}','${SECOND}','${WORK}','org','tedi','worker','running',2,'${RESUMED_AT}','${RESUMED_AT}','2026-10-01T06:00:00.000Z');
+		`);
+		const next = await update("For the new run");
+		await expect(acknowledge(db, id, RESUMED_AT)).rejects.toMatchObject(ENDED);
+		await expect(acknowledge(db, next.id, RESUMED_AT)).resolves.toMatchObject({
+			interactionId: next.id,
+		});
+		expect(await answers()).toEqual([{ n: 1 }]);
+	});
+
+	it.each([
+		["a paused run", true, LIVE, true],
+		[
+			"a paused run after its hold lapsed",
+			true,
+			"2026-10-03T00:00:00.000Z",
+			false,
+		],
+		["a running run", false, LIVE, true],
+		["a running run after its lease lapsed", false, RESUMED_AT, false],
+	] as const)("checks the lease of %s", async (_, paused, now, allowed) => {
+		const { db, id, answers } = await updated();
+		if (paused) await pause(db);
+		const response = acknowledge(db, id, now);
+		if (allowed)
+			await expect(response).resolves.toMatchObject({ body: "Read it." });
+		else await expect(response).rejects.toMatchObject(ENDED);
+		expect(await answers()).toEqual([{ n: allowed ? 1 : 0 }]);
 	});
 });

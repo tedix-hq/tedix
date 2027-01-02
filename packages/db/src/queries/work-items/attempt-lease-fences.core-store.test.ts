@@ -202,6 +202,31 @@ describe("Work Attempt fences and persistence on Postgres", () => {
 			await expect(settleWorkItemAttempt(db, params)).rejects.toMatchObject({
 				code: "NOT_READY",
 			});
+			// The same agent under another session does not hold this run.
+			await fixture.engine.exec(`INSERT INTO external_agent_sessions
+				(id,organization_id,principal_id,external_session_key,harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at)
+				SELECT 'other',organization_id,principal_id,'codex:other',harness,harness_version,model_provider,model_id,model_version,identity_source,started_at,last_seen_at
+				FROM external_agent_sessions WHERE id='${actor.sessionId}'`);
+			await expect(
+				respondToWorkInteraction(db, {
+					id: "other-ack",
+					orgId: "org",
+					interactionId: "owner-comment",
+					expectedVersion: 1,
+					responder: {
+						...actor,
+						sessionId: "other",
+						externalSessionKey: "codex:other",
+					},
+					body: "Read it.",
+					responseKind: "coordination_update",
+					resolvesRequest: false,
+					now: completedAt,
+				}),
+			).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: expect.stringContaining("stays unacknowledged"),
+			});
 			await respondToWorkInteraction(db, {
 				id: "owner-ack",
 				orgId: "org",
