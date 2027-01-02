@@ -18,6 +18,7 @@ import {
 	GUEST_BROWSER_TOOL,
 	GUEST_BROWSER_TOOLS,
 	type GuestBrowserViewer,
+	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_CRON_TOOL,
 	GUEST_READ_SKILL_TOOL,
 	GUEST_TURN_TEXT_CHARS,
@@ -127,7 +128,12 @@ export async function guestToolRun(
 			GUEST_BROWSER_TOOLS.includes(input.tool) ||
 			input.tool === GUEST_CRON_TOOL
 		) {
-			if (input.othersCanOpen)
+			// Reminders and signed-out reads use what is the tedi's own.
+			if (
+				input.othersCanOpen &&
+				(input.tool === GUEST_CRON_TOOL ||
+					input.tool === GUEST_BROWSER_SCRAPE_TOOL)
+			)
 				return done({
 					status: "refused",
 					reason: "This tedi tool requires a private chat.",
@@ -142,7 +148,9 @@ export async function guestToolRun(
 			if (!definition?.execute)
 				return done({
 					status: "refused",
-					reason: "This tedi tool is unavailable.",
+					reason: input.othersCanOpen
+						? 'Other people can open this chat, so this tedi browses here only in the browser the person opened themself. Ask them to open the Browser tab beside this chat, go to the page and press "Let Tedi continue".'
+						: "This tedi tool is unavailable.",
 				});
 			const schema = asSchema(definition.inputSchema);
 			const args = await schema.validate?.(input.args);

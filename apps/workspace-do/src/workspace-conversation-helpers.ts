@@ -203,6 +203,29 @@ export function createWorkspaceConversationHelpers(
 		)[0];
 	}
 
+	/**
+	 * The last message this person sent in the conversation themself. In a
+	 * chat several people write in, each one's cloud browser follows their own.
+	 */
+	function conversationTurnSentBy(
+		conversationId: string,
+		userId: string,
+	): TurnRow | undefined {
+		return host.store.exec<TurnRow>(
+			`SELECT t.* FROM turns t LEFT JOIN events e ON e.seq = t.first_seq
+			WHERE t.conversation_id = ? AND t.actor_kind = 'user' AND t.actor_id = ?
+			AND json_extract(e.body, '$.handedFrom') IS NULL
+			AND json_extract(e.body, '$.fromAppId') IS NULL
+			AND json_extract(e.body, '$.runReport') IS NULL
+			AND json_extract(e.body, '$.commandReport') IS NULL
+			AND json_extract(e.body, '$.backgroundTask') IS NULL
+			AND json_extract(e.body, '$.importedFrom') IS NULL
+			ORDER BY t.started_at DESC, t.first_seq DESC LIMIT 1`,
+			conversationId,
+			userId,
+		)[0];
+	}
+
 	function conversationTediId(conversationId: string): string | null {
 		const turn = conversationRecipientTurn(conversationId);
 		return turn ? respondingTediId(turn) : null;
@@ -405,6 +428,7 @@ export function createWorkspaceConversationHelpers(
 		conversationTitles,
 		listConversationTurnIds,
 		conversationRecipientTurn,
+		conversationTurnSentBy,
 		conversationTediId,
 		conversationModel,
 		setTitle,

@@ -77,6 +77,10 @@ export interface WorkspaceSocketHost {
 	readonly conversationRecipientTurn: (
 		conversationId: string,
 	) => TurnRow | undefined;
+	readonly conversationTurnSentBy: (
+		conversationId: string,
+		userId: string,
+	) => TurnRow | undefined;
 	readonly conversationModel: (
 		conversationId: string,
 	) => { modelId: string; ownModel?: true } | null;

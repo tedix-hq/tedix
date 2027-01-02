@@ -102,6 +102,37 @@ export const runtimeBrowserAuthority = {
 		const limit = this.state.budgets?.browserBudgetDaily ?? 50;
 		const approvalRequired =
 			(this.state.toolPolicy?.browser ?? "always-allow") === "always-approve";
+		const person = chat
+			? guestSignInPerson(chat.scope)
+			: binding?.signInUserId
+				? {
+						userId: binding.signInUserId,
+						conversation: binding.sessionKey ?? binding.conversationId,
+					}
+				: null;
+		const signedInSite = (chatTakeover: () => Promise<void>): ToolSet =>
+			person
+				? signedInSiteTool(this, person, {
+						limit,
+						approvalRequired,
+						enforceTakeover: () =>
+							chat
+								? chatTakeover()
+								: this.enforceBrowserTakeoverGate(GUEST_SIGNED_IN_SITE_TOOL),
+						onBudgetExhausted: (usage) =>
+							logBrowserBudgetExhausted(
+								GUEST_SIGNED_IN_SITE_TOOL,
+								usage,
+								this.state.tediId,
+								binding,
+							),
+						onOpened: (site) => recordSignInUse(this, site, binding),
+					})
+				: {};
+		// In a chat other people can open, a tedi browses only in the browser the
+		// sender opened beside it, never in its own, which may hold its logins.
+		if (chat?.scope.othersCanOpen && !chat.personStarted)
+			return signedInSite(async () => {});
 		const policy = this.state.toolPolicy?.browserSession;
 		const observer =
 			chat?.viewer &&
@@ -301,34 +332,7 @@ export const runtimeBrowserAuthority = {
 				},
 			});
 		}
-		const person = chat
-			? guestSignInPerson(chat.scope)
-			: binding?.signInUserId
-				? {
-						userId: binding.signInUserId,
-						conversation: binding.sessionKey ?? binding.conversationId,
-					}
-				: null;
-		if (!person) return tools;
-		return {
-			...tools,
-			...signedInSiteTool(this, person, {
-				limit,
-				approvalRequired,
-				enforceTakeover: () =>
-					chat
-						? checkChatTakeover()
-						: this.enforceBrowserTakeoverGate(GUEST_SIGNED_IN_SITE_TOOL),
-				onBudgetExhausted: (usage) =>
-					logBrowserBudgetExhausted(
-						GUEST_SIGNED_IN_SITE_TOOL,
-						usage,
-						this.state.tediId,
-						binding,
-					),
-				onOpened: (site) => recordSignInUse(this, site, binding),
-			}),
-		};
+		return { ...tools, ...signedInSite(checkChatTakeover) };
 	},
 	async recordBrowserEgressDenial(
 		this: RuntimeToolAuthorityHost,

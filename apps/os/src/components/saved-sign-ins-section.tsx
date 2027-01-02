@@ -59,8 +59,8 @@ export function SavedSignInsSection() {
 			{query.data?.length === 0 ? (
 				<Text tone="secondary">
 					{germanCopy(
-						"No saved sign-ins. In a private chat, open the Browser tab, sign in to a site and choose Keep me signed in.",
-						"Keine gespeicherten Anmeldungen. Öffne in einem privaten Chat den Tab „Browser“, melde dich auf einer Website an und wähle „Angemeldet bleiben“.",
+						"No saved sign-ins. In a chat with a Tedi, open the Browser tab, sign in to a site and choose Keep me signed in.",
+						"Keine gespeicherten Anmeldungen. Öffne in einem Chat mit einem Tedi den Tab „Browser“, melde dich auf einer Website an und wähle „Angemeldet bleiben“.",
 					)}
 				</Text>
 			) : null}

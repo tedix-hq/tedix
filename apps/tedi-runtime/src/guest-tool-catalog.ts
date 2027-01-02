@@ -176,7 +176,12 @@ export async function guestToolCatalog(
 		// Connected tools run on the tedi's own accounts: private chats only.
 		// The hosted Poppy identity is the tedi's own and stays available.
 		if (input.othersCanOpen)
-			return { ...empty, skills, tools: poppyRows, refusal: SHARED_WORKSPACE };
+			return {
+				...empty,
+				skills,
+				tools: [...nativeRows, ...poppyRows],
+				refusal: SHARED_WORKSPACE,
+			};
 		const describe = input.describe;
 		if (describe && (poppyRows.length || !describe.includes(".")))
 			return { ...empty, tools: poppyRows };

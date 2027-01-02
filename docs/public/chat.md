@@ -530,22 +530,23 @@ the Work Item, the message says only that.
 A tedi can open a site with your sign-in while your computer is off. You sign
 in yourself, in a browser that runs in the cloud:
 
-1. In a private chat with the tedi, open **Browser** from the side panel and go
-   to the site.
+1. In a chat with the tedi, open **Browser** from the side panel and go to the
+   site.
 2. Sign in on the page. Your password and codes go to the site, not to the tedi.
 3. Choose **Keep me signed in** below the address. Check the site's name.
 4. Turn on **Let this Tedi use it** if the tedi may open the site as you, then
    confirm. It is off until you turn it on.
 
-After that, ask in a private chat with that tedi, for example "Open
+After that, ask in a chat with that tedi, for example "Open
 shop.example and tell me what I ordered last". It also works from a schedule you
 wrote. The tedi can read the page, click and fill in forms on that one site. It
 cannot see your password or your cookies, open another site with them, or
 download files. The chat shows a step each time it opens the site.
 
 - **Only you.** Another person's chats and schedules never use your sign-in,
-  even with the same tedi. Neither does a chat that other people can open. If
-  someone else edits your schedule, it stops using your sign-in.
+  even with the same tedi. A chat that other people can open uses it only for
+  your own messages, after you allow that chat. If someone else edits your
+  schedule, it stops using your sign-in.
 - **What the tedi reads can appear in its answers** and in what it remembers.
   Allow only a tedi you trust with that site.
 - **Remove it** under **Settings**, **Preferences**, **Saved sign-ins**. The
@@ -556,6 +557,22 @@ download files. The chat shows a step each time it opens the site.
 A saved sign-in lasts up to 90 days. The site can end it sooner; the tedi then
 asks you to sign in again. Some sites sign you in on a different address, or ask
 again when the browser changes. Those need you each time.
+
+### In a workspace other people can open
+
+The cloud browser is yours alone in a shared workspace too. Only you see and
+control it, and a message from someone else in the same chat never uses your
+browser or your sign-ins. What the tedi reads or does there appears in the
+chat, for everyone who can open it.
+
+Because of that, the tedi uses a saved sign-in in a shared chat only after you
+allow it for that chat. Open the site in **Browser** beside the chat and choose
+**Let Tedi use it in this chat**. It lasts 8 hours. Choose **Stop** to end it
+sooner. You can also press **Let Tedi continue** to hand the tedi a page you
+opened without a saved sign-in, and **Take control** to take it back.
+
+The tedi's own connected accounts and reminders still need a chat private to
+you.
 
 ## Look at a page beside the chat
 

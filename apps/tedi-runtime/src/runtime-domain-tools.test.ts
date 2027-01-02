@@ -542,15 +542,16 @@ const options = { toolCallId: "domain-test", messages: [] };
 	const browse = () =>
 		tool("browser_execute", { code: "async () => ({ used: true })" });
 
-	assert.equal(
-		(
-			await agent.workspaceCloudBrowser(
-				{ ...scope, othersCanOpen: true },
-				{ type: "open", url: target.url },
-			)
-		).state,
-		"error",
-	);
+	// In a chat others can open, a tedi never browses in a browser of its own.
+	const alone = await agent.guestToolRun({
+		...scope,
+		conversationId: "team-chat",
+		othersCanOpen: true,
+		tool: "browser_execute",
+		args: { code: "async () => ({ used: true })" },
+	});
+	assert.equal(alone.status, "refused", JSON.stringify(alone));
+	assert.match(alone.reason, /press "Let Tedi continue"/);
 	assert.equal(
 		(await panel("open", { url: "https://elsewhere.example/" })).state,
 		"error",

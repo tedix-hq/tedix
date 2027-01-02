@@ -3,6 +3,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Text } from "@/components/kumo/text";
+import { formatClockTime } from "@/lib/time";
 import type {
 	WorkspaceCloudBrowserAction,
 	WorkspaceCloudBrowserStatus,
@@ -23,10 +24,13 @@ export function CloudBrowserSignIn({
 	browser,
 	request,
 	onKept,
+	onChatUse,
 }: {
 	browser: OpenBrowser;
 	request: (command: Command) => Promise<WorkspaceCloudBrowserStatus>;
 	onKept: (signIn: SignIn) => void;
+	/** The answer to allowing or stopping the sign-in's use in a shared chat. */
+	onChatUse: (status: OpenBrowser) => void;
 }) {
 	const [offer, setOffer] = useState<SignIn>();
 	const [open, setOpen] = useState(false);
@@ -34,6 +38,38 @@ export function CloudBrowserSignIn({
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<Error>();
 	const site = browser.signedInSite;
+	const usedUntil = browser.sharedChat?.signInUntil;
+
+	async function changeChatUse(allow: boolean) {
+		if (!site) return;
+		setPending(true);
+		setError(undefined);
+		try {
+			const command = {
+				type: "chat_use",
+				revision: browser.revision,
+				site,
+				allow,
+			} as const;
+			let result = await request(command);
+			for (let attempt = 0; result.state === "busy" && attempt < 5; attempt++) {
+				await new Promise((resolve) => setTimeout(resolve, 400));
+				result = await request(command);
+			}
+			if (result.state === "error") throw new Error(result.message);
+			if (result.state !== "person" && result.state !== "tedi")
+				throw new Error("The browser is busy. Try again in a moment.");
+			onChatUse(result);
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause
+					: new Error("The cloud browser did not answer. Try again."),
+			);
+		} finally {
+			setPending(false);
+		}
+	}
 
 	async function ask(command: Command, done: (signIn: SignIn) => void) {
 		setPending(true);
@@ -63,10 +99,24 @@ export function CloudBrowserSignIn({
 	return (
 		<div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-kumo-line border-b px-3 py-1.5">
 			<Text role="caption" tone="secondary" className="min-w-0">
-				{site
-					? `Your sign-in to ${site} is saved. A Tedi you allowed opens it when you ask in the chat.`
-					: "Signed in to this site? Keep it for next time."}
+				{!site
+					? "Signed in to this site? Keep it for next time."
+					: !browser.sharedChat
+						? `Your sign-in to ${site} is saved. A Tedi you allowed opens it when you ask in the chat.`
+						: usedUntil
+							? `The Tedi can use your sign-in to ${site} when you ask in this chat, until ${formatClockTime(usedUntil)}. Everyone who can open the chat sees what it reads and does there.`
+							: `Your sign-in to ${site} is saved. Other people can open this chat, so the Tedi uses it here only if you allow it.`}
 			</Text>
+			{site && browser.sharedChat ? (
+				<Button
+					size="sm"
+					variant={usedUntil ? "ghost" : "secondary"}
+					disabled={pending}
+					onClick={() => void changeChatUse(!usedUntil)}
+				>
+					{usedUntil ? "Stop" : "Let Tedi use it in this chat"}
+				</Button>
+			) : null}
 			<Button
 				size="sm"
 				variant="ghost"

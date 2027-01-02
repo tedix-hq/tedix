@@ -37,7 +37,10 @@ import {
 	SignedInPageRefusal,
 } from "./signed-in-page";
 import { signInSite, siteAllowsUrl } from "./signed-in-site";
-import { withWorkspaceCloudBrowser } from "./workspace-cloud-browser-state";
+import {
+	sharedChatSignIns,
+	withWorkspaceCloudBrowser,
+} from "./workspace-cloud-browser-state";
 
 /** Long enough for a few steps in one turn, short enough to leave no trail. */
 const KEEP_ALIVE_MS = 180_000;
@@ -68,18 +71,22 @@ export interface SignedInSitePerson {
 	userId: string;
 	/** One browser per person, site and conversation. */
 	conversation: string;
+	/**
+	 * Set when other people can open the chat. The tedi then uses only the
+	 * sign-ins this person allowed for this chat.
+	 */
+	sharedChat?: { workspaceId: string; conversationId: string };
 }
 
 /**
- * The person a private chat's kept sign-ins belong to. A shared chat, a share
- * link or an app has none.
+ * The person a chat's kept sign-ins belong to: the one who sent the message.
+ * A share link or an app has none.
  */
 export function guestSignInPerson(
 	scope: GuestTurnScope,
 ): SignedInSitePerson | null {
 	if (
 		scope.trust !== "trusted" ||
-		scope.othersCanOpen ||
 		!scope.senderUserId ||
 		// A personal tedi answers only its owner with its owner's sign-ins.
 		(scope.tediOwnerUserId && scope.tediOwnerUserId !== scope.senderUserId)
@@ -88,6 +95,12 @@ export function guestSignInPerson(
 	return {
 		userId: scope.senderUserId,
 		conversation: JSON.stringify([scope.workspaceId, scope.conversationId]),
+		...(scope.othersCanOpen && {
+			sharedChat: {
+				workspaceId: scope.workspaceId,
+				conversationId: scope.conversationId,
+			},
+		}),
 	};
 }
 
@@ -102,7 +115,10 @@ interface OpenBrowser {
 }
 
 const NOT_SAVED =
-	"There is no saved sign-in for this site that this tedi may use. The person can open the site in the Browser tab of a private chat with this tedi, sign in, choose Keep me signed in and allow this tedi. Sign-ins they already saved are under Settings, Preferences.";
+	"There is no saved sign-in for this site that this tedi may use. The person can open the site in the Browser tab of a chat with this tedi, sign in, choose Keep me signed in and allow this tedi. Sign-ins they already saved are under Settings, Preferences.";
+
+const NOT_ALLOWED_HERE =
+	'Other people can open this chat, so a saved sign-in is used here only after the person allows it for this chat: they open the site in the Browser tab beside this chat and choose "Let Tedi use it in this chat". It ends after 8 hours or when they choose "Stop".';
 
 interface SignedInSiteGates {
 	limit: number;
@@ -146,14 +162,25 @@ async function useSignedInSite(
 	if (!tediId || !orgId) return refuse("This tedi's identity is not loaded.");
 	const db = coreQueryDb(host.env);
 	const owner = { organizationId: orgId, userId: person.userId };
-	if (input.action === "list")
-		return {
-			sites: await listBrowserSignInSitesForTedi(db, {
+	const { sharedChat } = person;
+	const allowedHere = async () =>
+		sharedChat &&
+		(await sharedChatSignIns(host.ctx.storage, person.userId, sharedChat));
+	if (input.action === "list") {
+		const [sites, here] = await Promise.all([
+			listBrowserSignInSitesForTedi(db, {
 				...owner,
 				tediId,
 				now: new Date().toISOString(),
 			}),
+			allowedHere(),
+		]);
+		// The names of the person's other sites stay out of a shared chat.
+		return {
+			sites: here ? sites.filter((site) => here.has(site)) : sites,
+			...(here && { note: NOT_ALLOWED_HERE }),
 		};
+	}
 	const address = input.action === "open" ? input.url : `https://${input.site}`;
 	const site = address ? signInSite(address, host.env) : null;
 	if (!site)
@@ -169,6 +196,7 @@ async function useSignedInSite(
 				gates,
 				{ ...owner, tediId, site, key },
 				input,
+				async () => (await allowedHere())?.has(site) !== false,
 			),
 		}),
 	);
@@ -188,6 +216,7 @@ async function runOnSite(
 		key: string;
 	},
 	input: Exclude<SignedInSiteInput, { action: "list" }>,
+	allowedInChat: () => Promise<boolean>,
 ): Promise<unknown> {
 	const { site, key } = use;
 	const db = coreQueryDb(host.env);
@@ -212,6 +241,10 @@ async function runOnSite(
 		return { closed: true };
 	}
 	await gates.enforceTakeover();
+	if (!(await allowedInChat())) {
+		await close();
+		return refuse(NOT_ALLOWED_HERE);
+	}
 	// Read again on every action: Remove, a tedi's permission, the owner's
 	// membership and the expiry all take effect on the next one.
 	const now = new Date();

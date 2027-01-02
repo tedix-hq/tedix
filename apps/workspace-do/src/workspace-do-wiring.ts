@@ -643,6 +643,7 @@ export function wireWorkspaceDo(
 		readChangeRecords: host.readChangeRecords.bind(host),
 		readEvents: host.readEvents.bind(host),
 		conversationRecipientTurn: conversations.conversationRecipientTurn,
+		conversationTurnSentBy: conversations.conversationTurnSentBy,
 		guestTurn,
 		conversationModel: conversations.conversationModel,
 		approvals,

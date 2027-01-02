@@ -524,15 +524,6 @@ assert.deepEqual(await guestToolRun.call(handoffHost, handoffCall), {
 	status: "ok",
 	result: { status: "approval_requested" },
 });
-assert.equal(
-	(
-		await guestToolRun.call(handoffHost, {
-			...handoffCall,
-			othersCanOpen: true,
-		})
-	).status,
-	"refused",
-);
 
 const reminderAt = new Date(Date.now() + 60_000).toISOString();
 const reminderText = "Check the agenda";

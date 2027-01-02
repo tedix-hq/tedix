@@ -457,7 +457,20 @@ export function WorkspaceCloudBrowserApp({
 								: previous,
 						)
 					}
+					onChatUse={({ sharedChat }) =>
+						setStatus((previous) =>
+							previous && previous.state !== "closed"
+								? { ...previous, sharedChat }
+								: previous,
+						)
+					}
 				/>
+			) : null}
+			{active?.sharedChat ? (
+				<p className="type-tedix-caption shrink-0 border-kumo-line border-b px-3 py-1.5">
+					Other people can open this chat. Only you see and control this
+					browser. What the Tedi reads or does in it appears in the chat.
+				</p>
 			) : null}
 			<p className="type-tedix-caption shrink-0 border-kumo-line border-b px-3 py-1.5">
 				The cloud browser can’t save downloads. Open this workspace in Tedix

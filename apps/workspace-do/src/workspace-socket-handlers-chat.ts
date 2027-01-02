@@ -95,30 +95,18 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 				headers: { "Cache-Control": "private, no-store" },
 			});
 		host.bindScope(scope);
-		const recipient = host.conversationRecipientTurn(action.conversationId);
-		if (
-			!actorId ||
-			recipient?.actor_id !== actorId ||
-			recipient.actor_kind !== "user"
-		)
-			return reply(
-				{
-					state: "error",
-					message: "Open a private chat with a tedi to use a cloud browser.",
-				},
-				403,
-			);
-		const guest = await host.guestTurn(scope, recipient.turn_id);
-		if (
-			!guest ||
-			guest.scope.othersCanOpen ||
-			guest.scope.senderUserId !== actorId
-		)
+		// The browser is the asking person's own, also in a chat other people
+		// write in: it follows the last message they sent themself.
+		const recipient = actorId
+			? host.conversationTurnSentBy(action.conversationId, actorId)
+			: undefined;
+		const guest = recipient && (await host.guestTurn(scope, recipient.turn_id));
+		if (!guest || guest.scope.senderUserId !== actorId)
 			return reply(
 				{
 					state: "error",
 					message:
-						"Cloud browser control requires your private chat with a tedi.",
+						"Send a tedi a message in this chat first, then open the cloud browser.",
 				},
 				403,
 			);

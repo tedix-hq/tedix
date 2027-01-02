@@ -145,7 +145,6 @@ export async function catalogWorkspaceGuestTools(
 	input: GuestToolCatalogInput,
 ) {
 	const personStarted =
-		!input.othersCanOpen &&
 		!!input.senderUserId &&
 		(await parent["ctx"].storage.get(
 			cloudBrowserStateKey(workspaceCloudBrowserKey(input)),

@@ -16,13 +16,14 @@ export function guestNativeTools(
 	scope: GuestTurnScope,
 	viewer?: GuestBrowserViewer,
 ): ToolSet {
-	if (scope.othersCanOpen) return {};
 	const available = host.getGuestBrowserTools({ scope, viewer });
 	const browser: ToolSet = {};
 	for (const name of GUEST_BROWSER_TOOLS) {
 		const definition = available[name];
 		if (definition?.execute) browser[name] = definition;
 	}
+	// Reminders are set only in a chat private to the sender.
+	if (scope.othersCanOpen) return browser;
 	return {
 		...browser,
 		[GUEST_CRON_TOOL]: tool({

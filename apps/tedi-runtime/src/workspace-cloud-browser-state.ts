@@ -75,3 +75,50 @@ export async function withWorkspaceCloudBrowser<T>(
 		keys.delete(key);
 	}
 }
+
+/** How long a person's yes for one chat other people can open lasts. */
+const SHARED_CHAT_SIGN_IN_MS = 8 * 3_600_000;
+
+/** One person's kept sign-ins that a tedi may use from one shared chat. */
+function sharedChatSignInPrefix(
+	userId: string,
+	chat: { workspaceId: string; conversationId: string },
+) {
+	return `shared-chat-sign-in:${JSON.stringify([userId, chat.workspaceId, chat.conversationId])}:`;
+}
+
+/**
+ * In a chat other people can open, a tedi uses a kept sign-in only after its
+ * owner said so for that chat. The answer is read again on every action.
+ */
+export async function setSharedChatSignIn(
+	storage: DurableObjectStorage,
+	userId: string,
+	chat: { workspaceId: string; conversationId: string },
+	site: string,
+	allow: boolean,
+): Promise<number | undefined> {
+	const key = sharedChatSignInPrefix(userId, chat) + site;
+	if (!allow) {
+		await storage.delete(key);
+		return undefined;
+	}
+	const until = Date.now() + SHARED_CHAT_SIGN_IN_MS;
+	await storage.put(key, until);
+	return until;
+}
+
+/** The sites allowed in this chat now, each with the time its use ends. */
+export async function sharedChatSignIns(
+	storage: DurableObjectStorage,
+	userId: string,
+	chat: { workspaceId: string; conversationId: string },
+): Promise<Map<string, number>> {
+	const prefix = sharedChatSignInPrefix(userId, chat);
+	const allowed = new Map<string, number>();
+	for (const [key, until] of await storage.list<number>({ prefix })) {
+		if (until > Date.now()) allowed.set(key.slice(prefix.length), until);
+		else await storage.delete(key);
+	}
+	return allowed;
+}
