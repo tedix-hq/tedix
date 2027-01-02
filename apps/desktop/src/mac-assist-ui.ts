@@ -199,6 +199,8 @@ declare const macVoice: {
 	) => Promise<JobNews | { held: true } | undefined>;
 	/** For the ended panel: what is shown of failed stops, and what is still out. */
 	keepStops: (notes: string[], out: number[]) => Promise<void>;
+	/** How many stops of the ended session may have a warning. */
+	lateStops: () => Promise<number>;
 	/** One failed stop of the ended session. Empty: it worked. Null: no more. */
 	unstopped: (index: number) => Promise<string | null | undefined>;
 	told: (cb: (news: JobNews) => void) => void;
@@ -1321,11 +1323,15 @@ function warnUnstopped(answer: string) {
 async function showLateStops() {
 	// A session started on this page from now on has its own stops.
 	const shared = sharing;
-	for (let next = 0; ; next++) {
-		const answer = await macVoice.unstopped(next).catch(() => null);
-		if (answer === null || sharing !== shared) return;
-		if (answer) warnUnstopped(answer);
-	}
+	const count = await macVoice.lateStops().catch(() => 0);
+	// Each is told by its own answer: one still out holds no other back.
+	for (let next = 0; next < count; next++)
+		void macVoice.unstopped(next).then(
+			(answer) => {
+				if (answer && sharing === shared) warnUnstopped(answer);
+			},
+			() => {},
+		);
 }
 macVoice.told((news) => {
 	if (session.stopped) return;

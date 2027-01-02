@@ -692,6 +692,7 @@ export function createMacAssist(
 							"screenSettings",
 							"timing",
 							"resume",
+							"late-stops",
 							"unstopped",
 						].includes(name) &&
 							controller.signal.aborted &&
@@ -1849,6 +1850,7 @@ export function createMacAssist(
 				...out.flatMap((asked) => stops.get(asked) ?? []),
 			];
 		});
+		handle("late-stops", () => (late ?? next?.late)?.length ?? 0);
 		handle("unstopped", (index) => {
 			const owed = late ?? next?.late;
 			return owed?.[index as number] ?? null;

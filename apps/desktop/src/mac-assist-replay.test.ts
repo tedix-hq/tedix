@@ -874,6 +874,8 @@ async function replay(
 		| "lessonSessionStopOnTimeTwo"
 		| "lessonSessionStopOnTimeConfirmed"
 		| "lessonSessionStopOnTimeWatch"
+		| "lessonSessionStopUnordered"
+		| "lessonSessionStopArrived"
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -3139,6 +3141,76 @@ async function replay(
 						6000,
 					);
 					await ends([note]);
+				} else if (
+					mode === "lessonSessionStopUnordered" ||
+					mode === "lessonSessionStopArrived"
+				) {
+					// Several stops out at once: each is told by its own answer.
+					const third = "sort the mail";
+					await server.handoff!.start({
+						do: "start",
+						who: "Cursor",
+						job: third,
+					});
+					const claude = server.hold(other);
+					const cursor = server.hold(third);
+					await typed("Stop Claude Code");
+					await typed("Stop Cursor");
+					await until(() => server.asked.length === 3, "stops sent");
+					const line = (who: string, job: string) =>
+						`${who} may not have been stopped: ${job}\nTedix did not do that: No.`;
+					const codexLine = line("Codex", title);
+					const claudeLine = line("Claude Code", other);
+					const cursorLine = line("Cursor", third);
+					(await replacing())();
+					await finished();
+					await until(() => calls("end") === 1, "session ended", 6000);
+					const shares = calls("share");
+					if (mode === "lessonSessionStopUnordered") {
+						const page = await endedPage();
+						const says = (lines: string[]) =>
+							until(
+								() => page.note() === lines.join("\n"),
+								lines.join(" + ") || "no warning",
+								1000,
+							);
+						expect(page.note()).toBe("");
+						cursor(true);
+						await says([cursorLine]);
+						// The first stop stays unanswered.
+						await Bun.sleep(3000);
+						expect(page.note()).toBe(cursorLine);
+						page.part("stop-note").querySelector("button")!.click();
+						claude(true);
+						await says([claudeLine]);
+						release(true);
+						await says([claudeLine, codexLine]);
+						await page.close();
+					} else {
+						// Answered between the session's end and the fresh page.
+						claude(true);
+						cursor(false);
+						const page = await endedPage();
+						expect(page.note()).toBe(claudeLine);
+						await Bun.sleep(3000);
+						expect(page.note()).toBe(claudeLine);
+						Object.assign(page.part("prompt"), { value: plum });
+						holdLesson = Promise.withResolvers<void>();
+						page.part("run").removeAttribute("disabled");
+						page.part("run").click();
+						await until(() => calls("share") > shares, "newer session");
+						release(true);
+						await Bun.sleep(300);
+						expect(page.note()).toBe("");
+						holdLesson.resolve();
+						holdLesson = undefined;
+						page.part("stop").click();
+						await page.close();
+					}
+					expect(calls("share")).toBe(
+						shares + (mode === "lessonSessionStopArrived" ? 1 : 0),
+					);
+					expect(inputs).toHaveLength(1);
 				} else if (mode === "lessonSessionStopScreenLost") {
 					// No result to reopen with: this page stays and tells it.
 					(track as { onended?: () => void }).onended!();
@@ -6156,6 +6228,8 @@ for (const acts of [undefined, "runs"] as const)
 				"OnTimeTwo",
 				"OnTimeConfirmed",
 				"OnTimeWatch",
+				"Unordered",
+				"Arrived",
 			] as const
 		).map(
 			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,
