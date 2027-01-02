@@ -29,6 +29,7 @@ import {
 } from "./browser-chrome";
 import { confirmRow, tabConfirm } from "./browser-confirm";
 import { rememberable } from "./browser-permissions";
+import { isolatedDesktop } from "./channel";
 import { browserPermissions } from "./desktop-browser-permissions";
 import { controlPage } from "./browser-control";
 import { downloadRow, tabDownloads } from "./browser-downloads";
@@ -603,7 +604,13 @@ export function openPersonBrowser(
 		if (request?.aborted || siteOrigin() !== origin) return false;
 		if (person && saved && (!request || browserMessageAt > shareEndedAt))
 			return { id: saved, person, automatic: Boolean(request) };
-		if (request && (!offered.sharedOnly || promptedChat === offered.chat))
+		// Listing tabs must not interrupt a tedi that can open its own signed-in tab.
+		if (
+			request &&
+			((isolatedDesktop && offered.workspaceId) ||
+				!offered.sharedOnly ||
+				promptedChat === offered.chat)
+		)
 			return false;
 		promptedChat = offered.chat;
 		const { name } = offered.tedi;

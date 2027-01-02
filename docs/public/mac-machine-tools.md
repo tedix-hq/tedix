@@ -392,15 +392,14 @@ your screen. The tab says so and offers **Open in system browser**.
 
 In Tedix Desktop Nightly, open a workspace chat and ask a tedi to open a site.
 For example, “Open linkedin.com and read the page.” On your connected Mac, the
-tedi opens a visible tab beside the chat with the sign-ins from your **Default**
-browser profile. It can open another public HTTPS address in that tab without
-asking you to share it. This also works in a shared workspace with computer
-access off. Other people in a shared chat can see the tedi's replies.
+tedi opens its own tab using your **Default** browser sign-ins. You can switch
+chats or ask from the web while Nightly is running. You don’t need to open or
+share a tab first. This also works in a shared workspace with computer access
+off. Other people in a shared chat can see the tedi's replies.
 
 Choose **Take control** to pause the tedi or **Stop** to close the tab. If a site
-needs a password, code or card details, enter them yourself. The tedi still asks
-before steps that may send, buy or delete, as described below. The tab closes
-after 30 minutes without use, or when you leave the chat.
+needs a password, code or card details, enter them yourself. The tab closes
+after 30 minutes without use.
 
 The Nightly **Default** profile uses public HTTPS only and blocks Tedix pages
 and private network addresses. To open a local development site yourself,
@@ -411,8 +410,8 @@ choose a **Private** tab.
 You can share one tab while **computer access** is off. In Tedix Desktop,
 open a chat with a tedi, then choose **Browser** from the side panel's plus
 menu. Open the site and sign in yourself. Choose **Share tab with (tedi)**
-above the page. When you ask the tedi to use the browser with computer access
-off, you may also see the same question while the tab is in front.
+above the page. In Stable, you may also see a sharing request when you ask
+the tedi to use the browser while computer access is off.
 
 Check the tedi and the site in the question, then choose:
 
