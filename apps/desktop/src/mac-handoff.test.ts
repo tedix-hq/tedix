@@ -149,10 +149,13 @@ function handoffRace(
 	const limited = new Set<string>();
 	/**
 	 * What the server's own clock says of a job's lease. Set, it refuses as the
-	 * server does: no cancel under a live run, no stop without one or twice.
+	 * server does: no cancel under a live run, no stop without one.
 	 */
 	const leases = new Map<string, "live" | "lapsed">();
+	/** Attempts Tedix took a stop for: one each, and only the newest. */
 	const stops = new Set<string>();
+	/** Runs once as the next stop reaches Tedix, after the Mac's read. */
+	const beforeStop: { now?: () => void } = {};
 	const entered = Promise.withResolvers<void>();
 	const reply = Promise.withResolvers<void>();
 	const handoff = macHandoff(
@@ -163,7 +166,7 @@ function handoffRace(
 				...place,
 				call: async <T>(
 					path: string,
-					input: { id?: string; title?: string },
+					input: { id?: string; title?: string; attemptId?: string },
 				) => {
 					if (currentOwner?.account !== owner.account)
 						throw Error("Another account is signed in.");
@@ -188,15 +191,20 @@ function handoffRace(
 							? failing.now
 							: undefined;
 					if (rejection && !rejection.afterWrite) throw rejection.error;
+					if (action === "stopAttempt") {
+						beforeStop.now?.();
+						delete beforeStop.now;
+					}
+					const newest = (runs.get(id) as { id?: string } | undefined)?.id;
+					const named = input.attemptId ?? newest;
 					const lease = leases.get(id);
 					if (
-						lease &&
-						((action === "cancel" && lease === "live") ||
-							(action === "stopAttempt" &&
-								(lease === "lapsed" || stops.has(id))))
+						(action === "cancel" && lease === "live") ||
+						(action === "stopAttempt" &&
+							(lease === "lapsed" || named !== newest || stops.has(named!)))
 					)
 						throw new OsCallError("CONFLICT", "Refused.");
-					if (action === "stopAttempt") stops.add(id);
+					if (action === "stopAttempt") stops.add(named!);
 					if (action === "create") dispositions.set(id, "proposed");
 					if (action === "accept") dispositions.set(id, "accepted");
 					if (action === "cancel") dispositions.set(id, "cancelled");
@@ -220,6 +228,8 @@ function handoffRace(
 		dispositions,
 		limited,
 		leases,
+		stops,
+		beforeStop,
 		entered: entered.promise,
 		release: () => reply.resolve(),
 		switchTo: (next?: JobOwner) => {
@@ -746,6 +756,21 @@ test("a run that ended while its stop was refused is not cancelled", async () =>
 	runs.set("delayed", ended("one", "succeeded", "Title fixed."));
 	expect(await stop).toBe("Tedi is done: delayed\nTitle fixed.");
 	expect(sent()).toEqual(["stopAttempt:delayed"]);
+});
+
+test("a run that starts before the stop arrives is left alone until asked again", async () => {
+	const { said, sent, run, runs, stops, beforeStop } = await followed();
+	await run(live("one"));
+	beforeStop.now = () => runs.set("delayed", live("two"));
+	expect(await said("Stop Tedi")).toBe(
+		"Tedi may not have been stopped: delayed\nTedix did not do that: Refused.",
+	);
+	// Neither the new run nor the whole task was touched.
+	expect([...stops]).toEqual([]);
+	expect(sent()).toEqual(["stopAttempt:delayed"]);
+	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+	expect([...stops]).toEqual(["two"]);
+	expect(sent()).toEqual(["stopAttempt:delayed", "stopAttempt:delayed"]);
 });
 
 test("nothing is sent, told or left unhandled for another account", async () => {

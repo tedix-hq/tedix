@@ -707,7 +707,11 @@ export function macHandoff(
 		const sent = entry.stop?.run === run.id;
 		try {
 			// The runner ends the agent; the watch above then reports it.
-			await place.call("workItems/stopAttempt", { id: job.id });
+			// Tedix refuses this if a newer run has started since it was read.
+			await place.call("workItems/stopAttempt", {
+				id: job.id,
+				attemptId: run.id,
+			});
 		} catch (error) {
 			if (refusal(error) === undefined)
 				entry.stop = { run: run.id, taken: false };
@@ -718,9 +722,11 @@ export function macHandoff(
 			);
 			let left: HandedJob | void = undefined;
 			// A run the server no longer stops may be one it lets the task go from.
+			// A newer run is left for the person to ask about again.
 			if (
 				mayCancel &&
 				read &&
+				entry.run?.id === run.id &&
 				isConflict(error) &&
 				here(entry) &&
 				isOpen(job)
