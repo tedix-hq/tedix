@@ -128,6 +128,8 @@ export function macTaskController({
 	let delegated = false;
 	let liveRevision: number | undefined;
 	let heard = "";
+	/** A note accepted at expiry cannot contribute words to a later onset. */
+	let heardAfterNoteExpiry = false;
 	let said = "";
 	let missed = false;
 	// On the session timeline: where the words end, where the voice last was and
@@ -157,6 +159,23 @@ export function macTaskController({
 	let noted = false;
 	/** The last piece of transcript held nothing but a sound note. */
 	let noteOnly = false;
+	type AcceptLiveWords = (said: string) => void;
+	/** Words after a renewed onset may still be the inside of the open note. */
+	let possibleSpeech:
+		| {
+				text: string;
+				speaking: () => boolean;
+				accept: AcceptLiveWords;
+				delegation?: {
+					id: string;
+					resolve: (delegation: MacDelegation | Promise<MacDelegation>) => void;
+				};
+		  }
+		| undefined;
+	const discardPossibleSpeech = () => {
+		possibleSpeech?.delegation?.resolve(late);
+		possibleSpeech = undefined;
+	};
 
 	const holdNote = (open: string) => {
 		if (openNoteTimer !== undefined) clearTimer(openNoteTimer);
@@ -164,10 +183,12 @@ export function macTaskController({
 		// A note that is never closed must not swallow later words.
 		openNoteTimer = open
 			? setTimer(() => {
+					if (possibleSpeech) return finishPossibleSpeech();
 					if (inDoubt()) return settle(true);
 					const wentOn = takeOpenWords();
 					holdNote("");
 					if (wentOn) endSentence(true);
+					else clearDoubt();
 				}, SENTENCE_END_MS)
 			: undefined;
 	};
@@ -212,7 +233,9 @@ export function macTaskController({
 	/** "[noi Stop.": a Stop or not, until the note is closed or runs out. */
 	const inDoubt = () => stopInOpenNote(sentence + openNote);
 	const waitForStop = () =>
-		mayStop() || waiting || inDoubt() ? untilSentenceEnds() : undefined;
+		mayStop() || waiting || inDoubt() || possibleSpeech
+			? untilSentenceEnds()
+			: undefined;
 	const endSentence = (finished = false) => {
 		takeOpenWords();
 		const stop = !stopped && !muted && pendingStop();
@@ -230,6 +253,7 @@ export function macTaskController({
 	 * the step planned before it must not go out either.
 	 */
 	const settle = (finished = false) => {
+		if (possibleSpeech) return;
 		if (muted || !inDoubt()) return endSentence(finished);
 		cancelSpeech("stopInDoubt", () => endSentence(finished));
 	};
@@ -264,6 +288,7 @@ export function macTaskController({
 	};
 	const forgetWords = () => {
 		heard = said = "";
+		heardAfterNoteExpiry = false;
 		missed = false;
 	};
 	const dismissPause = () => {
@@ -272,6 +297,7 @@ export function macTaskController({
 	};
 	/** Makes all queued work out of date, before any round trip. */
 	const interrupt = (source: string) => {
+		discardPossibleSpeech();
 		onset = undefined;
 		if (source === "speech-onset") {
 			clearGapTimer();
@@ -308,8 +334,18 @@ export function macTaskController({
 		start();
 		return true;
 	};
+	const delegate = (id: string): MacDelegation | Promise<MacDelegation> => {
+		if (!stopped && revision === cancelledRevision)
+			return { type: "cancelled", id };
+		if (stopped || delegated || waiting) return late;
+		if (mayStop() || inDoubt())
+			return new Promise<MacDelegation>((resolve) => {
+				waiting = { id, resolve };
+			});
+		return handoff(id);
+	};
 
-	return {
+	const controller = {
 		get revision() {
 			return revision;
 		},
@@ -365,6 +401,7 @@ export function macTaskController({
 		stop() {
 			if (stopped) return false;
 			stopped = true;
+			discardPossibleSpeech();
 			onset = undefined;
 			forgetWords();
 			clearGapTimer();
@@ -426,28 +463,42 @@ export function macTaskController({
 
 		/** Waits for words when a task or a live sound note is open. */
 		onset(start: () => void, busy: boolean) {
+			discardPossibleSpeech();
 			onset = busy || openNote ? { start, note: openNote } : undefined;
 			if (!onset) start();
 		},
 		confirmOnset,
-		confirmLiveOnset(text: string) {
+		livePiece(text: string, speaking: () => boolean, accept: AcceptLiveWords) {
 			if (stopped || muted) return;
-			const next = onset;
-			// A new onset inside an old note is a boundary when it brings words
-			// of its own. A closing fragment or an unfinished spoken sentence
-			// still belongs to the transcript already being read.
+			const held = possibleSpeech;
+			if (held) text = held.text + text;
+			const combined = openNote + text;
 			if (
-				next?.note &&
-				openNote.startsWith(next.note) &&
-				!closesOpenNote(openNote + text) &&
-				!mayStop() &&
-				!leadsOn(sentence) &&
-				words(readPiece(text).said)
+				onset?.note &&
+				openNote.startsWith(onset.note) &&
+				!closesOpenNote(combined)
 			) {
-				// Cancel the held work before these words can resolve its hold.
-				cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");
-				next.start();
-			} else if (listening()) confirmOnset(text);
+				if (stopInOpenNote(sentence + combined) && !inDoubt()) {
+					// A first Stop inside the note is still in doubt, even after a mic onset.
+					onset = undefined;
+				} else if (
+					!mayStop() &&
+					!leadsOn(sentence) &&
+					(possibleSpeech || words(readPiece(text).said))
+				) {
+					possibleSpeech = {
+						text: text.slice(0, MAX_WORDS + 1),
+						speaking,
+						accept,
+						delegation: possibleSpeech?.delegation,
+					};
+					return;
+				}
+			}
+			discardPossibleSpeech();
+			if (listening()) confirmOnset(text);
+			acceptPiece(text, speaking, accept);
+			if (held) clearDoubt();
 		},
 		/** New speech starts a new turn; words not yet answered are kept. */
 		newTurn(live: boolean) {
@@ -455,13 +506,18 @@ export function macTaskController({
 			// that waits for it, open.
 			if (!unfinished()) endSentence(true);
 			if (stopped) return;
-			if (!waiting && (!live || liveRevision === revision)) forgetWords();
+			if (
+				!waiting &&
+				(!live || liveRevision === revision || heardAfterNoteExpiry)
+			)
+				forgetWords();
 			delegated = false;
 			awaitingWords = live;
 			earlierUntil = saidUntil;
 		},
 		/** Forgets the speech being heard; only a new onset opens a live turn. */
 		resetSpeech() {
+			discardPossibleSpeech();
 			onset = undefined;
 			forgetWords();
 			forgetSentence();
@@ -470,6 +526,7 @@ export function macTaskController({
 		},
 		/** The live session is gone. */
 		disconnected() {
+			discardPossibleSpeech();
 			settle();
 			if (stopped) return;
 			holdNote("");
@@ -482,6 +539,7 @@ export function macTaskController({
 		},
 		/** False once the person spoke, stopped or corrected since. */
 		listening,
+		canReceiveDelegation: () => listening() || !!possibleSpeech,
 
 		/**
 		 * Live voice marks no transcript as final and may send no request for
@@ -507,7 +565,7 @@ export function macTaskController({
 			// "Stop" with no full stop may go on: "Stop … watching".
 			if (pendingStop() && !sentenceClosed(sentence)) {
 				sentenceTimer = setTimer(() => settle(true), SENTENCE_LIMIT_MS);
-				return;
+				return piece.said;
 			}
 			const wait = (remaining: number) => {
 				const delay = Math.min(SENTENCE_END_MS, remaining);
@@ -520,6 +578,7 @@ export function macTaskController({
 				}, delay);
 			};
 			wait(SENTENCE_LIMIT_MS);
+			return piece.said;
 		},
 		endSentence,
 		/** What the person said, as the live session writes it down. */
@@ -551,6 +610,7 @@ export function macTaskController({
 				awaitingWords ||
 				mayStop() ||
 				inDoubt() ||
+				possibleSpeech ||
 				waiting
 			)
 				return;
@@ -578,16 +638,11 @@ export function macTaskController({
 		delegate(id: string): MacDelegation | Promise<MacDelegation> {
 			if (seen.has(id)) return { type: "ignore", reason: "duplicate" };
 			seen.add(id);
-			if (!stopped && revision === cancelledRevision)
-				return { type: "cancelled", id };
-			if (stopped || delegated || waiting) return late;
-			// Only a possible Stop needs the rest of the sentence first. Any
-			// other request goes on at once.
-			if (mayStop() || inDoubt())
-				return new Promise<MacDelegation>((resolve) => {
-					waiting = { id, resolve };
-				});
-			return handoff(id);
+			if (!possibleSpeech) return delegate(id);
+			if (possibleSpeech.delegation) return late;
+			const { promise, resolve } = Promise.withResolvers<MacDelegation>();
+			possibleSpeech.delegation = { id, resolve };
+			return promise;
 		},
 		/** The delegated request now runs at this revision. */
 		running() {
@@ -604,6 +659,33 @@ export function macTaskController({
 			}, DELEGATION_WAIT_MS);
 		},
 	};
+	const acceptPiece = (
+		text: string,
+		speaking: () => boolean,
+		accept: AcceptLiveWords,
+	) => {
+		const said = controller.overhear(text, speaking);
+		if (said && listening()) accept(said);
+	};
+	const finishPossibleSpeech = () => {
+		const piece = possibleSpeech;
+		const next = onset;
+		if (!piece || !next || stopped || muted) {
+			discardPossibleSpeech();
+			holdNote("");
+			clearDoubt();
+			return;
+		}
+		possibleSpeech = undefined;
+		// The note timed out without a closer. Cancel before allowing input or
+		// handing the new words to a delegation.
+		cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");
+		next.start();
+		heardAfterNoteExpiry = true;
+		acceptPiece(piece.text, piece.speaking, piece.accept);
+		piece.delegation?.resolve(delegate(piece.delegation.id));
+	};
+	return controller;
 }
 
 /**

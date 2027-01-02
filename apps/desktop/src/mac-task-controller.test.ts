@@ -733,12 +733,12 @@ test("an onset before the hold ends survives a transcript on either side of expi
 		session.onset(turn, false);
 		expect(events).toEqual([]);
 		until(at);
-		session.confirmLiveOnset("Choose the apple");
-		session.overhear("Choose the apple", () => false);
-		session.hear("Choose the apple");
+		session.livePiece("Choose the apple", () => false, session.hear);
+		const fresh = session.delegate("new");
+		until(2000);
 		expect(await old).toEqual({ type: "cancelled", id: "old" });
 		expect(events).toEqual([{ type: "stopInDoubt", revision: 1 }]);
-		expect(session.delegate("new")).toEqual({
+		expect(await fresh).toEqual({
 			type: "turn",
 			id: "new",
 			words: "Choose the apple",
@@ -746,37 +746,123 @@ test("an onset before the hold ends survives a transcript on either side of expi
 	}
 });
 
-test("only fresh words break an open note; closures and unfinished dictation keep their meaning", () => {
-	for (const [first, pieces, fresh, expected] of [
-		["[noi", [" Stop.", " Choose the apple"], false, []],
-		["[noi Stop.", ["]"], true, []],
-		["[room", [" noise]"], true, []],
-		["[room", [" noise", "]"], false, []],
-		["Type the word [noi", [" stop."], true, []],
-		["Stop (watching", [" the music"], true, []],
-		["[noi", [" Stop."], true, ["abandonedNote", "spokenStop"]],
+test("split note fragments never reach the request or become a spoken Stop", () => {
+	for (const [first, pieces, fresh, expected, said] of [
+		["[noi", [" Stop.", " Choose the apple"], false, [], ""],
+		["[noi Stop.", ["]"], true, [], ""],
+		["[room", [" noise]"], true, [], ""],
+		["[room", [" noise", "]"], true, [], ""],
+		["[BLANK", ["_AUD", "IO]"], true, [], ""],
+		["*paper", [" rust", "ling* Open Mail."], true, [], " Open Mail."],
+		["Type the word [noi", [" stop."], true, [], "Type the word "],
+		["Stop (watching", [" the music"], true, [], "Stop "],
+		["[noi", [" Stop."], true, ["stopInDoubt"], ""],
 	] as const) {
 		const { session, events, until } = controller();
 		let started = 0;
+		let accepted = "";
 		const onset = () => session.onset(() => started++, true);
 		const hear = (piece: string) => {
-			session.confirmLiveOnset(piece);
-			session.overhear(piece, () => false);
+			session.livePiece(
+				piece,
+				() => false,
+				(text) => (accepted += text),
+			);
 		};
 		onset();
 		hear(first);
 		started = 0;
 		until(600);
 		if (fresh) onset();
-		for (const piece of pieces) hear(piece);
+		for (const [index, piece] of pieces.entries()) {
+			until(620 + index * 200);
+			hear(piece);
+		}
 		until(4000);
-		expect([first, pieces, events.map(({ type }) => type), started]).toEqual([
+		expect([
+			first,
+			pieces,
+			events.map(({ type }) => type),
+			started,
+			accepted,
+		]).toEqual([
 			first,
 			pieces,
 			[...expected],
-			expected.length ? 1 : 0,
+			said.startsWith(" Open") ? 1 : 0,
+			said,
 		]);
 	}
+});
+
+test("idle split noise and its delegation cannot spill into a later live request", async () => {
+	const { session, events, until } = controller();
+	const hear = (text: string) =>
+		session.livePiece(text, () => false, session.hear);
+	hear("(paper");
+	until(540);
+	session.onset(() => session.newTurn(true), false);
+	hear(" rustling");
+	const noise = session.delegate("noise");
+	expect(session.delegate("noise")).toEqual({
+		type: "ignore",
+		reason: "duplicate",
+	});
+	until(890);
+	hear(")");
+	expect(await noise).toEqual({ type: "ignore", reason: "late" });
+	until(9890);
+	session.onset(() => session.newTurn(true), false);
+	hear("Open Calendar.");
+	expect(session.delegate("calendar")).toEqual({
+		type: "turn",
+		id: "calendar",
+		words: "Open Calendar.",
+	});
+	expect(events).toEqual([]);
+});
+
+test("explicit Stop drops buffered speech and its delegation immediately", async () => {
+	const { session, events, until } = controller();
+	const hear = (text: string) =>
+		session.livePiece(text, () => false, session.hear);
+	hear("[radio");
+	until(500);
+	session.onset(() => session.newTurn(true), true);
+	hear(" murmuring");
+	const request = session.delegate("pending");
+	const hold = session.waitForStop();
+	expect(session.stop()).toBe(true);
+	expect(await hold).toBe(false);
+	expect(await request).toEqual({ type: "ignore", reason: "late" });
+	until(4000);
+	expect(session.heard).toBe("");
+	expect(events).toEqual([]);
+});
+
+test("words from a note closed after expiry do not carry into a new onset", () => {
+	const { session, until } = controller();
+	const hear = (text: string) =>
+		session.livePiece(text, () => false, session.hear);
+	const onset = () =>
+		session.onset(() => {
+			session.newTurn(true);
+			session.interrupt("speech-onset");
+			session.followSpeech();
+		}, false);
+	hear("[air");
+	until(500);
+	onset();
+	hear(" rushing");
+	until(1800);
+	hear("]");
+	onset();
+	hear("Open Maps.");
+	expect(session.delegate("maps")).toEqual({
+		type: "turn",
+		id: "maps",
+		words: "Open Maps.",
+	});
 });
 
 test("input waits while a Stop is still being written down", () => {

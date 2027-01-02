@@ -3110,29 +3110,31 @@ async function share(task?: string) {
 				)
 					return;
 				// Stop needs no request from live voice, and counts while paused.
-				if (signal.type === "heard") {
-					session.confirmLiveOnset(signal.delta);
-					session.overhear(
+				if (signal.type === "heard")
+					return session.livePiece(
 						signal.delta,
 						() => performance.now() - loudAt < SENTENCE_END_MS,
+						(said) => {
+							const heard = session.hear(said, signal);
+							if (heard === "tooLong")
+								return finish("Please start again with a shorter request.");
+							if (heard === "ignore") return;
+							if (heard === "first") {
+								hearMac(true);
+								clearCaption();
+							}
+							caption.textContent = session.heard;
+							partialSpeech(session.heard, result.apps);
+						},
 					);
-				}
-				if (!session.listening()) return;
+				if (
+					signal.type === "delegation"
+						? !session.canReceiveDelegation()
+						: !session.listening()
+				)
+					return;
 				if (signal.type === "error")
 					return finish("Live voice stopped. Please try again.");
-				if (signal.type === "heard") {
-					const heard = session.hear(signal.delta, signal);
-					if (heard === "tooLong")
-						return finish("Please start again with a shorter request.");
-					if (heard === "ignore") return;
-					if (heard === "first") {
-						hearMac(true);
-						clearCaption();
-					}
-					caption.textContent = session.heard;
-					partialSpeech(session.heard, result.apps);
-					return;
-				}
 				if (signal.type === "said") {
 					const reply = session.say(signal.delta, signal);
 					if (!reply) return;
