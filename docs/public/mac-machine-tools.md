@@ -397,7 +397,7 @@ off, you may also see the same question while the tab is in front.
 
 Check the tedi and the site in the question, then choose:
 
-- **Allow once** shares this tab for up to 30 minutes.
+- **Allow once** shares this tab until 30 minutes pass without use.
 - **Remember for this workspace** also skips the question next time you
   choose **Share tab** for this tedi on this exact site in this workspace
   with the same computer access setting. It never shares a tab automatically.
@@ -451,7 +451,8 @@ must be linked, with file changes and commands turned on.
   using the address bar. Choose **Hand back** when you are done.
 - **Stop** ends the tedi's access. The tab stays open for you.
 - Access also ends when you open another chat, sign out, close the tab or quit
-  Tedix, and after 30 minutes. It stays on while the Tedix window is hidden.
+  Tedix, and after 30 minutes without use. It stays on while the Tedix window
+  is hidden.
 
 The tedi stays on the site you shared. If a page wants to open another site, the
 bar names it and it is not opened; take control to go there yourself.

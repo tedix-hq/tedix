@@ -569,7 +569,7 @@ export async function workspaceCloudBrowser(
 				await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 			}
 
-			const signInUntil =
+			const signInAllowed =
 				scope.othersCanOpen && scope.senderUserId && stored.signedInSite
 					? (
 							await sharedChatSignIns(
@@ -577,8 +577,8 @@ export async function workspaceCloudBrowser(
 								scope.senderUserId,
 								scope,
 							)
-						).get(stored.signedInSite)
-					: undefined;
+						).has(stored.signedInSite)
+					: false;
 			const status = {
 				state: stored.owner,
 				revision: stored.revision,
@@ -588,7 +588,7 @@ export async function workspaceCloudBrowser(
 				...(approvalId && { approvalId }),
 				...(stored.signedInSite && { signedInSite: stored.signedInSite }),
 				...(signIn && { signIn }),
-				...(scope.othersCanOpen && { sharedChat: { signInUntil } }),
+				...(scope.othersCanOpen && { sharedChat: { signInAllowed } }),
 			};
 			if (command.type === "status" && command.fit && stored.owner === "tedi")
 				await fitWatchedPage(host, stored, command.fit);

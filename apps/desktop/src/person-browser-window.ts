@@ -74,7 +74,8 @@ import type { WorkspaceFiles } from "./workspace-files";
 
 const controls = "https://controls.invalid";
 const siteOf = (origin = "") => URL.parse(origin)?.host ?? "this site";
-const SHARE_MS = 30 * 60_000;
+/** A share ends after this long without use, as an idle agent tab does. */
+const SHARE_IDLE_MS = 30 * 60_000;
 const zoomLevels = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const PASSKEY =
 	"Saved passkeys don’t work here. Sign in another way, or use your system browser.";
@@ -507,6 +508,12 @@ export function openPersonBrowser(
 			show("#stop", ${Boolean(share)});
 		}`);
 	}
+	function shareIdleTimer(name: string) {
+		return setTimeout(
+			() => endShare(`${name}'s access ended after 30 minutes without use.`),
+			SHARE_IDLE_MS,
+		);
+	}
 	function endShare(message = "") {
 		if (!share) return;
 		clearTimeout(share.timer);
@@ -592,8 +599,8 @@ export function openPersonBrowser(
 			detail: offered.sharedOnly
 				? `${name} can read this tab, navigate this site and draft replies. Tedix asks before sending, buying, deleting or granting access. No access to other tabs, passwords, files or commands.
 
-Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you click Share tab for this agent and site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
-				: `${why ? `${why}\n\n` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Before a step that may send, buy, delete or give access, the tab asks you and ${name} waits. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it; the tab asks before each one. It cannot leave this site or read password fields, and gets only files you pick yourself.\n\nThis works from the chat that is open now, for up to 30 minutes. Click or type in the page to take control. Stop, or opening another chat, ends its access.${person ? `\n\nRemember skips this question when you share this exact site with ${name} again in this workspace. Remove it in Settings → This ${Computer}.` : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
+Access ends after 30 minutes without use. Stop or switch chats to end it.${person ? "\n\nRemember skips this question when you click Share tab for this agent and site in this workspace." : ""}${why ? "\n\n" + why : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`
+				: `${why ? `${why}\n\n` : ""}${name} can see this page and use it on ${origin} as you: read page text, console messages and request summaries, click, type, scroll, drag, choose options and record a video, which is saved in your Downloads folder. Before a step that may send, buy, delete or give access, the tab asks you and ${name} waits. A file it downloads from this site goes to the Files of this chat's workspace, where its members can open it; the tab asks before each one. It cannot leave this site or read password fields, and gets only files you pick yourself.\n\nThis works from the chat that is open now, until 30 minutes pass without use. Click or type in the page to take control. Stop, or opening another chat, ends its access.${person ? `\n\nRemember skips this question when you share this exact site with ${name} again in this workspace. Remove it in Settings → This ${Computer}.` : ""}${device || page.isDevToolsOpened() ? "\n\nSharing closes DevTools and the device toolbar." : ""}`,
 			buttons: [
 				"Cancel",
 				"Allow once",
@@ -701,10 +708,7 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 			permission: typeof allowed === "object" ? allowed : undefined,
 			origin,
 			control,
-			timer: setTimeout(
-				() => endShare(`${name}'s access ended after 30 minutes.`),
-				SHARE_MS,
-			),
+			timer: shareIdleTimer(name),
 		};
 		showStatus("");
 		renderShare();
@@ -1723,6 +1727,8 @@ Access lasts up to 30 minutes. Stop or switch chats to end it.${person ? "\n\nRe
 						}
 						if (share?.id !== id) return "This tab is no longer shared.";
 					}
+					clearTimeout(share.timer);
+					share.timer = shareIdleTimer(share.chat.tedi.name);
 					const result = await control.run(...args);
 					if (
 						control.human &&

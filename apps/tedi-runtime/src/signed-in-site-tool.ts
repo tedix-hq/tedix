@@ -38,6 +38,7 @@ import {
 } from "./signed-in-page";
 import { signInSite, siteAllowsUrl } from "./signed-in-site";
 import {
+	setSharedChatSignIn,
 	sharedChatSignIns,
 	withWorkspaceCloudBrowser,
 } from "./workspace-cloud-browser-state";
@@ -118,7 +119,7 @@ const NOT_SAVED =
 	"There is no saved sign-in for this site that this tedi may use. The person can open the site in the Browser tab of a chat with this tedi, sign in, choose Keep me signed in and allow this tedi. Sign-ins they already saved are under Settings, Preferences.";
 
 const NOT_ALLOWED_HERE =
-	'Other people can open this chat, so a saved sign-in is used here only after the person allows it for this chat: they open the site in the Browser tab beside this chat and choose "Let Tedi use it in this chat". It ends after 8 hours or when they choose "Stop".';
+	'Other people can open this chat, so a saved sign-in is used here only after the person allows it for this chat: they open the site in the Browser tab beside this chat and choose "Let Tedi use it in this chat". It ends after 30 minutes without use or when they choose "Stop".';
 
 interface SignedInSiteGates {
 	limit: number;
@@ -196,7 +197,19 @@ async function useSignedInSite(
 				gates,
 				{ ...owner, tediId, site, key },
 				input,
-				async () => (await allowedHere())?.has(site) !== false,
+				async () => {
+					if (!sharedChat) return true;
+					if (!(await allowedHere())?.has(site)) return false;
+					// Each use keeps it going; it ends once the tedi stops using it.
+					await setSharedChatSignIn(
+						host.ctx.storage,
+						person.userId,
+						sharedChat,
+						site,
+						true,
+					);
+					return true;
+				},
 			),
 		}),
 	);

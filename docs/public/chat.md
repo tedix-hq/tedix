@@ -567,8 +567,8 @@ chat, for everyone who can open it.
 
 Because of that, the tedi uses a saved sign-in in a shared chat only after you
 allow it for that chat. Open the site in **Browser** beside the chat and choose
-**Let Tedi use it in this chat**. It lasts 8 hours. Choose **Stop** to end it
-sooner. You can also press **Let Tedi continue** to hand the tedi a page you
+**Let Tedi use it in this chat**. It ends after 30 minutes without use. Choose
+**Stop** to end it sooner. You can also press **Let Tedi continue** to hand the tedi a page you
 opened without a saved sign-in, and **Take control** to take it back.
 
 The tedi's own connected accounts and reminders still need a chat private to

@@ -92,10 +92,10 @@ export type WorkspaceCloudBrowserStatus =
 			/** The answer to `sign_in`. */
 			signIn?: { site: string; saved: boolean; tediAllowed: boolean };
 			/**
-			 * Set in a chat other people can open. `signInUntil` is when the
-			 * tedi's use of this browser's kept sign-in from this chat ends.
+			 * Set in a chat other people can open. `signInAllowed` says whether the
+			 * tedi may use this browser's kept sign-in from this chat now.
 			 */
-			sharedChat?: { signInUntil?: number };
+			sharedChat?: { signInAllowed: boolean };
 	  };
 
 export const WorkspaceChatActionSchema = z.discriminatedUnion("type", [

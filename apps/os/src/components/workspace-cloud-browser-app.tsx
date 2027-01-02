@@ -5,6 +5,7 @@ import {
 	DotsThree,
 	Globe,
 	Robot,
+	UsersThree,
 	Warning,
 	X,
 } from "@phosphor-icons/react";
@@ -90,6 +91,7 @@ export function WorkspaceCloudBrowserApp({
 	/** The address being opened, or the one that failed to open. */
 	const [opening, setOpening] = useState("");
 	const [reload, setReload] = useState(0);
+	const [downloadHelp, setDownloadHelp] = useState(false);
 
 	async function request(
 		command: Command,
@@ -339,8 +341,8 @@ export function WorkspaceCloudBrowserApp({
 					</Button>
 				) : null}
 				<Button
-					aria-label="Reload browser view"
-					title="Reload browser view"
+					aria-label="Reload"
+					title="Reload"
 					// The browser menu has it too, where a phone needs the room.
 					className={active ? "max-sm:hidden" : undefined}
 					size="icon-sm"
@@ -357,13 +359,26 @@ export function WorkspaceCloudBrowserApp({
 						) : (
 							<Robot aria-hidden className="shrink-0 max-sm:hidden" />
 						)}
-						<Text role="caption" className="truncate">
+						<Text role="caption" className="min-w-0 flex-1 truncate">
 							{active.privatePreview
 								? "Private draft preview"
-								: active.state === "person"
-									? "You have control"
-									: "The Tedi is working"}
+								: active.state === "tedi"
+									? "Tedi is working"
+									: active.view?.host || "You have control"}
 						</Text>
+						{active.sharedChat ? (
+							<span
+								role="img"
+								aria-label="Shared chat"
+								title="Other people can open this chat. Only you see this browser. What the Tedi reads or does in it appears in the chat."
+								className="flex shrink-0 items-center gap-1 text-kumo-subtle"
+							>
+								<UsersThree aria-hidden />
+								<Text role="caption" tone="secondary" className="max-sm:hidden">
+									Shared chat
+								</Text>
+							</span>
+						) : null}
 					</div>
 				) : (
 					<form className="min-w-0 flex-1" onSubmit={openAddress}>
@@ -422,8 +437,16 @@ export function WorkspaceCloudBrowserApp({
 								<DotsThree aria-hidden />
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="end">
-								<DropdownMenuItem disabled={pending} onClick={reconnect}>
-									Reload browser view
+								{/* The toolbar button has no room on a phone. */}
+								<DropdownMenuItem
+									className="sm:hidden"
+									disabled={pending}
+									onClick={reconnect}
+								>
+									Reload
+								</DropdownMenuItem>
+								<DropdownMenuItem onClick={() => setDownloadHelp(true)}>
+									Download a file
 								</DropdownMenuItem>
 								{usesTouch ? (
 									<DropdownMenuItem
@@ -466,17 +489,25 @@ export function WorkspaceCloudBrowserApp({
 					}
 				/>
 			) : null}
-			{active?.sharedChat ? (
-				<p className="type-tedix-caption shrink-0 border-kumo-line border-b px-3 py-1.5">
-					Other people can open this chat. Only you see and control this
-					browser. What the Tedi reads or does in it appears in the chat.
+			{downloadHelp ? (
+				<p
+					role="status"
+					className="type-tedix-caption flex shrink-0 items-center gap-2 border-kumo-line border-b px-3 py-1"
+				>
+					<span className="min-w-0 flex-1">
+						Downloads need Tedix Desktop on your {computer}: open the page in a
+						Desktop tab and choose <strong>Save to workspace Files</strong>.
+					</span>
+					<Button
+						aria-label="Hide"
+						size="icon-sm"
+						variant="ghost"
+						onClick={() => setDownloadHelp(false)}
+					>
+						<X aria-hidden />
+					</Button>
 				</p>
 			) : null}
-			<p className="type-tedix-caption shrink-0 border-kumo-line border-b px-3 py-1.5">
-				The cloud browser can’t save downloads. Open this workspace in Tedix
-				Desktop on your {computer}. Download the file in a Desktop tab and
-				choose <strong>Save to workspace Files</strong>.
-			</p>
 			{ask.note ? (
 				<p
 					role="status"
@@ -534,25 +565,18 @@ export function WorkspaceCloudBrowserApp({
 								<Globe aria-hidden className="size-8 text-kumo-subtle" />
 								<Text role="body">Open any website</Text>
 								<Text role="caption" tone="secondary" className="max-w-xs">
-									Type an address above and press Enter. You can sign in and
-									then let the Tedi continue in the same page.
+									Sign in yourself, then let the Tedi continue. If a site blocks
+									this browser, use{" "}
+									<Link
+										href={TEDIX_DESKTOP_DOWNLOAD_URL}
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										Tedix Desktop
+									</Link>
+									.
 								</Text>
 							</>
-						)}
-						{active ? null : (
-							<Text role="caption" tone="secondary" className="max-w-xs">
-								This browser runs in the cloud. A sign-in ends when it closes,
-								unless you choose Keep me signed in. Some sites block it; for
-								those use{" "}
-								<Link
-									href={TEDIX_DESKTOP_DOWNLOAD_URL}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									Tedix Desktop
-								</Link>
-								.
-							</Text>
 						)}
 					</div>
 				)}

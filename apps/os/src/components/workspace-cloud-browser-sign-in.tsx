@@ -1,9 +1,9 @@
+import { CheckCircle, Key } from "@phosphor-icons/react";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { Text } from "@/components/kumo/text";
-import { formatClockTime } from "@/lib/time";
 import type {
 	WorkspaceCloudBrowserAction,
 	WorkspaceCloudBrowserStatus,
@@ -38,7 +38,7 @@ export function CloudBrowserSignIn({
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<Error>();
 	const site = browser.signedInSite;
-	const usedUntil = browser.sharedChat?.signInUntil;
+	const allowedHere = browser.sharedChat?.signInAllowed === true;
 
 	async function changeChatUse(allow: boolean) {
 		if (!site) return;
@@ -97,41 +97,55 @@ export function CloudBrowserSignIn({
 	}
 
 	return (
-		<div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-kumo-line border-b px-3 py-1.5">
-			<Text role="caption" tone="secondary" className="min-w-0">
-				{!site
-					? "Signed in to this site? Keep it for next time."
-					: !browser.sharedChat
-						? `Your sign-in to ${site} is saved. A Tedi you allowed opens it when you ask in the chat.`
-						: usedUntil
-							? `The Tedi can use your sign-in to ${site} when you ask in this chat, until ${formatClockTime(usedUntil)}. Everyone who can open the chat sees what it reads and does there.`
-							: `Your sign-in to ${site} is saved. Other people can open this chat, so the Tedi uses it here only if you allow it.`}
-			</Text>
+		<div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-kumo-line border-b px-3 py-1">
+			<span className="flex min-w-0 flex-1 items-center gap-1.5">
+				{site ? (
+					<CheckCircle
+						aria-hidden
+						weight="fill"
+						className="shrink-0 text-kumo-success"
+					/>
+				) : (
+					<Key aria-hidden className="shrink-0 text-kumo-subtle" />
+				)}
+				<Text role="caption" tone="secondary" className="truncate">
+					{!site
+						? "Signed in here?"
+						: allowedHere
+							? `Tedi can use ${site} in this chat. Everyone in the chat sees what it does.`
+							: `Signed in to ${site}`}
+				</Text>
+			</span>
 			{site && browser.sharedChat ? (
 				<Button
 					size="sm"
-					variant={usedUntil ? "ghost" : "secondary"}
+					variant={allowedHere ? "ghost" : "secondary"}
 					disabled={pending}
-					onClick={() => void changeChatUse(!usedUntil)}
+					onClick={() => void changeChatUse(!allowedHere)}
 				>
-					{usedUntil ? "Stop" : "Let Tedi use it in this chat"}
+					{allowedHere ? "Stop" : "Let Tedi use it in this chat"}
 				</Button>
 			) : null}
-			<Button
-				size="sm"
-				variant="ghost"
-				loading={pending && !open}
-				disabled={pending}
-				onClick={() =>
-					void ask({ type: "sign_in", revision: browser.revision }, (next) => {
-						setOffer(next);
-						setAllowTedi(next.tediAllowed);
-						setOpen(true);
-					})
-				}
-			>
-				{site ? "Change" : "Keep me signed in"}
-			</Button>
+			{allowedHere ? null : (
+				<Button
+					size="sm"
+					variant="ghost"
+					loading={pending && !open}
+					disabled={pending}
+					onClick={() =>
+						void ask(
+							{ type: "sign_in", revision: browser.revision },
+							(next) => {
+								setOffer(next);
+								setAllowTedi(next.tediAllowed);
+								setOpen(true);
+							},
+						)
+					}
+				>
+					{site ? "Change" : "Keep me signed in"}
+				</Button>
+			)}
 			{error && !open ? (
 				<p role="alert" className="type-tedix-caption w-full">
 					{error.message}
@@ -144,7 +158,7 @@ export function CloudBrowserSignIn({
 					setError(undefined);
 				}}
 				title={`Keep me signed in to ${offer?.site ?? "this site"}?`}
-				description="Tedix stores this sign-in encrypted for 90 days, for you only. Remove it at any time under Settings, Preferences."
+				description="Saved encrypted for 90 days, only for you. Remove it under Settings, Preferences."
 				confirmLabel="Keep me signed in"
 				pendingLabel="Saving…"
 				retryLabel="Try again"
@@ -176,9 +190,9 @@ export function CloudBrowserSignIn({
 								Let this Tedi use it
 							</Text>
 							<Text as="span" role="caption" tone="secondary">
-								When you ask, or when a schedule you wrote runs, it can read,
-								click and fill in forms on {offer?.site} as you, even while your
-								computer is off. It never sees your password or cookies.
+								It can read, click and fill in forms on {offer?.site} as you,
+								when you ask or on a schedule you wrote. It never sees your
+								password.
 							</Text>
 						</span>
 					}

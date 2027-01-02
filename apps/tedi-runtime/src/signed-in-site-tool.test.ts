@@ -279,10 +279,10 @@ function fakeBrowserRun() {
 		agent.workspaceCloudBrowser(team, { type, ...params });
 	const own = await teamPanel("open", { url: "https://shop.example/" });
 	assert.equal(own.signedInSite, "shop.example");
-	assert.deepEqual(own.sharedChat, { signInUntil: undefined });
+	assert.deepEqual(own.sharedChat, { signInAllowed: false });
 	const chatUse = { revision: own.revision, site: "shop.example" };
 	const allowedHere = await teamPanel("chat_use", { ...chatUse, allow: true });
-	assert.ok(allowedHere.sharedChat.signInUntil > Date.now());
+	assert.equal(allowedHere.sharedChat.signInAllowed, true);
 	assert.equal((await use(team, open)).status, "ok");
 	assert.notEqual(
 		(await use({ ...team, senderUserId: "colleague" }, open)).status,

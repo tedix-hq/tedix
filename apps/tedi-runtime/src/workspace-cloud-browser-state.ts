@@ -76,8 +76,11 @@ export async function withWorkspaceCloudBrowser<T>(
 	}
 }
 
-/** How long a person's yes for one chat other people can open lasts. */
-const SHARED_CHAT_SIGN_IN_MS = 8 * 3_600_000;
+/**
+ * A person's yes for one chat other people can open ends after this long
+ * without use. Each use starts it again.
+ */
+const SHARED_CHAT_SIGN_IN_IDLE_MS = 30 * 60_000;
 
 /** One person's kept sign-ins that a tedi may use from one shared chat. */
 function sharedChatSignInPrefix(
@@ -97,27 +100,22 @@ export async function setSharedChatSignIn(
 	chat: { workspaceId: string; conversationId: string },
 	site: string,
 	allow: boolean,
-): Promise<number | undefined> {
+): Promise<void> {
 	const key = sharedChatSignInPrefix(userId, chat) + site;
-	if (!allow) {
-		await storage.delete(key);
-		return undefined;
-	}
-	const until = Date.now() + SHARED_CHAT_SIGN_IN_MS;
-	await storage.put(key, until);
-	return until;
+	if (allow) await storage.put(key, Date.now() + SHARED_CHAT_SIGN_IN_IDLE_MS);
+	else await storage.delete(key);
 }
 
-/** The sites allowed in this chat now, each with the time its use ends. */
+/** The sites allowed in this chat now. */
 export async function sharedChatSignIns(
 	storage: DurableObjectStorage,
 	userId: string,
 	chat: { workspaceId: string; conversationId: string },
-): Promise<Map<string, number>> {
+): Promise<Set<string>> {
 	const prefix = sharedChatSignInPrefix(userId, chat);
-	const allowed = new Map<string, number>();
+	const allowed = new Set<string>();
 	for (const [key, until] of await storage.list<number>({ prefix })) {
-		if (until > Date.now()) allowed.set(key.slice(prefix.length), until);
+		if (until > Date.now()) allowed.add(key.slice(prefix.length));
 		else await storage.delete(key);
 	}
 	return allowed;
