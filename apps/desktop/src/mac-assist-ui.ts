@@ -346,6 +346,7 @@ const build = document.getElementById("build")!;
 build.textContent = macVoice.desktopName.replace(/^Tedix /, "");
 build.title = macVoice.desktopName;
 const caption = document.getElementById("caption")!;
+let clarification = "";
 const openJob = document.querySelector<HTMLButtonElement>("#open-job")!;
 let shownJob: string | undefined;
 /** Offers to open this job in Tedix, or takes the offer away. */
@@ -361,9 +362,21 @@ function stateIsWorking() {
 	const current = document.body.dataset.state;
 	return !!current && current !== "listening";
 }
+/** Keep the question above transient captions from the still-running task. */
+function showCaption(text: string) {
+	caption.textContent =
+		clarification && text !== clarification
+			? [clarification, text].filter(Boolean).join("\n")
+			: text;
+}
+function forgetClarification() {
+	if (!clarification) return;
+	clarification = "";
+	showCaption("");
+}
 function clearCaption() {
 	delete caption.dataset.finished;
-	caption.textContent = "";
+	showCaption("");
 	offerJob();
 }
 caption.addEventListener("animationend", (event) => {
@@ -1127,6 +1140,7 @@ function finish(message?: string, ready = false, asked = false) {
 	speechDraft = undefined;
 	early = undefined;
 	hush();
+	forgetClarification();
 	clearCaption();
 	delete document.body.dataset.state;
 	cleanup?.();
@@ -1270,8 +1284,9 @@ function onTaskEvent(event: MacTaskEvent) {
 		const told = hasWatch() ? cancelledWatch : cancelledTurn;
 		dropWatch();
 		lesson.hidden = true;
+		forgetClarification();
 		clearCaption();
-		caption.textContent = onScreen(told);
+		showCaption(onScreen(told));
 		state("listening");
 		label.textContent = onScreen("Cancelled · Listening");
 		if (liveDelegation) {
@@ -1290,7 +1305,7 @@ function onTaskEvent(event: MacTaskEvent) {
 	// A reply is shown with the reason in front of it. Without one, say it
 	// here, but only for words: a noise asked for nothing.
 	if (reason === "noDelegation" && heard)
-		caption.textContent = onScreen(voiceDidNotDelegate) + heard;
+		showCaption(onScreen(voiceDidNotDelegate) + heard);
 }
 function interrupt(
 	source: string,
@@ -1301,6 +1316,7 @@ function interrupt(
 	// Invalidates queued work immediately, before the IPC round trip.
 	if (cancelledRevision === undefined) session.interrupt(source);
 	continueButton.hidden = true;
+	if (source === "typed-correction") forgetClarification();
 	if (source === "typed-correction" || cancelledRevision !== undefined)
 		teaching = unanswered = undefined;
 	else if (
@@ -1354,9 +1370,13 @@ const lookAt = (question: string, canvas: HTMLCanvasElement) =>
 function tell(news: string) {
 	// Stays until the next words: the person may be looking elsewhere.
 	delete caption.dataset.finished;
-	caption.textContent = withoutMark(news);
-	sayAloud(caption.textContent);
+	const text = resultCaption(news);
+	showCaption(text);
+	sayAloud(text);
 }
+// An earlier task's success doesn't answer the outstanding follow-on.
+const resultCaption = (result: string) =>
+	clarification && result.startsWith("done:") ? "" : withoutMark(result);
 const stopNote = document.getElementById("stop-note")!;
 const stopNoteText = stopNote.querySelector("span")!;
 const stopDismiss = stopNote.querySelector("button")!;
@@ -1557,7 +1577,7 @@ async function watchFor(
 			return result;
 		}
 		if (then === "tell" || session.muted) return result;
-		if (conversing) caption.textContent = onScreen(result);
+		if (conversing) showCaption(onScreen(result));
 		const follow = async (version: number) => {
 			following++;
 			const outcome = await drive(then.task, version).finally(
@@ -1622,6 +1642,10 @@ const heldStartLabel = wording(
 	"Sharing · Cancel first",
 	"Freigabe aktiv · Erst abbrechen",
 );
+const clarifyWatch = wording(
+	"I’m not watching yet, and I didn’t run that step. Restate it as “Once [condition], then [action]”. Put screen text in quotes.",
+	"Ich warte noch nicht und habe den Schritt nicht ausgeführt. Wiederhole ihn als „Sobald [Bedingung], dann [Aktion]“. Setze Bildschirmtext in Anführungszeichen.",
+);
 async function drive(
 	task: string,
 	version: number,
@@ -1654,14 +1678,7 @@ async function drive(
 	// unanswered request was a lesson.
 	const pending = !!paused?.unanswered;
 	const intent = watchIntent(task);
-	if (intent === "clarify")
-		return answered(
-			timing,
-			wording(
-				"I’m not watching yet. If you mean text on the screen, put it in quotes. For an action, say “Once [condition], then [action]”.",
-				"Ich warte noch nicht. Wenn du Text auf dem Bildschirm meinst, setze ihn in Anführungszeichen. Für eine Aktion sag „Sobald [Bedingung], dann [Aktion]“.",
-			),
-		);
+	if (intent === "clarify") return answered(timing, clarifyWatch);
 	if (intent === "question") {
 		const said = await lookAt(
 			`Only look at this picture. Do not act. Answer this question from what is visible, in the language it was asked. If the picture does not answer it, say so: ${JSON.stringify(task)}`,
@@ -1680,6 +1697,7 @@ async function drive(
 	// A task to do once something shows up would act in the middle of a lesson.
 	if (wait && !(taught && typeof wait.then === "object")) {
 		if (typeof wait.then === "object") refuseAction?.();
+		forgetClarification();
 		const ran = tasksRun;
 		const answer = await watchFor(wait, conversing);
 		// What was watched for may have started a task, which logged itself.
@@ -1791,6 +1809,7 @@ async function drive(
 			return "Task cancelled.";
 		refuseAction();
 	}
+	if (version === session.revision) forgetClarification();
 	return runTask(
 		// The lesson's request stays, whatever these words turn out to mean.
 		taught ? lessonTask(taskOf(paused), task) : task,
@@ -1806,13 +1825,19 @@ const replacementLost = wording(
 
 /** Record the new turn before waiting for the first reply or an earlier command. */
 function queuePendingTurn(words: string, version: number) {
+	const intent = watchIntent(words);
+	if (intent === "clarify") {
+		clarification = clarifyWatch;
+		showCaption(clarification);
+		return {};
+	}
 	const paused = running ?? parked ?? teaching ?? unanswered;
 	if (!paused) return {};
-	const intent = watchIntent(words);
 	if (
-		macTurn(words) === "after" ||
+		(!intent && macTurn(words) === "after") ||
 		(typeof intent === "object" && waitsForTaskCompletion(intent))
 	) {
+		forgetClarification();
 		paused.next = followedBy(taskOf(paused), "When that is finished", words);
 		return { followOn: true };
 	}
@@ -1855,7 +1880,7 @@ async function heldTask(version: number, current: () => boolean) {
 			if (teaching === paused) teaching = undefined;
 			if (unanswered === paused) unanswered = undefined;
 			clearCaption();
-			caption.textContent = replacementLost;
+			showCaption(replacementLost);
 			if (!current()) return;
 			return { paused: undefined, taught: undefined, lost: replacementLost };
 		}
@@ -1884,7 +1909,14 @@ async function heldTask(version: number, current: () => boolean) {
 }
 /** A typed request ends its session, unless a watch or a task still goes on. */
 function endTyped(result: string) {
-	if (watching || watchedFollowUp || running || parked || following)
+	if (
+		clarification ||
+		watching ||
+		watchedFollowUp ||
+		running ||
+		parked ||
+		following
+	)
 		tell(result);
 	else finish(result, true);
 }
@@ -2082,7 +2114,7 @@ function runTask(
 				!session.muted &&
 				!session.stopped
 			) {
-				caption.textContent = withoutMark(result);
+				showCaption(resultCaption(result));
 				state("listening");
 				label.textContent = wording("Listening", "Hört zu");
 			}
@@ -3497,7 +3529,7 @@ async function share(task?: string) {
 								hearMac(true);
 								clearCaption();
 							}
-							caption.textContent = session.heard;
+							showCaption(session.heard);
 							partialSpeech(session.heard, result.apps);
 						},
 					);
@@ -3514,8 +3546,9 @@ async function share(task?: string) {
 					if (!reply) return;
 					pauseDraft();
 					if (speechDraft) speechDraft.text = "";
-					caption.textContent =
-						(reply.missed ? onScreen(voiceDidNotDelegate) : "") + reply.text;
+					showCaption(
+						(reply.missed ? onScreen(voiceDidNotDelegate) : "") + reply.text,
+					);
 					return;
 				}
 				const channel = events;
@@ -3566,8 +3599,12 @@ async function share(task?: string) {
 					if (!direct) await macVoice.disconnect();
 					if (!result.onDevice) throw error;
 					label.textContent = onScreen("Listening on this Mac");
-					caption.textContent = onScreen(
-						error instanceof Error ? error.message : "Live voice unavailable.",
+					showCaption(
+						onScreen(
+							error instanceof Error
+								? error.message
+								: "Live voice unavailable.",
+						),
 					);
 				}
 			};
@@ -3639,6 +3676,7 @@ async function share(task?: string) {
 					const meant = macHeard(words);
 					if (meant === "cancel") {
 						running = parked = teaching = unanswered = undefined;
+						forgetClarification();
 						forgetCorrection();
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
@@ -3700,6 +3738,7 @@ async function share(task?: string) {
 								if (!session.current(v)) return;
 								// This runs instead of the task that waited.
 								parked = undefined;
+								forgetClarification();
 								const result = await macVoice.finder(action, v);
 								if (
 									!session.stopped &&
@@ -3760,11 +3799,11 @@ async function share(task?: string) {
 						const result = [lost, withoutMark(response)]
 							.filter(Boolean)
 							.join(" ");
-						caption.textContent = result;
+						showCaption(result);
 						sayAloud(result);
 						// A job stays until the next words, so there is time to open it,
 						// and so does a held start, which says how to ask again.
-						if (!lost && !shownJob && response !== heldStart)
+						if (!clarification && !lost && !shownJob && response !== heldStart)
 							caption.dataset.finished = "true";
 						state("listening");
 						label.textContent = onScreen(
@@ -3796,8 +3835,8 @@ async function share(task?: string) {
 					if (lost) return lost;
 					// A sound that was written down is not a request to repeat.
 					if (words) return;
-					caption.textContent = onScreen(
-						"I couldn't make out the request. Please say it again.",
+					showCaption(
+						onScreen("I couldn't make out the request. Please say it again."),
 					);
 				} catch {
 					if (!session.stopped && !session.muted && session.revision === v)
@@ -3909,7 +3948,7 @@ async function share(task?: string) {
 								session.revision === session.speechRevision &&
 								session.confirmOnset(event.text)
 							) {
-								caption.textContent = event.text;
+								showCaption(event.text);
 								partialSpeech(event.text, result.apps);
 							} else if (
 								event.type === "final" &&
@@ -4139,8 +4178,8 @@ correction.addEventListener("keydown", (event) => {
 		// A held start ends no session: the unanswered request is still kept.
 		if (typedSession && !resume && result !== heldStart)
 			return endTyped([text, dropped].filter(Boolean).join(" "));
-		caption.textContent = text;
-		if (!replaced) sayAloud(caption.textContent);
+		showCaption(text);
+		if (!replaced) sayAloud(text);
 		const idle = () => {
 			state(session.muted ? "needs-you" : "listening");
 			label.textContent = session.muted

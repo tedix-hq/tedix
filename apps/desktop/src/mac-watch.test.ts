@@ -454,6 +454,8 @@ test("reads polite conditional requests without guessing where undelimited speec
 	for (const text of [
 		"When the upload finishes click the pear",
 		"Once the upload finishes click the pear",
+		"After you finish the upload click the pear",
+		"Wenn der Export fertig ist öffne das Ergebnis",
 		"When the spinner is gone, could you?",
 		"When the spinner is gone, could you actually read it?",
 	])
@@ -468,6 +470,20 @@ test("reads polite conditional requests without guessing where undelimited speec
 			watchRequest("When the download is done, would you click the pear?")!,
 		),
 	).toBe(false);
+	expect(watchRequest("After you're done, click the pear")).toEqual({
+		until: "you're done",
+		then: { task: "click the pear" },
+	});
+	expect(watchRequest("After you finish the upload, click the pear")).toEqual({
+		until: "you finish the upload",
+		then: { task: "click the pear" },
+	});
+	expect(
+		watchRequest("Nachdem du das abgeschlossen hast öffne das Menü"),
+	).toEqual({
+		until: "du das abgeschlossen hast",
+		then: { task: "öffne das Menü" },
+	});
 });
 
 test("drops a click when its place changed, and asks when it keeps changing", () => {

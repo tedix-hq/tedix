@@ -8,6 +8,7 @@ import {
 } from "./mac-cancel";
 import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import { keyCommand, once, withoutAddress } from "./mac-commands";
+import { startsScreenAction } from "./mac-watch";
 
 /**
  * What new words mean while a task is still running. The rules follow
@@ -150,8 +151,18 @@ function keptOn(said: string) {
 export function macTurn(text: string): MacTurn {
 	const said = plain(text);
 	if (calledOff(said)) return "stop";
+	const action = unquoted(said).replace(/^(?:please|bitte) /u, "");
+	// An additive adverb can come after the verb or at the end. In a
+	// dictation it may be part of the text, even without quotes.
+	const additive =
+		startsScreenAction(action) &&
+		!/^(?:type|enter|tipp(?:e)?|gib)(?: |$)/u.test(action) &&
+		(/^[^ ]+ (?:auch|ebenfalls) \S/u.test(action) ||
+			/ (?:too|auch|ebenfalls)$/u.test(action));
 	// "Next tab" is a new command, even when a review is still open.
-	return AFTER.test(said) && !keyCommand(text) ? "after" : "replace";
+	return (AFTER.test(said) || additive) && !keyCommand(text)
+		? "after"
+		: "replace";
 }
 
 /** The last result can explain a reference without becoming a new request. */

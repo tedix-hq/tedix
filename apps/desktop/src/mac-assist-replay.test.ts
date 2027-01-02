@@ -951,7 +951,7 @@ async function replay(
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
 		| "lessonReplacement"
-		| `lessonQueued${"After" | "Conditional"}`
+		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -5909,7 +5909,7 @@ async function replay(
 			};
 			const says = (text: string) =>
 				until(() => element("caption").textContent === text, text, 6000);
-			if (mode === "lessonQueuedAfter" || mode === "lessonQueuedConditional") {
+			if (mode.startsWith("lessonQueued")) {
 				const posted = (agentJobs = []) as string[];
 				const begin = async () => {
 					plans.length = inputs.length = posted.length = 0;
@@ -5949,6 +5949,102 @@ async function replay(
 					expect([...new Set(plans.map(({ task }) => task))]).toEqual(tasks);
 					expect(element("review").hidden).toBe(true);
 				};
+				if (
+					mode === "lessonQueuedUnpunctuated" ||
+					mode === "lessonQueuedAdditive"
+				) {
+					const cases =
+						mode === "lessonQueuedUnpunctuated"
+							? [
+									"When you're done click the pear",
+									"Once that's done click the pear",
+									"Wenn du fertig bist klick die Birne",
+									"When that is finished click the pear.",
+									"Once youve finished it select the pear",
+									"Sobald du damit durch bist wähle die Birne",
+								]
+							: [
+									"After you're done, click the pear",
+									"After you finish click the pear",
+									"Click the pear too",
+									"Wähle auch die Birne",
+								];
+					for (const how of [speak, typed]) {
+						for (const words of cases) {
+							const release = await begin();
+							await how(words);
+							release();
+							await complete(
+								[apple, `${apple}\nWhen that is finished: ${words}`],
+								[750, 250],
+							);
+						}
+					}
+					if (mode === "lessonQueuedAdditive") {
+						const replacement = "Actually select the orange too";
+						const release = await begin();
+						await speak("After you finish click the pear");
+						await typed(replacement);
+						release();
+						await complete([apple, replacement], [750]);
+					}
+					element("stop").click();
+					return;
+				}
+				if (mode === "lessonQueuedClarification") {
+					const clarification = () =>
+						element("caption").textContent?.includes("I’m not watching yet") ===
+						true;
+					for (const [how, words] of [
+						[speak, "When is that done, click the pear"],
+						[typed, "Wenn der Fortschrittsbalken fertig ist klick die Birne"],
+					] as const) {
+						appeared = false;
+						const release = await begin();
+						await how(words);
+						await until(clarification, "clarification shown", 6000);
+						release();
+						const done = calls("done");
+						await click(0);
+						await until(() => calls("done") > done, "earlier task finished");
+						await Bun.sleep(300);
+						expect(clarification()).toBe(true);
+						expect(element("caption").textContent).not.toContain(
+							"The requested steps are done.",
+						);
+						expect(inputs.map(({ x }) => x)).toEqual([750]);
+						expect(watchChecks).toBe(0);
+						await speak("[cough]");
+						expect(clarification()).toBe(true);
+						await how("When the progress bar is finished, click the pear");
+						await until(
+							() => watchChecks > 0 && !element("watch").hidden,
+							"restated condition checked",
+						);
+						expect(clarification()).toBe(false);
+						expect(inputs.map(({ x }) => x)).toEqual([750]);
+						await Bun.sleep(600);
+						expect(inputs.map(({ x }) => x)).toEqual([750]);
+						appeared = true;
+						await until(
+							() => plans.some(({ task }) => task === "click the pear"),
+							"screen follow-up planned after change",
+							6000,
+						);
+						await click(1);
+						await says("The requested steps are done.");
+						expect(inputs.map(({ x }) => x)).toEqual([750, 250]);
+					}
+					const release = await begin();
+					await speak("Sobald du damit durch bist wähle die Birne");
+					await typed("Stop");
+					release();
+					await Bun.sleep(600);
+					expect(inputs).toHaveLength(0);
+					expect(plans.map(({ task }) => task)).toEqual([apple]);
+					expect(element("review").hidden).toBe(true);
+					return;
+				}
 				const conditional = mode === "lessonQueuedConditional";
 				const first = conditional
 					? "As soon as you've completed it, click the pear"
@@ -7859,11 +7955,17 @@ for (const acts of [undefined, "runs"] as const)
 			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
-	for (const kind of ["After", "Conditional"] as const)
+	for (const kind of [
+		"After",
+		"Conditional",
+		"Unpunctuated",
+		"Additive",
+		"Clarification",
+	] as const)
 		test(
 			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonQueued${kind}`, undefined, acts),
-			25_000,
+			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, pair] of [

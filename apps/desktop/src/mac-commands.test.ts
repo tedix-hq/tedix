@@ -383,6 +383,11 @@ describe("short spoken Mac commands", () => {
 		expect(macTurn("Next tab, please.")).toBe("replace");
 		expect(macTurn("Next, open the mail.")).toBe("after");
 		expect(macTurn("Und dann speichern")).toBe("after");
+		expect(macTurn("Select the pear too")).toBe("after");
+		expect(macTurn("Öffne auch die Einstellungen")).toBe("after");
+		expect(macTurn('Click "Send too"')).toBe("replace");
+		expect(macTurn("Type me too")).toBe("replace");
+		expect(macTurn("Is the door open too?")).toBe("replace");
 		expect(macTurn("No, the blue one")).toBe("replace");
 		expect(macTurn("Andrea anrufen")).toBe("replace");
 	});

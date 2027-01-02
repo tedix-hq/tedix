@@ -88,21 +88,25 @@ const REFERENCE = "(?:it|that|this)";
 const EN_COMPLETION = "(?:done|finished|complete(?:d)?)";
 const DE_REFERENCE = "(?:das|es|dies)";
 const DE_COMPLETION = "(?:fertig|erledigt|abgeschlossen|beendet)";
-const taskCompletion = new RegExp(
-	`^(?:${REFERENCE}(?: (?:is|has been)|['’]s) ${EN_COMPLETION}` +
-		`|you(?: are|['’]re) ${EN_COMPLETION}(?: with ${REFERENCE})?` +
-		`|you(?: have|['’]ve) (?:finished(?: ${REFERENCE})?|(?:completed|done) ${REFERENCE})` +
-		`|you (?:finish(?: up)?|complete)(?: ${REFERENCE})?` +
-		`|${DE_REFERENCE} ${DE_COMPLETION} (?:ist|wurde)` +
-		`|du (?:(?:damit )?(?:fertig|durch) bist|${DE_REFERENCE} ${DE_COMPLETION} hast))$`,
-	"iu",
-);
+const APOSTROPHE = "['’]?";
+const REFERENCE_AUX = `(?: (?:is|has been)|${APOSTROPHE}s)`;
+const TASK_COMPLETION =
+	`(?:${REFERENCE}${REFERENCE_AUX} ${EN_COMPLETION}` +
+	`|you(?: are|${APOSTROPHE}re) ${EN_COMPLETION}(?: with ${REFERENCE})?` +
+	`|you(?: have|${APOSTROPHE}ve) (?:finished(?: ${REFERENCE})?|(?:completed|done) ${REFERENCE})` +
+	`|you (?:finish(?: up)?|complete)(?: ${REFERENCE})?` +
+	`|${DE_REFERENCE} ${DE_COMPLETION} (?:ist|wurde)` +
+	`|du (?:(?:damit )?(?:fertig|durch) bist|${DE_REFERENCE} ${DE_COMPLETION} hast))`;
+const taskCompletion = new RegExp(`^${TASK_COMPLETION}$`, "iu");
 
 export const waitsForTaskCompletion = (request: WatchRequest) =>
 	typeof request.then === "object" && taskCompletion.test(request.until);
 
 const WHEN = "(?:(?<when>when)|once|as soon as)";
 const WENN = "(?:(?<wenn>wenn)|sobald)";
+// Keep "after that, ..." and "after that click ..." as ordinary continuations.
+const AFTER = `after(?= (?:you(?:${APOSTROPHE}(?:re|ve))?|${REFERENCE}${REFERENCE_AUX}) )`;
+const NACHDEM = "nachdem";
 const TELL = [
 	`(?:tell me|let me know|notify me|alert me|warn me|give me a shout|say something) ${WHEN}`,
 	`(?:sag(?:e)? mir(?: bescheid)?|sag(?:e)? bescheid|gib mir bescheid|gib bescheid|melde dich|informiere mich|warne mich),? ${WENN}`,
@@ -116,6 +120,8 @@ const NEXT = [
 	[WHEN, "(?:, then| then|,)"],
 	["warte,? bis", "(?:,? (?:und )?dann|,)"],
 	[WENN, "(?:, dann| dann|,)"],
+	[AFTER, "(?:, then| then|,)"],
+	[NACHDEM, "(?:, dann| dann|,)"],
 ];
 /** "Tell me when the meeting is" asks for a time and waits for nothing. */
 const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
@@ -146,9 +152,13 @@ const DE_READ = /(?:^| )(?:sein|haben|wissen|sehen|erkennen)$/i;
 // A modal alone is not an instruction. Require a direct UI operation in the
 // position of the main verb (English verb-first, German infinitive-last).
 const EN_ACTION =
-	/^(?:click|tap|press|scroll|select|open|close|dismiss|type|enter|copy|paste|drag|move|save|switch|zoom)(?: |$)/i;
+	/^(?:click|tap|press|scroll|choose|select|open|close|dismiss|type|enter|copy|paste|drag|move|save|switch|zoom)(?: |$)/i;
 const DE_ACTION =
 	/(?:^| )(?:klicken|tippen|drücken|scrollen|auswählen|öffnen|schließen|eingeben|kopieren|einfügen|ziehen|verschieben|speichern|wechseln|zoomen)$/i;
+const DE_IMPERATIVE =
+	/^(?:klick|tipp|drück|scroll|wähl|öffn|schließ|gib|kopier|füg|zieh|verschieb|speicher|wechsel|zoom)e?(?: |$)/i;
+export const startsScreenAction = (words: string) =>
+	EN_ACTION.test(words) || DE_IMPERATIVE.test(words);
 const QUESTION_ALTERNATIVE = new RegExp(` (?:or|oder) ${QUESTION_START}`, "i");
 /** Bare "do" and "have" can also start commands. */
 const IMPERATIVE_OR_AUX = /^(?:do|have)(?: |$)/i;
@@ -163,6 +173,11 @@ const tells = whole(TELL.map((prefix) => `${prefix} (?<until>.+)`));
 const stops = whole(STOP.map((prefix) => `${prefix} (?<until>.+)`));
 const nexts = whole(
 	NEXT.map(([prefix, split]) => `${prefix} (?<until>.+?)${split} (?<task>.+)`),
+);
+const unpunctuatedCompletion = whole(
+	[WHEN, WENN, AFTER, NACHDEM].map(
+		(prefix) => `${prefix} (?<until>${TASK_COMPLETION}) (?<task>.+)`,
+	),
 );
 const watchPrefixes = [...TELL, ...STOP, ...NEXT.map(([prefix]) => prefix)].map(
 	(prefix) => new RegExp(`^${prefix}(?: |$)`, "i"),
@@ -294,7 +309,11 @@ export function watchIntent(
 	if (!watchPrefixes.some((prefix) => prefix.test(said))) return;
 	const syntax = maskQuotes(said);
 	if (syntax === undefined) return "clarify";
-	const find = (patterns: RegExp[], then?: "tell" | "stop") => {
+	const find = (
+		patterns: RegExp[],
+		then?: "tell" | "stop",
+		inferred = false,
+	) => {
 		for (const pattern of patterns) {
 			const match = pattern.exec(syntax);
 			if (!match) continue;
@@ -302,6 +321,9 @@ export function watchIntent(
 			const clause = unpolite(found.until!);
 			if (!clause) continue;
 			const task = found.task;
+			// A missing separator is safe to infer only after a task-completion
+			// clause and before a verb in command position.
+			if (inferred && !startsScreenAction(withoutOpeners(task!))) continue;
 			// A second question is part of an inquiry, not a task to run later.
 			const tail = task ?? found.until!.split(", ").slice(1).at(-1);
 			const kind = tail && taskKind(tail);
@@ -332,7 +354,11 @@ export function watchIntent(
 		}
 		return undefined;
 	};
-	const intent = find(tells, "tell") ?? find(stops, "stop") ?? find(nexts);
+	const intent =
+		find(tells, "tell") ??
+		find(stops, "stop") ??
+		find(nexts) ??
+		find(unpunctuatedCompletion, undefined, true);
 	if (intent) return intent;
 	if (/^when /i.test(syntax) && ENGLISH_INVERSION.test(syntax.slice(5)))
 		return "question";
