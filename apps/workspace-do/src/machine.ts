@@ -462,6 +462,10 @@ export function workspaceMachine(deps: {
 						MACHINE_TOOL_CALL_CLAIM_WINDOW_MS +
 						MACHINE_FILE_ANSWER_WINDOW_MS
 					: undefined;
+			// A busy lookup can miss a saved result. Retry the lookup, not the call.
+			const retryUntil =
+				fileDeadline ??
+				(tool === "browser_tab" ? started + WAIT_MS : undefined);
 			for (;;) {
 				await wait(
 					fileDeadline
@@ -475,8 +479,8 @@ export function workspaceMachine(deps: {
 				const current = await readCall(queued.callId).catch(
 					(error: unknown) => {
 						if (
-							fileDeadline &&
-							Date.now() < fileDeadline &&
+							retryUntil !== undefined &&
+							Date.now() < retryUntil &&
 							error instanceof Error &&
 							error.message === MACHINE_REQUEST_BUSY
 						)

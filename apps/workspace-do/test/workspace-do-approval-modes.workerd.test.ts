@@ -2409,4 +2409,50 @@ describe("approval modes and computer access", () => {
 			}),
 		).rejects.toThrow("only the person who sent the message");
 	});
+
+	test("records a finished Desktop browser read after a busy result lookup", async () => {
+		const { own, ws } = await setup("org");
+		const callId = crypto.randomUUID();
+		await ws.scriptMachine(own, [
+			{ status: "queued", callId, callStatus: "pending" },
+			{ status: "refused", message: MACHINE_REQUEST_BUSY },
+			{
+				status: "call",
+				call: {
+					callId,
+					machine: "Studio",
+					tool: "browser_tab",
+					status: "done",
+					result: '{"text":"Public example page"}',
+					createdAt: "2026-11-20T10:00:00.000Z",
+				},
+			},
+		]);
+		const { conversationId } = await runCode(
+			ws,
+			own,
+			"Read the current tab.",
+			`export default async (env) => env.machine.call({machine:"Studio",tool:"browser_tab",input:{action:"snapshot",tab:"test-tab"}})`,
+		);
+		expect(await ws.readMachineCalls(own)).toMatchObject([
+			{ op: "call", call: { tool: "browser_tab" } },
+			{ op: "read", callId },
+			{ op: "read", callId },
+		]);
+		const events = await conversationEvents(ws, own, conversationId);
+		const browserStep = ofType(events, "step.started").find(
+			(step) => step.tool === "machine.call",
+		);
+		const finished = ofType(events, "step.finished");
+		expect(
+			finished.find((step) => step.stepId === browserStep?.stepId),
+		).toMatchObject({
+			status: "ok",
+			result: expect.stringContaining("Public example page"),
+		});
+		expect(finished.some((step) => step.status === "unknown")).toBe(false);
+		expect(
+			await ws.readChangeRecords(own, { resource: "machine" }),
+		).toMatchObject([{ operation: "call", outcome: "applied" }]);
+	});
 });
