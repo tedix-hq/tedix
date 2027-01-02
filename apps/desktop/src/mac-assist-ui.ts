@@ -203,6 +203,7 @@ declare const macVoice: {
 		lesson: boolean,
 		asked: number,
 	) => Promise<JobNews | { held: true } | undefined>;
+	isHandoff: (text: string) => Promise<boolean | undefined>;
 	/** For the ended panel: what is known of stops, and what is still out. */
 	keepStops: (notes: NumberedStops[], out: number[]) => Promise<void>;
 	/** How many stop outcomes the ended session has. */
@@ -1195,6 +1196,9 @@ let running:
 			ended?: boolean;
 			/** What the first reply declares. Undefined: none came. */
 			declaring?: Promise<boolean | undefined>;
+			firstReplyPending?: boolean;
+			/** Words received while the first plan was out, until routed. */
+			pendingWords?: Map<number, string>;
 			/**
 			 * What was asked after this and has not started: it goes on in this
 			 * task's place, also when other words take the turn that would run it.
@@ -1745,12 +1749,58 @@ async function drive(
 		{ speechHistory, spoken: conversing, paused, show: taught, ...typedMuted },
 	);
 }
+const replacementLost = wording(
+	"I didn't run your new request or continue the previous task. Please ask again.",
+	"Ich habe die neue Anfrage nicht ausgeführt und die vorige Aufgabe nicht fortgesetzt. Bitte frage noch einmal.",
+);
+
+function rememberPendingWords(words: string, version: number) {
+	const paused = running ?? parked ?? teaching ?? unanswered;
+	if (
+		!paused?.firstReplyPending ||
+		paused.show ||
+		teach.checked ||
+		stopsWatching(words) ||
+		watchIntent(words)
+	)
+		return;
+	(paused.pendingWords ??= new Map()).set(version, words);
+	return paused.pendingWords;
+}
+
 /**
  * The task that new words follow. Nothing is planned from them until its first
  * reply has said whether it is a lesson. Undefined: newer input came first.
  */
-async function heldTask(current: () => boolean) {
+async function heldTask(version: number, current: () => boolean) {
 	let paused = running ?? parked ?? teaching ?? unanswered;
+	const earlier = [...(paused?.pendingWords ?? [])].filter(
+		([revision]) => revision < version,
+	);
+	if (paused && earlier.length) {
+		const commands = await Promise.all(
+			earlier.map(([, words]) => macVoice.isHandoff(words).catch(() => false)),
+		);
+		if (
+			(!current() && !session.sameRequest(version)) ||
+			paused !== (running ?? parked ?? teaching ?? unanswered)
+		)
+			return;
+		for (const [revision] of earlier) paused.pendingWords?.delete(revision);
+		if (!commands.every(Boolean)) {
+			// The earlier words may have replaced this task. Its plan, grant and
+			// queued steps must not go on just because the newer words are a command.
+			if (running === paused) running = undefined;
+			if (parked === paused) parked = undefined;
+			if (teaching === paused) teaching = undefined;
+			if (unanswered === paused) unanswered = undefined;
+			clearCaption();
+			caption.textContent = replacementLost;
+			if (!current()) return;
+			return { paused: undefined, taught: undefined, lost: replacementLost };
+		}
+	}
+	if (!current()) return;
 	if (paused && !paused.show && paused.declaring) {
 		const shows = await paused.declaring;
 		if (!current()) return;
@@ -1837,7 +1887,11 @@ function runTask(
 			secrets: paused?.secrets ?? [],
 			show,
 			declaring: first.promise,
+			firstReplyPending: true,
 		};
+		void first.promise.then(() => {
+			own.firstReplyPending = false;
+		});
 		running = own;
 		parked = undefined;
 		const prior =
@@ -3528,17 +3582,20 @@ async function share(task?: string) {
 					// Kept before any wait: words said meanwhile take this turn, and
 					// the step asked for after the task must still follow it.
 					const before = running ?? parked ?? teaching ?? unanswered;
-					if (before && spokenRedirect(words) === "continue")
+					const followOn = spokenRedirect(words) === "continue";
+					const pending =
+						words && meant !== "noise" && !followOn
+							? rememberPendingWords(words, v)
+							: undefined;
+					if (before && followOn)
 						before.next =
 							`${taskOf(before)}\nWhen that is finished: ${words}`.slice(
 								0,
 								3000,
 							);
-					const held = await heldTask(
-						() => !session.stopped && !session.muted && session.revision === v,
-					);
+					const held = await heldTask(v, () => session.current(v));
 					if (!held) return;
-					const { paused, taught } = held;
+					const { paused, taught, lost } = held;
 					// "Done" says that the step was done, and is no new task.
 					if (words && meant !== "noise" && taught) {
 						const said = await lookAt(
@@ -3556,7 +3613,7 @@ async function share(task?: string) {
 							return;
 						}
 					}
-					if (words && meant !== "noise") {
+					if (words && meant !== "noise" && !(lost && followOn)) {
 						forgetCorrection();
 						if (
 							direct &&
@@ -3634,6 +3691,7 @@ async function share(task?: string) {
 							// After only a takeover, this is still the request's answer.
 							return session.sameRequest(v) ? response : undefined;
 						}
+						pending?.delete(v);
 						// Input while the words were answered holds the task. A pause
 						// from before them was ended by them, and so is the task.
 						const holding = !!session.pause;
@@ -3641,12 +3699,14 @@ async function share(task?: string) {
 						// One that will not go on no longer holds back a watch.
 						if (dropped || paused?.ended) parked = undefined;
 						resumeWatch();
-						const result = withoutMark(response);
+						const result = [lost, withoutMark(response)]
+							.filter(Boolean)
+							.join(" ");
 						caption.textContent = result;
 						sayAloud(result);
 						// A job stays until the next words, so there is time to open it,
 						// and so does a held start, which says how to ask again.
-						if (!shownJob && response !== heldStart)
+						if (!lost && !shownJob && response !== heldStart)
 							caption.dataset.finished = "true";
 						state("listening");
 						label.textContent = onScreen(
@@ -3664,7 +3724,7 @@ async function share(task?: string) {
 							}
 						}
 						if (response === heldStart) label.textContent = heldStartLabel;
-						return response;
+						return lost ? result : response;
 					}
 					if (paused?.held) parked = undefined;
 					else if (paused && !paused.ended) {
@@ -3675,6 +3735,7 @@ async function share(task?: string) {
 					label.textContent = onScreen(
 						cloud ? "Listening" : "Listening locally",
 					);
+					if (lost) return lost;
 					// A sound that was written down is not a request to repeat.
 					if (words) return;
 					caption.textContent = onScreen(
@@ -3932,6 +3993,7 @@ correction.addEventListener("keydown", (event) => {
 	// Hold the task as speech does: these words may leave it alone.
 	const cancelled = interrupt("typed-command", true);
 	const version = session.revision;
+	const pending = rememberPendingWords(task, version);
 	resetSpeech?.();
 	session.followSpeech();
 	clearCaption();
@@ -3962,9 +4024,9 @@ correction.addEventListener("keydown", (event) => {
 	};
 	void (async () => {
 		await Promise.all([cancelled, edit.promise]);
-		const held = current() ? await heldTask(current) : undefined;
+		const held = await heldTask(version, current);
 		if (!held) return routed.resolve();
-		const { paused, taught } = held;
+		const { paused, taught, lost } = held;
 		const before = tasksRun;
 		const result = await drive(
 			task,
@@ -3993,6 +4055,7 @@ correction.addEventListener("keydown", (event) => {
 				running ??= paused;
 			return;
 		}
+		pending?.delete(version);
 		// A task the command left alone goes on, as after spoken words.
 		const left = !replaced && tasksRun === before && paused;
 		const cancelledByPause = !!left && !!left.held && !session.pause;
@@ -4000,10 +4063,11 @@ correction.addEventListener("keydown", (event) => {
 		const dropped = cancelledByPause ? pausedTaskCancelled() : undefined;
 		if (left && !resume) parked = undefined;
 		if (!replaced) resumeWatch();
+		const text = [lost, withoutMark(result)].filter(Boolean).join(" ");
 		// A held start ends no session: the unanswered request is still kept.
 		if (typedSession && !resume && result !== heldStart)
-			return endTyped([withoutMark(result), dropped].filter(Boolean).join(" "));
-		caption.textContent = withoutMark(result);
+			return endTyped([text, dropped].filter(Boolean).join(" "));
+		caption.textContent = text;
 		if (!replaced) sayAloud(caption.textContent);
 		const idle = () => {
 			state(session.muted ? "needs-you" : "listening");

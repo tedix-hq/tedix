@@ -1838,15 +1838,18 @@ export function createMacAssist(
 		});
 		// "Ask Codex to …": the answer, or nothing when it is another request.
 		handle("handoff", (value) => {
-			const { text, lesson, asked } = value as {
+			const { text, lesson, asked, classify } = value as {
 				text?: unknown;
 				lesson?: unknown;
 				asked?: unknown;
+				classify?: unknown;
 			};
 			if (job || typeof text !== "string") return;
 			const request = handoffRequest(text, JOB_AGENTS);
 			// Without a job here, "What is it doing?" is about the screen.
 			if (!request || !(request.who || handoff.jobs().length)) return;
+			// An overtaken turn only asks what the words meant. Never run its job.
+			if (classify === true) return request.do !== "start" || !background;
 			// In a lesson these words are shown, and in a background window no job
 			// is started. Asking after a job and stopping it send the Mac nothing.
 			// A lesson is told, so that typed words do not replace it either.

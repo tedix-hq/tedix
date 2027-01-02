@@ -944,6 +944,7 @@ async function replay(
 		| "lessonPairs"
 		| "lessonSessionPairs"
 		| "lessonFollowOn"
+		| "lessonReplacement"
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1554,7 +1555,8 @@ async function replay(
 				mode === "lessonOffTask" ||
 				mode === "lessonPairs" ||
 				mode === "lessonSessionPairs" ||
-				mode === "lessonFollowOn"
+				mode === "lessonFollowOn" ||
+				mode === "lessonReplacement"
 			)
 				await holdLesson?.promise;
 			if (rejectHeld) {
@@ -5577,7 +5579,7 @@ async function replay(
 				element("stop").click();
 				return;
 			}
-			if (mode === "lessonFollowOn") {
+			if (mode === "lessonFollowOn" || mode === "lessonReplacement") {
 				const posted = (agentJobs = []) as string[];
 				const next = "After that, click the pear";
 				const more = "After that, choose the plum";
@@ -5607,6 +5609,71 @@ async function replay(
 						true,
 					);
 				};
+				if (mode === "lessonReplacement") {
+					const clarified = () =>
+						element("caption").textContent?.includes("Please ask again.") ===
+						true;
+					const noLateAction = async () => {
+						element("allow").click();
+						await Bun.sleep(400);
+						expect(plans.map(({ task }) => task)).toEqual([apple]);
+						expect(inputs).toHaveLength(0);
+						expect(element("review").hidden).toBe(true);
+					};
+					for (const [replace, words, command, queue] of [
+						[speak, "Open the Codex settings", typed, true],
+						[typed, "Select the orange swatch", speak, false],
+						[speak, "Actually, highlight the invoice total", speak, true],
+					] as const) {
+						const release = await behind(...(queue ? [speak] : []));
+						await replace(words);
+						await command("stop watching");
+						release();
+						await until(
+							() => clarified() || plans.length > 1,
+							"clarification or resumed plan",
+							6000,
+						);
+						await noLateAction();
+						expect(clarified()).toBe(true);
+					}
+					for (const reversed of [false, true]) {
+						const release = await behind(speak);
+						jobHolds = [];
+						await speak("Move the date column");
+						if (reversed) {
+							inputMonitor.write("input\n");
+							await until(
+								() =>
+									element("label").textContent?.startsWith("Paused") === true,
+								"manual takeover while the replacement waits",
+							);
+						}
+						await typed("What is Codex doing?");
+						release();
+						await until(() => jobHolds?.length === 1, "status out", 6000);
+						expect(clarified()).toBe(true);
+						await speak("Stop Codex");
+						await until(() => jobHolds?.length === 2, "stop out", 6000);
+						const order = [...jobHolds!];
+						jobHolds = undefined;
+						if (reversed) order.reverse();
+						for (const job of order) {
+							job.resolve();
+							await Bun.sleep(150);
+						}
+						element("continue").click();
+						await noLateAction();
+						expect(posted).toEqual(["status", "stop"]);
+					}
+					const release = await behind(speak);
+					await typed("Open the blue cabinet");
+					await speak("stop watching");
+					element("stop").click();
+					release();
+					await noLateAction();
+					return;
+				}
 				const controls = [
 					"stop watching",
 					"Tedi, stop watching",
@@ -7105,6 +7172,7 @@ for (const acts of [undefined, "runs"] as const)
 		["two quick commands keep the running task", "lessonPairs"],
 		["input while a command is pending holds the task", "lessonWaitingInput"],
 		["a command keeps the step queued behind a plan", "lessonFollowOn"],
+		["a command cannot revive a replaced pending plan", "lessonReplacement"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)

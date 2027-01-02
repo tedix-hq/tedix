@@ -105,6 +105,8 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 		showJob: (id: string) => ipcRenderer.invoke("mac-assist:showJob", id),
 		handoff: (text: string, lesson: boolean, asked: number) =>
 			ipcRenderer.invoke("mac-assist:handoff", { text, lesson, asked }),
+		isHandoff: (text: string) =>
+			ipcRenderer.invoke("mac-assist:handoff", { text, classify: true }),
 		keepStops: (notes: unknown[], out: number[]) =>
 			ipcRenderer.invoke("mac-assist:keep-stops", { notes, out }),
 		lateStops: () => ipcRenderer.invoke("mac-assist:late-stops"),
