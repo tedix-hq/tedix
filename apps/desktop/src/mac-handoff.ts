@@ -429,18 +429,18 @@ function namedJobCommand(
 ): { who: string } | undefined {
 	const said = words
 		.replace(
-			/(?<![\p{L}\p{N}])(?:please|bitte|just|mal|einfach|doch|right now|now|jetzt|sofort|immediately)(?![\p{L}\p{N}])/giu,
+			/(?<![\p{L}\p{N}])(?:please|bitte|just|mal|einfach|doch|for (?:me|us)|für (?:mich|uns)|right (?:now|away)|now|jetzt|sofort|immediately)(?![\p{L}\p{N}])/giu,
 			"",
 		)
 		.replace(/\s+/g, " ")
 		.replace(/[ .!?…]+$/u, "")
 		.trim();
 	const det =
-		"(?:(?:the|that|this|my|den|die|das|diesen|diese|dieses) )?(?:(?:current|running|last|latest|new|laufenden|aktuellen|letzten) )?";
+		"(?:(?:all(?: the)?|alle|the|that|this|my|den|die|das|diesen|diese|dieses) )?(?:(?:current|running|last|latest|new|laufenden|aktuellen|letzten) )?";
 	const noun =
 		"(?:jobs?|agent|tasks?|runs?|auftrag|aufträge|agenten|aufgabe|lauf)";
 	const lead =
-		"(?:go ahead and |(?:i|we) (?:want|need|would like) (?:you )?to |(?:you (?:can|should|may)|du (?:kannst|sollst)) )?";
+		"(?:go ahead and |(?:i|we) (?:want|need|would like) (?:you )?to |(?:i|we)['’]d like (?:you )?to |(?:you (?:can|should|may)|du (?:kannst|sollst)) )?";
 	// Not a command: negations and words of grammar. Nor one for the screen.
 	const verb =
 		"(?!(?:not|no|never|nicht|nie|kein\\p{L}*|a|an|the|in|on|at|to|into|for|of|from|with|and|or|is|are|was|were|what|where|which|who|how|why|when|der|die|das|den|im|am|zu|und|oder|wie|wo|wer|ist|scroll|scrolle|zoom|move|drag|swipe|show|zeig|zeige|read|lies|copy|kopiere|find|such|suche|save|rename|verschiebe)(?![\\p{L}'’]))\\p{L}+";

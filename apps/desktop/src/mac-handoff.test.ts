@@ -1836,6 +1836,8 @@ test("a command whose object is an agent's job asks which is meant", () => {
 	// The command word is open: one Control Mac does not know still asks.
 	for (const text of [
 		"Please terminate the Codex job now.",
+		"I'd like you to cancel all the Codex jobs for me",
+		"Brich alle Codex Aufträge für mich ab",
 		"Can you wipe out that Codex run?",
 		"Shut Codex's job down",
 		"Quit the Codex job",
