@@ -3698,10 +3698,13 @@ correction.addEventListener("keydown", (event) => {
 		if (typedSession && !resume) return endTyped(withoutMark(result));
 		caption.textContent = withoutMark(result);
 		if (!replaced) sayAloud(caption.textContent);
-		state(session.muted ? "needs-you" : "listening");
-		label.textContent = session.muted
-			? mutedStatus
-			: wording("Listening", "Hört zu");
+		const idle = () => {
+			state(session.muted ? "needs-you" : "listening");
+			label.textContent = session.muted
+				? mutedStatus
+				: wording("Listening", "Hört zu");
+		};
+		idle();
 		if (!resume) return;
 		const after = await runTask(resume.task, version, undefined, {
 			paused: resume,
@@ -3711,8 +3714,9 @@ correction.addEventListener("keydown", (event) => {
 			...(session.muted && { correctionSteps: resume.sent }),
 		});
 		if (session.stopped || session.revision !== version) return;
-		if (typedSession) endTyped(after);
-		else tell(after);
+		if (typedSession) return endTyped(after);
+		tell(after);
+		idle();
 	})();
 });
 async function access(request: boolean) {

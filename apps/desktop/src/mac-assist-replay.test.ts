@@ -4269,6 +4269,9 @@ async function replay(
 					holdLesson = undefined;
 					held.resolve();
 				};
+				/** The status line once the task that went on has ended. */
+				const idle = (text = "Listening") =>
+					expect(element("label").textContent).toBe(text);
 				await during(["What is Codex doing?"]);
 				await until(() => posted.length === 1, "status during a task");
 				await ran(apple);
@@ -4276,6 +4279,7 @@ async function replay(
 				if (!acts) element("allow").click();
 				await says("The apple is selected.");
 				expect(inputs).toHaveLength(1);
+				idle();
 				// A new job leaves the task on the screen alone, and is posted once.
 				inputs.length = plans.length = posted.length = 0;
 				await during(["Ask Codex to tidy the folder"]);
@@ -4329,6 +4333,64 @@ async function replay(
 				expect(plans).toHaveLength(0);
 				expect(element("mute").getAttribute("aria-pressed")).toBe("true");
 				element("mute").click();
+				/** Goes on after a typed command, with its new plan still held. */
+				const resumed = async (start: () => Promise<void>) => {
+					inputs.length = plans.length = posted.length = 0;
+					const first = (holdLesson = Promise.withResolvers<void>());
+					await start();
+					await until(() => plans.length === 1, "plan held");
+					await typed("What is Codex doing?");
+					const again = (holdLesson = Promise.withResolvers<void>());
+					first.resolve();
+					await until(() => plans.length === 2, "task goes on");
+					return () => {
+						holdLesson = undefined;
+						again.resolve();
+					};
+				};
+				const finished = async () => {
+					await ran(apple);
+					if (!acts) element("allow").click();
+					await says("The apple is selected.");
+					expect(inputs).toHaveLength(1);
+				};
+				// A typed task goes on while muted, and says it is still muted.
+				element("mute").click();
+				(await resumed(() => typed(apple)))();
+				await finished();
+				idle("Muted · Screen shared");
+				element("mute").click();
+				// A second command while it goes on: one input, one final status.
+				const release = await resumed(() => speak(apple));
+				await typed("Stop Codex");
+				release();
+				await finished();
+				idle();
+				expect(posted).toEqual(["status", "stop"]);
+				// Newer spoken words keep their own status.
+				const free = await resumed(() => speak(apple));
+				await speak("stop watching");
+				free();
+				await finished();
+				await Bun.sleep(300);
+				idle("Listening locally");
+				// A task that fails after going on does not stay at work.
+				inputs.length = plans.length = posted.length = 0;
+				const broken = (holdLesson = Promise.withResolvers<void>());
+				await speak(apple);
+				await until(() => plans.length === 1, "plan held");
+				await typed("What is Codex doing?");
+				planFails = true;
+				holdLesson = undefined;
+				broken.resolve();
+				const failed = calls("done");
+				await until(() => calls("done") > failed, "failed task ends");
+				await Bun.sleep(300);
+				expect(plans).toHaveLength(2);
+				idle();
+				expect(inputs).toHaveLength(0);
+				// No reply came, so drop it before the next request.
+				await neverMind();
 				// Any other words still replace the task, with what it had done.
 				inputs.length = plans.length = posted.length = 0;
 				const held = (holdLesson = Promise.withResolvers<void>());
