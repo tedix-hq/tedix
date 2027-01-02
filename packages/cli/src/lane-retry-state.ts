@@ -150,6 +150,8 @@ export function needsLeaseAfterRestart(row: Receipt): boolean {
 		row.admissionState === "admitted" &&
 		!row.leaseRejected &&
 		!row.t3Turn?.stopRequested &&
+		// A run stopped while paused settles without heartbeats.
+		!row.paused &&
 		row.outcome !== "expired" &&
 		!!row.repo &&
 		!!row.executorKey &&

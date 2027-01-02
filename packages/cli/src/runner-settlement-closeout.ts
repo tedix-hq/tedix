@@ -310,7 +310,9 @@ export async function closeoutAttempt(
 			!settled &&
 			error instanceof CliReadError &&
 			(error.message.includes("Recovered commits require custody") ||
-				((receipt.laneResult || ownerUpdateRefusal(error)) &&
+				((receipt.laneResult ||
+					// A Stop stays a Stop: retry it rather than settle it failed.
+					(ownerUpdateRefusal(error) && !receipt.paused)) &&
 					/\bNOT_READY:/.test(error.message)))
 		)
 			throw new LaneResultRefusedError(

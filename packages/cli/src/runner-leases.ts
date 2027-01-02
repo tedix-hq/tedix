@@ -322,7 +322,8 @@ export class RunnerLeases {
 		lost = (missing = false) =>
 			missing ? this.missingSession(receipt) : this.rejectLease(receipt),
 	): () => void {
-		if (leaseWritesStopped(receipt)) return () => {};
+		// A paused Attempt refuses heartbeats; its hold lasts without them.
+		if (leaseWritesStopped(receipt) || receipt.paused) return () => {};
 		return this.host.watchLease(
 			{
 				receipt: this.leaseIdentity(receipt),

@@ -4,7 +4,9 @@ import type { WorkAttempt } from "./lane-receipts";
 import { inspectLanePush } from "./lane-landing";
 import { alive } from "./lane-processes";
 import type { Receipt } from "./lane-receipts";
+import { isRateLimitError } from "./home-rate-limit";
 import { isAttemptRefusal } from "./lease-renewer";
+import { transientReadFailure } from "./read-retry";
 import type { WorkRunner } from "./work-runner";
 
 const STOP_WAIT_MS = 10_000;
@@ -120,13 +122,73 @@ async function pauseForUrgentWork(runner: WorkRunner, live: Receipt) {
 	);
 }
 
-/** Continues a paused run once a slot is free and no urgent Work is waiting for it. */
+/**
+ * Ends a paused run a person stopped. The Stop raises the Work version, so the
+ * Attempt cannot resume, and nothing else settles it before its hold lapses.
+ * Only its holder can: the run's own settlement records it cancelled, with no
+ * run slot and no heartbeat, and retries from the saved receipt.
+ */
+async function settleStopped(runner: WorkRunner, row: Receipt, stopId: string) {
+	const path = runner.path({ id: row.itemId, version: row.version });
+	// `paused` stays on the receipt: a paused Attempt refuses heartbeats.
+	row.phase = "settling";
+	row.outcome = "cancelled";
+	row.held = true;
+	row.note = "Stopped by a person";
+	runner.save(path, row);
+	runner.deps.machineAdmission.answerPreemption(path, false);
+	runner.log(
+		"execution-held",
+		row.itemId,
+		`Attempt ${row.attemptId} was stopped while paused; settling it cancelled`,
+	);
+	await runner.deps
+		.createStepSender(runner.options.scope)(row, [], [stopId])
+		.catch((error: unknown) =>
+			runner.log("preemption-stop-note-failed", row.itemId, String(error)),
+		);
+	await runner.leases.handBackCommits(row);
+	await runner.settlement.settle(row);
+	runner.maintenance.scheduleCleanup(row);
+}
+
+/**
+ * The ID of a person's Stop waiting on this exact Attempt. Only its holder may
+ * make this empty step report, and the server takes it while the run is paused.
+ */
+async function queuedStop(runner: WorkRunner, row: Receipt) {
+	const send = runner.deps.createStepSender(runner.options.scope);
+	const reply = await send(row, [], []);
+	if (!isRecord(reply) || !Array.isArray(reply.pending)) return;
+	for (const message of reply.pending)
+		if (
+			isRecord(message) &&
+			message.kind === "stop" &&
+			typeof message.id === "string"
+		)
+			return message.id;
+}
+
+/**
+ * Settles a paused run a person stopped. Otherwise continues it once a slot is
+ * free and no urgent Work is waiting for it.
+ */
 async function resumePaused(runner: WorkRunner, row: Receipt) {
 	const path = runner.path({ id: row.itemId, version: row.version });
 	if (runner.running.has(row.itemId) || runner.preparing.has(row.itemId))
 		return;
-	if (!runner.deps.machineAdmission.canResume(path)) return;
 	const control = runner.deps.createAttemptControl(runner.options.scope);
+	const readStop = async () => {
+		try {
+			return { id: await queuedStop(runner, row) };
+		} catch (error) {
+			runner.log("preemption-stop-read-failed", row.itemId, String(error));
+			return { error };
+		}
+	};
+	const before = await readStop();
+	if (before.id) return settleStopped(runner, row, before.id);
+	if (!runner.deps.machineAdmission.canResume(path)) return;
 	let attempt: WorkAttempt | undefined;
 	try {
 		const result = await control.resume(row);
@@ -138,6 +200,12 @@ async function resumePaused(runner: WorkRunner, row: Receipt) {
 		// cannot continue. Release it like any expired run; its checkout is
 		// kept for the next Attempt.
 		if (!isAttemptRefusal(error, "heartbeat")) return;
+		// A Stop that arrived since the read above is why the Work changed.
+		const after = await readStop();
+		if (after.id) return settleStopped(runner, row, after.id);
+		// Keep the receipt until a passing fault clears and the Stop is known.
+		if (transientReadFailure(after.error) || isRateLimitError(after.error))
+			return;
 		row.phase = "admitted";
 		delete row.paused;
 		runner.deps.machineAdmission.answerPreemption(path, false);

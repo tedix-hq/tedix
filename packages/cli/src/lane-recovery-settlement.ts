@@ -302,7 +302,7 @@ async function recoverSettlement(host: LaneRecoveryHost, receipt: Receipt) {
 			await host.recordUnpushedCommits(receipt);
 			host.save(path, receipt);
 		}
-		if (receipt.pendingCommitProof === undefined)
+		if (receipt.pendingCommitProof === undefined && !receipt.paused)
 			await host.leases.renewRun(receipt);
 		await host.settlement.settle(receipt);
 		host.maintenance.scheduleCleanup(receipt);

@@ -139,6 +139,7 @@ function checkedReceipt(file: string, row: unknown): Receipt | undefined {
 			"settling",
 			"settled",
 			"failed",
+			"paused",
 		].includes(row.phase) ||
 		(row.tediTurn !== undefined &&
 			!tediLaneTurnReceiptSchema.safeParse(row.tediTurn).success) ||

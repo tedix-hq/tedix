@@ -85,7 +85,9 @@ export function settlementMetadata(
 		// No spawned child means the run ended before the agent
 		// turn; the marker keeps it out of the execution hold.
 		...(["failed", "expired", "cancelled"].includes(receipt.outcome ?? "") &&
-		receipt.pid === undefined
+		receipt.pid === undefined &&
+		// A paused run had its turn; pausing removed the process id.
+		!receipt.paused
 			? { agentTurnStarted: false }
 			: {}),
 		...(receipt.laneResult ? { laneResult: receipt.laneResult } : {}),
