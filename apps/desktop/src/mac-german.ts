@@ -453,6 +453,7 @@ const MESSAGES: Record<string, string> = {
 	"Sharing stopped": "Freigabe beendet",
 	// Buttons and short lines the page writes itself.
 	Draw: "Zeichnen",
+	Dismiss: "Schließen",
 	"Clear drawing": "Zeichnung löschen",
 	"Try again.": "Versuche es noch einmal.",
 	"Open Tedix": "Tedix öffnen",
@@ -542,6 +543,7 @@ const JOB: Record<string, string> = {
 
 /** Messages that carry a name, a number or another message. */
 const RULES: Rule[] = [
+	[/^Dismiss all (\d+)$/, ([count]) => `Alle ${count} schließen`],
 	// First: a control, app or project name may read like a job. Each of these
 	// starts with words no job message starts with.
 	[

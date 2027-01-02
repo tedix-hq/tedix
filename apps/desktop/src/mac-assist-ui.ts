@@ -1351,7 +1351,8 @@ function tell(news: string) {
 }
 const stopNote = document.getElementById("stop-note")!;
 const stopNoteText = stopNote.querySelector("span")!;
-stopNote.querySelector("button")!.onclick = () => {
+const stopDismiss = stopNote.querySelector("button")!;
+stopDismiss.onclick = () => {
 	stopNote.hidden = true;
 	for (const job of stopJobs.values()) {
 		job.dismissed = job.refused;
@@ -1423,14 +1424,16 @@ function warnCaptionStops() {
 }
 function showStops() {
 	const lines = [...stopJobs.values()].flatMap(({ line }) => line ?? []);
-	stopNoteText.textContent = lines
-		.filter(
-			(line, index) =>
-				!line.shared ||
-				lines.findIndex(({ text }) => text === line.text) === index,
-		)
-		.map(({ text }) => onScreen(text))
-		.join("\n");
+	const shown = lines.filter(
+		(line, index) =>
+			!line.shared ||
+			lines.findIndex(({ text }) => text === line.text) === index,
+	);
+	stopNoteText.textContent = shown.map(({ text }) => onScreen(text)).join("\n");
+	// The warning may scroll without a scrollbar: Dismiss says how many it drops.
+	stopDismiss.textContent = onScreen(
+		shown.length > 1 ? `Dismiss all ${shown.length}` : "Dismiss",
+	);
 	stopNote.hidden = !lines.length;
 }
 /** What `noteStops` has heard, for a page that has not. */

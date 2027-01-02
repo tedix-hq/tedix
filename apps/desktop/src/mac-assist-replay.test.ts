@@ -3214,6 +3214,13 @@ async function replay(
 						`${command}: ${lines.join(" + ") || "no warning"}`,
 						2000,
 					);
+					// A hidden line is still counted where it is dismissed.
+					if (lines.length)
+						expect(
+							element("stop-note").querySelector("button")!.textContent,
+						).toBe(
+							lines.length > 1 ? `Dismiss all ${lines.length}` : "Dismiss",
+						);
 				};
 				/** The next answer Tedix gives to a stop of this job. */
 				const next = (id: string, refused: boolean) => server.hold(id)(refused);
