@@ -23,7 +23,7 @@ export async function findOutputOwner(db: DbQueryClient, outputId: string) {
 		})
 		.from(index)
 		.where(eq(index.outputId, outputId))
-		.orderBy(desc(index.sequence))
+		.orderBy(desc(index.isCurrent), desc(index.revision))
 		.limit(1);
 	return row;
 }
