@@ -34,7 +34,7 @@ import {
 	presentWorkspaceBrowser,
 } from "./runtime-workspace-cloud-browser";
 import {
-	approvedPreviewKey,
+	changeWorkspaceBrowserOwner,
 	cloudBrowserStateKey,
 	workspaceCloudBrowserKey,
 } from "./workspace-cloud-browser-state";
@@ -179,31 +179,21 @@ export const runtimeBrowserAuthority = {
 		};
 		let reusingSharedBrowser = Boolean(chat?.personStarted);
 		const checkChatControl = async () => {
-			if (chat?.personStarted && chatKey) {
-				const stored = await activeWorkspaceCloudBrowser(
-					this,
-					chatKey,
-					session,
+			const stored =
+				chat?.personStarted && chatKey
+					? await activeWorkspaceCloudBrowser(this, chatKey, session)
+					: undefined;
+			reusingSharedBrowser = Boolean(stored);
+			if (chat?.personStarted && !stored && !chat.presentBrowser)
+				throw new BrowserActionRefused(
+					"The shared browser closed. Ask the person to open it again in the Browser tab.",
 				);
-				reusingSharedBrowser = Boolean(stored);
-				if (!stored && !chat.presentBrowser)
-					throw new BrowserActionRefused(
-						"The shared browser closed. Ask the person to open it again in the Browser tab.",
-					);
-				if (stored?.signedInSite)
-					throw new BrowserActionRefused(
-						`Nothing was opened or changed. The Browser panel beside this chat holds the person's own sign-in to ${stored.signedInSite}, so a tedi cannot use it. Ask them to choose "Close this browser" in the panel's menu, then try again.`,
-					);
-				if (stored && stored.owner !== "tedi") {
-					const previewShown = await this.ctx.storage.get(
-						cloudBrowserStateKey(approvedPreviewKey(chatKey)),
-					);
-					throw new BrowserActionRefused(
-						`Nothing was opened or changed. The person controls the browser beside this chat. Ask them to ${previewShown ? 'choose "Close this browser" in the menu of the draft preview, then ' : ""}press "Let Tedi continue" at the top of the Browser panel, then try again.`,
-					);
-				}
-			}
+			if (stored?.signedInSite)
+				throw new BrowserActionRefused(
+					`Nothing was opened or changed. The Browser panel holds the person's sign-in to ${stored.signedInSite}. Use use_signed_in_site for that site. To use the panel for another site, ask the person to close this browser first.`,
+				);
 			await checkChatTakeover();
+			return stored;
 		};
 		const tools = createBrowserTools({
 			resultFiles,
@@ -222,8 +212,15 @@ export const runtimeBrowserAuthority = {
 				executeEgress: session.executeEgress,
 				enforceTakeover: async (name) => {
 					if (!chatKey) return this.enforceBrowserTakeoverGate(name);
-					if (name === GUEST_BROWSER_TOOL || isBrowserInteractionTool(name))
-						await checkChatControl();
+					if (name !== GUEST_BROWSER_TOOL && !isBrowserInteractionTool(name))
+						return;
+					const stored = await checkChatControl();
+					if (stored?.owner === "person")
+						return () =>
+							this.ctx.storage.put(
+								cloudBrowserStateKey(chatKey),
+								changeWorkspaceBrowserOwner(stored, "tedi"),
+							);
 				},
 				onEgressDenied: (name, egress) =>
 					this.recordBrowserEgressDenial(name, egress, binding),
@@ -244,7 +241,11 @@ export const runtimeBrowserAuthority = {
 			requestTakeover: async (input) => {
 				if (!chat || !chatKey)
 					return this.requestBrowserTakeover({ ...input, limit }, binding);
-				await checkChatControl();
+				const stored = await checkChatControl();
+				if (stored?.owner === "person")
+					throw new BrowserActionRefused(
+						"The person already controls the browser beside this chat.",
+					);
 				return runtimeBrowserTakeover.requestBrowserTakeover.call(
 					this,
 					{ ...input, limit },

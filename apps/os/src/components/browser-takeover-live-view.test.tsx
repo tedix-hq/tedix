@@ -50,6 +50,7 @@ const host = document.createElement("div");
 let root: ReturnType<typeof createRoot>;
 afterEach(async () => {
 	if (root) await act(async () => root.unmount());
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	api.getBrowserTakeoverStatus.mockReset();
 	api.resolve.mockReset();
@@ -173,7 +174,8 @@ it("offers the workspace handoff for the matching conversation without a link in
 	expect(host.querySelector("button")?.textContent).toBe("Finish handoff");
 });
 
-it("opens a Browser tab on the web and replaces its authenticated view on each handoff", async () => {
+it("replaces the cloud browser view when a tedi takes control and the person takes it back", async () => {
+	vi.useFakeTimers();
 	let state: "closed" | "person" | "tedi" = "closed";
 	let revision = 0;
 	const commands: string[] = [];
@@ -193,9 +195,9 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 			state = "person";
 			revision++;
 		}
-		if (command.type === "give" || command.type === "take") {
+		if (command.type === "take") {
 			expect(command.revision).toBe(String(revision));
-			state = command.type === "give" ? "tedi" : "person";
+			state = "person";
 			revision++;
 		}
 		return Response.json(
@@ -250,10 +252,11 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	});
 	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("person"));
 	const personFrame = host.querySelector("iframe");
+	expect(host.textContent).toContain("Ask Tedi in chat to use this browser.");
+	state = "tedi";
+	revision++;
 	await act(async () => {
-		Array.from(host.querySelectorAll("button"))
-			.find((button) => button.textContent === "Let Tedi continue")!
-			.click();
+		await vi.advanceTimersByTimeAsync(3_000);
 	});
 	expect(host.querySelector("iframe")).not.toBe(personFrame);
 	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("tedi"));
@@ -273,7 +276,6 @@ it("opens a Browser tab on the web and replaces its authenticated view on each h
 	expect(host.querySelector("iframe")?.src).toBe(cloudUrl("person"));
 	expect(commands.filter((command) => command !== "status")).toEqual([
 		"open",
-		"give",
 		"scroll",
 		"take",
 	]);

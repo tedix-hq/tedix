@@ -566,9 +566,9 @@ browser or your sign-ins. What the tedi reads or does there appears in the
 chat, for everyone who can open it.
 
 A tedi you allowed for a site uses that saved sign-in when you ask in a shared
-chat too; there is no extra step. You can also press **Let Tedi continue** to
-hand the tedi a page you opened without a saved sign-in, and **Take control**
-to take it back.
+chat too; there is no extra step. If you opened a page without a saved
+sign-in, ask the tedi in chat to work on it. The tedi takes control when it
+uses the browser. Choose **Take control** to get it back.
 
 The tedi's own connected accounts and reminders still need a chat private to
 you.
@@ -583,8 +583,9 @@ the tedi has control. Clicking and typing stay off until you choose **Take
 control**. A draft preview only scrolls. It closes when the tedi opens another
 page for you, or when you choose **Close this browser** in its menu.
 
-If you have control, the tedi cannot open a page there. Choose **Let Tedi
-continue**, then ask again.
+If you have control, just ask the tedi to open a page. A browser holding a
+saved sign-in stays yours. If the tedi paused for a step only you can do,
+finish that step and choose **Let Tedi continue** in the Browser panel.
 
 ## Ask about a page in the cloud browser
 

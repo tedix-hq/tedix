@@ -356,6 +356,14 @@ export function WorkspaceCloudBrowserApp({
 								: active?.state === "tedi"
 									? "Tedi is working"
 									: openingHost || active?.view?.host || "You have control"}
+							{active?.state === "person" &&
+							!active.privatePreview &&
+							!active.signedInSite &&
+							!active.approvalId ? (
+								<span className="block text-kumo-subtle">
+									Ask Tedi in chat to use this browser.
+								</span>
+							) : null}
 						</span>
 					</div>
 				) : (
@@ -405,9 +413,11 @@ export function WorkspaceCloudBrowserApp({
 									)
 								}
 							>
-								{active.state === "person"
-									? "Let Tedi continue"
-									: "Take control"}
+								{active.state === "tedi"
+									? "Take control"
+									: active.approvalId
+										? "Let Tedi continue"
+										: "Give control"}
 							</Button>
 						)}
 						{active.privatePreview ? null : <CloudBrowserAskMenu ask={ask} />}
@@ -499,6 +509,7 @@ export function WorkspaceCloudBrowserApp({
 			<div ref={viewArea} className="relative min-h-0 flex-1">
 				{active?.view && !pending ? (
 					<iframe
+						key={`view:${active.revision}`}
 						src={active.view.url}
 						title="Cloud browser Live View"
 						className="absolute inset-0 size-full border-0"
@@ -552,8 +563,8 @@ export function WorkspaceCloudBrowserApp({
 									tone="secondary"
 									className="max-w-64 text-pretty"
 								>
-									Sign in yourself and hand the page back to Tedi when you’re
-									ready. If a site won’t open here, try{" "}
+									Open a page, then ask Tedi in chat to use it. If a site won’t
+									open here, try{" "}
 									<Link
 										href={TEDIX_DESKTOP_DOWNLOAD_URL}
 										target="_blank"

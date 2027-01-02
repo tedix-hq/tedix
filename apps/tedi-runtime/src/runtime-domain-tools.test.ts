@@ -13,6 +13,10 @@ import {
 } from "./runtime-browser-takeover";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import { sizeTediPage } from "./runtime-workspace-cloud-browser";
+import {
+	cloudBrowserStateKey,
+	workspaceCloudBrowserKey,
+} from "./workspace-cloud-browser-state";
 
 const options = { toolCallId: "domain-test", messages: [] };
 
@@ -404,7 +408,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 		tediOwnerUserId: null,
 		workspaceId: "workspace",
 		conversationId: "person-browser",
-		othersCanOpen: false,
+		othersCanOpen: true,
 	};
 	const storage = memoryStorage();
 	const target = {
@@ -551,7 +555,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 		args: { code: "async () => ({ used: true })" },
 	});
 	assert.equal(alone.status, "refused", JSON.stringify(alone));
-	assert.match(alone.reason, /press "Let Tedi continue"/);
+	assert.match(alone.reason, /only in the browser the sender opened/);
 	assert.equal(
 		(await panel("open", { url: "https://elsewhere.example/" })).state,
 		"error",
@@ -559,21 +563,50 @@ const options = { toolCallId: "domain-test", messages: [] };
 	assert.equal(charged, 0);
 	const opened = await panel("open", { url: target.url });
 	assert.equal(opened.state, "person");
-	const refused = await browse();
-	assert.equal(refused.status, "refused", "Nothing ran, so nothing is unknown");
-	assert.match(refused.reason, /press "Let Tedi continue"/);
-	assert.equal(executed, 1);
 	assert.equal(
 		(await panel("status", { connect: true })).view.url,
 		target.devtoolsFrontendUrl,
 	);
-	assert.equal(
-		(await panel("give", { revision: opened.revision })).state,
-		"tedi",
-	);
-	assert.equal((await panel("status", { connect: true })).state, "tedi");
+	const otherMember = await agent.guestToolRun({
+		...scope,
+		senderUserId: "another-member",
+		tool: "browser_execute",
+		args: { code: "async () => ({ used: true })" },
+	});
+	assert.equal(otherMember.status, "refused");
+	const controlKey = cloudBrowserStateKey(workspaceCloudBrowserKey(scope));
+	const personControl = storage.data.get(controlKey) as Record<string, unknown>;
+	storage.data.set(controlKey, {
+		...personControl,
+		signedInSite: "example.com",
+	});
+	const signedIn = await browse();
+	assert.equal(signedIn.status, "refused");
+	assert.match(signedIn.reason, /use_signed_in_site/);
+	assert.equal((await panel("status")).revision, opened.revision);
+	storage.data.set(controlKey, personControl);
+	const denied = await tool("browser_open", {
+		url: "https://elsewhere.example/",
+	});
+	assert.equal(denied.status, "refused");
+	assert.deepEqual(storage.data.get(controlKey), personControl);
+	assert.equal(executed, 1);
+	assert.equal(charged, 1);
 	assert.equal((await browse()).status, "ok");
+	const watching = await panel("status", { connect: true });
+	assert.equal(watching.state, "tedi");
+	assert.notEqual(watching.revision, opened.revision);
+	assert.equal(watching.view.url, target.devtoolsFrontendUrl);
+	assert.equal(
+		(storage.data.get(controlKey) as Record<string, unknown>).tediHeld,
+		true,
+	);
 	assert.equal(executed, 2);
+	const tookBack = await panel("take", { revision: watching.revision });
+	assert.equal(tookBack.state, "person");
+	assert.notEqual(tookBack.revision, watching.revision);
+	assert.equal((await tool("browser_open", { url: target.url })).status, "ok");
+	assert.equal((await panel("status")).state, "tedi");
 
 	const requested = await tool("request_browser_takeover", {
 		reason: "operator_takeover",
@@ -584,6 +617,10 @@ const options = { toolCallId: "domain-test", messages: [] };
 	const handedOff = await panel("status", { connect: true });
 	assert.equal(handedOff.state, "person");
 	assert.equal(handedOff.approvalId, approvalId);
+	const paused = await browse();
+	assert.equal(paused.status, "refused");
+	assert.match(paused.reason, /The browser is paused/);
+	assert.equal((await panel("status")).revision, handedOff.revision);
 	assert.equal(
 		(await panel("give", { revision: handedOff.revision })).state,
 		"error",
@@ -605,7 +642,6 @@ const options = { toolCallId: "domain-test", messages: [] };
 			targets: [],
 		},
 	);
-	assert.equal((await browse()).status, "refused");
 	const returned = await panel("give", { revision: handedOff.revision });
 	assert.equal(returned.state, "tedi");
 	const status = await tool("get_browser_takeover_status", {
@@ -635,9 +671,10 @@ const options = { toolCallId: "domain-test", messages: [] };
 		{ sessionId: "same-browser", targetId: "older-tab", guardrails: undefined },
 	]);
 	assert.equal(launches, 1);
-	assert.equal(charged, 2);
+	assert.equal(charged, 3);
 
-	const newChat = { ...scope, conversationId: "tedi-opens" };
+	const privateScope = { ...scope, othersCanOpen: false };
+	const newChat = { ...privateScope, conversationId: "tedi-opens" };
 	const args = { url: target.url, showInChat: true };
 	const presentations: string[] = [];
 	const viewer = {
@@ -647,12 +684,6 @@ const options = { toolCallId: "domain-test", messages: [] };
 			return true;
 		},
 	};
-	assert.equal(
-		(await agent.guestToolRun({ ...scope, tool: "browser_open", args }, viewer))
-			.status,
-		"refused",
-	);
-	assert.equal(charged, 2, "A Tedi cannot take over a person's browser");
 	assert.equal(
 		(
 			await agent.guestToolRun(
@@ -674,7 +705,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 	assert.equal(result.status, "ok");
 	assert.equal(result.result.chatPanel, "requested");
 	assert.equal(launches, 2);
-	assert.equal(charged, 3);
+	assert.equal(charged, 4);
 	const presented = await agent.workspaceCloudBrowser(newChat, {
 		type: "status",
 		connect: true,
@@ -695,7 +726,7 @@ const options = { toolCallId: "domain-test", messages: [] };
 		/fixture-connect/,
 	);
 
-	const previewChat = { ...scope, conversationId: "approved-preview" };
+	const previewChat = { ...privateScope, conversationId: "approved-preview" };
 	target.url = "https://example.com/draft?_preview=fixture-preview-secret";
 	const previewCommand = {
 		type: "approved_preview",

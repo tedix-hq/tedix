@@ -30,6 +30,7 @@ import {
 } from "./workspace-browser-sign-in";
 import {
 	approvedPreviewKey,
+	changeWorkspaceBrowserOwner,
 	cloudBrowserStateKey,
 	type WorkspaceCloudBrowser,
 	workspaceCloudBrowserKey,
@@ -530,13 +531,10 @@ export async function workspaceCloudBrowser(
 					signIn = kept;
 					stored = { ...stored, signedInSite: kept.site };
 				} else {
-					const owner = command.type === "take" ? "person" : "tedi";
-					stored = {
-						...stored,
-						revision: crypto.randomUUID(),
-						owner,
-						tediHeld: owner === "tedi" || stored.tediHeld,
-					};
+					stored = changeWorkspaceBrowserOwner(
+						stored,
+						command.type === "take" ? "person" : "tedi",
+					);
 				}
 				await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 			}

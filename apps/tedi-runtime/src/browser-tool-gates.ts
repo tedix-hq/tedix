@@ -23,7 +23,8 @@ export interface BrowserToolGates {
 	hostnamePolicies: readonly (BrowserHostnamePolicy | undefined)[];
 	/** Session-level egress verdict for interactive tools; undefined uses per-call policy. */
 	executeEgress?: BrowserEgressDecision | null;
-	enforceTakeover(toolName: string): Promise<void>;
+	/** Check handoff authority now; apply any transfer only before execution. */
+	enforceTakeover(toolName: string): Promise<void | (() => Promise<void>)>;
 	onEgressDenied(
 		toolName: string,
 		decision: Extract<BrowserEgressDecision, { decision: "deny" }>,
@@ -62,7 +63,7 @@ export function governBrowserTools(
 			...(execute
 				? {
 						execute: async (input: unknown, options: unknown) => {
-							await gates.enforceTakeover(name);
+							const transferControl = await gates.enforceTakeover(name);
 							const interactive =
 								name === "browser_execute" || isBrowserInteractionTool(name);
 							// A click or typed Enter can navigate anywhere, so the plain
@@ -100,6 +101,7 @@ export function governBrowserTools(
 								await gates.onBudgetExhausted?.(name, error.usage);
 								return browserBudgetExhaustedResult(name, error.usage);
 							}
+							await transferControl?.();
 							const result = await execute(input as never, options as never);
 							return interactive ? result : gates.retain(result);
 						},

@@ -35,6 +35,18 @@ export interface WorkspaceCloudBrowser {
 	signedInSite?: string;
 }
 
+export function changeWorkspaceBrowserOwner(
+	stored: WorkspaceCloudBrowser,
+	owner: WorkspaceCloudBrowser["owner"],
+): WorkspaceCloudBrowser {
+	return {
+		...stored,
+		revision: crypto.randomUUID(),
+		owner,
+		tediHeld: owner === "tedi" || stored.tediHeld,
+	};
+}
+
 /** An approved draft has its own browser, which no model browser tool can use. */
 export function approvedPreviewKey(key: string) {
 	return `${key}:approved-preview`;

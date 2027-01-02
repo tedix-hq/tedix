@@ -149,7 +149,7 @@ export async function guestToolRun(
 				return done({
 					status: "refused",
 					reason: input.othersCanOpen
-						? 'Other people can open this chat, so this tedi browses here only in the browser the person opened themself. Ask them to open the Browser tab beside this chat, go to the page and press "Let Tedi continue".'
+						? "Other people can open this chat, so this tedi browses here only in the browser the sender opened. Ask them to open the Browser tab beside this chat, go to the page and ask again."
 						: "This tedi tool is unavailable.",
 				});
 			const schema = asSchema(definition.inputSchema);
