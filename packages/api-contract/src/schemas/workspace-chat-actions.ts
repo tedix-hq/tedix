@@ -50,16 +50,6 @@ export const WorkspaceCloudBrowserActionSchema = z.object({
 			site: z.string().min(1).max(253),
 			allowTedi: z.boolean(),
 		}),
-		/**
-		 * In a chat other people can open: let the tedi use the kept sign-in
-		 * this browser holds from this chat for a while, or stop that.
-		 */
-		z.object({
-			type: z.literal("chat_use"),
-			revision: browserRevision,
-			site: z.string().min(1).max(253),
-			allow: z.boolean(),
-		}),
 	]),
 });
 
@@ -91,11 +81,8 @@ export type WorkspaceCloudBrowserStatus =
 			signedInSite?: string;
 			/** The answer to `sign_in`. */
 			signIn?: { site: string; saved: boolean; tediAllowed: boolean };
-			/**
-			 * Set in a chat other people can open. `signInAllowed` says whether the
-			 * tedi may use this browser's kept sign-in from this chat now.
-			 */
-			sharedChat?: { signInAllowed: boolean };
+			/** Set in a chat other people can open. */
+			sharedChat?: true;
 	  };
 
 export const WorkspaceChatActionSchema = z.discriminatedUnion("type", [

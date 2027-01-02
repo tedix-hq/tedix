@@ -24,13 +24,10 @@ export function CloudBrowserSignIn({
 	browser,
 	request,
 	onKept,
-	onChatUse,
 }: {
 	browser: OpenBrowser;
 	request: (command: Command) => Promise<WorkspaceCloudBrowserStatus>;
 	onKept: (signIn: SignIn) => void;
-	/** The answer to allowing or stopping the sign-in's use in a shared chat. */
-	onChatUse: (status: OpenBrowser) => void;
 }) {
 	const [offer, setOffer] = useState<SignIn>();
 	const [open, setOpen] = useState(false);
@@ -39,39 +36,6 @@ export function CloudBrowserSignIn({
 	const [error, setError] = useState<Error>();
 	const site = browser.signedInSite;
 	const otherSite = site && site !== browser.view?.host ? site : undefined;
-	const allowedHere = browser.sharedChat?.signInAllowed === true;
-
-	async function changeChatUse(allow: boolean) {
-		if (!site) return;
-		setPending(true);
-		setError(undefined);
-		try {
-			const command = {
-				type: "chat_use",
-				revision: browser.revision,
-				site,
-				allow,
-			} as const;
-			let result = await request(command);
-			for (let attempt = 0; result.state === "busy" && attempt < 5; attempt++) {
-				await new Promise((resolve) => setTimeout(resolve, 400));
-				result = await request(command);
-			}
-			if (result.state === "error") throw new Error(result.message);
-			if (result.state !== "person" && result.state !== "tedi")
-				throw new Error("The browser is busy. Try again in a moment.");
-			onChatUse(result);
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause
-					: new Error("The cloud browser did not answer. Try again."),
-			);
-		} finally {
-			setPending(false);
-		}
-	}
-
 	async function ask(command: Command, done: (signIn: SignIn) => void) {
 		setPending(true);
 		setError(undefined);
@@ -105,46 +69,30 @@ export function CloudBrowserSignIn({
 						<CheckCircle aria-hidden size={16} weight="fill" />
 					</span>
 					<p className="min-w-0 wrap-anywhere">
-						{allowedHere
-							? `Tedi can use ${otherSite ?? "this sign-in"}. Its actions appear in chat.`
-							: otherSite
-								? `Sign-in saved for ${otherSite}`
-								: "Sign-in saved"}
+						{otherSite ? `Sign-in saved for ${otherSite}` : "Sign-in saved"}
 					</p>
 				</div>
 			) : null}
 			<div className="flex max-w-full flex-wrap items-center gap-1">
-				{site && browser.sharedChat ? (
-					<Button
-						size="sm"
-						variant="secondary"
-						disabled={pending}
-						onClick={() => void changeChatUse(!allowedHere)}
-					>
-						{allowedHere ? "Stop" : "Let Tedi use it in this chat"}
-					</Button>
-				) : null}
-				{allowedHere ? null : (
-					<Button
-						size="sm"
-						variant="ghost"
-						icon={site ? undefined : <Key aria-hidden />}
-						loading={pending && !open}
-						disabled={pending}
-						onClick={() =>
-							void ask(
-								{ type: "sign_in", revision: browser.revision },
-								(next) => {
-									setOffer(next);
-									setAllowTedi(next.tediAllowed);
-									setOpen(true);
-								},
-							)
-						}
-					>
-						{site ? "Change" : "Keep me signed in"}
-					</Button>
-				)}
+				<Button
+					size="sm"
+					variant="ghost"
+					icon={site ? undefined : <Key aria-hidden />}
+					loading={pending && !open}
+					disabled={pending}
+					onClick={() =>
+						void ask(
+							{ type: "sign_in", revision: browser.revision },
+							(next) => {
+								setOffer(next);
+								setAllowTedi(next.tediAllowed);
+								setOpen(true);
+							},
+						)
+					}
+				>
+					{site ? "Change" : "Keep me signed in"}
+				</Button>
 			</div>
 			{error && !open ? (
 				<p role="alert" className="type-tedix-caption w-full">

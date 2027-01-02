@@ -545,7 +545,7 @@ download files. The chat shows a step each time it opens the site.
 
 - **Only you.** Another person's chats and schedules never use your sign-in,
   even with the same tedi. A chat that other people can open uses it only for
-  your own messages, after you allow that chat. If someone else edits your
+  your own messages. If someone else edits your
   schedule, it stops using your sign-in.
 - **What the tedi reads can appear in its answers** and in what it remembers.
   Allow only a tedi you trust with that site.
@@ -565,11 +565,10 @@ control it, and a message from someone else in the same chat never uses your
 browser or your sign-ins. What the tedi reads or does there appears in the
 chat, for everyone who can open it.
 
-Because of that, the tedi uses a saved sign-in in a shared chat only after you
-allow it for that chat. Open the site in **Browser** beside the chat and choose
-**Let Tedi use it in this chat**. It ends after 30 minutes without use. Choose
-**Stop** to end it sooner. You can also press **Let Tedi continue** to hand the tedi a page you
-opened without a saved sign-in, and **Take control** to take it back.
+A tedi you allowed for a site uses that saved sign-in when you ask in a shared
+chat too; there is no extra step. You can also press **Let Tedi continue** to
+hand the tedi a page you opened without a saved sign-in, and **Take control**
+to take it back.
 
 The tedi's own connected accounts and reminders still need a chat private to
 you.

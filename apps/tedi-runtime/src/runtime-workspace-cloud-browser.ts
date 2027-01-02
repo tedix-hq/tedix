@@ -23,7 +23,6 @@ import { workspaceBrowserSession } from "./runtime-browser-session";
 import { browserTakeoverGateKey } from "./runtime-browser-takeover";
 import type { RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import {
-	allowsTediSignIn,
 	browserSignInOffer,
 	keepWorkspaceBrowserSignIn,
 	renewWorkspaceBrowserSignIn,
@@ -32,8 +31,6 @@ import {
 import {
 	approvedPreviewKey,
 	cloudBrowserStateKey,
-	setSharedChatSignIn,
-	sharedChatSignIns,
 	type WorkspaceCloudBrowser,
 	workspaceCloudBrowserKey,
 	withWorkspaceCloudBrowser,
@@ -532,31 +529,6 @@ export async function workspaceCloudBrowser(
 					if ("error" in kept) return { state: "error", message: kept.error };
 					signIn = kept;
 					stored = { ...stored, signedInSite: kept.site };
-				} else if (command.type === "chat_use") {
-					if (
-						!scope.othersCanOpen ||
-						!scope.senderUserId ||
-						command.site !== stored.signedInSite
-					)
-						return {
-							state: "error",
-							message: "Open the site you kept a sign-in for, then try again.",
-						};
-					if (
-						command.allow &&
-						!(await allowsTediSignIn(host, scope, command.site))
-					)
-						return {
-							state: "error",
-							message: `Choose Change and turn on "Let this Tedi use it" for ${command.site} first.`,
-						};
-					await setSharedChatSignIn(
-						host.ctx.storage,
-						scope.senderUserId,
-						scope,
-						command.site,
-						command.allow,
-					);
 				} else {
 					const owner = command.type === "take" ? "person" : "tedi";
 					stored = {
@@ -569,16 +541,6 @@ export async function workspaceCloudBrowser(
 				await host.ctx.storage.put(cloudBrowserStateKey(key), stored);
 			}
 
-			const signInAllowed =
-				scope.othersCanOpen && scope.senderUserId && stored.signedInSite
-					? (
-							await sharedChatSignIns(
-								host.ctx.storage,
-								scope.senderUserId,
-								scope,
-							)
-						).has(stored.signedInSite)
-					: false;
 			const status = {
 				state: stored.owner,
 				revision: stored.revision,
@@ -588,7 +550,7 @@ export async function workspaceCloudBrowser(
 				...(approvalId && { approvalId }),
 				...(stored.signedInSite && { signedInSite: stored.signedInSite }),
 				...(signIn && { signIn }),
-				...(scope.othersCanOpen && { sharedChat: { signInAllowed } }),
+				...(scope.othersCanOpen && { sharedChat: true as const }),
 			};
 			if (command.type === "status" && command.fit && stored.owner === "tedi")
 				await fitWatchedPage(host, stored, command.fit);

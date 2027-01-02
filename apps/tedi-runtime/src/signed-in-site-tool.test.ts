@@ -258,9 +258,6 @@ function fakeBrowserRun() {
 	// A colleague of the same tedi, and a chat others can open, get nothing.
 	const later = scope("person", "later-chat");
 	const team = { ...scope("person", "team-chat"), othersCanOpen: true };
-	const notAllowed = await use(team, open);
-	assert.equal(notAllowed.status, "refused");
-	assert.match(notAllowed.reason, /Let Tedi use it in this chat/);
 	assert.equal(
 		(await use(scope("colleague", "later-chat"), open)).status,
 		"refused",
@@ -273,30 +270,17 @@ function fakeBrowserRun() {
 	assert.doesNotMatch(JSON.stringify(used), new RegExp(TOKEN));
 	assert.equal(run.browsers.size, 2);
 
-	// In a chat others can open, only after the person allows that chat, only
-	// for their own messages, and no longer once they stop it.
+	// In a chat others can open too, but only for the person's own messages.
 	const teamPanel = (type: string, params = {}) =>
 		agent.workspaceCloudBrowser(team, { type, ...params });
 	const own = await teamPanel("open", { url: "https://shop.example/" });
 	assert.equal(own.signedInSite, "shop.example");
-	assert.deepEqual(own.sharedChat, { signInAllowed: false });
-	const chatUse = { revision: own.revision, site: "shop.example" };
-	const allowedHere = await teamPanel("chat_use", { ...chatUse, allow: true });
-	assert.equal(allowedHere.sharedChat.signInAllowed, true);
 	assert.equal((await use(team, open)).status, "ok");
 	assert.notEqual(
 		(await use({ ...team, senderUserId: "colleague" }, open)).status,
 		"ok",
 	);
-	assert.notEqual(
-		(await use({ ...team, conversationId: "other-team-chat" }, open)).status,
-		"ok",
-	);
-	await teamPanel("chat_use", { ...chatUse, allow: false });
-	assert.notEqual(
-		(await use(team, { action: "read", site: "shop.example" })).status,
-		"ok",
-	);
+	await use(team, { action: "close", site: "shop.example" });
 	await teamPanel("close", { revision: own.revision });
 	run.closed.length = 0;
 

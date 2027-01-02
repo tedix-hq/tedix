@@ -383,11 +383,7 @@ export function WorkspaceCloudBrowserApp({
 					<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
 						{active.sharedChat ? (
 							<span
-								title={
-									active.sharedChat.signInAllowed
-										? "Other people can open this chat. Only you see this browser."
-										: "Other people can open this chat. Only you see this browser. What Tedi reads or does here appears in the chat."
-								}
+								title="Other people can open this chat. Only you see this browser. What Tedi reads or does here appears in the chat."
 								className="type-tedix-caption mr-1 inline-flex items-center gap-1 rounded-full border border-kumo-line px-2 py-0.5 text-kumo-subtle"
 							>
 								<UsersThree aria-hidden size={15} />
@@ -463,13 +459,6 @@ export function WorkspaceCloudBrowserApp({
 						setStatus((previous) =>
 							previous && previous.state !== "closed"
 								? { ...previous, signedInSite: site }
-								: previous,
-						)
-					}
-					onChatUse={({ sharedChat }) =>
-						setStatus((previous) =>
-							previous && previous.state !== "closed"
-								? { ...previous, sharedChat }
 								: previous,
 						)
 					}

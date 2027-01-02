@@ -82,23 +82,6 @@ export async function browserSignInOffer(
 	};
 }
 
-/** Whether the sender kept a sign-in to this site and let this tedi use it. */
-export async function allowsTediSignIn(
-	host: RuntimeToolAuthorityHost,
-	scope: GuestTurnScope,
-	site: string,
-): Promise<boolean> {
-	const owner = signInOwner(scope, site);
-	return Boolean(
-		owner &&
-		(await getUsableBrowserSignIn(coreQueryDb(host.env), {
-			...owner,
-			now: new Date().toISOString(),
-			tediId: scope.tediId,
-		})),
-	);
-}
-
 /** Keep the sign-in the person just confirmed. Returns a message on failure. */
 export async function keepWorkspaceBrowserSignIn(
 	host: RuntimeToolAuthorityHost,
