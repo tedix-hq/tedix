@@ -227,31 +227,56 @@ const MORE_WORK =
 
 // A generic object refers to the pending request. A named object could be
 // something on the screen and must go to the planner.
-const PRIOR_REQUEST =
-	"(?:it|that|this|(?:(?:the|that|this) )?(?:whole )?(?:request|command|task|mission|instruction))";
+const REQUEST_NOUN = "(?:request|command|task|mission|instruction)";
+const PRIOR_REQUEST = `(?:it|that|this|(?:(?:the|that|this|my|our) )?(?:whole |last |previous |earlier )?${REQUEST_NOUN})`;
+const GERMAN_REQUEST_NOUN =
+	"(?:kommando|befehl|auftrag|anweisung|anfrage|bitte|gesagte)";
+const GERMAN_PRIOR_REQUEST = `(?:das|es|(?:das|den|die|mein(?:e|en)?) (?:(?:letzt|vorig|vorherig|früher)(?:e|en) )?(?:${GERMAN_REQUEST_NOUN}|sache))`;
+const SET_ASIDE = "(?:forget|ignore|disregard)";
 const WITHDRAWAL = new RegExp(
-	`^(?:(?:bin|discard|retract|withdraw|abort) ${PRIOR_REQUEST}|(?:take|pull|walk|roll) ${PRIOR_REQUEST} back|(?:(?:das|den|die) )?(?:kommando|befehl|auftrag|anweisung|anfrage|gesagte) zurück)$`,
+	`^(?:${[
+		`(?:bin|discard|retract|withdraw|abort|${SET_ASIDE}) ${PRIOR_REQUEST}`,
+		`(?:take|pull|walk|roll) ${PRIOR_REQUEST} back`,
+		`(?:vergiss|ignoriere?) ${GERMAN_PRIOR_REQUEST}`,
+		`(?:nimm (?:bitte )?${GERMAN_PRIOR_REQUEST}|ich nehme ${GERMAN_PRIOR_REQUEST}|${GERMAN_PRIOR_REQUEST} nehme ich|${GERMAN_PRIOR_REQUEST}|${GERMAN_REQUEST_NOUN})(?: bitte)? zurück`,
+	].join("|")})$`,
 	"u",
 );
 const RESTART = /^zurück (?:(?:auf|zum) |an den )(?:anfang|beginn|start)$/u;
 
 // Rejecting a choice is different from naming another one.
-const REJECTION =
-	/^(?:(?:(?:that|this|it) (?:was|is) |(?:that's|it's) )?(?:the )?(?:wrong|incorrect|mistaken)(?: one| choice| answer)?|(?:(?:das|es) (?:war|ist) )?(?:falsch|verkehrt)|(?:too|zu) (?:late|spät))$/u;
+const REJECTION = new RegExp(
+	`^(?:(?:(?:that|this|it) (?:was|is) |(?:that's|it's) )?(?:a |the )?(?:wrong|incorrect|mistaken)(?: (?:one|choice|answer|${REQUEST_NOUN}))?|(?:(?:das|es) (?:war|ist) )?(?:falsch|verkehrt)|(?:too|zu) (?:late|spät))$`,
+	"u",
+);
 const DISMISSAL =
-	/^(?:(?:ist )?schon gut|(?:ist )?egal|lass(?:t|en)? (?:(?:das|es|gut|mal|doch|einfach) )*(?:sein|stecken))$/u;
+	/^(?:let (?:it|that|this) (?:go|drop)|(?:ist )?schon gut|(?:ist )?egal|lass(?:t|en)? (?:(?:das|es|gut|mal|doch|einfach) )*(?:sein|stecken|bleiben))$/u;
+// These negatives describe the need for the work, not whether to call it off.
+const NO_LONGER_NEEDED =
+	/^(?:(?:(?:it|that|this) is )?(?:no longer (?:needed|necessary)|not (?:needed|necessary) (?:anymore|any longer))|(?:(?:das|es) ist )?nicht mehr (?:nötig|notwendig|erforderlich)|(?:ich brauch(?:e)? (?:das|es)|(?:das|es) brauch(?:e)? ich) nicht mehr)$/u;
 const HESITATION =
-	/^(?:wait(?: a (?:second|moment))?|hang (?:on|tight)|hold (?:on|still|(?:your )?horses))$/u;
+	/^(?:wait(?: a (?:second|moment))?|hang (?:on|tight)|hold (?:on|still|(?:your )?horses)|warte(?: mal| kurz)?)$/u;
 
 // A report of what the speaker just said is also a reference, even when
 // the words "it" or "that" are absent. A report with a payload is not.
 const SPEECH_REPORT = "(?:i|we) (?:(?:just|already) )?";
 const RETRACT_SPEECH = new RegExp(
-	`^(?:(?:forget|ignore|disregard) (?:what )?${SPEECH_REPORT}(?:said|asked|requested)(?: (?:anything|that|for))?|pretend ${SPEECH_REPORT}(?:didn't|did not|never) (?:say|ask|request)(?: (?:anything|that))?)$`,
+	`^(?:${SET_ASIDE} (?:what )?${SPEECH_REPORT}(?:said|asked|requested)(?: (?:anything|that|for))?|pretend ${SPEECH_REPORT}(?:didn't|did not|never) (?:say|ask|request)(?: (?:anything|that))?)$`,
 	"u",
 );
+const RETRACTION_NEGATOR = /^(?:don't|do not|never) |(?:^| )nicht(?= |$)/u;
+function negatedRetraction(clause: string) {
+	const affirmative = clause.replace(RETRACTION_NEGATOR, "").trim();
+	return (
+		affirmative !== clause &&
+		(WITHDRAWAL.test(affirmative) ||
+			DISMISSAL.test(affirmative) ||
+			HESITATION.test(affirmative) ||
+			RETRACT_SPEECH.test(affirmative))
+	);
+}
 const CALLOFF_ASIDE =
-	/^(?:(?:oh|ah|ach|oops|ups|um|uh|äh|ähm|bitte|please)(?: |$))+/u;
+	/^(?:(?:oh|ah|ach|oops|ups|um|uh|äh|ähm|sorry|bitte|please)(?: |$))+/u;
 
 /**
  * Whether words said after a request may take it back. A pronoun identifies
@@ -276,7 +301,7 @@ export function mayCallOff(text: string): boolean {
 		const clause = part
 			.replace(CALLOFF_ASIDE, "")
 			.replace(/ (?:please|bitte)$/u, "");
-		if (!clause) continue;
+		if (!clause || negatedRetraction(clause)) continue;
 		const names = named(clause);
 		const refuses = NEGATED.test(clause);
 		if (!refuses) {
@@ -298,6 +323,7 @@ export function mayCallOff(text: string): boolean {
 					RESTART.test(clause) ||
 					REJECTION.test(clause) ||
 					DISMISSAL.test(clause) ||
+					NO_LONGER_NEEDED.test(clause) ||
 					HESITATION.test(clause) ||
 					RETRACT_SPEECH.test(clause))) ||
 			(!something && refuses && few) ||

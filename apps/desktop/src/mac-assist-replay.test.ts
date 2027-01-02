@@ -10233,6 +10233,45 @@ for (const [name, late] of [
 				}),
 			30000,
 		);
+for (const acts of [undefined, "runs"] as const) {
+	for (const off of [
+		["Disregard the previous", "request."],
+		["Das brauche ich nicht mehr."],
+	]) {
+		test(
+			`live retraction before handoff: ${off.join(" ")} (${acts ?? "card"})`,
+			() =>
+				replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+					late: { off, unsure: true, during: true },
+				}),
+			30000,
+		);
+	}
+	for (const off of [
+		["Warte, doch nicht."],
+		["Ignore my earlier instruction."],
+	] as const) {
+		test(
+			`live retraction after handoff: ${off[0]} (${acts ?? "card"})`,
+			() =>
+				replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+					afterHandoff: off,
+					onset: false,
+				}),
+			8000,
+		);
+	}
+	for (const off of [["Don't let it go."], ["Das nehme ich nicht zurück."]]) {
+		test(
+			`live continuation keeps its effect: ${off[0]} (${acts ?? "card"})`,
+			() =>
+				replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+					late: { off, keep: true, onset: true },
+				}),
+			10000,
+		);
+	}
+}
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
 for (const [sample, acts] of [
