@@ -345,6 +345,8 @@ export function unsupportedStep(
 	next: "done" | Action,
 	/** What each entry typed, where this process still has it. */
 	typed: (string | undefined)[] = [],
+	/** Which entries tell of a step that sent nothing, whatever their words. */
+	unsent: boolean[] = [],
 ) {
 	const last = history.at(-1) ?? "";
 	const front = (entry: string) =>
@@ -369,7 +371,7 @@ export function unsupportedStep(
 				CONFIRM
 		);
 	}
-	const step = history.findLast((entry) => !entry.startsWith("Not done"));
+	const step = history.findLast((_, i) => !unsent[i]);
 	const app = step && front(step);
 	if (
 		app &&
@@ -382,7 +384,7 @@ export function unsupportedStep(
 	let latest = true;
 	for (let i = history.length - 1; i >= 0; i--) {
 		const entry = history[i]!;
-		if (entry.startsWith("Not done")) continue;
+		if (unsent[i]) continue;
 		if (!nothing(entry)) return;
 		if (!latest && recorded(entry, next, typed[i]))
 			return "that step already changed nothing, and nothing changed since. Choose another way or return blocked.";
@@ -1115,6 +1117,7 @@ export function screenPlanner(
 		);
 		const history = results?.map((entry) => entry.text!) ?? previous;
 		const typed = results?.map((entry) => memory!.typed(entry));
+		const unsent = results?.map((entry) => memory!.unsent(entry));
 		const local = "local" in backend ? backend.local : undefined;
 		if (sequence && !show && !look && (!local || verifiedCompletion)) {
 			context.steps = true;
@@ -1594,7 +1597,7 @@ export function screenPlanner(
 				then: Promise.resolve([]),
 				show: true,
 			};
-		const stuck = checked && unsupportedStep(history, action, typed);
+		const stuck = checked && unsupportedStep(history, action, typed, unsent);
 		if (stuck) return { message: "invalid: " + stuck };
 		const timing = StepTimingSchema.nullish().safeParse(step.timing);
 		if (!timing.success || (timing.data && !context.timedSteps))

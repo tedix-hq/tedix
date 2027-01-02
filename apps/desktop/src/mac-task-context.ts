@@ -24,6 +24,8 @@ export function macTaskContext(directory?: string, notes: string[] = []) {
 	// What a typed result sent. Beside its entry, so it is never in a
 	// snapshot, on disk or in the planner's history.
 	const inputs = new WeakMap<Entry, string>();
+	// Results that tell of a step that sent nothing.
+	const held = new WeakSet<Entry>();
 	const archived: {
 		file: string;
 		at: number;
@@ -89,13 +91,20 @@ export function macTaskContext(directory?: string, notes: string[] = []) {
 	}
 
 	return {
-		record(kind: "result" | "plan", text: string, typed?: string) {
+		record(
+			kind: "result" | "plan",
+			text: string,
+			typed?: string,
+			unsent?: boolean,
+		) {
 			if (closed || !text.trim()) return;
 			const entry: Entry = { kind, text: text.slice(0, 1500), at: time() };
 			if (typed !== undefined) inputs.set(entry, typed);
+			if (unsent) held.add(entry);
 			append(entry);
 		},
 		typed: (entry: Entry) => inputs.get(entry),
+		unsent: (entry: Entry) => held.has(entry),
 		observe(frame: string | undefined) {
 			if (closed || !frame || frame.length > FRAME_BYTES || frame === lastFrame)
 				return;

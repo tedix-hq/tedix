@@ -8879,6 +8879,82 @@ for (const marked of [true, false])
 			}
 		});
 
+// A held step sent nothing, so it says nothing about the steps before it.
+const note = "Zq7mark one";
+const copy = (text: string): Turn => ({
+	app: "TextEdit",
+	action: "type",
+	text,
+	copied: true,
+});
+for (const [held, source, holds, next, typed] of [
+	["a misread value", "Cobalt Meadow 481", [copy("Cobalt Meadow 4810")], note],
+	["a value with no source to read", undefined, [copy("Vx4mark two")], note],
+	[
+		"a misread value and a step that is not possible",
+		"Cobalt Meadow 481",
+		[
+			copy("Cobalt Meadow 4810"),
+			{ app: "TextEdit", action: "type", text: "Vx4mark\ntwo" },
+		],
+		note,
+	],
+	[
+		"a misread value",
+		"Cobalt Meadow 481",
+		[copy("Cobalt Meadow 4810")],
+		"Cobalt Meadow 481",
+		"Cobalt Meadow 481",
+	],
+	[
+		"a value missing its last zero",
+		"Lantern 7350",
+		[copy("Lantern 735")],
+		"Lantern 7350",
+		"Lantern 7350",
+	],
+] as const)
+	for (const marked of [false, true])
+		test(`two windows: after ${held} is held, ${typed ? "its correction is typed" : "an unchanged text is not typed again"}${marked ? " in a private field" : ""}`, async () => {
+			privateField = marked;
+			log.mockClear();
+			windowTexts = source ? [source] : [];
+			const bodies: string[] = [];
+			try {
+				const run = await twoWindows({
+					task: "Write two short notes from Safari into the open TextEdit note.",
+					plan: [
+						{ app: "Safari", action: "open_app", text: "TextEdit" },
+						{ app: "TextEdit", action: "type", text: note, copied: false },
+						{ app: "TextEdit", action: "press", text: "tab" },
+						...holds,
+						typed
+							? copy(next)
+							: { app: "TextEdit", action: "type", text: next, copied: false },
+						{ app: "TextEdit", action: "blocked", text: "Stopping here." },
+					],
+					switches: ["ok"],
+					// No read-back, so the step can count as without effect.
+					receipt: "",
+					bodies,
+				});
+				const sent = ["TextEdit", note, "tab", ...(typed ? [typed] : [])];
+				expect(run.sent).toEqual(sent);
+				// Nothing arrives at the destination after the task has ended.
+				await Bun.sleep(300);
+				expect(inputs.map(({ action, text }) => text || action)).toEqual(sent);
+				expect(run.status).not.toContain("done:");
+				const told = [...bodies, ...log.mock.calls.flat()].join("\n");
+				for (const hold of holds)
+					if (!typed?.includes(hold.text!))
+						expect(told).not.toContain(hold.text);
+				if (marked) expect(told).not.toMatch(/(zq7|vx4)mark/i);
+			} finally {
+				privateField = false;
+				windowTexts = [];
+			}
+		});
+
 // Nothing in the request's wording decides this: only the planner's declaration.
 for (const [task, copied] of [
 	["Put the exact reference shown on the left in the blank field.", true],

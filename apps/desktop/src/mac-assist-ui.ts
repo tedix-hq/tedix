@@ -2426,6 +2426,12 @@ async function execute(
 		let result: string | undefined = resuming
 			? progress.lastDelivery
 			: undefined;
+		/** The result tells of a step that sent nothing. */
+		let unsent = false;
+		const notSent = (told: string) => {
+			result = told;
+			unsent = true;
+		};
 		for (let i = 0; progress.turns < 24 && current(); i++) {
 			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
@@ -2470,6 +2476,7 @@ async function execute(
 					{
 						turn: progress.turns++,
 						result,
+						unsent,
 						changed,
 						partial: partial !== undefined,
 						progress: partial
@@ -2505,6 +2512,7 @@ async function execute(
 			if (show) progress.lesson.show = true;
 			const discardPlan = planned(planTiming);
 			result = undefined;
+			unsent = false;
 			pointing?.abort();
 			if (correctionEdit) await correctionEdit.promise;
 			if (!current()) break;
@@ -2599,7 +2607,7 @@ async function execute(
 						return request.wrongTarget
 							? "The pointer was on a different control. I stopped before clicking it."
 							: "The model could not say what to do next. Try other words.";
-					result = "Not done, " + request.message.slice(9);
+					notSent("Not done, " + request.message.slice(9));
 					discardPlan();
 					continue;
 				}
@@ -2613,7 +2621,7 @@ async function execute(
 						timing.stage("freshness"),
 					);
 					if (!current()) break;
-					result = request.hint ?? "Not done, the screen changed first.";
+					notSent(request.hint ?? "Not done, the screen changed first.");
 					discardPlan();
 					continue;
 				}
@@ -2668,7 +2676,7 @@ async function execute(
 						traceEvent("screenWaitEnded");
 						return "I stopped waiting because the active window changed.";
 					}
-					result = "Not done, the window changed while waiting.";
+					notSent("Not done, the window changed while waiting.");
 					continue;
 				}
 				if (end.type !== "changed")
@@ -2693,7 +2701,9 @@ async function execute(
 					traceEvent("stuckRepeating");
 					return `I am stuck at this step: ${what}. What should I do instead?`;
 				}
-				result = `Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`;
+				notSent(
+					`Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`,
+				);
 				discardPlan();
 				continue;
 			}
@@ -2794,7 +2804,7 @@ async function execute(
 						settled();
 						if (!current()) break;
 					}
-					result = "Not done, the screen changed first: " + told;
+					notSent("Not done, the screen changed first: " + told);
 					discardPlan();
 					continue;
 				}
@@ -2862,7 +2872,7 @@ async function execute(
 				if (place === "changed") {
 					moving.forget(target);
 					await macVoice.drop(request.ticket);
-					result = "Not done, the screen changed first: " + told;
+					notSent("Not done, the screen changed first: " + told);
 					discardPlan();
 					continue;
 				}
@@ -2904,7 +2914,7 @@ async function execute(
 						if (place !== "same") {
 							moving.forget(target);
 							await macVoice.drop(request.ticket);
-							result = "Not done, the screen changed during review: " + told;
+							notSent("Not done, the screen changed during review: " + told);
 							discardPlan();
 							continue;
 						}
@@ -2943,7 +2953,7 @@ async function execute(
 			) {
 				moving.forget(target);
 				await macVoice.drop(request.ticket);
-				result = "Not done, the screen changed first: " + told;
+				notSent("Not done, the screen changed first: " + told);
 				discardPlan();
 				continue;
 			}
@@ -2997,12 +3007,12 @@ async function execute(
 			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
-				result = "Not done, the target moved first: " + told;
+				notSent("Not done, the target moved first: " + told);
 				discardPlan();
 				continue;
 			}
 			if (outcome.startsWith("Changed.")) {
-				result = "Not done, the screen changed first: " + told;
+				notSent("Not done, the screen changed first: " + told);
 				discardPlan();
 				continue;
 			}

@@ -1987,6 +1987,8 @@ export function createMacAssist(
 					turn: number;
 					result?: string;
 					tracking?: string;
+					/** The result tells of a step that sent nothing. */
+					unsent?: boolean;
 					/** The picture changed after the input that was just sent. */
 					changed?: boolean;
 					partial?: boolean;
@@ -2197,6 +2199,7 @@ export function createMacAssist(
 					last?.taskId === command.input.taskId && last.action.action === "type"
 						? last.action.text
 						: undefined,
+					command.input.unsent === true,
 				);
 			if (typeof command.input.tracking === "string")
 				memory.record("result", command.input.tracking);

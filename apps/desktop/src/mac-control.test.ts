@@ -1719,7 +1719,12 @@ test("completion and repeats need support from the recorded steps", async () => 
 	const again = unsupportedStep([switched], act("open_app", "notes"));
 	expect(again).toMatch(/already in front/);
 	expect(
-		unsupportedStep([switched, "Not done, " + again], act("open_app", "Notes")),
+		unsupportedStep(
+			[switched, "Not done, " + again],
+			act("open_app", "Notes"),
+			[],
+			[false, true],
+		),
 	).toMatch(/already in front/);
 	expect(unsupportedStep([switched], act("open_app", "Safari"))).toBeFalsy();
 	expect(unsupportedStep([switched], act("click", "", 500, 500))).toBeFalsy();
@@ -1765,6 +1770,22 @@ test("completion and repeats need support from the recorded steps", async () => 
 	expect(JSON.stringify(memory.snapshot("now"))).not.toContain("Zq7mark");
 	memory.clear();
 	expect(macTaskContext().typed(entries[0]!)).toBeUndefined();
+	// A step that sent nothing is passed over for its outcome, not its words.
+	const holding = macTaskContext();
+	holding.record("result", stuck[0]!);
+	holding.record("result", stuck[1]!);
+	for (const words of ["Not typed: check the source.", "Nicht getippt."])
+		holding.record("result", words, undefined, true);
+	const after = holding.snapshot("now").entries;
+	expect(
+		unsupportedStep(
+			after.map((entry) => entry.text!),
+			act("click", "", 400, 200),
+			[],
+			after.map((entry) => holding.unsent(entry)),
+		),
+	).toMatch(/changed nothing/);
+	holding.clear();
 	// Anything that may have changed the screen allows the step again.
 	for (const between of ["waited", "Press tab in Safari"])
 		expect(
