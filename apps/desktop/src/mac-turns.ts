@@ -46,7 +46,7 @@ const TURN_PREAMBLE =
 const ADDITIVE_ADVERB =
 	"(?:also|additionally|in addition|auch|außerdem|ebenfalls|obendrein|zusätzlich)";
 const ADDITIVE_LEAD = new RegExp(
-	`^(?:${ADDITIVE_ADVERB}|furthermore|moreover|plus|on top of that)[,.;:!…—–-]* `,
+	`^(?:${ADDITIVE_ADVERB}|further(?:more)?|moreover|plus|(?:besides|on top of) (?:that|this)|(?:right |immediately )?after(?: this)?)[,.;:!…—–-]* `,
 	"u",
 );
 // German "noch" can mean "still" or "again" rather than adding an object.
@@ -56,9 +56,22 @@ const ADDITIVE_MIDDLE = new RegExp(
 	"u",
 );
 const ADDITIVE_END = new RegExp(
-	`(?:[ ,]+(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?))+$|[ ,]+on top of that$`,
+	String.raw`[ ,]+(?:${ADDITIVE_ADVERB}|too|as well|noch(?: dazu)?|dazu|on top of that)(?=$|[,; ]+(?:and then|then|und dann|danach)\b)`,
 	"u",
 );
+// Distinguish additions from location ("beside") and manner ("as well as you can").
+const ADDITIVE_COMPLEMENT =
+	/ (?:in addition to |as well as (?!(?:you (?:can|could)|possible)\b)|besides |along with (?=(?:it|that|this|them)\b))\S/u;
+const POLITE_ASIDE = /^(?:if (?:you (?:can|could)|possible))[,;] /u;
+const TRAILING_ASIDE = /[,;] if (?:you (?:can|could)|possible)$/u;
+const GERUND_REQUEST = /^mind /u;
+const INFINITIVE_REQUEST = /^make sure to /u;
+const ENGLISH_WISH = new RegExp(
+	String.raw`^i (?<addition>${ADDITIVE_ADVERB} )?(?:want |would like )|^i'd (?<contractedAddition>${ADDITIVE_ADVERB} )?like `,
+	"u",
+);
+const GERMAN_FRONTED_OBJECT =
+	/^(?:der|die|das|den|dem|ein(?:e|en|em)?|diesen?|diese[msr]?|es|sie|ihn|ihm)\b/u;
 const TARGET_NAME =
 	/(?:^| )(?:(?:label(?:l)?ed|named|called|namens|beschriftet mit|with (?:the )?(?:label|name)|mit (?:dem namen|der beschriftung)) )/u;
 const QUOTED_TARGET_NAME = new RegExp(`${TARGET_NAME.source}""`, "gu");
@@ -314,26 +327,46 @@ function keptOn(said: string, includeCallOffs = false) {
 }
 
 function actionObject(request: string) {
-	const action = withoutAddress(request)
+	const addressed = withoutAddress(request);
+	const action = addressed
 		.replace(POLITE_QUESTION, "")
-		.replace(TURN_PREAMBLE, "");
+		.replace(TURN_PREAMBLE, "")
+		.replace(TRAILING_ASIDE, "");
+	const wish = ENGLISH_WISH.exec(action);
+	const body = action.slice(wish?.[0].length ?? 0);
+	const beforeVerb = body.replace(ADDITIVE_MIDDLE, "");
+	const gerund =
+		POLITE_QUESTION.test(addressed) && GERUND_REQUEST.test(beforeVerb);
+	const verbPhrase = beforeVerb.replace(
+		gerund ? GERUND_REQUEST : INFINITIVE_REQUEST,
+		"",
+	);
+	const bare = verbPhrase.replace(ADDITIVE_MIDDLE, "");
+	const fronted = beforeVerb !== body || bare !== verbPhrase;
+	const german =
+		GERMAN_REQUEST.test(addressed) || GERMAN_FRONTED_OBJECT.test(bare);
 	let verb: string;
 	let object: string;
 	let tapping = false;
-	if (GERMAN_REQUEST.test(request)) {
-		// A German modal puts the action at the end, with any particle attached.
-		const infinitive = /^(.*) (\p{L}+en)$/u.exec(action);
+	if (wish) {
+		// A passive request puts the verb after its target; modifiers can follow it.
+		const passive = /^(.*) (\p{L}+ed)(?=$|[ ,])/u.exec(bare);
+		if (!passive) return;
+		verb = englishActionStem(passive[2]!, /ed$/u);
+		object = passive[1]! + bare.slice(passive[0].length);
+	} else if (german) {
+		// A German modal or fronted object puts the infinitive last.
+		const infinitive = /^(.*) (\p{L}+en)$/u.exec(bare);
 		if (!infinitive) return;
 		object = infinitive[1]!;
 		verb = infinitive[2]!.replace(/^(?:an|auf|aus|ein|zu)/u, "").slice(0, -2);
 		tapping = infinitive[2] === "antippen";
 	} else {
-		const head = /^(?:double[- ](?=(?:click|tap)\b))?(\p{L}+)[, ]+/u.exec(
-			action,
-		);
+		const head = /^(?:double[- ](?=(?:click|tap)\b))?(\p{L}+)[, ]+/u.exec(bare);
 		if (!head) return;
 		verb = head[1]!;
-		object = action.slice(head[0].length);
+		if (gerund) verb = englishActionStem(verb, /ing$/u);
+		object = bare.slice(head[0].length);
 		if (/^(?:klick|tipp)e?$/u.test(verb) && object.endsWith(" an")) {
 			object = object.slice(0, -3);
 			tapping = verb.startsWith("tipp");
@@ -348,7 +381,21 @@ function actionObject(request: string) {
 		!/^auf /u.test(object.replace(ADDITIVE_MIDDLE, ""))
 	)
 		return;
-	return object;
+	return {
+		object,
+		fronted:
+			fronted || !!(wish?.groups?.addition || wish?.groups?.contractedAddition),
+	};
+}
+
+function englishActionStem(word: string, ending: RegExp) {
+	const stem = word.replace(ending, "");
+	// Clicked, closed and tapping have different spellings before the ending.
+	return (
+		[stem, `${stem}e`, stem.replace(/(\p{L})\1$/u, "$1")].find(
+			startsScreenAction,
+		) ?? word
+	);
 }
 
 function additiveTurn(request: string): "after" | "replace" | undefined {
@@ -357,21 +404,29 @@ function additiveTurn(request: string): "after" | "replace" | undefined {
 		.slice(sequence?.length ?? 0)
 		.replace(TURN_PREAMBLE, "");
 	const lead = ADDITIVE_LEAD.exec(clause)?.[0];
-	const action = clause.slice(lead?.length ?? 0).replace(TURN_PREAMBLE, "");
+	const action = clause
+		.slice(lead?.length ?? 0)
+		.replace(POLITE_ASIDE, "")
+		.replace(TURN_PREAMBLE, "");
 	if (CORRECTION.test(action)) return "replace";
-	const object = actionObject(action);
-	if (!object) return sequence ? "after" : undefined;
+	const screen = actionObject(action);
+	if (!screen) return sequence ? "after" : undefined;
 
 	// Explicitly named targets consume the unquoted words that follow them.
 	// A quoted name has an end, so words after it are still part of the request.
-	const modifiers = object
+	const modifiers = screen.object
 		.replace(QUOTED_TARGET_NAME, ' ""')
 		.split(TARGET_NAME, 1)[0]!;
 	const target = modifiers.replace(ADDITIVE_MIDDLE, "");
 	if (REPLACEMENT.test(target)) return "replace";
 	if (
 		sequence ||
-		(target && (lead || target !== modifiers || ADDITIVE_END.test(target)))
+		(target &&
+			(lead ||
+				screen.fronted ||
+				target !== modifiers ||
+				ADDITIVE_END.test(target) ||
+				ADDITIVE_COMPLEMENT.test(target)))
 	)
 		return "after";
 }

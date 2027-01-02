@@ -1818,15 +1818,12 @@ async function replay(
 			if (mode.startsWith("lessonQueued")) {
 				const targets =
 					/^(lessonQueuedAdditiveMarkers|lessonQueuedAfterMute)/.test(mode)
-						? request
-								.split("\n")
-								.map((line) =>
-									/\b(?:pear|birne)\b/i.test(line)
-										? 250
-										: /\b(?:orange)\b/i.test(line)
-											? 500
-											: 750,
-								)
+						? request.split("\n").flatMap((line) => {
+								if (/\bthen the fig$/i.test(line)) return [250, 625];
+								if (/\b(?:pear|birne)\b/i.test(line)) return [250];
+								if (/\borange\b/i.test(line)) return [500];
+								return [750];
+							})
 						: request === "click the pear"
 							? [undefined, 250]
 							: [
@@ -6789,13 +6786,16 @@ async function replay(
 					const result = async () => {
 						await click(0);
 						if (!acts) {
-							await until(
-								() =>
-									!element("review").hidden ||
-									element("caption").textContent === done,
-								"another card or completion",
-							);
-							if (!element("review").hidden) await click(1);
+							for (let index = 1; index <= 3; index++) {
+								await until(
+									() =>
+										!element("review").hidden ||
+										element("caption").textContent === done,
+									"another card or completion",
+								);
+								if (element("review").hidden) break;
+								await click(index);
+							}
 						}
 						await says(done);
 						await Bun.sleep(200);
@@ -6805,7 +6805,7 @@ async function replay(
 						expect(element("review").hidden).toBe(true);
 						return inputs.map(({ x }) => x);
 					};
-					const observed: [string, readonly number[]][] = [];
+					const observed: [string, readonly number[], string[]][] = [];
 					const expected: typeof observed = [];
 					for (const [words, targets] of [
 						["Click the pear as well", [750, 250]],
@@ -6838,6 +6838,33 @@ async function replay(
 						["Markier noch die Birne", [750, 250]],
 						["Could you please double click the pear too?", [750, 250]],
 						["Könntest du bitte die Birne zusätzlich markieren?", [750, 250]],
+						["Could you also click the pear?", [750, 250]],
+						["Would you mind clicking the pear as well?", [750, 250]],
+						["Tap on the pear as well, if you can", [750, 250]],
+						["Make sure to click the pear as well", [750, 250]],
+						["Further, click the pear", [750, 250]],
+						["Besides that, click the pear", [750, 250]],
+						["Right after, click the pear", [750, 250]],
+						["Click the pear in addition to the apple", [750, 250]],
+						["Click the pear besides the apple", [750, 250]],
+						["Click the pear as well as that", [750, 250]],
+						["Select the pear in addition to that", [750, 250]],
+						["Select the pear along with it", [750, 250]],
+						["Click the pear too and then the fig", [750, 250, 625]],
+						["I also want the pear clicked", [750, 250]],
+						["I'd like the pear clicked too", [750, 250]],
+						["Bitte auch noch die Birne klicken", [750, 250]],
+						["Die Birne bitte auch anklicken", [750, 250]],
+						["Klick die Birne dazu an", [750, 250]],
+						["Would you additionally tap the pear, if possible?", [750, 250]],
+						["Would you mind also tapping the pear?", [750, 250]],
+						["Die Birne bitte ebenfalls markieren", [750, 250]],
+						['Select the pear in addition to "Apple"', [750, 250]],
+						['Click the pear named "too and then the fig"', [250]],
+						['Click the pear labeled "as well" too', [750, 250]],
+						["Tap the pear beside the apple", [250]],
+						["Tap the pear as well as you can", [250]],
+						["Click the pear", [250]],
 						["Also click the pear instead of the apple", [250]],
 						["Okay, and also tap the pear rather than the apple", [250]],
 						["Klick auch die Birne statt des Apfels an", [250]],
@@ -6853,9 +6880,29 @@ async function replay(
 					] as const) {
 						const release = await begin();
 						await deliver(words);
+						if (words.startsWith("Would you additionally")) {
+							await Bun.sleep(3000);
+							expect(plans.map(({ task }) => task)).toEqual([apple]);
+							expect(inputs).toEqual([]);
+							expect(element("review").hidden).toBe(true);
+							expect(element("caption").textContent).not.toBe(done);
+						}
 						release();
-						observed.push([words, await result()]);
-						expected.push([words, targets]);
+						observed.push([
+							words,
+							await result(),
+							[...new Set(plans.map(({ task }) => task))],
+						]);
+						expected.push([
+							words,
+							targets,
+							[
+								apple,
+								targets.length > 1
+									? `${apple}\nWhen that is finished: ${words}`
+									: words,
+							],
+						]);
 					}
 					expect(observed).toEqual(expected);
 
@@ -9847,7 +9894,7 @@ for (const acts of [undefined, "runs"] as const)
 		test(
 			`queued tasks: ${kind}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonQueued${kind}`, undefined, acts),
-			kind.startsWith("AdditiveMarkers") ? 120_000 : 40_000,
+			kind.startsWith("AdditiveMarkers") ? 180_000 : 40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
 	for (const scenario of [
