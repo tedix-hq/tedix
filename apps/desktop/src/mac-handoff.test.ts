@@ -147,6 +147,12 @@ function handoffRace(
 	const calls: string[] = [];
 	/** Jobs for which Tedix starts no more runs. */
 	const limited = new Set<string>();
+	/**
+	 * What the server's own clock says of a job's lease. Set, it refuses as the
+	 * server does: no cancel under a live run, no stop without one or twice.
+	 */
+	const leases = new Map<string, "live" | "lapsed">();
+	const stops = new Set<string>();
 	const entered = Promise.withResolvers<void>();
 	const reply = Promise.withResolvers<void>();
 	const handoff = macHandoff(
@@ -182,6 +188,15 @@ function handoffRace(
 							? failing.now
 							: undefined;
 					if (rejection && !rejection.afterWrite) throw rejection.error;
+					const lease = leases.get(id);
+					if (
+						lease &&
+						((action === "cancel" && lease === "live") ||
+							(action === "stopAttempt" &&
+								(lease === "lapsed" || stops.has(id))))
+					)
+						throw new OsCallError("CONFLICT", "Refused.");
+					if (action === "stopAttempt") stops.add(id);
 					if (action === "create") dispositions.set(id, "proposed");
 					if (action === "accept") dispositions.set(id, "accepted");
 					if (action === "cancel") dispositions.set(id, "cancelled");
@@ -204,6 +219,7 @@ function handoffRace(
 		calls,
 		dispositions,
 		limited,
+		leases,
 		entered: entered.promise,
 		release: () => reply.resolve(),
 		switchTo: (next?: JobOwner) => {
@@ -603,20 +619,18 @@ test.each([
 	{ first: "Stopping Tedi.", writes: 1, failure: undefined },
 	{
 		first: `Tedi may not have been stopped: delayed\n${UNSURE}`,
-		writes: 2,
+		writes: 3,
 		failure: { at: "stopAttempt", error: lost, afterWrite: true },
 	},
 ])(
 	"a repeated stop says it is not confirmed, after: $first",
 	async ({ failure, first, writes }) => {
-		const { said, sent, run, told, failing } = await followed(failure);
+		const { said, sent, run, told, failing, leases } = await followed(failure);
+		leases.set("delayed", "live");
 		await run(live("one"));
 		expect(await said("Stop Tedi")).toBe(first);
-		// Tedix takes one stop for each run.
-		failing.now = {
-			at: "stopAttempt",
-			error: new OsCallError("CONFLICT", "No run is in progress"),
-		};
+		// Tedix takes one stop for each run, so a second one is refused.
+		failing.now = undefined;
 		const pending =
 			"Tedi was asked to stop: delayed\nTedix has not confirmed that yet.";
 		expect(await said("Stop Tedi")).toBe(pending);
@@ -625,7 +639,12 @@ test.each([
 		expect(inGerman(pending)).toBe(
 			"Tedi wurde zum Anhalten aufgefordert: delayed\nTedix hat das noch nicht bestätigt.",
 		);
-		expect(sent()).toEqual(Array(writes).fill("stopAttempt:delayed"));
+		// A refused second stop asks whether the task can be taken back instead.
+		expect(sent()).toEqual(
+			["stopAttempt", "stopAttempt", "cancel"]
+				.slice(0, writes)
+				.map((action) => `${action}:delayed`),
+		);
 		await run(ended("one", "cancelled", "Stopped."));
 		expect(told).toEqual(["stopped:delayed"]);
 		expect(await said("Stop Tedi")).toBe("Tedi has no job to stop.");
@@ -641,6 +660,92 @@ test.each([
 	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
 	expect(sent()).toEqual(["cancel:delayed"]);
 	expect(dispositions.get("delayed")).toBe("cancelled");
+});
+
+/** A lease end as this Mac reads it, `seconds` from its own now. */
+const leaseEnds = (seconds: number) =>
+	live("one", "running", {
+		expiresAt: new Date(Date.now() + seconds * 1000).toISOString(),
+	});
+
+test.each([
+	{
+		clock: "ahead of a live lease",
+		seconds: -300,
+		lease: "live",
+		writes: ["cancel", "stopAttempt"],
+		disposition: "accepted",
+	},
+	{
+		clock: "behind a lapsed lease",
+		seconds: 120,
+		lease: "lapsed",
+		writes: ["stopAttempt", "cancel"],
+		disposition: "cancelled",
+	},
+] as const)(
+	"the server decides how a run stops when this Mac is $clock",
+	async ({ seconds, lease, writes, disposition }) => {
+		const { said, sent, run, leases, dispositions } = await followed();
+		leases.set("delayed", lease);
+		await run(leaseEnds(seconds));
+		expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+		expect(sent()).toEqual(writes.map((action) => `${action}:delayed`));
+		expect(dispositions.get("delayed")).toBe(disposition);
+		// A stop Tedix has taken is not sent again.
+		if (lease === "live") {
+			expect(await said("Stop Tedi")).toContain("was asked to stop");
+			expect(sent().filter((call) => call.startsWith("stop"))).toHaveLength(1);
+		}
+	},
+);
+
+test.each([
+	["denied cancel", -300, "cancel", denied, DENIED],
+	["lost cancel", -300, "cancel", lost, UNSURE],
+	["denied stop", 120, "stopAttempt", denied, DENIED],
+	["lost stop", 120, "stopAttempt", lost, UNSURE],
+] as const)(
+	"a %s is not followed by the other operation",
+	async (_, seconds, at, error, why) => {
+		const { said, sent, run, failing } = await followed();
+		await run(leaseEnds(seconds));
+		failing.now = { at, error };
+		expect(await said("Stop Tedi")).toBe(
+			`Tedi may not have been stopped: delayed\n${why}`,
+		);
+		expect(sent()).toEqual([`${at}:delayed`]);
+	},
+);
+
+test.each([
+	[-300, "cancel"],
+	[120, "stopAttempt"],
+] as const)(
+	"nothing follows a refused %d s %s once another account is here",
+	async (seconds, at) => {
+		const { say, sent, run, failing, switchTo } = await followed();
+		await run(leaseEnds(seconds));
+		failing.now = {
+			at,
+			get error() {
+				switchTo({ account: "bob@example.com", organization: "acme" });
+				return new OsCallError("CONFLICT", "Refused.");
+			},
+		};
+		await say("Stop Tedi");
+		expect(sent()).toEqual([`${at}:delayed`]);
+	},
+);
+
+test("a run that ended while its stop was refused is not cancelled", async () => {
+	const { said, sent, run, runs, leases } = await followed();
+	leases.set("delayed", "lapsed");
+	await run(leaseEnds(120));
+	const stop = said("Stop Tedi");
+	runs.set("delayed", ended("one", "succeeded", "Title fixed."));
+	expect(await stop).toBe("Tedi is done: delayed\nTitle fixed.");
+	expect(sent()).toEqual(["stopAttempt:delayed"]);
 });
 
 test("nothing is sent, told or left unhandled for another account", async () => {

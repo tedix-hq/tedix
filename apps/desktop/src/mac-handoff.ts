@@ -400,7 +400,14 @@ async function lastRun(
 
 type Run = ListWorkItemAttemptsResult["data"][number];
 
-/** A run the server no longer stops, though it takes the task back. */
+/** Tedix's state rules the operation out, unlike a denial or a lost reply. */
+const isConflict = (error: unknown) =>
+	(error as { code?: unknown }).code === "CONFLICT";
+
+/**
+ * A run that looks like one the server no longer stops, though it takes the
+ * task back. By this Mac's clock, so the server has the last word.
+ */
 const isIdle = ({ runtimeState, expiresAt }: Run) =>
 	runtimeState === "paused" ||
 	(!!expiresAt && Date.parse(expiresAt) <= Date.now());
@@ -494,7 +501,11 @@ export function macHandoff(
 			: { ...job };
 	};
 
-	const cancel = async (entry: Entry): Promise<HandedJob | undefined> => {
+	const cancel = async (
+		entry: Entry,
+		/** For a cancellation Tedix refuses because the run is still going. */
+		stopInstead?: (run: Run) => Promise<HandedJob | void>,
+	): Promise<HandedJob | void> => {
 		const { job, place } = entry;
 		entry.cancelSent = true;
 		delete job.held;
@@ -509,7 +520,21 @@ export function macHandoff(
 			const answer = notStopped(error);
 			// A lost reply may still mean the cancellation went through, and a refused
 			// one that the job started or ended. Only a new stop cancels again.
-			await refresh(entry).catch(() => {});
+			const read = await refresh(entry).then(
+				() => true,
+				() => false,
+			);
+			const { run } = entry;
+			if (
+				stopInstead &&
+				read &&
+				isConflict(error) &&
+				here(entry) &&
+				job.state === "running" &&
+				run &&
+				run.runtimeState !== "paused"
+			)
+				return stopInstead(run);
 			if (isLive(entry) && job.state !== "running") {
 				change(entry, "stop_unconfirmed");
 				job.answer = answer;
@@ -665,7 +690,18 @@ export function macHandoff(
 		await refresh(entry);
 		if (!isLive(entry) || !here(entry)) return unstopped(entry);
 		const { run } = entry;
-		if (job.state !== "running" || !run || isIdle(run)) return cancel(entry);
+		if (job.state !== "running" || !run || isIdle(run))
+			return cancel(entry, (going) => stopRun(entry, going));
+		return stopRun(entry, run, true);
+	};
+
+	const stopRun = async (
+		entry: Entry,
+		run: Run,
+		/** Whether a refused stop may be followed by a cancellation. */
+		mayCancel = false,
+	): Promise<HandedJob | void> => {
+		const { job, place } = entry;
 		// Tedix takes one stop for each run.
 		if (job.stopAsked) return { ...job };
 		const sent = entry.stop?.run === run.id;
@@ -676,11 +712,26 @@ export function macHandoff(
 			if (refusal(error) === undefined)
 				entry.stop = { run: run.id, taken: false };
 			// The run may have ended by itself meanwhile.
-			await refresh(entry).catch(() => {});
+			const read = await refresh(entry).then(
+				() => true,
+				() => false,
+			);
+			let left: HandedJob | void = undefined;
+			// A run the server no longer stops may be one it lets the task go from.
+			if (
+				mayCancel &&
+				read &&
+				isConflict(error) &&
+				here(entry) &&
+				isOpen(job)
+			) {
+				left = await cancel(entry);
+				if (!left) return;
+			}
 			// Refusing a second stop for this run means the first one arrived.
 			if (
 				sent &&
-				(error as { code?: unknown }).code === "CONFLICT" &&
+				isConflict(error) &&
 				job.state === "running" &&
 				entry.run?.id === run.id
 			) {
@@ -688,7 +739,7 @@ export function macHandoff(
 				job.stopAsked = true;
 				return { ...job };
 			}
-			return unstopped(entry, notStopped(error));
+			return left ?? unstopped(entry, notStopped(error));
 		}
 		entry.stop = { run: run.id, taken: true };
 		if (!isOpen(job)) return unstopped(entry);
