@@ -113,7 +113,7 @@ import {
 	type SequenceStep,
 } from "./mac-sequence";
 import { givenByPerson, notChecked, sourceVerdict } from "./mac-source";
-import { macLoops } from "./mac-loop";
+import { macLoops, samePicture } from "./mac-loop";
 import { noteRequest, summaryPrompt } from "./mac-suggest";
 import { type MacReport, plainStep } from "./mac-steps";
 import { execFile } from "node:child_process";
@@ -576,7 +576,9 @@ export function createMacAssist(
 			if (pid === process.pid || pid === externalPid) return;
 			externalPid = pid;
 			focusRevision++;
-			if (observations && observations.pid !== pid) clearContext();
+			// A paused task may come back. The next plan checks the window.
+			if (observations && observations.pid !== pid && !pause.active())
+				clearContext();
 		};
 		if (monitor) onFront = frontChanged;
 		else input.watchFront(controller.signal, frontChanged);
@@ -1019,6 +1021,7 @@ export function createMacAssist(
 						}
 						if (guiding && event === "input") contents.send("mac-assist:acted");
 						if (pause.active()) {
+							touched ||= event !== "move";
 							pause.input(event === "move");
 							return;
 						}
@@ -1030,9 +1033,11 @@ export function createMacAssist(
 						}
 						if (!acting) return;
 						const target = pending ?? reviewing;
-						cancel();
-						if (pausable()) {
+						const pausing = pausable();
+						cancel(false, undefined, pausing);
+						if (pausing) {
 							pausedTarget = target;
+							touched = event !== "move";
 							pause.input(event === "move" && !delivering);
 						} else contents.send("mac-assist:takeover", revision);
 					},
@@ -1526,6 +1531,8 @@ export function createMacAssist(
 					taskId: string;
 					action: NonNullable<ReturnType<typeof parseAction>>;
 					remaining?: string;
+					/** The person changed the screen since this was sent. */
+					changed?: boolean;
 			  }
 			| undefined;
 		let summary: { text: string; expires: number } | undefined;
@@ -1540,6 +1547,16 @@ export function createMacAssist(
 		// What the task noted in one window is what it types in the next, so
 		// the notes stay while the context of a window is cleared.
 		let taskNotes: { taskId: string; list: string[] } | undefined;
+		/**
+		 * The screen the latest plan was made from, for a pause to compare with.
+		 * A pause alone proves no change. Only clicks, keys or scrolling by the
+		 * person, and then another window, caret or picture, count as one.
+		 */
+		let lastSeen:
+			| { frame: string; pointer: ReturnType<typeof pointerArea>; front: Front }
+			| undefined;
+		/** The person pressed, typed or scrolled since that plan. */
+		let touched = false;
 		/** Steps the model gave with the last planned one. They wait for it. */
 		let sequence: Sequence | undefined;
 		const switches = switchAttempts();
@@ -1639,7 +1656,12 @@ export function createMacAssist(
 			return true;
 		});
 		/** `speech` is true when words interrupt, which keeps `asking`. */
-		const cancel = (speech?: unknown, cancelledRevision?: number) => {
+		const cancel = (
+			speech?: unknown,
+			cancelledRevision?: number,
+			/** A takeover pause keeps what the task has done and noted. */
+			pausing?: boolean,
+		) => {
 			if (speech !== true) {
 				asking.abort();
 				asking = new AbortController();
@@ -1650,8 +1672,11 @@ export function createMacAssist(
 			resumedWindow = undefined;
 			sequence = undefined;
 			screenWait = undefined;
-			clearContext();
-			taskNotes = undefined;
+			if (!pausing) {
+				clearContext();
+				taskNotes = undefined;
+				lastSeen = undefined;
+			}
 			loops.clear();
 			writing = undefined;
 			clearInk();
@@ -1682,8 +1707,12 @@ export function createMacAssist(
 			if (resumedWindow) return;
 			sequence = undefined;
 			screenWait = undefined;
-			clearContext();
-			taskNotes = undefined;
+			// A paused run ends too, and its task is not done.
+			if (!pause.active()) {
+				clearContext();
+				taskNotes = undefined;
+				lastSeen = undefined;
+			}
 			loops.clear();
 			writing = undefined;
 			acting = guiding = false;
@@ -2072,7 +2101,7 @@ export function createMacAssist(
 					!sameMacWindow(expected, before) ||
 					expected.focus !== before?.focus
 				) {
-					cancel();
+					cancel(false, undefined, true);
 					pause.input(false);
 					return;
 				}
@@ -2151,6 +2180,14 @@ export function createMacAssist(
 				};
 			}
 			const memory = observations!.memory;
+			/** A result this context already has, with what came of it. */
+			const known = (result: string) =>
+				memory
+					.snapshot("")
+					.entries.findLast(
+						(entry) => entry.kind === "result" && !memory.unsent(entry),
+					)
+					?.text?.startsWith(result.slice(0, 1500));
 			// The new context knows nothing of the window left behind.
 			const earlier = !sameScope && loops.history(command.input.taskId);
 			if (earlier) memory.record("plan", earlier);
@@ -2195,7 +2232,10 @@ export function createMacAssist(
 					(continuingPause &&
 						stepWindow &&
 						sameMacWindow(stepWindow, before))) &&
-				typeof command.input.result === "string"
+				typeof command.input.result === "string" &&
+				// Sent again after a pause, it would read as a later step that had
+				// an effect, and the steps before it would no longer count.
+				!(continuingPause && known(command.input.result))
 			)
 				memory.record(
 					"result",
@@ -2448,6 +2488,27 @@ export function createMacAssist(
 						inspected: string;
 				  }
 				| undefined;
+			if (typeof seen.frame === "string") {
+				if (
+					continuingPause &&
+					touched &&
+					lastSeen &&
+					(!sameScope ||
+						before.focus !== lastSeen.front.focus ||
+						!samePicture(bitmap(lastSeen.frame), bitmap(seen.frame), [
+							...(lastSeen.pointer ? [lastSeen.pointer] : []),
+							...(pointer ? [pointer] : []),
+						]))
+				) {
+					memory.record(
+						"result",
+						"The person used the mouse or keyboard, and the screen changed.",
+					);
+					if (last) last.changed = true;
+				}
+				lastSeen = { frame: seen.frame, pointer, front: before };
+				touched = false;
+			}
 			// Follow-ups can arrive from Tedix Cloud after the step before them
 			// was reviewed and sent. They still belong to that ticket only.
 			const followUp =
@@ -3000,7 +3061,9 @@ export function createMacAssist(
 				}
 			}
 			const repeated =
-				last?.taskId === taskId && repeatsInput(last.action, action);
+				last?.taskId === taskId &&
+				!last.changed &&
+				repeatsInput(last.action, action);
 			const displayScope =
 				!job && !selected && !background && autoRoutine && acrossApps;
 			const installed =

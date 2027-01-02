@@ -2515,6 +2515,9 @@ async function execute(
 		turns: number;
 		lastDelivery: string;
 		typingAdjustments?: Set<string>;
+		/** What the last step did. A pause keeps it for the next run. */
+		useless?: boolean;
+		verifiedChange?: string;
 		sent?: string[];
 		fromKeyboard?: boolean;
 		run?: MacRun;
@@ -2542,10 +2545,6 @@ async function execute(
 		let shown = "";
 		let repeats = 0;
 		let invalid = 0;
-		/** The last step changed nothing that can be seen. */
-		let useless = false;
-		/** What macOS verified even if the change is too small to see. */
-		let verifiedChange = "";
 		let refused = 0;
 		const frames = (activeFrames = screenFrames());
 		/** What the model asked to keep an eye on. */
@@ -2583,8 +2582,9 @@ async function execute(
 					.finally(frameWait));
 			if (acted) {
 				// A caret or checkmark may be invisible in the next frame.
-				useless = !verifiedChange && !!unchanged;
-				if (useless && result) {
+				// The last step changed nothing that can be seen.
+				progress.useless = !progress.verifiedChange && !!unchanged;
+				if (progress.useless && result) {
 					result += "\nNothing changed in the picture.";
 					noVisibleChange(progress.run?.steps ?? earlySteps);
 				}
@@ -2828,7 +2828,7 @@ async function execute(
 				: request.description;
 			// Again what had no effect, or what would only undo it. Say so once,
 			// then the person decides.
-			if (request.repeated && (useless || verifiedChange)) {
+			if (request.repeated && (progress.useless || progress.verifiedChange)) {
 				await macVoice.drop(request.ticket);
 				const what = told.replace(/^Repeat .*?\? /, "");
 				if (refused++) {
@@ -2836,7 +2836,7 @@ async function execute(
 					return `I am stuck at this step: ${what}. What should I do instead?`;
 				}
 				notSent(
-					`Not done again: ${what}. ${verifiedChange ? `It worked: ${verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`,
+					`Not done again: ${what}. ${progress.verifiedChange ? `It worked: ${progress.verifiedChange} Do not repeat it. Continue with the remaining steps.` : "It changed nothing."}\nGo on with something else.`,
 				);
 				discardPlan();
 				continue;
@@ -3125,7 +3125,7 @@ async function execute(
 			const toldOutcome = request.secret
 				? outcome.replace(/(Text inserted\.)[\s\S]*/, "$1")
 				: outcome;
-			commitStep(progress, {
+			const sentStep = commitStep(progress, {
 				description: told,
 				outcome: toldOutcome,
 				delivered: !!delivery,
@@ -3137,6 +3137,20 @@ async function execute(
 				const did =
 					clickedWords(outcome.slice("Action sent. ".length)) ?? request.did;
 				(progress.run?.steps ?? earlySteps).push(did);
+			}
+			const said = outcome.startsWith("Action sent")
+				? outcome.slice("Action sent.".length).trim()
+				: "";
+			const toldSaid = toldOutcome.slice("Action sent.".length).trim();
+			// Before the check below, as for the step itself: macOS may have
+			// confirmed it just as the person took over.
+			if (sentStep) {
+				progress.useless = false;
+				// What macOS verified even if the change is too small to see.
+				progress.verifiedChange =
+					said.startsWith("Text inserted.") || / (?:on|off) now\.$/.test(said)
+						? toldSaid
+						: "";
 			}
 			if (!current()) break;
 			moving.forget(target);
@@ -3151,14 +3165,8 @@ async function execute(
 				continue;
 			}
 			if (!outcome.startsWith("Action sent")) return outcome;
-			const said = outcome.slice("Action sent.".length).trim();
 			const adjustment = typingAdjustment(said);
 			if (adjustment) progress.typingAdjustments?.add(adjustment);
-			const toldSaid = toldOutcome.slice("Action sent.".length).trim();
-			verifiedChange =
-				said.startsWith("Text inserted.") || / (?:on|off) now\.$/.test(said)
-					? toldSaid
-					: "";
 			refused = 0;
 			invalid = 0;
 			result = progress.lastDelivery;

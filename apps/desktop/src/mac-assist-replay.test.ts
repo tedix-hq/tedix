@@ -474,6 +474,15 @@ type TwoWindows = {
 	moved?: boolean;
 	/** The person takes the pointer while text is typed, then does this. */
 	afterPause?: "continue" | "command";
+	/**
+	 * The person takes the pointer or keys while this planner request is
+	 * answered, then goes on. `change` is what else happened meanwhile.
+	 */
+	takeover?: {
+		at: number;
+		input: "input\n" | "move\n";
+		change?: "screen" | "focus";
+	};
 	/** Collects every planner request. */
 	bodies?: string[];
 };
@@ -1192,7 +1201,19 @@ async function replay(
 		data: pixels(64, 48).fill(96),
 	});
 	const noteFrame = `data:image/jpeg;base64,${Buffer.from(noteJpeg.data).toString("base64")}`;
-	const picture = () => (two && frontApp() === "TextEdit" ? noteFrame : frame);
+	const redrawnJpeg = encode({
+		width: 64,
+		height: 48,
+		data: pixels(64, 48).fill(176),
+	});
+	const redrawnFrame = `data:image/jpeg;base64,${Buffer.from(redrawnJpeg.data).toString("base64")}`;
+	let redrawn = false;
+	const picture = () =>
+		two && frontApp() === "TextEdit"
+			? redrawn
+				? redrawnFrame
+				: noteFrame
+			: frame;
 	/** The apps whose pictures the planner got, and what the note was given. */
 	const pictured: string[] = [];
 	const pasted: string[] = [];
@@ -1245,7 +1266,11 @@ async function replay(
 					getContext: () => ({
 						drawImage: () => {
 							Object.assign(element, { replaced });
-							image.fill(picture() === noteFrame ? 96 : shade, 400, 656);
+							image.fill(
+								redrawn ? 176 : picture() === noteFrame ? 96 : shade,
+								400,
+								656,
+							);
 						},
 						getImageData: () => ({ data: image }),
 					}),
@@ -1513,6 +1538,17 @@ async function replay(
 		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
 		const content = JSON.parse(String(init?.body)).messages[1].content;
 		two?.bodies?.push(String(init?.body));
+		const takeover = two?.takeover;
+		if (takeover && two!.bodies!.length === takeover.at) {
+			if (takeover.change === "screen") redrawn = true;
+			if (takeover.change === "focus") fixtureFocus += ":moved";
+			inputMonitor.write(takeover.input);
+			await until(
+				() => takeover.input === "move\n" || !element("continue").hidden,
+				"paused while planning",
+				6000,
+			);
+		}
 		if (two)
 			pictured.push(
 				content.at(-1).image_url.url === noteFrame ? "TextEdit" : "Safari",
@@ -2507,6 +2543,11 @@ async function replay(
 					await until(() => !element("lesson").hidden, "step shown", 6000);
 					element("next").click();
 				}
+				// A pointer move asks for Continue too, once the task switched windows.
+				if (two.takeover) {
+					await until(() => !element("continue").hidden, "taken over", 6000);
+					element("continue").click();
+				}
 				if (two.afterPause) {
 					await until(() => !element("continue").hidden, "typing paused", 6000);
 					if (two.afterPause === "continue") element("continue").click();
@@ -2526,7 +2567,16 @@ async function replay(
 							);
 					}
 				}
-				if (two.afterPause)
+				if (two.takeover)
+					await until(
+						() =>
+							/Stopping here|I am stuck/.test(
+								element("status").textContent ?? "",
+							),
+						"task ended after the takeover",
+						6000,
+					);
+				else if (two.afterPause)
 					await until(() => two!.bodies!.length > 2, "planned again", 6000);
 				else
 					await until(
@@ -9910,6 +9960,105 @@ for (const marked of [true, false])
 				else expect(told).toMatch(/zq7mark/i);
 			} finally {
 				privateField = false;
+			}
+		});
+
+// Pause and Continue keep the repeat check while the target is as it was.
+for (const marked of [false, true])
+	for (const [name, between, takeover, second, typed] of [
+		["the same text", [], { input: "input\n" }, "Zq7mark one", false],
+		[
+			"the same text after a key",
+			["tab"],
+			{ input: "input\n" },
+			"Zq7mark one",
+			false,
+		],
+		["a different text", [], { input: "input\n" }, "Vx4mark two", true],
+		[
+			"a different text after a key",
+			["tab"],
+			{ input: "input\n" },
+			"Vx4mark two",
+			true,
+		],
+		[
+			"the same text after a pointer move",
+			[],
+			{ input: "move\n" },
+			"Zq7mark one",
+			false,
+		],
+		[
+			"the same text after a late write",
+			[],
+			{ input: "move\n", change: "screen" },
+			"Zq7mark one",
+			false,
+		],
+		[
+			"the same text after the person's edit",
+			[],
+			{ input: "input\n", change: "screen" },
+			"Zq7mark one",
+			true,
+		],
+		[
+			"the same text after keys moved the cursor",
+			["tab"],
+			{ input: "input\n", change: "focus" },
+			"Zq7mark one",
+			true,
+		],
+	] as const)
+		test(`two windows: after Continue, ${name} is ${typed ? "typed" : "refused"}${marked ? " in a private field" : ""}`, async () => {
+			privateField = marked;
+			log.mockClear();
+			const focus = fixtureFocus;
+			const bodies: string[] = [];
+			const first = "Zq7mark one";
+			const type = (text: string): Turn => ({
+				app: "TextEdit",
+				action: "type",
+				text,
+				copied: false,
+			});
+			const plan: Turn[] = [
+				{ app: "Safari", action: "open_app", text: "TextEdit" },
+				type(first),
+				...between.map((text): Turn => ({
+					app: "TextEdit",
+					action: "press",
+					text,
+				})),
+				// Answered while the person takes over, so never sent.
+				type(second),
+				type(second),
+				{ app: "TextEdit", action: "blocked", text: "Stopping here." },
+			];
+			try {
+				const run = await twoWindows({
+					task: "Write two short notes in the open TextEdit note.",
+					plan,
+					switches: ["ok"],
+					receipt: "",
+					takeover: { at: 3 + between.length, ...takeover },
+					bodies,
+				});
+				const sent = [
+					"TextEdit",
+					first,
+					...between,
+					...(typed ? [second] : []),
+				];
+				expect(run.sent).toEqual(sent);
+				await Bun.sleep(300);
+				expect(inputs.map(({ action, text }) => text || action)).toEqual(sent);
+				const told = [...bodies, ...log.mock.calls.flat()].join("\n");
+				if (marked) expect(told).not.toMatch(/(zq7|vx4)mark/i);
+			} finally {
+				privateField = false;
+				fixtureFocus = focus;
 			}
 		});
 
