@@ -430,9 +430,11 @@ type App = keyof typeof windows;
 type Turn = {
 	/** Whose picture this step has to be planned on. */
 	app: App;
-	action: "press" | "open_app" | "type" | "click" | "wait" | "done";
+	action: "press" | "open_app" | "type" | "click" | "wait" | "done" | "blocked";
 	text?: string;
 	x?: number;
+	/** False when the planner says it wrote the text itself. */
+	copied?: boolean;
 	then?: object[];
 };
 type TwoWindows = {
@@ -1342,7 +1344,7 @@ async function replay(
 		noteInput = (action, text) => {
 			if (action === "type" && two?.afterPause) inputMonitor.write("input\n");
 			if (action === "type" && two?.moved) return Error("Control changed");
-			if (action === "type" && two?.receipt) return two.receipt;
+			if (action === "type" && two?.receipt !== undefined) return two.receipt;
 			if (text === "cmd+c" && frontApp() === "Safari")
 				clipboard = values.shift()!;
 			if (text === "cmd+v" && frontApp() === "TextEdit") pasted.push(clipboard);
@@ -7756,6 +7758,54 @@ for (const [how, afterPause, receipt] of [
 			} finally {
 				privateField = false;
 				windowTexts = [];
+			}
+		});
+
+// Private texts read alike in the step history, and must still be told apart.
+for (const marked of [true, false])
+	for (const repeat of [false, true])
+		test(`two windows: ${repeat ? "the same" : "a different"} ${marked ? "private" : "ordinary"} text after two unchanged steps is ${repeat ? "refused" : "typed"}`, async () => {
+			privateField = marked;
+			log.mockClear();
+			const bodies: string[] = [];
+			const first = "Zq7mark one";
+			const second = repeat ? first : "Vx4mark two";
+			try {
+				const run = await twoWindows({
+					task: "Write two short notes in the open TextEdit note.",
+					plan: [
+						{ app: "Safari", action: "open_app", text: "TextEdit" },
+						{
+							app: "TextEdit",
+							action: "type",
+							text: first,
+							copied: false,
+						},
+						{ app: "TextEdit", action: "press", text: "tab" },
+						{
+							app: "TextEdit",
+							action: "type",
+							text: second,
+							copied: false,
+						},
+						{ app: "TextEdit", action: "blocked", text: "Stopping here." },
+					],
+					switches: ["ok"],
+					// No read-back, so the step can count as without effect.
+					receipt: "",
+					bodies,
+				});
+				expect(run.sent).toEqual(
+					repeat
+						? ["TextEdit", first, "tab"]
+						: ["TextEdit", first, "tab", second],
+				);
+				expect(run.status).not.toContain("done:");
+				const told = [...bodies, ...log.mock.calls.flat()].join("\n");
+				if (marked) expect(told).not.toMatch(/(zq7|vx4)mark/i);
+				else expect(told).toMatch(/zq7mark/i);
+			} finally {
+				privateField = false;
 			}
 		});
 

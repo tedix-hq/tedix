@@ -283,7 +283,7 @@ export function describeAction(a: Action, front: string) {
 	}
 }
 /** Whether a recorded step sent this input. A click may shift like a repeat. */
-function recorded(entry: string, a: Action) {
+function recorded(entry: string, a: Action, typed?: string) {
 	const line = entry.replace(/^Repeat this action\? /, "");
 	const named = describeAction(a, "\0");
 	const cut = named.indexOf("\0");
@@ -295,8 +295,11 @@ function recorded(entry: string, a: Action) {
 			line.startsWith(named.slice(0, cut)) &&
 			(rest.endsWith(tail) ||
 				rest.includes(tail + "\n") ||
-				// A private field's text is not recorded, so it may be this one.
-				(a.action === "type" && /\nprivate text(?:\n|$)/.test(rest)))
+				// A private field's text is not in the record. Without it at
+				// hand it may be this one.
+				(a.action === "type" &&
+					/\nprivate text(?:\n|$)/.test(rest) &&
+					(typed === undefined || typed === a.text)))
 		);
 	}
 	const place = /^(.*) at (\d+)% across, (\d+)% down(.*)$/;
@@ -337,7 +340,12 @@ const CONFIRM =
  * back through the controller's bounded correction and a new picture. No
  * input is replayed. Records this cannot read count as progress.
  */
-export function unsupportedStep(history: string[], next: "done" | Action) {
+export function unsupportedStep(
+	history: string[],
+	next: "done" | Action,
+	/** What each entry typed, where this process still has it. */
+	typed: (string | undefined)[] = [],
+) {
 	const last = history.at(-1) ?? "";
 	const front = (entry: string) =>
 		/\nBrought (.+) forward\. No control clicked\./.exec(entry)?.[1];
@@ -376,7 +384,7 @@ export function unsupportedStep(history: string[], next: "done" | Action) {
 		const entry = history[i]!;
 		if (entry.startsWith("Not done")) continue;
 		if (!nothing(entry)) return;
-		if (!latest && recorded(entry, next))
+		if (!latest && recorded(entry, next, typed[i]))
 			return "that step already changed nothing, and nothing changed since. Choose another way or return blocked.";
 		latest = false;
 	}
@@ -1102,10 +1110,11 @@ export function screenPlanner(
 			height,
 			teach: show,
 		};
-		const history =
-			context.timeline?.entries.flatMap((entry) =>
-				entry.kind === "result" ? [entry.text] : [],
-			) ?? previous;
+		const results = context.timeline?.entries.filter(
+			(entry) => entry.kind === "result",
+		);
+		const history = results?.map((entry) => entry.text!) ?? previous;
+		const typed = results?.map((entry) => memory!.typed(entry));
 		const local = "local" in backend ? backend.local : undefined;
 		if (sequence && !show && !look && (!local || verifiedCompletion)) {
 			context.steps = true;
@@ -1585,7 +1594,7 @@ export function screenPlanner(
 				then: Promise.resolve([]),
 				show: true,
 			};
-		const stuck = checked && unsupportedStep(history, action);
+		const stuck = checked && unsupportedStep(history, action, typed);
 		if (stuck) return { message: "invalid: " + stuck };
 		const timing = StepTimingSchema.nullish().safeParse(step.timing);
 		if (!timing.success || (timing.data && !context.timedSteps))

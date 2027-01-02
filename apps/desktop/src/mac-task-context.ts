@@ -21,6 +21,9 @@ export function macTaskContext(directory?: string, notes: string[] = []) {
 	const time = () => Math.max(0, Math.floor(performance.now() - started));
 	const key = randomBytes(32);
 	const entries: Entry[] = [];
+	// What a typed result sent. Beside its entry, so it is never in a
+	// snapshot, on disk or in the planner's history.
+	const inputs = new WeakMap<Entry, string>();
 	const archived: {
 		file: string;
 		at: number;
@@ -86,10 +89,13 @@ export function macTaskContext(directory?: string, notes: string[] = []) {
 	}
 
 	return {
-		record(kind: "result" | "plan", text: string) {
-			if (!closed && text.trim())
-				append({ kind, text: text.slice(0, 1500), at: time() });
+		record(kind: "result" | "plan", text: string, typed?: string) {
+			if (closed || !text.trim()) return;
+			const entry: Entry = { kind, text: text.slice(0, 1500), at: time() };
+			if (typed !== undefined) inputs.set(entry, typed);
+			append(entry);
 		},
+		typed: (entry: Entry) => inputs.get(entry),
 		observe(frame: string | undefined) {
 			if (closed || !frame || frame.length > FRAME_BYTES || frame === lastFrame)
 				return;

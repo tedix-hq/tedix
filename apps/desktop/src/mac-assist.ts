@@ -2182,7 +2182,15 @@ export function createMacAssist(
 						sameMacWindow(stepWindow, before))) &&
 				typeof command.input.result === "string"
 			)
-				memory.record("result", command.input.result);
+				memory.record(
+					"result",
+					command.input.result,
+					// The step it tells of is the last one sent. Its private text is
+					// not in the words, and a later text has to be compared with it.
+					last?.taskId === command.input.taskId && last.action.action === "type"
+						? last.action.text
+						: undefined,
+				);
 			if (typeof command.input.tracking === "string")
 				memory.record("result", command.input.tracking);
 			// Pin the first plan to the foreground window before model latency.

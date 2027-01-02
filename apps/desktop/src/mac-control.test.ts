@@ -1750,6 +1750,21 @@ test("completion and repeats need support from the recorded steps", async () => 
 			act("type", "pear"),
 		),
 	).toMatch(/changed nothing/);
+	// With the value at hand, only the same one counts. It stays out of what
+	// the planner is sent, and goes with its task.
+	const memory = macTaskContext();
+	memory.record("result", "Type in Safari\nprivate text" + nothing, "Zq7mark");
+	memory.record("result", "Press tab in Safari" + nothing);
+	const { entries } = memory.snapshot("now");
+	const words = entries.map((entry) => entry.text!);
+	const typed = entries.map((entry) => memory.typed(entry));
+	expect(unsupportedStep(words, act("type", "Zq7mark"), typed)).toMatch(
+		/changed nothing/,
+	);
+	expect(unsupportedStep(words, act("type", "Vx4mark"), typed)).toBeFalsy();
+	expect(JSON.stringify(memory.snapshot("now"))).not.toContain("Zq7mark");
+	memory.clear();
+	expect(macTaskContext().typed(entries[0]!)).toBeUndefined();
 	// Anything that may have changed the screen allows the step again.
 	for (const between of ["waited", "Press tab in Safari"])
 		expect(
