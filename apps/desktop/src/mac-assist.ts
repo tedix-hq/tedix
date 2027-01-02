@@ -1809,12 +1809,13 @@ export function createMacAssist(
 		// "Ask Codex to …": the answer, or nothing when it is another request.
 		handle("handoff", (value) => {
 			const { text, lesson } = value as { text?: unknown; lesson?: unknown };
-			if (background || job || typeof text !== "string") return;
+			if (job || typeof text !== "string") return;
 			const request = handoffRequest(text, JOB_AGENTS);
 			// Without a job here, "What is it doing?" is about the screen.
 			if (!request || !(request.who || handoff.jobs().length)) return;
-			// In a lesson these words are shown, not handed to an agent.
-			if (lesson && request.do === "start") return;
+			// In a lesson these words are shown, and in a background window no job
+			// is started. Asking after a job and stopping it send the Mac nothing.
+			if ((background || lesson) && request.do === "start") return;
 			return answerHandoff(handoff, request);
 		});
 		handle("showJob", (id) => {

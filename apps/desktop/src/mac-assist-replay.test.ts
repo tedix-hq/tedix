@@ -270,9 +270,22 @@ let agentJobs: string[] | undefined;
 let agentAnswer = "Codex has the job.";
 let jobsSeen: { caption: string; told: string } | undefined;
 const { inGerman, joinAnswers } = await import("./mac-german");
-const { answerHandoff, ...handoffModule } = await import("./mac-handoff");
+/** Set while a replay says a job was handed over from here. */
+let handedJobs: number | undefined;
+const { answerHandoff, macHandoff, ...handoffModule } =
+	await import("./mac-handoff");
 mock.module("./mac-handoff", () => ({
 	...handoffModule,
+	macHandoff: (...args: Parameters<typeof macHandoff>) => {
+		const handoff = macHandoff(...args);
+		return {
+			...handoff,
+			jobs: () =>
+				handedJobs === undefined
+					? handoff.jobs()
+					: new Array<ReturnType<typeof handoff.jobs>[number]>(handedJobs),
+		};
+	},
 	answerHandoff: async (...args: Parameters<typeof answerHandoff>) => {
 		if (!agentJobs) return answerHandoff(...args);
 		agentJobs.push(args[1].do);
@@ -762,7 +775,8 @@ async function replay(
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
-		| "desktop",
+		| "desktop"
+		| "backgroundJob",
 	delayed?: {
 		step: "click" | "type" | "press";
 		change:
@@ -1700,7 +1714,7 @@ async function replay(
 		if (
 			mode === "voiceDraft" ||
 			mode === "shortcut" ||
-			((agent || mode.startsWith("lesson")) && acts)
+			((agent || mode.startsWith("lesson") || mode === "backgroundJob") && acts)
 		)
 			Object.assign(Reflect.get(globalThis, "macVoice"), { acts: true });
 		let fixtureModel = "";
@@ -1791,6 +1805,38 @@ async function replay(
 		expect(element("shortcutNote").hidden).toBe(shortcutAvailable);
 		expect(element("stop").title.includes("⌥⇧Space")).toBe(shortcutAvailable);
 		if (!sidebar && mode !== "noTarget") activateFixture(process.pid);
+		if (mode === "backgroundJob") {
+			const capture =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLSelectElement>
+				>("select#capture")!;
+			const box =
+				browser.document.querySelector<
+					InstanceType<typeof browser.HTMLInputElement>
+				>("input#background")!;
+			capture.value = "pick";
+			capture.dispatchEvent(new browser.Event("change"));
+			await until(
+				() => calls("windows") > 0 && !capture.disabled,
+				"window picker",
+			);
+			capture.value = "window:31:0";
+			capture.dispatchEvent(new browser.Event("change"));
+			await until(
+				() => !box.parentElement!.hasAttribute("hidden"),
+				"background offered",
+			);
+			await until(
+				() => !element("start").hasAttribute("disabled"),
+				"window shared",
+			);
+			box.checked = true;
+			box.dispatchEvent(new browser.Event("change"));
+			await until(
+				() => !element("start").hasAttribute("disabled"),
+				"pointer kept in place",
+			);
+		}
 		if (mode === "shortcut") {
 			const prompt = browser.document.querySelector("textarea#prompt")!;
 			expect(browser.document.body.classList.contains("shortcut")).toBe(true);
@@ -1863,6 +1909,7 @@ async function replay(
 			mode !== "liveVoice" &&
 			mode !== "voiceDraft" &&
 			!mode.startsWith("lesson") &&
+			mode !== "backgroundJob" &&
 			mode !== "typedCorrection"
 		) {
 			const schedule = globalThis.setTimeout;
@@ -2660,7 +2707,7 @@ async function replay(
 				throw Error(element("status").textContent ?? "Sharing stopped");
 			return processor.onaudioprocess !== null;
 		}, "synthetic audio listener");
-		expect(restored).toEqual([30]);
+		expect(restored).toEqual(mode === "backgroundJob" ? [] : [30]);
 		audio();
 
 		if (mode === "liveVoice") {
@@ -3329,6 +3376,68 @@ async function replay(
 			element("stop").click();
 			expect(hasDraft()).toBe(false);
 			expect(field.value).toBe("");
+			return;
+		}
+
+		if (mode === "backgroundJob") {
+			const posted = (agentJobs = []) as string[];
+			let utterance = 0;
+			const speak = async (text: string) => {
+				utterance++;
+				await say(started(utterance));
+				await Bun.sleep(40);
+				await say(words("final", utterance, text));
+			};
+			expect(ipc.mock.calls).toContainEqual([
+				"mac-assist:share",
+				expect.objectContaining({ background: true }),
+			]);
+			for (const [said, request] of [
+				["What is Codex doing?", "status"],
+				["Stop Codex", "stop"],
+				["Hey Tedix, is Codex finished yet?", "status"],
+				["Actually, cancel Codex!", "stop"],
+				// No agent is named: the job handed over from here is meant.
+				["How is the job going?", "status"],
+				["Stoppe den Auftrag.", "stop"],
+			] as const) {
+				handedJobs = 1;
+				agentAnswer = `Answer ${posted.length + 1}`;
+				const expected = [...posted, request];
+				await speak(said);
+				await until(
+					() => element("caption").textContent === agentAnswer,
+					`answer to ${said}`,
+				);
+				expect(posted).toEqual(expected);
+			}
+			await Bun.sleep(400);
+			expect(plans).toHaveLength(0);
+			expect(calls("approve")).toBe(0);
+			expect(element("review").hidden).toBe(true);
+			expect(inputs).toHaveLength(0);
+			// Starting a job, an unnamed request without a job, and an ordinary
+			// task still go to the planner.
+			handedJobs = 0;
+			const asked = posted.length;
+			for (const said of [
+				"Ask Codex to delete the apple file",
+				"Stop the job",
+				"Stop the music",
+			]) {
+				const before = plans.length;
+				await speak(said);
+				await until(() => plans.length > before, `planned: ${said}`, 6000);
+				expect(plans.at(-1)?.task).toContain(said);
+				await until(
+					() => element("label").textContent !== "Working",
+					"task settled",
+				);
+				await speak("never mind");
+				await Bun.sleep(400);
+			}
+			expect(posted).toHaveLength(asked);
+			element("stop").click();
 			return;
 		}
 
@@ -4398,7 +4507,11 @@ async function replay(
 			`Control Mac replay: ${elapsed.toFixed(1)} ms from synthetic speech end to first input (40 ms final delay, immediate simulated review).`,
 		);
 	} finally {
-		if (mode.startsWith("lesson")) agentJobs = undefined;
+		if (mode.startsWith("lesson") || mode === "backgroundJob") {
+			agentJobs = undefined;
+			agentAnswer = "Codex has the job.";
+			handedJobs = undefined;
+		}
 		alert.resolve("none");
 		screenAlert = undefined;
 		element("stop").click();
@@ -4471,6 +4584,12 @@ for (const acts of [undefined, "runs"] as const)
 			() => replay(mode, undefined, acts),
 			40_000,
 		);
+for (const acts of ["runs", undefined] as const)
+	test(
+		`job status and stop with the pointer kept in place, ${acts ? "without" : "with"} cards`,
+		() => replay("backgroundJob", undefined, acts),
+		20000,
+	);
 test(
 	"delayed speech drives Control Mac without sending input to a stale target",
 	() => replay("voice"),
