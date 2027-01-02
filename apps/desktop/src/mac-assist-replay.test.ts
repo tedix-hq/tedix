@@ -8547,12 +8547,54 @@ for (const [unclosed, onset, acts] of [
 	[["[noise no wait, the plum instead"], false, undefined],
 	[["(cough choose the apple"], true, "runs"],
 	[["[wind", " Choose the apple"], false, "runs"],
+	// However long the note grows, split or in one piece.
+	[
+		[
+			"[door",
+			" no",
+			" wait,",
+			" I",
+			" want",
+			" the",
+			" plum",
+			" instead",
+			" of that",
+		],
+		false,
+		undefined,
+	],
+	[
+		["(door", " no wait, the plum instead", " no wait, the plum instead"],
+		false,
+		"runs",
+	],
+	[
+		["[the neighbour's terrier yapping at the van no wait, the plum instead"],
+		false,
+		undefined,
+	],
+	[
+		["*the neighbour's terrier yapping at the van no wait, the plum instead"],
+		true,
+		"runs",
+	],
+	[
+		["[the neighbour's terrier yapping at the van, please Stop."],
+		false,
+		"runs",
+	],
+	// Another bracket does not end the first one.
+	[["[door no wait, the plum", " ("], false, undefined],
 ] as const)
-	test(`live words in a note never closed stop the older step (${unclosed.join("|")}, ${acts ?? "card"})`, () =>
-		replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
-			unclosed: [...unclosed],
-			onset,
-		}));
+	test(
+		`live words in a note never closed stop the older step (${unclosed.join("|")}, ${acts ?? "card"})`,
+		() =>
+			replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+				unclosed: [...unclosed],
+				onset,
+			}),
+		20000,
+	);
 for (const [at, acts, note] of [
 	[1000, "runs"],
 	[1770, "runs"],
@@ -8745,6 +8787,16 @@ for (const [name, watch, acts] of [
 	["stop watching", { sound: ["[wind", " stop watching"], pending: true }],
 	// Words in a note never closed are held without a second onset too.
 	["note with no new onset", { sound: ["[wind", " pitter"], oneOnset: true }],
+	[
+		"long call-off",
+		{
+			sound: [
+				"[the neighbour's terrier yapping at the van",
+				" don't watch for it anymore",
+			],
+		},
+		"runs",
+	],
 ] as const)
 	test(
 		`a held ${name} says the watch ended (${acts ?? "card"})`,

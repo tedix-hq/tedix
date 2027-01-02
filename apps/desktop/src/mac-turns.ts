@@ -43,8 +43,11 @@ const EDGE_NOTES = new RegExp(
 	String.raw`^(?:\s*(?:${NOTE}|[\])]))+|(?:(?:${NOTE})\s*)+$`,
 	"gu",
 );
-/** A note that is begun and not closed. A longer run is read as words. */
-const OPEN_NOTE = /[[(*][^[\]()*]{0,40}$/u;
+/**
+ * A note that is begun and not closed, from its first opening on. Neither more
+ * words nor another opening ends it; only its own closer does.
+ */
+const OPEN_NOTE = /\[[^\]]*$|\([^)]*$|\*[^*]*$/u;
 /** A note that may be the person's own "stop" is read as words. */
 function notedStop(text: string) {
 	const inside = /^\s*[[(*]([^[\]()*]+)[\])*]\s*$/u.exec(text)?.[1];
@@ -242,6 +245,8 @@ export function stopInOpenNote(text: string) {
 			OPEN_NOTE.test(note) &&
 			sentenceClosed(note) &&
 			[...note.matchAll(/\s+/gu)].some(({ index }) => {
+				// A Stop is short, and a long note has no end of places to start one.
+				if (note.length - index > 200) return false;
 				const last = note.slice(index);
 				return (
 					macHeard(last) === "stop" &&
