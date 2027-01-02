@@ -135,7 +135,12 @@ test("stop the job leaves the older job alone", async () => {
 function handoffRace(
 	heldPath: "create" | "accept",
 	failure?: { at: string; error: Error; afterWrite?: boolean },
+	pollMs = 60_000,
 ) {
+	/** The newest run of each job, and what the person was told unasked. */
+	const runs = new Map<string, object>();
+	const told: string[] = [];
+	const failing = { now: failure };
 	const owner = { account: "alice@example.com", organization: "acme" };
 	let currentOwner: JobOwner | undefined = owner;
 	const dispositions = new Map<string, string>();
@@ -152,16 +157,25 @@ function handoffRace(
 					path: string,
 					input: { id?: string; title?: string },
 				) => {
-					if (path === "workItems/listAttempts") return { data: [] } as T;
+					if (currentOwner?.account !== owner.account)
+						throw Error("Another account is signed in.");
 					const action = path.replace("workItems/", "");
 					const id = (input.id ?? input.title)!;
+					if (action === "listAttempts") {
+						const run = runs.get(id);
+						return { data: run ? [run] : [] } as T;
+					}
+					if (action === "getById")
+						return { workItem: { disposition: dispositions.get(id) } } as T;
 					calls.push(`${action}:${id}`);
 					if (id === "delayed" && action === heldPath) {
 						entered.resolve();
 						await reply.promise;
 					}
 					const rejection =
-						id === "delayed" && failure?.at === action ? failure : undefined;
+						id === "delayed" && failing.now?.at === action
+							? failing.now
+							: undefined;
 					if (rejection && !rejection.afterWrite) throw rejection.error;
 					if (action === "create") dispositions.set(id, "proposed");
 					if (action === "accept") dispositions.set(id, "accepted");
@@ -171,12 +185,15 @@ function handoffRace(
 				},
 			};
 		},
-		() => {},
+		(job) => told.push(`${job.state}:${job.title}`),
 		() => currentOwner,
-		60_000,
+		pollMs,
 	);
 	return {
 		handoff,
+		runs,
+		told,
+		failing,
 		say: (text: string) =>
 			answerHandoff(handoff, handoffRequest(text, ["Tedi", "Claude Code"])!),
 		calls,
@@ -237,6 +254,9 @@ test("named stop cancels both older jobs and the delayed create, leaving another
 	]);
 });
 
+const UNSURE = "Look on the Work page before you ask again.";
+const DENIED = "Tedix did not do that: No.";
+
 test.each([
 	{
 		reason: "lost create reply",
@@ -250,30 +270,39 @@ test.each([
 	{
 		reason: "cancel denied",
 		failure: { at: "cancel", error: new OsCallError("FORBIDDEN", "No.") },
+		answer: DENIED,
+		cancels: 2,
 		disposition: "proposed",
 	},
 	{
-		reason: "lost cancel reply",
-		failure: {
-			at: "cancel",
-			error: new TypeError("Connection lost"),
-			afterWrite: true,
-		},
-		disposition: "cancelled",
+		reason: "cancel lost on its way",
+		failure: { at: "cancel", error: new TypeError("Connection lost") },
+		cancels: 2,
+		disposition: "proposed",
 	},
 	{
 		reason: "account switch",
 		next: { account: "bob@example.com", organization: "acme" },
-		disposition: "proposed",
+		again: "Stopping Tedi.",
+		cancels: 1,
+		disposition: "cancelled",
 	},
 	{
 		reason: "organization switch",
 		next: { account: "alice@example.com", organization: "other" },
-		disposition: "proposed",
+		again: "Stopping Tedi.",
+		cancels: 1,
+		disposition: "cancelled",
 	},
-	{ reason: "sign-out", next: undefined, disposition: "proposed" },
+	{
+		reason: "sign-out",
+		next: undefined,
+		again: "Stopping Tedi.",
+		cancels: 1,
+		disposition: "cancelled",
+	},
 ])(
-	"named stop reports uncertainty without acceptance or retry after $reason",
+	"named stop reports uncertainty and only a new stop cancels again after $reason",
 	async (scenario) => {
 		const { say, calls, dispositions, entered, release, switchTo, owner } =
 			handoffRace(
@@ -289,8 +318,7 @@ test.each([
 			expect((await say("Stop Tedi")).text).toBe("Tedi has no job to stop.");
 		}
 		release();
-		const status =
-			"Tedi may not have been stopped: delayed\nLook on the Work page before you ask again.";
+		const status = `Tedi may not have been stopped: delayed\n${scenario.answer ?? UNSURE}`;
 		if ("next" in scenario) {
 			expect((await stop).text).not.toContain("delayed");
 			expect((await start).text).toContain("Do not ask for the job again.");
@@ -302,15 +330,17 @@ test.each([
 		}
 		await repeated;
 		expect((await say("What is Tedi doing?")).text).toBe(status);
-		expect((await say("Stop Tedi")).text).toBe(status);
+		const again = await Promise.all([say("Stop Tedi"), say("Stop the job")]);
+		expect(again.map(({ text }) => text)).toEqual(
+			Array(2).fill(scenario.again ?? status),
+		);
 		expect(inGerman(status)).toBe(
-			"Tedi wurde möglicherweise nicht angehalten: delayed\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.",
+			`Tedi wurde möglicherweise nicht angehalten: delayed\n${inGerman(scenario.answer ?? UNSURE)}`,
 		);
-		expect(calls).toEqual(
-			"failure" in scenario && scenario.failure?.at === "cancel"
-				? ["create:delayed", "cancel:delayed"]
-				: ["create:delayed"],
-		);
+		expect(calls).toEqual([
+			"create:delayed",
+			...Array(scenario.cancels ?? 0).fill("cancel:delayed"),
+		]);
 		expect(dispositions.get("delayed")).toBe(scenario.disposition);
 	},
 );
@@ -342,9 +372,14 @@ test.each(["CONFLICT", "FORBIDDEN"])(
 	},
 );
 
-test.each(["cancel", "accept"])(
-	"a lost cancel reply and a refused accept never offer to start the job (%s replies first)",
-	async (first) => {
+test.each([
+	["cancel", true],
+	["accept", true],
+	["cancel", false],
+	["accept", false],
+])(
+	"a lost cancel reply and a refused accept never offer to start the job (%s replies first, cancelled: %s)",
+	async (first, cancelled) => {
 		const held = {
 			accept: Promise.withResolvers<void>(),
 			cancel: Promise.withResolvers<void>(),
@@ -358,6 +393,10 @@ test.each(["cancel", "accept"])(
 					...place,
 					call: async <T>(path: string) => {
 						if (path === "workItems/listAttempts") return { data: [] } as T;
+						if (path === "workItems/getById")
+							return {
+								workItem: { disposition: cancelled ? "cancelled" : "proposed" },
+							} as T;
 						const action = path.replace("workItems/", "");
 						calls.push(action);
 						if (action === "accept") {
@@ -387,19 +426,80 @@ test.each(["cancel", "accept"])(
 		expect(await say("What is Tedi doing?")).not.toContain("start it");
 		held.accept.resolve();
 		held.cancel.resolve();
-		const unsure =
-			"Tedi may not have been stopped: x\nLook on the Work page before you ask again.";
-		expect(await Promise.all([start, ...stops])).toEqual([
-			unsure,
-			unsure,
-			unsure,
-		]);
-		expect(await say("Stop Tedi")).toBe(unsure);
-		expect(await say("What is Tedi doing?")).toBe(unsure);
+		const unsure = `Tedi may not have been stopped: x\n${UNSURE}`;
+		const stopped = "Tedi was stopped: x";
+		expect(await Promise.all([start, ...stops])).toEqual(
+			cancelled
+				? [stopped, "Stopping Tedi.", "Stopping Tedi."]
+				: [unsure, unsure, unsure],
+		);
 		expect(calls).toEqual(["create", "accept", "cancel"]);
-		expect(handoff.jobs().map(({ state }) => state)).toEqual([
-			"stop_unconfirmed",
-		]);
+		expect(await say("What is Tedi doing?")).toBe(cancelled ? stopped : unsure);
+		// A new stop cancels again only what Tedix still has open.
+		expect(await say("Stop Tedi")).toBe(
+			cancelled ? "Tedi has no job to stop." : unsure,
+		);
+		expect(calls.slice(3)).toEqual(cancelled ? [] : ["cancel"]);
+	},
+);
+
+const denied = new OsCallError("FORBIDDEN", "No.");
+const lost = new TypeError("Connection lost");
+test.each([
+	["denied", denied, DENIED],
+	["lost", lost, UNSURE],
+] as const)(
+	"after a %s cancellation the job is still followed and a new stop reaches it",
+	async (_, error, why) => {
+		const setUp = async () => {
+			const race = handoffRace("accept", { at: "cancel", error }, 5);
+			race.release();
+			await race.say("Ask Tedi to delayed");
+			const said = async (text: string) => (await race.say(text)).text;
+			expect(await said("Stop Tedi")).toBe(
+				`Tedi may not have been stopped: delayed\n${why}`,
+			);
+			// Nothing is sent again unless the person asks.
+			await Bun.sleep(30);
+			expect(race.calls.slice(2)).toEqual(["cancel:delayed"]);
+			expect(race.told).toEqual([]);
+			race.failing.now = undefined;
+			return { ...race, said };
+		};
+		const running = { id: "run", runtimeState: "running", outcome: null };
+		const finished = {
+			id: "run",
+			runtimeState: "finished",
+			outcome: "succeeded",
+			summary: "Title fixed.",
+		};
+		const done = "Tedi is done: delayed\nTitle fixed.";
+
+		const waits = await setUp();
+		expect(await waits.said("Stop the job")).toBe("Stopping Tedi.");
+		expect(waits.calls.slice(3)).toEqual(["cancel:delayed"]);
+		expect(waits.dispositions.get("delayed")).toBe("cancelled");
+		expect(waits.told).toEqual(["stopped:delayed"]);
+
+		const runs = await setUp();
+		runs.runs.set("delayed", running);
+		expect(await runs.said("Stop Tedi")).toBe("Stopping Tedi.");
+		expect(runs.calls.slice(3)).toEqual(["stopAttempt:delayed"]);
+		// It ended by itself first: the refused stop says so, once.
+		runs.failing.now = { at: "stopAttempt", error: denied };
+		const stop = runs.said("Stop Tedi");
+		runs.runs.set("delayed", finished);
+		expect(await stop).toBe(done);
+		await Bun.sleep(30);
+		expect(runs.told).toEqual([]);
+
+		const ends = await setUp();
+		ends.runs.set("delayed", finished);
+		await Bun.sleep(30);
+		expect(ends.told).toEqual(["done:delayed"]);
+		expect(await ends.said("What is Tedi doing?")).toBe(done);
+		expect(await ends.said("Stop Tedi")).toBe("Tedi has no job to stop.");
+		expect(ends.calls).toHaveLength(3);
 	},
 );
 

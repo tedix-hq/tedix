@@ -1,6 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { WorkExecutorReference } from "@tedix/api-contract/schemas/work-attempts";
-import type { ListWorkItemAttemptsResult } from "@tedix/api-contract/schemas/work-item-detail";
+import type {
+	GetWorkItemResult,
+	ListWorkItemAttemptsResult,
+} from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
 import type { WorkItem } from "./local-task-discovery";
@@ -28,6 +31,11 @@ const UNSURE = "Look on the Work page before you ask again.";
 /** Codes that say Tedix took nothing. Any other failure may have posted the job. */
 const REFUSED =
 	/^(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|CONFLICT|PRECONDITION_FAILED|PAYLOAD_TOO_LARGE|UNPROCESSABLE_CONTENT|TOO_MANY_REQUESTS|4(?!08)\d\d)$/;
+/** Why a job may still be going after Tedix was asked to stop it. */
+const notStopped = (error: unknown): string => {
+	const why = refusal(error);
+	return why === undefined ? UNSURE : `Tedix did not do that: ${why}`;
+};
 const refusal = (error: unknown): string | undefined =>
 	error instanceof Error && "code" in error && REFUSED.test(String(error.code))
 		? error.message
@@ -91,13 +99,12 @@ async function handoffAnswer(
 			const job = await handoff.check(mine[0].id);
 			return job ? handoffNews(job) : { text: CHANGED };
 		}
-		// A name means all of that agent's jobs; "the job" is only the newest open
-		// one. The newest may or may not exist: never stop an older one for it.
-		const stoppable = asked
-			? mine.filter((job) => isOpen(job) || isUncertain(job))
-			: mine[0] && isUncertain(mine[0])
-				? [mine[0]]
-				: mine.filter(isOpen).slice(0, 1);
+		// A name means all of that agent's jobs; "the job" is only the newest that
+		// may be going. Never stop an older one because it is unclear whether that
+		// one exists or was stopped.
+		const stoppable = mine
+			.filter((job) => isOpen(job) || isUncertain(job))
+			.slice(0, asked ? undefined : 1);
 		if (!stoppable.length) return { text: `${none} to stop.` };
 		const results = await Promise.allSettled(
 			stoppable.map(({ id }) => handoff.stop(id)),
@@ -105,17 +112,17 @@ async function handoffAnswer(
 		// Every job that was not stopped is named, whatever happened to the others.
 		const left = results.flatMap((result, index) => {
 			if (result.status === "fulfilled")
-				return result.value ? [handoffNews(result.value).text] : [];
-			const why = refusal(result.reason);
+				return result.value ? [handoffNews(result.value)] : [];
 			return [
 				handoffNews({
 					...stoppable[index]!,
 					state: "stop_unconfirmed",
-					answer: why === undefined ? UNSURE : `Tedix did not do that: ${why}`,
-				}).text,
+					answer: notStopped(result.reason),
+				}),
 			];
 		});
-		if (left.length) return { text: left.join("\n") };
+		if (left.length === 1) return left[0]!;
+		if (left.length) return { text: left.map(({ text }) => text).join("\n") };
 		return { text: `Stopping ${stoppable[0]!.who}.` };
 	} catch (error) {
 		return {
@@ -398,9 +405,13 @@ export function macHandoff(
 		place: JobPlace;
 		owner: JobOwner;
 		posting?: Promise<void>;
+		/** Tedix confirmed the job, so its state can be read there. */
+		posted?: boolean;
 		stopRequested?: boolean;
 		/** Once cancellation was sent, the job is never offered to be started. */
 		cancelSent?: boolean;
+		/** The run whose question the person was already told. */
+		asked?: string;
 		/** The stop in progress, shared by a repeated one. */
 		stopping?: Promise<HandedJob | void>;
 	};
@@ -413,34 +424,59 @@ export function macHandoff(
 		return entry && here(entry) ? entry : undefined;
 	};
 
+	/** Tedix may still change it, also after a stop that it did not confirm. */
+	const isLive = ({ job, posted }: Entry) =>
+		isOpen(job) || (!!posted && job.state === "stop_unconfirmed");
+
 	const change = (
 		entry: Entry,
 		state: HandedJob["state"],
 		answer?: string | null,
 	) => {
 		const { job } = entry;
-		if (!isOpen(job) || job.state === state) return;
+		if (!isLive(entry) || job.state === state) return;
 		job.state = state;
 		delete job.held;
 		job.answer = answer || undefined;
-		if (state !== "waiting" && state !== "running" && here(entry))
-			news({ ...job });
+		if (state === "waiting" || state === "running" || !here(entry)) return;
+		// The answer to a stop in progress already says how the job ended instead.
+		if (entry.stopping && state !== "stopped" && state !== "needs_you") return;
+		news({ ...job });
 	};
 
-	const cancel = async (entry: Entry) => {
+	/** What a stop answers: nothing once it worked, else what the job is now. */
+	const unstopped = (
+		{ job }: Entry,
+		answer = UNSURE,
+	): HandedJob | undefined => {
+		if (job.state === "stopped") return;
+		return isOpen(job)
+			? { ...job, state: "stop_unconfirmed", answer }
+			: { ...job };
+	};
+
+	const cancel = async (entry: Entry): Promise<HandedJob | undefined> => {
+		const { job, place } = entry;
 		entry.cancelSent = true;
-		delete entry.job.held;
+		delete job.held;
 		try {
-			await entry.place.call("workItems/cancel", {
-				id: entry.job.id,
+			await place.call("workItems/cancel", {
+				id: job.id,
 				reason: "Stopped by voice.",
 			});
+			change(entry, "stopped");
+			return;
 		} catch (error) {
-			// A lost reply may still mean the cancellation went through.
-			change(entry, "stop_unconfirmed", UNSURE);
-			throw error;
+			const answer = notStopped(error);
+			// A lost reply may still mean the cancellation went through, and a refused
+			// one that the job started or ended. Only a new stop cancels again.
+			await refresh(entry).catch(() => {});
+			if (isLive(entry) && job.state !== "running") {
+				change(entry, "stop_unconfirmed");
+				job.answer = answer;
+			}
+			return unstopped(entry, answer);
 		}
-		change(entry, "stopped");
 	};
 
 	const post = async (entry: Entry, description?: string) => {
@@ -466,12 +502,14 @@ export function macHandoff(
 			return;
 		}
 		job.id = created.id;
+		entry.posted = true;
 		job.state = "waiting";
 		delete job.answer;
 		if (entry.stopRequested) {
 			// A stop during create must reach cancellation before any acceptance.
-			if (here(entry)) await cancel(entry).catch(() => {});
+			if (here(entry)) await cancel(entry);
 			else change(entry, "stop_unconfirmed", UNSURE);
+			void watch(entry);
 			return;
 		}
 		try {
@@ -490,24 +528,40 @@ export function macHandoff(
 		}
 		// A stop asked meanwhile decides what the start answer may say.
 		await entry.stopping?.catch(() => {});
-		void watch(job.id);
+		void watch(entry);
 	};
 
-	const refresh = async (id: string) => {
-		const entry = find(id)!;
+	const refresh = async (entry: Entry) => {
 		const { job, place } = entry;
-		if (!isOpen(job)) return;
-		const run = await lastRun(place, id);
+		if (!isLive(entry)) return;
+		// Runs do not show a cancellation, so after one was sent the job is read too.
+		const [run, item] = await Promise.all([
+			lastRun(place, job.id),
+			entry.cancelSent || job.state === "stop_unconfirmed"
+				? place.call<Pick<GetWorkItemResult, "workItem">>("workItems/getById", {
+						id: job.id,
+						view: "item",
+					})
+				: undefined,
+		]);
+		const disposition = item?.workItem.disposition;
+		if (disposition === "cancelled") return change(entry, "stopped");
+		if (disposition === "completed") return change(entry, "done", run?.summary);
 		if (!run) return;
 		if (!ENDED.includes(run.runtimeState)) {
 			change(entry, "running");
 			return;
 		}
 		// A run that lost its computer goes back in line.
+		const unconfirmed = job.state === "stop_unconfirmed";
 		if (run.runtimeState === "expired" || run.outcome === "expired")
-			return change(entry, "waiting");
-		if (run.outcome === "waiting_on_user")
+			return unconfirmed ? undefined : change(entry, "waiting");
+		if (run.outcome === "waiting_on_user") {
+			// A question from before the stop is no news.
+			if (unconfirmed && entry.asked === run.id) return;
+			entry.asked = run.id;
 			return change(entry, "needs_you", run.summary);
+		}
 		change(
 			entry,
 			run.outcome && DONE.includes(run.outcome)
@@ -519,13 +573,13 @@ export function macHandoff(
 		);
 	};
 
-	const watch = async (id: string) => {
-		const { job, place } = find(id)!;
+	const watch = async (entry: Entry) => {
+		const { place } = entry;
 		const since = Date.now();
 		const often = place.pollMs ?? pollMs;
-		while (isOpen(job) && Date.now() - since < DAY_MS) {
+		while (isLive(entry) && Date.now() - since < DAY_MS) {
 			// Tedix may be restarting: a read that fails is tried again.
-			await refresh(id).catch(() => {});
+			await refresh(entry).catch(() => {});
 			await delay(
 				place.pollMs && Date.now() - since > 10 * 60_000
 					? Math.max(often, 60_000)
@@ -541,20 +595,26 @@ export function macHandoff(
 		if (entry.posting && (job.state === "unsure" || entry.stopRequested)) {
 			entry.stopRequested = true;
 			await entry.posting;
+			// Posting already sent the cancellation, if there was a job to cancel.
+			if (entry.posted) return unstopped(entry);
 		}
-		if (isUncertain(job)) {
-			job.state = "stop_unconfirmed";
+		if (!entry.posted) {
+			// There is nothing to stop, which is not the same as having stopped it.
+			if (job.state !== "refused") job.state = "stop_unconfirmed";
 			return { ...job };
 		}
-		// There is nothing to stop, which is not the same as having stopped it.
-		if (job.state === "refused") return { ...job };
-		if (!isOpen(job)) return;
-		await refresh(job.id);
-		if (!isOpen(job) || !here(entry)) return;
-		// The runner ends the agent; the watch above then reports it.
-		if (job.state === "running")
-			return void (await place.call("workItems/stopAttempt", { id: job.id }));
-		await cancel(entry);
+		await refresh(entry);
+		if (!isLive(entry) || !here(entry)) return unstopped(entry);
+		if (job.state !== "running") return cancel(entry);
+		try {
+			// The runner ends the agent; the watch above then reports it.
+			await place.call("workItems/stopAttempt", { id: job.id });
+		} catch (error) {
+			// The run may have ended by itself meanwhile.
+			await refresh(entry).catch(() => {});
+			return unstopped(entry, notStopped(error));
+		}
+		return isOpen(job) ? undefined : unstopped(entry);
 	};
 
 	return {
@@ -587,9 +647,11 @@ export function macHandoff(
 			};
 			const entry: Entry = { job, place, owner: asked };
 			jobs.push(entry);
-			entry.posting = post(entry, short ? undefined : text.slice(0, 10_000));
+			entry.posting = post(
+				entry,
+				short ? undefined : text.slice(0, 10_000),
+			).finally(() => delete entry.posting);
 			await entry.posting;
-			delete entry.posting;
 			return { job: { ...job } };
 		},
 		/** The owner's jobs handed over since Tedix opened, newest first. */
@@ -600,10 +662,13 @@ export function macHandoff(
 				.map(({ job }) => ({ ...job })),
 		/** One job as it is now, if its owner is still here after the read. */
 		async check(id: string): Promise<HandedJob | undefined> {
-			if (!mine(id)) return;
-			await refresh(id);
 			const entry = mine(id);
-			return entry && { ...entry.job };
+			if (!entry) return;
+			await refresh(entry).catch((error) => {
+				// That the stop is unconfirmed stays true without an answer.
+				if (entry.job.state !== "stop_unconfirmed") throw error;
+			});
+			return here(entry) ? { ...entry.job } : undefined;
 		},
 		/** Opens the job where it was posted, whatever is open now. */
 		show(id: string): void {
