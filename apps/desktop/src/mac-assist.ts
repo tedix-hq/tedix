@@ -58,6 +58,7 @@ import {
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
+import { macOverlay } from "./mac-overlay";
 import { macCloud, type MacAccount, screenPlanError } from "./mac-cloud";
 import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
@@ -633,6 +634,8 @@ export function createMacAssist(
 		let hiding: Hidden = new Map();
 		let hideableNow: Hidden = new Map();
 		const pictures = macScreen(root);
+		/** What the model draws. Shown only: it never reaches the input helper. */
+		const overlay = macOverlay(BrowserWindow, !showOwnWindows());
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
 		/** The task whose planner declared that the person wants to be shown. */
@@ -802,6 +805,7 @@ export function createMacAssist(
 		);
 		function releasePanel() {
 			end("window closed");
+			overlay.close();
 			stopFromShortcut = undefined;
 			forgetDisplay();
 			for (const channel of channels) ipcMain.removeHandler(channel);
