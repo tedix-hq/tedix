@@ -578,6 +578,10 @@ export function createMacAssist(
 		let observedPid = 0;
 		let focusRevision = 0;
 		const frontChanged = (pid: number) => {
+			if ((observedPid === process.pid) !== (pid === process.pid)) {
+				if (!contents.isDestroyed())
+					contents.send("mac-assist:guide-focus", pid === process.pid);
+			}
 			observedPid = pid;
 			if (pid && pid !== process.pid) lastOutsidePid = pid;
 			if (pid === process.pid || pid === externalPid) return;
@@ -1039,7 +1043,8 @@ export function createMacAssist(
 							contents.send("mac-assist:takeover", revision, "stop");
 							return;
 						}
-						if (guiding && event === "input") contents.send("mac-assist:acted");
+						if (guiding && !inking && event === "input")
+							contents.send("mac-assist:acted");
 						if (pause.active()) {
 							touched ||= event !== "move";
 							pause.input(event === "move");
@@ -1079,12 +1084,17 @@ export function createMacAssist(
 			);
 			return [...hiding.values()];
 		});
-		const clearInk = () => overlay.ink(undefined);
+		let inking = false;
+		const clearInk = () => {
+			inking = false;
+			overlay.ink(undefined);
+		};
 		controller.signal.addEventListener("abort", clearInk, { once: true });
 		handle("erase-drawings", () => overlay.eraseAll());
 		handle("ink", (enabled) => {
 			clearInk();
 			if (!(teach || guiding) || !connected || enabled !== true) return;
+			inking = true;
 			overlay.ink(display);
 		});
 		let compacted = false;

@@ -53,6 +53,10 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:drop", { ticket, expired }),
 		share: (config: unknown) => ipcRenderer.invoke("mac-assist:share", config),
 		ink: (enabled: boolean) => ipcRenderer.invoke("mac-assist:ink", enabled),
+		guideFocus: (callback: (panelInFront: boolean) => void) =>
+			ipcRenderer.on("mac-assist:guide-focus", (_, inFront) =>
+				callback(inFront),
+			),
 		aim: (place?: object) => ipcRenderer.invoke("mac-assist:aim", place),
 		eraseDrawings: () => ipcRenderer.invoke("mac-assist:erase-drawings"),
 		drawings: (callback: (count: number) => void) =>

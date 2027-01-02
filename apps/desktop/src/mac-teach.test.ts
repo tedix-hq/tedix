@@ -6,7 +6,7 @@ import { keepPointing } from "./mac-teach";
 /** Runs it over where the target is at each 100 ms, until that list ends. */
 async function point(
 	places: (Place | undefined)[],
-	stays?: (step: number) => boolean,
+	ready?: (step: number) => boolean,
 ) {
 	const moves: (Place | "gone")[] = [];
 	const controller = new AbortController();
@@ -17,7 +17,7 @@ async function point(
 		move: (to) => void moves.push(to),
 		gone: () => void moves.push("gone"),
 		signal: controller.signal,
-		stays: stays && (() => stays(time / 100)),
+		ready: ready && (() => ready(time / 100)),
 		now: () => time,
 		wait: async (ms) => {
 			time += ms;
@@ -51,14 +51,14 @@ test("a target that closed takes its callout away once, and nothing moves after"
 	expect(await point([menu, ...gone, menu, menu])).toEqual([menu, "gone"]);
 	// It could never be followed, such as on a plain area: the callout stays.
 	expect(await point(gone)).toEqual([]);
-	// Not while the person draws on it, nor after they cleared that until it
-	// has been seen again.
-	const drawing = (step: number) => step > 0 && step < 13;
-	expect(await point([menu, ...gone, ...gone], drawing)).toEqual([menu]);
-	expect(await point([menu, ...gone, menu, ...gone], drawing)).toEqual([
-		menu,
-		"gone",
-	]);
+	// A long interruption counts neither as target motion nor disappearance.
+	const ready = (step: number) => step === 0 || step >= 13;
+	const other = { x: 800, y: 700 };
+	expect(await point([menu, ...gone.slice(0, 11), other, menu], ready)).toEqual(
+		[menu],
+	);
+	// Once the picture is usable again, a real disappearance still counts.
+	expect(await point([menu, ...gone, ...gone], ready)).toEqual([menu, "gone"]);
 });
 
 test("a callout keeps a whole step readable and stays on the screen", () => {

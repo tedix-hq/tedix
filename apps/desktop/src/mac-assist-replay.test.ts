@@ -1041,6 +1041,7 @@ async function replay(
 		| "lessonBlocked"
 		| "lessonGone"
 		| "lessonDrawn"
+		| "lessonInkFocus"
 		| "note"
 		| "desktop"
 		| "foregroundJob"
@@ -1320,7 +1321,8 @@ async function replay(
 		getContext() {
 			return {
 				drawImage: (source: { replaced?: boolean }) => {
-					this.replaced = !!source?.replaced;
+					this.replaced =
+						mode === "lessonInkFocus" ? replaced : !!source?.replaced;
 				},
 				getImageData: () => {
 					if (appeared)
@@ -1343,6 +1345,7 @@ async function replay(
 	replace(globalThis, "OffscreenCanvas", SyntheticCanvas);
 	const callbacks = new Map<number, VideoFrameRequestCallback>();
 	let callbackId = 0;
+	let frameLag = 0;
 	// Happy DOM shares media prototypes across windows. Keep this fixture local.
 	const create = browser.document.createElement.bind(browser.document);
 	Object.defineProperty(browser.document, "createElement", {
@@ -1390,7 +1393,7 @@ async function replay(
 		const now = performance.now();
 		for (const callback of ready)
 			callback(now, {
-				captureTime: now,
+				captureTime: now - frameLag,
 				presentationTime: now,
 			} as VideoFrameCallbackMetadata);
 	};
@@ -5847,6 +5850,57 @@ async function replay(
 				);
 				expect(plans.at(-1)?.task).toBe(task);
 			};
+			if (mode === "lessonInkFocus") {
+				await speak(lesson);
+				await pointedAt(1);
+				const beforeInk = [...restored];
+				const draw = element("draw");
+				activateFixture(process.pid);
+				draw.click();
+				await until(() => calls("ink") === 1, "ink enabled");
+				inputMonitor.write("click 800 500\ninput\n");
+				replaced = true;
+				await quiet(1200);
+				expect(element("lesson").hidden).toBe(false);
+				draw.click();
+				await until(() => calls("ink") === 2, "ink cleared");
+				inputMonitor.write("input\n");
+				await quiet(1800);
+				expect(element("lesson").hidden).toBe(false);
+				expect(plans).toHaveLength(1);
+				expect(restored).toEqual(beforeInk);
+				expect(frontPid).toBe(process.pid);
+				// The front-app event can precede delivery of the last obscured frames.
+				frameLag = 3000;
+				activateFixture(42);
+				await quiet(1000);
+				expect(element("lesson").hidden).toBe(false);
+				expect(plans).toHaveLength(1);
+				replaced = false;
+				frameLag = 0;
+				await quiet(1000);
+				expect(plans).toHaveLength(1);
+				// Real input in the target still asks the planner to check the step.
+				inputMonitor.write("click 800 500\n");
+				await pointedAt(2);
+				untouched();
+				expect(restored).toEqual(beforeInk);
+				// A panel click can activate Tedix even with the ink already clear.
+				activateFixture(process.pid);
+				replaced = true;
+				element("next").click();
+				await quiet(1200);
+				expect(element("lesson").hidden).toBe(false);
+				expect(plans).toHaveLength(2);
+				activateFixture(43);
+				replaced = false;
+				await pointedAt(3);
+				untouched();
+				expect(restored).toEqual(beforeInk);
+				expect(frontPid).toBe(43);
+				element("stop").click();
+				return;
+			}
 			if (mode === "lessonDrawn") {
 				const standing = () => overlays.filter((one) => !one.isDestroyed());
 				const onScreen = () =>
@@ -9491,6 +9545,7 @@ test("a plan's drawings show on its display, clear on a new picture or cancel, a
 
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, mode] of [
+		["ink and panel focus leave the lesson waiting", "lessonInkFocus"],
 		["no follow-up in a lesson becomes input", "lesson"],
 		["words before a lesson's first reply are only shown", "lessonPending"],
 		["a first reply without a step still makes a lesson", "lessonDeclared"],

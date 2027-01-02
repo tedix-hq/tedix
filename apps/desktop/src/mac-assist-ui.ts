@@ -101,6 +101,7 @@ declare const macVoice: {
 	save: (config: object) => Promise<boolean>;
 	windows: () => Promise<[string, string, boolean][]>;
 	ink: (enabled: boolean) => Promise<void>;
+	guideFocus: (callback: (panelInFront: boolean) => void) => void;
 	eraseDrawings: () => Promise<unknown>;
 	drawings: (callback: (count: number) => void) => void;
 	/**
@@ -657,12 +658,21 @@ let agent = false,
 	goal = "",
 	answer = "";
 let cleanup: (() => void) | undefined, nextStep: (() => void) | undefined;
-draw.onclick = () => {
-	inking = !inking;
+let requestNextStep: (() => void) | undefined;
+let panelInFront = false;
+let guideInterruptedAt = -Infinity;
+macVoice.guideFocus((inFront) => {
+	panelInFront = inFront;
+	guideInterruptedAt = performance.now();
+});
+function setInk(enabled: boolean) {
+	inking = enabled;
+	guideInterruptedAt = performance.now();
 	draw.textContent = onScreen(inking ? "Clear drawing" : "Draw");
 	void macVoice.ink(inking);
-};
-document.getElementById("next")!.onclick = () => nextStep?.();
+}
+draw.onclick = () => setInk(!inking);
+document.getElementById("next")!.onclick = () => requestNextStep?.();
 const erase = document.getElementById("erase-drawings")!;
 erase.onclick = () => void macVoice.eraseDrawings();
 macVoice.drawings((count) => {
@@ -2518,6 +2528,8 @@ function speechProgress(sent: string[]) {
 const CLICK_MS = 180;
 /** Less than this is where the click would go anyway. In thousandths. */
 const STAYS = 4;
+/** Frames around an activation can still show the app that just lost focus. */
+const GUIDE_SETTLE_MS = 200;
 /**
  * Keeps small pictures from the moment a step is planned, and follows its
  * target through them. A still screen gives no new pictures, so no work.
@@ -2527,7 +2539,7 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 	// A short word can disappear when a whole display is shrunk to 480 points.
 	const detailed = () => glance(monitor, 0, Math.min(monitor.videoWidth, 960));
 	const pictures: { picture: Glance; at: number }[] = [];
-	const followed = new Set<Follow>();
+	const followed = new Map<Follow, (() => boolean) | undefined>();
 	let pendingEffect: { picture: Glance; at: number }[] | undefined;
 	let effect: ReturnType<typeof firstVisibleChange> | undefined;
 	let frame = 0;
@@ -2554,10 +2566,12 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 		pictures.push({ picture, at });
 		// Longer than any plan takes on a moving screen.
 		if (pictures.length > 240) pictures.shift();
-		for (const one of followed) one.next(picture, at);
+		for (const [one, ready] of followed)
+			if (!ready || ready()) one.next(picture, at);
 	};
 	frame = monitor.requestVideoFrameCallback(next);
 	return {
+		latestFrame: () => newest,
 		beforeDispatch(own: Area[], timing: ReturnType<typeof macTurnTiming>) {
 			effect = undefined;
 			if (timing.hasSent()) return;
@@ -2598,12 +2612,13 @@ function motion(frames: ReturnType<typeof screenFrames>) {
 			if (picture) pictures.push({ picture, at: performance.now() });
 		},
 		/** Follows what the planned picture shows there, from then until now. */
-		target(place: Place, ours?: Area[]) {
+		target(place: Place, ours?: Area[], ready?: () => boolean) {
 			const [first, ...later] = pictures;
 			const one = first && follow(first.picture, place, first.at, ours);
 			if (!one) return undefined;
-			for (const { picture, at } of later) one.next(picture, at);
-			followed.add(one);
+			if (!ready || ready())
+				for (const { picture, at } of later) one.next(picture, at);
+			followed.set(one, ready);
 			return one;
 		},
 		/** Where it is going. No new picture for a while: it has stopped. */
@@ -2787,8 +2802,17 @@ async function execute(
 				}
 				const atLeast = Math.min(1000 * 2 ** repeats, 30_000);
 				const began = performance.now();
+				const view = moving;
+				const uninterrupted = () =>
+					!inking &&
+					!panelInFront &&
+					(guideInterruptedAt < began ||
+						view.latestFrame() >= guideInterruptedAt + GUIDE_SETTLE_MS);
+				let targetGone = false;
+				let requested = false;
 				const target =
-					request.place && moving.target(request.place, request.hide);
+					request.place &&
+					moving.target(request.place, request.hide, uninterrupted);
 				if (target && request.place) {
 					const watch = (pointing = new AbortController());
 					const follows = moving;
@@ -2807,30 +2831,28 @@ async function execute(
 							ours = now;
 						},
 						gone() {
+							if (watch.signal.aborted) return;
 							void macVoice.aim();
-							const go = nextStep;
-							// Only while this step is still waiting for the person.
-							if (!go || watch.signal.aborted) return;
+							targetGone = true;
 							label.textContent = onScreen(
 								"That moved out of view · Looking again",
 							);
 							result =
 								"What this step pointed at is no longer visible there. Check in the picture whether the step is done. If not, point at where it is now, or at what leads back to it.";
-							setTimeout(
-								() => nextStep === go && go(),
-								Math.max(0, began + atLeast - performance.now()),
-							);
 						},
-						// A drawing is for the person. Drawing it brings Tedix to
-						// the front, which must not look like the target closing.
-						stays: () => inking,
+						ready: uninterrupted,
 						signal: watch.signal,
 					}).catch(() => {});
 				}
 				await new Promise<void>((resolve) => {
 					const waiting = new AbortController();
+					requestNextStep = () => {
+						if (inking) setInk(false);
+						requested = true;
+					};
 					nextStep = () => {
-						nextStep = undefined;
+						requestNextStep = nextStep = undefined;
+						pointing?.abort();
 						waiting.abort();
 						lesson.hidden = true;
 						resolve();
@@ -2838,9 +2860,11 @@ async function execute(
 					const go = nextStep;
 					void waitForStep({
 						before,
-						// A drawing is for the person. They say when to go on.
-						glance: () => (inking ? undefined : glance(monitor)),
+						glance: () => (uninterrupted() ? glance(monitor) : undefined),
 						acted: () => actedAt,
+						resetAt: () => guideInterruptedAt,
+						advance: () =>
+							requested || (targetGone && performance.now() >= began + atLeast),
 						ignore: request.hide,
 						atLeast,
 						signal: waiting.signal,

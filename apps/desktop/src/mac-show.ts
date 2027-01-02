@@ -66,6 +66,10 @@ export async function waitForStep(input: {
 	glance: () => Glance | undefined;
 	/** When the person last clicked or typed, if this Mac reports it. */
 	acted: () => number | undefined;
+	/** Discard the old baseline and input after Control Mac obscures the screen. */
+	resetAt?: () => number;
+	/** The person asked to go on, or the callout's target was lost. */
+	advance?: () => boolean;
 	/** The arrow and Control Mac itself. */
 	ignore: Area[];
 	/** Wait at least this long, so a video does not cause question after question. */
@@ -90,17 +94,25 @@ export async function waitForStep(input: {
 	let last: Glance | undefined;
 	let calmSince = began;
 	let newsAt: number | undefined;
+	let since = began;
 	while (!input.signal.aborted) {
 		const at = now();
 		if (at - began >= atMost) return;
 		const picture = input.glance();
 		const seen = picture && without(picture, input.ignore);
 		if (seen) {
+			if (input.advance?.()) return;
+			const resetAt = input.resetAt?.() ?? began;
+			if (resetAt > since) {
+				since = resetAt;
+				before = last = undefined;
+				newsAt = undefined;
+			}
 			before ??= seen;
 			if (!last || changedPoints(last, seen) >= NEWS_POINTS) calmSince = at;
 			last = seen;
 			const acted = input.acted() ?? 0;
-			const news = acted > began || changedPoints(before, seen) >= NEWS_POINTS;
+			const news = acted > since || changedPoints(before, seen) >= NEWS_POINTS;
 			const calm = at - calmSince >= calmFor;
 			if (news) newsAt ??= at;
 			// Something that only blinked is as it was.
