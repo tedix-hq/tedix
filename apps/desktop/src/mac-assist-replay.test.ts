@@ -928,6 +928,7 @@ async function replay(
 		| `lessonCaptionStop${CaptionEnd}`
 		| `lessonSessionStopRetry${"" | "Mixed" | "Overtaken" | "Dismissed" | "AfterEnd" | "ScreenLost"}`
 		| `lessonSessionStopDismissed${"Before" | "After" | "Newer" | "Again" | "Stop" | "Session"}`
+		| `lessonSessionStopHandoff${"One" | "Two" | "Older" | "Newer" | "Stays"}`
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -3150,6 +3151,7 @@ async function replay(
 				// Two Codex jobs of the same words, the second one the newest.
 				const twins =
 					/Retry(Mixed|Overtaken|Dismissed)$/.test(mode) ||
+					mode === "lessonSessionStopHandoffOlder" ||
 					mode.startsWith("lessonSessionStopDismissed");
 				if (twins)
 					await server.handoff!.start({
@@ -3684,6 +3686,99 @@ async function replay(
 						shares + (mode === "lessonSessionStopArrived" ? 1 : 0),
 					);
 					expect(inputs).toHaveLength(1);
+				} else if (mode.startsWith("lessonSessionStopHandoff")) {
+					// Dismiss on the old page cannot reach the fresh one, so it is
+					// off once the warnings are handed over.
+					const codex = failed[0]!;
+					const claude = `Claude Code may not have been stopped: ${other}\nTedix did not do that: No.`;
+					const button = () => element("stop-note").querySelector("button")!;
+					const dismiss = () => button().click();
+					/** The fresh page's lines, also after any delayed change. */
+					const says = async (
+						page: Awaited<ReturnType<typeof endedPage>>,
+						lines: string[],
+					) => {
+						await Bun.sleep(500);
+						expect(page.note()).toBe(lines.join("\n"));
+					};
+					if (mode === "lessonSessionStopHandoffStays") {
+						// No result to reopen with: this page stays and Dismiss works.
+						release(true);
+						await until(() => noted() === codex, "told at once");
+						const late = server.hold(other);
+						await typed("Stop Claude Code");
+						await until(() => server.asked.length === 2, "second stop");
+						(track as { onended?: () => void }).onended!();
+						await until(() => calls("end") === 1, "screen ended");
+						await Bun.sleep(100);
+						dismiss();
+						expect(noted()).toBe("");
+						late(true);
+						await until(() => noted() === claude, "late refusal");
+						dismiss();
+						expect(noted()).toBe("");
+						expect(server.asked).toEqual([title, other]);
+						expect(panel.loads).toBe(1);
+						goOn();
+					} else {
+						let late: ((refused: boolean) => void) | undefined;
+						let asked = [title];
+						if (mode === "lessonSessionStopHandoffOlder") {
+							releaseAgain!(true);
+							await Bun.sleep(100);
+							next(again, true);
+							await warns("Stop the job", [codex]);
+							late = release;
+							asked = [title, again, again];
+						} else {
+							release(true);
+							await until(() => noted() === codex, "told at once");
+							if (mode === "lessonSessionStopHandoffTwo") {
+								next(other, true);
+								await warns("Stop Claude Code", [codex, claude]);
+								asked = [title, other];
+							} else if (mode === "lessonSessionStopHandoffNewer") {
+								late = server.hold(title);
+								await typed("Stop Codex");
+								await until(() => server.asked.length === 2, "retried");
+								asked = [title, title];
+							}
+						}
+						// A stop still out can keep the task waiting: a newer request
+						// then takes its place.
+						if (late) {
+							const second = Promise.withResolvers<void>();
+							holdLesson = second;
+							held.resolve();
+							await typed("Choose the pear");
+							await until(
+								() => plans.some(({ task }) => task === "Choose the pear"),
+								"newer request planned",
+								6000,
+							);
+							holdLesson = undefined;
+							second.resolve();
+						} else goOn();
+						await finished();
+						const shown = noted();
+						expect(shown).not.toBe("");
+						expect(button().hasAttribute("disabled")).toBe(true);
+						dismiss();
+						expect(noted()).toBe(shown);
+						const page = await endedPage();
+						await says(page, [shown]);
+						page.part("stop-note").querySelector("button")!.click();
+						await says(page, []);
+						// A refusal that arrives later is still told.
+						if (late) {
+							late(true);
+							await says(page, [codex]);
+						}
+						await page.close();
+						expect(server.asked.toSorted()).toEqual(asked.toSorted());
+						expect(calls("share")).toBe(1);
+						expect(inputs).toHaveLength(1);
+					}
 				} else if (mode === "lessonSessionStopScreenLost") {
 					// No result to reopen with: this page stays and tells it.
 					(track as { onended?: () => void }).onended!();
@@ -8334,6 +8429,13 @@ for (const acts of [undefined, "runs"] as const)
 		test(
 			`${name}, ${acts ? "without" : "with"} cards`,
 			() => replay(mode, undefined, acts),
+			40_000,
+		);
+for (const acts of [undefined, "runs"] as const)
+	for (const name of ["One", "Two", "Older", "Newer", "Stays"] as const)
+		test(
+			`late stop: Dismiss at handoff ${name}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonSessionStopHandoff${name}`, undefined, acts),
 			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)

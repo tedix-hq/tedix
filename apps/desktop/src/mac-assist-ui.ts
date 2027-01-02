@@ -1192,6 +1192,9 @@ function finish(message?: string, ready = false, asked = false) {
 	if (message) {
 		statusMessage.textContent = onScreen(message);
 		const recap = ready && !agent ? handoff.value : undefined;
+		// A fresh page follows with the warnings as sent above: a Dismiss here
+		// would not reach it.
+		if (recap !== undefined) stopDismiss.disabled = true;
 		void macVoice.end(message, recap, report).then(
 			() => {
 				fit();
