@@ -5,6 +5,7 @@
  * main process still decides what may run.
  */
 import {
+	closesOpenNote,
 	leadsOn,
 	macHeard,
 	readPiece,
@@ -19,6 +20,7 @@ export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
 export type MacTaskEvent =
 	| { type: "spokenStop" }
 	| { type: "stopInDoubt"; revision: number }
+	| { type: "abandonedNote"; revision: number }
 	| {
 			type: "missingDelegation";
 			reason: MacMissingDelegation;
@@ -119,7 +121,7 @@ export function macTaskController({
 	let speechRevision = 0;
 	// A loud microphone frame is only a candidate correction. Keep the current
 	// task until the recognizer supplies words, even before a final result.
-	let onset: (() => void) | undefined;
+	let onset: { start: () => void; note: string } | undefined;
 	// Only a fresh microphone onset opens another turn after a delegation.
 	let delegated = false;
 	let liveRevision: number | undefined;
@@ -227,20 +229,29 @@ export function macTaskController({
 	 */
 	const settle = (finished = false) => {
 		if (muted || !inDoubt()) return endSentence(finished);
+		cancelSpeech("stopInDoubt", () => endSentence(finished));
+	};
+	const cancelSpeech = (
+		type: "stopInDoubt" | "abandonedNote",
+		finish = forgetSentence,
+	) => {
 		const request = waiting;
 		waiting = undefined;
-		endSentence(finished);
+		finish();
 		holdNote("");
 		if (stopped) {
 			request?.resolve(late);
 			return;
 		}
+		// A mic onset can precede the timeout while its words arrive after it.
+		const next = onset?.note ? onset : undefined;
 		interrupt("stop-in-doubt");
+		onset = next;
 		cancelledRevision = latestCorrection = speechRevision = revision;
 		forgetWords();
 		delegated = true;
 		request?.resolve({ type: "cancelled", id: request.id });
-		emit({ type: "stopInDoubt", revision });
+		emit({ type, revision });
 	};
 	/** The note was closed or went on, so input need not wait for it. */
 	const clearDoubt = () => {
@@ -286,6 +297,15 @@ export function macTaskController({
 		clearGapTimer();
 		return { type: "turn", id, words: request };
 	};
+	/** False while a sound has not yet turned out to be words. */
+	const confirmOnset = (text: string) => {
+		if (!onset) return true;
+		if (!words(readPiece(openNote + text).said)) return false;
+		const { start } = onset;
+		onset = undefined;
+		start();
+		return true;
+	};
 
 	return {
 		get revision() {
@@ -322,7 +342,7 @@ export function macTaskController({
 			return pause;
 		},
 		get pendingOnset() {
-			return onset;
+			return onset?.start;
 		},
 		current,
 		waitForStop,
@@ -389,19 +409,30 @@ export function macTaskController({
 			return "resumed";
 		},
 
-		/** Waits for words when a task is on the screen, or starts at once. */
+		/** Waits for words when a task or a live sound note is open. */
 		onset(start: () => void, busy: boolean) {
-			onset = busy ? start : undefined;
-			if (!busy) start();
+			onset = busy || openNote ? { start, note: openNote } : undefined;
+			if (!onset) start();
 		},
-		/** False while a sound has not yet turned out to be words. */
-		confirmOnset(text: string) {
-			if (!onset) return true;
-			if (!words(readPiece(openNote + text).said)) return false;
-			const start = onset;
-			onset = undefined;
-			start();
-			return true;
+		confirmOnset,
+		confirmLiveOnset(text: string) {
+			if (stopped || muted) return;
+			const next = onset;
+			// A new onset inside an old note is a boundary when it brings words
+			// of its own. A closing fragment or an unfinished spoken sentence
+			// still belongs to the transcript already being read.
+			if (
+				next?.note &&
+				openNote.startsWith(next.note) &&
+				!closesOpenNote(openNote + text) &&
+				!mayStop() &&
+				!leadsOn(sentence) &&
+				words(readPiece(text).said)
+			) {
+				// Cancel the held work before these words can resolve its hold.
+				cancelSpeech(inDoubt() ? "stopInDoubt" : "abandonedNote");
+				next.start();
+			} else if (listening()) confirmOnset(text);
 		},
 		/** New speech starts a new turn; words not yet answered are kept. */
 		newTurn(live: boolean) {

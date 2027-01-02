@@ -716,6 +716,69 @@ test("a note split over two pieces is not speech", () => {
 	expect(turns).toBe(1);
 });
 
+test("an onset before the hold ends survives a transcript on either side of expiry", async () => {
+	for (const at of [1799, 1800, 1801, 1967]) {
+		const { session, events, until } = controller();
+		const turn = () => {
+			session.newTurn(true);
+			session.interrupt("speech-onset");
+			session.followSpeech();
+		};
+		session.hear("Choose the pear");
+		session.overhear("[noi", () => false);
+		until(600);
+		session.overhear(" Stop.", () => false);
+		const old = session.delegate("old");
+		until(1771);
+		session.onset(turn, false);
+		expect(events).toEqual([]);
+		until(at);
+		session.confirmLiveOnset("Choose the apple");
+		session.overhear("Choose the apple", () => false);
+		session.hear("Choose the apple");
+		expect(await old).toEqual({ type: "cancelled", id: "old" });
+		expect(events).toEqual([{ type: "stopInDoubt", revision: 1 }]);
+		expect(session.delegate("new")).toEqual({
+			type: "turn",
+			id: "new",
+			words: "Choose the apple",
+		});
+	}
+});
+
+test("only fresh words break an open note; closures and unfinished dictation keep their meaning", () => {
+	for (const [first, pieces, fresh, expected] of [
+		["[noi", [" Stop.", " Choose the apple"], false, []],
+		["[noi Stop.", ["]"], true, []],
+		["[room", [" noise]"], true, []],
+		["[room", [" noise", "]"], false, []],
+		["Type the word [noi", [" stop."], true, []],
+		["Stop (watching", [" the music"], true, []],
+		["[noi", [" Stop."], true, ["abandonedNote", "spokenStop"]],
+	] as const) {
+		const { session, events, until } = controller();
+		let started = 0;
+		const onset = () => session.onset(() => started++, true);
+		const hear = (piece: string) => {
+			session.confirmLiveOnset(piece);
+			session.overhear(piece, () => false);
+		};
+		onset();
+		hear(first);
+		started = 0;
+		until(600);
+		if (fresh) onset();
+		for (const piece of pieces) hear(piece);
+		until(4000);
+		expect([first, pieces, events.map(({ type }) => type), started]).toEqual([
+			first,
+			pieces,
+			[...expected],
+			expected.length ? 1 : 0,
+		]);
+	}
+});
+
 test("input waits while a Stop is still being written down", () => {
 	const { session } = controller();
 	session.overhear(" St", () => false);

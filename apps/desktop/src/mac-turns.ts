@@ -27,6 +27,9 @@ const NO =
 /** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
 const NOTE = String.raw`\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪`;
 const SOUND_NOTES = new RegExp(NOTE, "gu");
+const LEADING_NOTE = new RegExp(`^(?:${NOTE})`, "u");
+/** The next piece closes the note at the start, even if words follow it. */
+export const closesOpenNote = (text: string) => LEADING_NOTE.test(text);
 /** Notes, or what closes one, at either end of a piece of transcript. */
 const EDGE_NOTES = new RegExp(
 	String.raw`^(?:\s*(?:${NOTE}|[\])]))+|(?:(?:${NOTE})\s*)+$`,

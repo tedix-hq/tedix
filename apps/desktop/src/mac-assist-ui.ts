@@ -1159,8 +1159,12 @@ function traceEvent(source: string) {
 
 function onTaskEvent(event: MacTaskEvent) {
 	if (event.type === "spokenStop") return stopRequest();
-	if (event.type === "stopInDoubt") {
-		void interrupt("stop-in-doubt", false, event.revision);
+	if (event.type === "stopInDoubt" || event.type === "abandonedNote") {
+		void interrupt(
+			event.type === "stopInDoubt" ? "stop-in-doubt" : "abandoned-note",
+			false,
+			event.revision,
+		);
 		lastTask = undefined;
 		dropWatch();
 		lesson.hidden = true;
@@ -3012,7 +3016,7 @@ async function share(task?: string) {
 					return;
 				// Stop needs no request from live voice, and counts while paused.
 				if (signal.type === "heard") {
-					if (session.listening()) session.confirmOnset(signal.delta);
+					session.confirmLiveOnset(signal.delta);
 					session.overhear(
 						signal.delta,
 						() => performance.now() - loudAt < SENTENCE_END_MS,

@@ -806,6 +806,11 @@ async function replay(
 		| "pendingAllow"
 		| "pendingAutomatic"
 		| {
+				doubt: "freshSpeech";
+				at: number;
+				note?: "closed" | "no-stop" | "pointer";
+		  }
+		| {
 				doubt: "move" | "click" | "crossing" | "delegation" | "review";
 				at: number;
 		  },
@@ -1668,7 +1673,7 @@ async function replay(
 			(agent ? `-agent-${agent.answer}-${!!agent.window}` : "") +
 			(agent?.space ? `-space-${agent.space.role}` : "") +
 			(typeof spokenStop === "object"
-				? `-${spokenStop.doubt}-${spokenStop.at}`
+				? `-${spokenStop.doubt}-${spokenStop.at}${spokenStop.doubt === "freshSpeech" && spokenStop.note ? `-${spokenStop.note}` : ""}`
 				: spokenStop
 					? `-${spokenStop}`
 					: "") +
@@ -2601,6 +2606,76 @@ async function replay(
 								event.delegation_id === id,
 						)
 						.map((event) => event.content);
+				if (doubt === "freshSpeech") {
+					const { note } = spokenStop;
+					transcript(pear);
+					request(planner);
+					await until(() => plans.length === 1, "original planner pending");
+					transcript("[noi");
+					await Bun.sleep(600);
+					if (note !== "no-stop") transcript(" Stop.");
+					if (!acts) {
+						oldPlan.resolve();
+						await until(() => !element("review").hidden, "original review");
+					}
+					if (note === "closed") {
+						await Bun.sleep(300);
+						transcript("]");
+					} else if (note === "pointer") {
+						inputMonitor.write("input\n");
+						await until(() => !element("continue").hidden, "pointer pause");
+					}
+					await Bun.sleep(at - (note === "closed" ? 900 : 600));
+					voice(8);
+					voice(4, 0.1);
+					transcript(" " + apple);
+					await Promise.resolve(); // The channel delivers the transcript in a microtask.
+					expect(element("review").hidden).toBe(true);
+					if (acts) {
+						request("fresh");
+						request("fresh");
+						oldPlan.resolve();
+					} else {
+						await Bun.sleep(3000 - at);
+						// Allow belongs to the old review; the fresh request has no card yet.
+						element("allow").click();
+						await Bun.sleep(250);
+						expect(inputs.map(({ x }) => x)).toEqual([]);
+						expect(element("review").hidden).toBe(true);
+						expect(calls("approve")).toBe(0);
+						request("fresh");
+						request("fresh");
+						await until(() => !element("review").hidden, "fresh review");
+						expect(element("intent").textContent).toBe(apple);
+						expect(inputs).toHaveLength(0);
+						element("allow").click();
+					}
+					await until(() => inputs.length > 0, "first click");
+					expect(inputs.map(({ x }) => x)).toEqual([750]);
+					await until(
+						() => receipts("fresh").length > 0,
+						"fresh delegation reply",
+					);
+					expect(receipts("fresh")).toEqual(["done: The apple is selected."]);
+					expect(
+						plans.filter(({ steps }) => !steps.length).map(({ task }) => task),
+					).toEqual([pear, apple]);
+					expect(
+						plans
+							.slice(1)
+							.every(
+								({ task, steps }) =>
+									task === apple && !steps.join("\n").includes(pear),
+							),
+					).toBe(true);
+					if (note !== "closed")
+						expect(receipts(planner)).toEqual([cancellation]);
+					expect(element("review").hidden).toBe(true);
+					expect(element("continue").hidden).toBe(true);
+					expect(calls("end")).toBe(0);
+					element("stop").click();
+					return;
+				}
 				const schedule = globalThis.setTimeout;
 				const clear = globalThis.clearTimeout;
 				let expiry:
@@ -4068,6 +4143,27 @@ test("job marks reach neither the caption nor the live model, nor count in its l
 }, 20000);
 test("late live transcript fragments don't interrupt a plan, but fresh speech does", () =>
 	replay("liveVoice"));
+for (const [at, acts, note] of [
+	[1000, "runs"],
+	[1770, "runs"],
+	[1000, undefined],
+	[1770, undefined],
+	[1830, undefined],
+	[1000, undefined, "closed"],
+	[947, "runs", "no-stop"],
+	[947, undefined, "no-stop"],
+	[1543, "runs", "pointer"],
+] as const)
+	test(
+		`live fresh speech at ${at} ms replaces the old request (${acts ?? "card"}, ${note ?? "open note"})`,
+		() =>
+			replay("liveVoice", undefined, acts, undefined, undefined, undefined, {
+				doubt: "freshSpeech",
+				at,
+				note,
+			}),
+		9000,
+	);
 for (const [doubt, at] of [
 	["move", 2200],
 	["click", 2200],
