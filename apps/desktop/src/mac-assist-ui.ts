@@ -1381,22 +1381,17 @@ async function drive(
 ) {
 	/** These words go on with a lesson: nothing they lead to sends input. */
 	const taught = !!paused && (teach.checked || !!paused.show);
-	// A shortcut would take the new words out of context before the planner
-	// can say whether the unanswered request was a lesson.
-	if (paused?.unanswered)
-		return runTask(unansweredTask(paused.task, task), version, timing, {
-			speechHistory,
-			spoken: conversing,
-			paused,
-			show: taught,
-		});
 	if (stopsWatching(task)) {
 		if (!watching && !watchedFollowUp)
 			return answered(timing, "Nothing is being watched.");
 		dropWatch();
 		return answered(timing, "Stopped watching.");
 	}
-	const wait = teach.checked ? undefined : watchRequest(task);
+	// Apart from stopping a watch or a job and asking after one, a shortcut would
+	// take the new words out of context before the planner can say whether the
+	// unanswered request was a lesson.
+	const pending = !!paused?.unanswered;
+	const wait = teach.checked || pending ? undefined : watchRequest(task);
 	// A task to do once something shows up would act in the middle of a lesson.
 	if (wait && !(taught && typeof wait.then === "object")) {
 		if (typeof wait.then === "object") refuseAction?.();
@@ -1409,11 +1404,18 @@ async function drive(
 	}
 	const handed = refuseAction
 		? undefined
-		: await macVoice.handoff(task, taught).catch(() => undefined);
+		: await macVoice.handoff(task, taught || pending).catch(() => undefined);
 	if (version !== session.revision || session.stopped)
 		return handed?.text ?? "Task cancelled.";
 	offerJob(handed?.job);
 	if (handed) return answered(timing, handed.text);
+	if (paused?.unanswered)
+		return runTask(unansweredTask(paused.task, task), version, timing, {
+			speechHistory,
+			spoken: conversing,
+			paused,
+			show: taught,
+		});
 	if (!teach.checked && noteRequest(task) === "visible") {
 		refuseAction?.();
 		const read = await lookAt(

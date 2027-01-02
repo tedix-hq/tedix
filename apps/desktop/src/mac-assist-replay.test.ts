@@ -748,6 +748,7 @@ async function replay(
 		| "lessonUnansweredWatchAction"
 		| "lessonPriorWatch"
 		| "lessonPriorWatchStop"
+		| "lessonControls"
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -1287,7 +1288,8 @@ async function replay(
 					mode === "lessonCapture" ||
 					mode === "lessonUnansweredJob" ||
 					mode === "lessonUnansweredWatch" ||
-					mode === "lessonPriorWatch") &&
+					mode === "lessonPriorWatch" ||
+					mode === "lessonControls") &&
 				request.startsWith("How do I choose the apple?");
 			if (request === "Open the vault")
 				return answer({ action: "blocked", text: "Locked", showOnly: false });
@@ -3423,6 +3425,76 @@ async function replay(
 				element("stop").click();
 				return;
 			}
+			if (mode === "lessonControls") {
+				const posted = (agentJobs = []) as string[];
+				const caption = (text: string) =>
+					until(() => element("caption").textContent === text, text);
+				for (const [interrupted, seen, off, status, stop] of [
+					[false, false, "stop watching", "What is Codex doing?", "Stop Codex"],
+					[
+						true,
+						false,
+						"quit waiting for it",
+						"How is Codex getting on?",
+						"Cancel Codex",
+					],
+					[
+						false,
+						true,
+						"hör auf zu warten",
+						"Was macht Codex?",
+						"Stoppe Codex",
+					],
+					[
+						true,
+						true,
+						"Please cancel the watch.",
+						"Is Codex done yet?",
+						"No, stop Codex.",
+					],
+				] as const) {
+					await armWatch();
+					if (interrupted) {
+						slowCapture = 1500;
+						await speak(lesson);
+						await until(() => slowCapture === 0, "first capture in flight");
+					} else await failedFirst(lesson);
+					// Seen already: its task waits for the lesson to end.
+					if (seen) await seePear();
+					const planned = plans.length;
+					const checked = watchChecks;
+					await speak(off);
+					await caption("Stopped watching.");
+					expect(element("watch").hidden).toBe(true);
+					await speak(status);
+					await until(() => posted.length === 1, "job asked after");
+					await speak(stop);
+					await until(() => posted.length === 2, "job stopped");
+					appeared = true;
+					await quiet(1100);
+					expect(posted).toEqual(["status", "stop"]);
+					// Only a lesson request still out may be planned, never these words.
+					for (const { task } of plans.slice(planned))
+						expect(task).toBe(lesson);
+					if (!interrupted) expect(plans).toHaveLength(planned);
+					expect(watchChecks).toBe(checked);
+					const before = plans.length;
+					// The lesson is still there, and the watch does not follow it.
+					await speak("siguiente");
+					await until(() => plans.length > before, "planned with the lesson");
+					await shown();
+					heard("siguiente", lesson);
+					lessonDone = true;
+					element("next").click();
+					await caption("That was all.");
+					await quiet(600);
+					expect(plans.map(({ task }) => task)).not.toContain("click the pear");
+					untouched();
+					posted.length = 0;
+				}
+				element("stop").click();
+				return;
+			}
 			if (mode === "lessonPriorWatch") {
 				for (const end of ["cancel", "complete"] as const) {
 					await armWatch();
@@ -3940,6 +4012,10 @@ for (const acts of [undefined, "runs"] as const)
 		[
 			"Stop discards a watch waiting behind an unanswered lesson",
 			"lessonPriorWatchStop",
+		],
+		[
+			"watch and job controls work while a lesson is unanswered",
+			"lessonControls",
 		],
 		["a lesson whose first plan failed is still shown", "lessonFailed"],
 		["a lesson corrected during capture is still shown", "lessonCapture"],
