@@ -105,6 +105,8 @@ export function macTaskController({
 	clearTimer?: (timer: Timer) => void;
 }) {
 	let revision = 0;
+	/** A step cancelled here without advancing the main process's revision. */
+	let cancelledRevision = -1;
 	let stopped = false;
 	let muted = false;
 	let tookOver = -1;
@@ -230,7 +232,14 @@ export function macTaskController({
 		if (stopped) return;
 		const start = onset ?? (delegated ? openTurn : undefined);
 		onset = undefined;
-		start?.();
+		if (start) {
+			start();
+		} else {
+			// No onset callback to interrupt both processes. Fence local dispatch
+			// and Continue before the released waiters can run.
+			cancelledRevision = revision;
+			dismissPause();
+		}
 	};
 	/** The note was closed or went on, so input need not wait for it. */
 	const clearDoubt = () => {
@@ -247,8 +256,12 @@ export function macTaskController({
 		pause = undefined;
 	};
 	const current = (version: number, fromKeyboard = false) =>
-		!stopped && (!muted || fromKeyboard) && revision === version;
-	const listening = () => current(speechRevision);
+		!stopped &&
+		(!muted || fromKeyboard) &&
+		revision === version &&
+		version !== cancelledRevision;
+	// Cancelling a step must still let speech confirm the next onset.
+	const listening = () => !stopped && !muted && revision === speechRevision;
 	const late = { type: "ignore", reason: "late" } as const;
 
 	const handoff = (id: string): MacDelegation => {
@@ -344,6 +357,7 @@ export function macTaskController({
 				reason === "quiet"
 			)
 				return { type: reason };
+			if (version === cancelledRevision) return { type: "ignore" };
 			if (version !== tookOver) dismissPause();
 			const newRevision = version > revision;
 			revision = tookOver = version;

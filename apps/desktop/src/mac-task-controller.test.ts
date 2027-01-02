@@ -405,37 +405,97 @@ test("disconnect reads an unclosed note after Stop as words", async () => {
 });
 
 /**
- * What becomes of a step allowed at 600 ms when a note that is not closed may
- * end in a Stop: when it went out, or that it was cancelled.
+ * When an approved step went out or was cancelled, on the same clock as the
+ * transcript. The first request may have been delegated without any onset.
  */
-async function pendingStep(pieces: [number, string][], onset = false) {
+async function pendingStep(
+	pieces: [number, string][],
+	{
+		onset = "prior",
+		ready = 800,
+		disconnect,
+	}: {
+		onset?: "none" | "prior" | "fresh" | "after-words";
+		ready?: number;
+		disconnect?: number;
+	} = {},
+) {
 	const { session, events, until } = controller();
 	const turn = () => {
 		session.newTurn(true);
 		session.interrupt("speech-onset");
 		session.followSpeech();
 	};
-	session.onset(turn, false);
+	if (onset !== "none") session.onset(turn, false);
 	session.hear("Open Notes");
 	session.delegate("notes");
 	const revision = session.running();
-	if (onset) session.onset(turn, true);
-	let result: number | "cancelled" | undefined;
+	if (onset === "fresh") session.onset(turn, true);
+	const writes: number[] = [];
+	let settledAt: number | undefined;
 	let now = 0;
 	const allow = async () => {
-		for (let hold; (hold = session.waitForStop());) await hold;
-		result = session.current(revision) ? now : "cancelled";
+		for (let hold; session.current(revision) && (hold = session.waitForStop());)
+			await hold;
+		if (session.current(revision)) writes.push(now);
+		settledAt = now;
 	};
 	for (; now <= 6000; now += 100) {
 		until(now);
-		for (const [time, piece] of pieces)
-			if (time === now) session.overhear(piece, () => false);
-		if (now === 600) void allow();
-		await Bun.sleep(0);
+		for (const [time, piece] of pieces) {
+			if (time !== now) continue;
+			if (session.listening()) session.confirmOnset(piece);
+			session.overhear(piece, () => false);
+			if (session.listening()) session.hear(piece);
+		}
+		if (onset === "after-words" && now === 700) session.onset(turn, true);
+		if (now === disconnect) session.disconnected();
+		if (now === ready) void allow();
+		await Promise.resolve();
 	}
 	expect(events).toEqual([]);
-	return result;
+	expect(session.stopped).toBe(false);
+	// A real new utterance can still confirm its onset and delegate another step.
+	session.onset(turn, true);
+	expect(session.listening()).toBe(true);
+	expect(session.confirmOnset("Open Mail")).toBe(true);
+	session.overhear("Open Mail", () => false);
+	session.hear("Open Mail");
+	expect(session.delegate("mail")).toEqual({
+		type: "turn",
+		id: "mail",
+		words: "Open Mail",
+	});
+	expect(session.current(session.running())).toBe(true);
+	expect(session.current(revision)).toBe(false);
+	return { writes, settledAt };
 }
+
+test("a held step settles without a write even if the first request had no onset", async () => {
+	const pieces: [number, string][] = [
+		[0, " [noi"],
+		[600, " Stop."],
+	];
+	for (const onset of ["none", "prior", "fresh", "after-words"] as const) {
+		expect(await pendingStep(pieces, { onset })).toEqual({
+			writes: [],
+			settledAt: 1800,
+		});
+	}
+	for (const [ready, disconnect, settledAt] of [
+		[1000, undefined, 1800],
+		[2000, undefined, 2000],
+		[800, 900, 900],
+		[2000, 900, 2000],
+	] as const) {
+		expect(
+			await pendingStep(pieces, { onset: "none", ready, disconnect }),
+		).toEqual({
+			writes: [],
+			settledAt,
+		});
+	}
+});
 
 test("a Stop in a note that never closes cancels the step and keeps the session", async () => {
 	for (const pieces of [
@@ -459,12 +519,24 @@ test("a Stop in a note that never closes cancels the step and keeps the session"
 			[0, " (the bus"],
 			[600, " stop."],
 		],
+		[
+			[0, " [no"],
+			[200, "i"],
+			[400, " St"],
+			[700, "op."],
+		],
+		[
+			[0, " *snee"],
+			[400, "ze St"],
+			[700, "op"],
+			[800, "."],
+		],
 	] satisfies [number, string][][])
-		for (const onset of [false, true])
-			expect([pieces, await pendingStep(pieces, onset)]).toEqual([
-				pieces,
-				"cancelled",
-			]);
+		for (const onset of ["none", "prior"] as const) {
+			const { writes, settledAt } = await pendingStep(pieces, { onset });
+			expect([pieces, onset, writes]).toEqual([pieces, onset, []]);
+			expect(settledAt).toBeDefined();
+		}
 });
 
 test("a note that closes, goes on or is dictated does not cancel the step", async () => {
@@ -507,29 +579,82 @@ test("a note that closes, goes on or is dictated does not cancel the step", asyn
 				[600, " “Stop.”"],
 			],
 		],
+		[600, [[0, "Open Mail."]]],
+		[600, []],
+		[
+			600,
+			[
+				[0, "[noi"],
+				[600, "Stop."],
+			],
+		],
 	] satisfies [number, [number, string][]][])
-		expect([pieces, await pendingStep(pieces, true)]).toEqual([pieces, sent]);
+		expect([
+			pieces,
+			await pendingStep(pieces, { onset: "none", ready: 600 }),
+		]).toEqual([pieces, { writes: [sent], settledAt: sent }]);
 });
 
 test("disconnect and a held Allow do not release a step after a Stop in doubt", async () => {
 	for (const disconnect of [true, false]) {
 		const { session, events, until } = controller();
-		session.onset(() => {
-			session.newTurn(true);
-			session.interrupt("speech-onset");
-		}, false);
 		session.hear("Open Notes");
 		session.delegate("notes");
-		session.takeover(session.revision + 1, "manual");
+		const revision = session.running();
+		session.takeover(revision, "manual");
+		const pause = session.pause!;
 		session.overhear(" [noi", () => false);
 		session.overhear(" Stop.", () => false);
+		let continued = 0;
 		const resumed = session.resume(
 			() => undefined,
-			async () => true,
+			async () => {
+				continued++;
+				return true;
+			},
 		);
+		await Promise.resolve(); // The Continue request is already waiting on the note.
 		if (disconnect) session.disconnected();
 		else until(1200);
 		expect(await resumed).toBe("stale");
+		expect(await pause.promise).toBe(false);
+		expect(session.takeover(revision, "manual")).toEqual({ type: "ignore" });
+		expect(continued).toBe(0);
+		expect(events).toEqual([]);
+	}
+});
+
+test("mute blocks voice and a typed override replaces a held or cancelled step", () => {
+	for (const ranOut of [false, true]) {
+		const { session, events, until } = controller();
+		session.hear("Open Notes");
+		session.delegate("notes");
+		const old = session.running();
+		session.overhear("[noi", () => false);
+		until(600);
+		session.overhear(" Stop.", () => false);
+		expect(session.waitForStop()).toBeDefined();
+		if (ranOut) {
+			until(1800);
+			expect(session.current(old, true)).toBe(false);
+		}
+
+		// The renderer ends the sentence and interrupts when muting.
+		session.endSentence();
+		session.muted = true;
+		session.resetSpeech();
+		session.interrupt("mute");
+		expect(session.listening()).toBe(false);
+		session.overhear("Stop.", () => false);
+		session.interrupt("typed-correction");
+		const typed = session.corrected();
+		session.resetSpeech();
+		session.followSpeech();
+		until(6000);
+		expect(session.waitForStop()).toBeUndefined();
+		expect(session.current(old, true)).toBe(false);
+		expect(session.current(typed)).toBe(false);
+		expect(session.current(typed, true)).toBe(true);
 		expect(events).toEqual([]);
 	}
 });
