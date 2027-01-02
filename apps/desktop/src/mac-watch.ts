@@ -4,7 +4,7 @@
  * it after a real change. That a changed picture starts the next look is the
  * idea of MiniSkydive's screen watch (Apache-2.0); the code is our own.
  */
-import { withoutAddress, withoutOpeners } from "./mac-commands";
+import { withoutOpeners } from "./mac-commands";
 import { changedPoints, type Glance } from "./mac-picture";
 import type { Area } from "./mac-show";
 
@@ -99,6 +99,9 @@ const NEXT = [
 ];
 /** "Tell me when the meeting is" asks for a time and waits for nothing. */
 const ASKS_FOR_A_TIME = / (?:is|are|was|were|starts?|begins?|opens?|closes?)$/i;
+/** "When is the meeting, …": a question puts the verb first, a condition does not. */
+const QUESTION =
+	/^(?:is|are|was|were|does|did|do|will) (?:the|a|an|this|that|these|those|it|he|she|we|you|they|i|my|our|your|his|her|their)\b/i;
 const ONLY_TELL =
 	/^(?:tell me|let me know|notify me|sag(?:e)? (?:mir )?bescheid|sag(?:e)? es mir|gib (?:mir )?bescheid|melde dich)$/i;
 const ONLY_STOP = /^(?:stop|stopp?|hör auf|höre auf)$/i;
@@ -107,13 +110,27 @@ const whole = (patterns: string[]) =>
 	patterns.map((pattern) => new RegExp(`^${pattern}$`, "i"));
 const [tells, stops, nexts] = [TELL, STOP, NEXT].map(whole) as RegExp[][];
 
+const PLEASE = "(?:pretty please|please|bitte(?: schön| sehr)?)";
+const THANKS =
+	"(?:thank you(?: very much| so much)?|thanks(?: a lot| so much)?|danke(?: schön| sehr| dir)?|dankeschön|vielen dank|(?:(?:hey|ok|okay),? )?tedix)";
+/** Quotes are not in here: quoted words are something to write or to find. */
+const MARKS = String.raw`[\s,.!?;:…¿¡–—-]`;
+/** A task of only these asks for nothing. */
+const ONLY_POLITENESS = new RegExp(
+	`^${MARKS}*(?:(?:${PLEASE}|${THANKS})(?:${MARKS}+(?:(?:and|und) )?|$))+$`,
+	"i",
+);
+/** "please" needs no comma before it; thanks and the name do. */
+const CLOSERS = new RegExp(
+	`(?:(?:${MARKS}*[,.!?;:…–—-])? ${PLEASE}|${MARKS}*[,.!?;:…–—-] ${THANKS})*${MARKS}*$`,
+	"i",
+);
+
 /**
- * Without "please" or "thanks" at the end, only to recognise a phrase. What is
- * waited for or done keeps every word: "type No, thank you".
+ * Without "please", "thanks" or punctuation at the end, only to recognise a
+ * phrase. What is waited for or done keeps every word: "type No, thank you".
  */
-const unpolite = (words: string) =>
-	// An opening "please" belongs to a task, so only the end is looked at.
-	withoutAddress(`: ${words}`).slice(2);
+const unpolite = (words: string) => words.replace(CLOSERS, "");
 
 /** The wait that this whole sentence asks for, or nothing. */
 export function watchRequest(text: string): WatchRequest | undefined {
@@ -127,7 +144,11 @@ export function watchRequest(text: string): WatchRequest | undefined {
 	const find = (patterns: RegExp[]) => {
 		for (const pattern of patterns) {
 			const found = pattern.exec(said)?.groups;
-			if (found?.until && !ASKS_FOR_A_TIME.test(unpolite(found.until)))
+			if (
+				found?.until &&
+				!QUESTION.test(found.until) &&
+				!ASKS_FOR_A_TIME.test(unpolite(found.until))
+			)
 				return found;
 		}
 		return undefined;
@@ -137,7 +158,7 @@ export function watchRequest(text: string): WatchRequest | undefined {
 	const stop = find(stops!);
 	if (stop) return { until: stop.until!, then: "stop" };
 	const next = find(nexts!);
-	if (!next) return undefined;
+	if (!next || ONLY_POLITENESS.test(next.task!)) return undefined;
 	const task = next.task!;
 	const asked = unpolite(task);
 	return {

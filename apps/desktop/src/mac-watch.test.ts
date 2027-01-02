@@ -261,7 +261,6 @@ test("understands who waits for what", () => {
 		"type Yes, please",
 		"type “No, thanks”",
 		"書いて、ありがとう",
-		"thank you",
 	])
 		expect(until(`When the pear appears, ${task}.`)).toEqual({
 			until: "the pear appears",
@@ -274,10 +273,31 @@ test("understands who waits for what", () => {
 	// Politeness still does not turn telling or stopping into a task.
 	expect(until("When the build is green, tell me, thanks.")?.then).toBe("tell");
 	expect(until("When the build is green, stop, please.")?.then).toBe("stop");
+	expect(
+		until("When the build is green, tell me, thank you very much?")?.then,
+	).toBe("tell");
+	// A name or a quoted word is still something to wait for or to write.
+	expect(until("Tell me when the title is Tedix")?.then).toBe("tell");
+	expect(until("When the pear appears, “please”.")?.then).toEqual({
+		task: "“please”",
+	});
 	for (const other of [
 		"Tell me when the meeting is",
 		"Tell me when the meeting is, please.",
 		"Tell me when the meeting starts, thank you.",
+		"Tell me when the meeting is, please?",
+		"Tell me when is the meeting?!",
+		"When is the meeting, please.",
+		"When is the meeting, please?",
+		"When does the meeting start, do you know?",
+		"When you get a chance, please.",
+		"When you get a chance ; pretty please?!",
+		"When the meeting is over, thanks.",
+		"When the pear appears, thank you.",
+		"Wenn du Zeit hast, bitte.",
+		"Wenn du kurz Zeit hast, bitte schön, danke!",
+		"Hey Tedix, when you can, please and thank you, Tedix.",
+		"Sag mir, wann das Meeting ist, bitte.",
 		"Tell me what this says",
 		"Stop",
 		"Open the export folder",
