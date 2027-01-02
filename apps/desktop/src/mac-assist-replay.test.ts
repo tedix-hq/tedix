@@ -1082,6 +1082,7 @@ async function replay(
 		| "lessonReplacement"
 		| `lessonQueuedAfterMute${"Plain" | "ClosedBox" | "OpenBox" | "PendingSpeech" | "LatePlan" | `Unmuted${keyof typeof afterUnmute}`}`
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
+		| `lessonQueuedPendingScope${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueuedCallOff:${"typed" | "spoken"}:${keyof typeof localCallOffCases}`
 		| `lessonQueuedEditing${(typeof correctionScenarios)[number]}`
@@ -1878,7 +1879,9 @@ async function replay(
 				});
 			if (mode.startsWith("lessonQueued")) {
 				const targets =
-					/^(lessonQueuedAdditiveMarkers|lessonQueuedAfterMute)/.test(mode)
+					/^(lessonQueuedAdditiveMarkers|lessonQueuedAfterMute|lessonQueuedPendingScope)/.test(
+						mode,
+					)
 						? request.split("\n").flatMap((line) => {
 								if (/\bthen the fig$/i.test(line)) return [250, 625];
 								if (/\b(?:pear|birne)\b/i.test(line)) return [250];
@@ -6971,6 +6974,9 @@ async function replay(
 			}
 			if (mode.startsWith("lessonQueued")) {
 				const posted = (agentJobs = []) as string[];
+				const done = "The requested steps are done.";
+				const scopedResult =
+					"I replaced the previous request. I couldn't apply an order to both requests. Result for the new request only:";
 				const begin = async () => {
 					plans.length = inputs.length = posted.length = 0;
 					watchChecks = 0;
@@ -6994,7 +7000,11 @@ async function replay(
 					}
 					await until(() => inputs.length > index, `step ${index + 1} sent`);
 				};
-				const complete = async (tasks: string[], targets: number[]) => {
+				const complete = async (
+					tasks: string[],
+					targets: number[],
+					replaced = false,
+				) => {
 					await until(
 						() => plans.length > 1 || watchChecks > 0,
 						"the follow-on was routed",
@@ -7003,7 +7013,7 @@ async function replay(
 					expect(watchChecks).toBe(0);
 					expect(plans[1]?.task).toBe(tasks[1]!);
 					for (const index of targets.keys()) await click(index);
-					await says("The requested steps are done.");
+					await says(replaced ? `${scopedResult} ${done}` : done);
 					await Bun.sleep(200);
 					expect(inputs.map(({ x }) => x)).toEqual(targets);
 					expect([...new Set(plans.map(({ task }) => task))]).toEqual([
@@ -7020,10 +7030,10 @@ async function replay(
 					release();
 					const receipt =
 						"I didn't start that. Say it again if you still want it.";
-					const done = "The requested steps are done.";
+					const result = sample === "quoted" ? `${scopedResult} ${done}` : done;
 					await until(
 						() =>
-							[receipt, done].includes(element("caption").textContent ?? ""),
+							[receipt, result].includes(element("caption").textContent ?? ""),
 						"call-off or task result",
 					);
 					if (expected === "drop") await quiet();
@@ -7032,7 +7042,7 @@ async function replay(
 						planned: [...new Set(plans.map(({ task }) => task))],
 						clicks: inputs.length,
 					}).toEqual({
-						caption: expected === "drop" ? receipt : done,
+						caption: expected === "drop" ? receipt : result,
 						planned: expected === "plan" ? [apple, text] : [apple],
 						clicks: expected === "drop" ? 0 : 1,
 					});
@@ -7105,9 +7115,51 @@ async function replay(
 					element("stop").click();
 					return;
 				}
+				if (mode.startsWith("lessonQueuedPendingScope")) {
+					const deliver = mode.endsWith("Typed") ? typed : speak;
+					for (const [words, targets, replaced] of [
+						["Can you squeeze the pear in too?", [250], true],
+						[
+							"Start with the pear, and only then choose the apple.",
+							[250],
+							true,
+						],
+						["Before that, click the pear", [250], true],
+						["Click the pear first", [250], true],
+						["Also click the pear before that", [250], true],
+						["Also click the pear first", [250], true],
+						["Zoom in on that", [750], true],
+						["Also select the pear", [750, 250], false],
+						['Also select the pear labeled "first"', [750, 250], false],
+						["Actually, select the orange", [500], false],
+						[apple, [750], false],
+					] as const) {
+						const release = await begin();
+						await deliver(words);
+						release();
+						await says(replaced ? `${scopedResult} ${done}` : done);
+						expect(inputs.map(({ x }) => x)).toEqual([...targets]);
+						const planned =
+							targets.length > 1
+								? `${apple}\nWhen that is finished: ${words}`
+								: words;
+						expect([...new Set(plans.map(({ task }) => task))]).toEqual([
+							...new Set([apple, planned]),
+						]);
+					}
+					if (mode.endsWith("Typed")) return;
+					const release = await begin();
+					await deliver("Select all");
+					release();
+					await says(`${scopedResult} Requested select all.`);
+					expect(inputs.map(({ action, text }) => [action, text])).toEqual([
+						["press", "cmd+a"],
+					]);
+					expect(plans.map(({ task }) => task)).toEqual([apple]);
+					return;
+				}
 				if (mode.startsWith("lessonQueuedAdditiveMarkers")) {
 					const deliver = mode.endsWith("Typed") ? typed : speak;
-					const done = "The requested steps are done.";
 					const result = async () => {
 						await click(0);
 						if (!acts) {
@@ -7115,14 +7167,17 @@ async function replay(
 								await until(
 									() =>
 										!element("review").hidden ||
-										element("caption").textContent === done,
+										element("caption").textContent.endsWith(done),
 									"another card or completion",
 								);
 								if (element("review").hidden) break;
 								await click(index);
 							}
 						}
-						await says(done);
+						await until(
+							() => element("caption").textContent.endsWith(done),
+							"the planner's completion was shown",
+						);
 						await Bun.sleep(200);
 						expect(inputs.every(({ action }) => action === "click")).toBe(true);
 						expect(posted).toEqual([]);
@@ -7339,14 +7394,14 @@ async function replay(
 							noInput();
 							if (enter) await send(enter);
 							else escape();
-							await complete([apple, enter || words], [500]);
+							await complete([apple, enter || words], [500], true);
 						}
 						const release = await begin();
 						const end = await beginSpeech();
 						release();
 						await Bun.sleep(300);
 						await end("Eigentlich die Mandarine.");
-						await complete([apple, "Eigentlich die Mandarine."], [500]);
+						await complete([apple, "Eigentlich die Mandarine."], [500], true);
 						return;
 					}
 					const release = await begin();
@@ -7454,14 +7509,20 @@ async function replay(
 							] as const)
 						: ([
 								["No, the lime instead", next, replace],
-								['Click the orange named "and then the plum"', next, follow],
+								[
+									'Click the orange named "and then the plum"',
+									next,
+									follow,
+									true,
+								],
 								[
 									"Wähle das blaue Feld",
 									"Und dann klick auf die Birne",
 									follow,
+									true,
 								],
 							] as const);
-					for (const [words, step, sendNext] of cases) {
+					for (const [words, step, sendNext, replaced] of cases) {
 						const release = await begin();
 						// A step belonging to the old request must not come along.
 						await speak("After that, click the plum");
@@ -7488,6 +7549,7 @@ async function replay(
 						await complete(
 							[apple, `${words}\nWhen that is finished: ${step}`],
 							[500, 250],
+							replaced,
 						);
 						expect(posted).toEqual([]);
 					}
@@ -8077,14 +8139,14 @@ async function replay(
 					await send(replacement);
 					release();
 					await until(() => jobHolds?.length === 1, "earlier status sent");
-					await complete([apple, replacement], [750]);
+					await complete([apple, replacement], [750], true);
 					jobHolds[0]!.resolve();
 					jobHolds = undefined;
 					await Bun.sleep(400);
 					expect(posted).toEqual(["status"]);
 					expect(inputs.map(({ x }) => x)).toEqual([750]);
 					expect(element("caption").textContent).toBe(
-						"The requested steps are done.",
+						`${scopedResult} ${done}`,
 					);
 
 					// Session Stop cancels undispatched jobs, even a start and
@@ -10301,6 +10363,12 @@ for (const acts of [undefined, "runs"] as const)
 			() => replay(`lessonQueuedReplacement${how}`, undefined, acts),
 			40_000,
 		);
+for (const how of ["Typed", "Spoken"] as const)
+	test(
+		`pending correction result scope: ${how}`,
+		() => replay(`lessonQueuedPendingScope${how}`, undefined, "runs"),
+		40_000,
+	);
 for (const acts of [undefined, "runs"] as const)
 	for (const kind of [
 		"After",

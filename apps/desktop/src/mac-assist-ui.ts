@@ -30,6 +30,7 @@ import {
 	macHeard,
 	macPendingHeard,
 	macTurn,
+	pendingMacTurn,
 	spokenPronounAddition,
 	spokenRedirect,
 	refersToPriorTurn,
@@ -1748,6 +1749,7 @@ async function drive(
 	},
 	/** A task waits behind these words, and what it says takes the caption. */
 	waitingTask?: typeof running,
+	localCorrection = false,
 ): Promise<string> {
 	/** These words go on with a lesson: nothing they lead to sends input. */
 	const taught = !!paused && (teach.checked || !!paused.show);
@@ -1827,6 +1829,11 @@ async function drive(
 	offerJob(handed?.job);
 	if (handed) return answered(timing, handed.text);
 	if (reply && "held" in reply && !taught) return answered(timing, heldStart);
+	const relation =
+		localCorrection && waitingTask && !waitingTask.ended && !taught && !pending
+			? pendingMacTurn(taskOf(waitingTask), task)
+			: undefined;
+	if (relation === "same") return answered(timing, "");
 	if (replace) {
 		const next = replace();
 		// A lesson they replace no longer holds back a watch or a job.
@@ -1841,7 +1848,8 @@ async function drive(
 				undefined,
 				() => next,
 			);
-		return runTask(task, next.version, timing, next);
+		const result = await runTask(task, next.version, timing, next);
+		return relation === "unclear" ? replacementResult(result) : result;
 	}
 	if (paused?.unanswered)
 		return runTask(unansweredTask(paused.task, task), version, timing, {
@@ -1886,13 +1894,21 @@ async function drive(
 		refuseAction();
 	}
 	if (version === session.revision) forgetClarification();
-	return runTask(
+	const result = await runTask(
 		// The lesson's request stays, whatever these words turn out to mean.
 		taught ? lessonTask(taskOf(paused), task) : task,
 		version,
 		timing,
 		{ speechHistory, spoken: conversing, paused, show: taught, ...typedMuted },
 	);
+	return relation === "unclear" ? replacementResult(result) : result;
+}
+const replacementNotice = wording(
+	"I replaced the previous request. I couldn't apply an order to both requests.",
+	"Ich habe die vorige Anfrage ersetzt. Ich konnte beide Anfragen nicht in eine Reihenfolge bringen.",
+);
+function replacementResult(result: string) {
+	return `${replacementNotice} ${wording("Result for the new request only:", "Nur das Ergebnis der neuen Anfrage:")} ${withoutMark(result)}`;
 }
 const replacementLost = wording(
 	"I didn't run your new request or continue the previous task. Please ask again.",
@@ -1998,6 +2014,7 @@ async function heldTask(
 	);
 	let lost: string | undefined;
 	let notice: string | undefined;
+	let replacedUnclear = false;
 	const deferred = (paused?.deferredNext ?? []).filter(
 		(step) => step.version <= version,
 	);
@@ -2075,6 +2092,9 @@ async function heldTask(
 				if (teaching === task) teaching = undefined;
 				if (unanswered === task) unanswered = undefined;
 				if (hasNext && (replacement.typed || shows === false)) {
+					replacedUnclear =
+						!lesson &&
+						pendingMacTurn(taskOf(task), replacement.words) === "unclear";
 					paused = {
 						task: replacement.words,
 						sent: task.sent,
@@ -2141,6 +2161,7 @@ async function heldTask(
 		taught,
 		lost,
 		notice,
+		replacedUnclear,
 	};
 }
 /** A typed request ends its session, unless a watch or a task still goes on. */
@@ -4012,7 +4033,7 @@ async function share(task?: string) {
 						: {});
 					const held = await heldTask(v, () => session.current(v), followOn);
 					if (!held) return;
-					const { paused, taught, lost, notice } = held;
+					const { paused, taught, lost, notice, replacedUnclear } = held;
 					// "Done" says that the step was done, and is no new task.
 					if (words && meant !== "noise" && taught) {
 						const said = await lookAt(
@@ -4035,6 +4056,7 @@ async function share(task?: string) {
 						if (
 							direct &&
 							!teach.checked &&
+							!followOn &&
 							!taught &&
 							!paused?.unanswered &&
 							!sharedWindow()
@@ -4060,7 +4082,11 @@ async function share(task?: string) {
 								// This runs instead of the task that waited.
 								parked = undefined;
 								forgetClarification();
-								const result = await macVoice.finder(action, v);
+								const receipt = await macVoice.finder(action, v);
+								const result =
+									!delegated && paused && !paused.ended
+										? replacementResult(receipt)
+										: receipt;
 								if (
 									!session.stopped &&
 									!session.muted &&
@@ -4094,6 +4120,7 @@ async function share(task?: string) {
 									redirect || taught || paused?.unanswered ? paused : undefined,
 									undefined,
 									paused,
+									!delegated,
 								));
 						if (session.stopped || session.muted || session.revision !== v) {
 							// Newer words came before this answer. The task still waits.
@@ -4116,7 +4143,13 @@ async function share(task?: string) {
 						// One that will not go on no longer holds back a watch.
 						if (dropped || paused?.ended) parked = undefined;
 						resumeWatch();
-						const result = [lost, notice, withoutMark(response)]
+						const result = [
+							lost,
+							notice,
+							replacedUnclear && !delegated
+								? replacementResult(response)
+								: withoutMark(response),
+						]
 							.filter(Boolean)
 							.join(" ");
 						showCaption(result);
@@ -4495,7 +4528,7 @@ correction.addEventListener("keydown", (event) => {
 		}
 		const held = await heldTask(version, current, followOn);
 		if (!held) return routed.resolve();
-		const { paused, taught, lost, notice } = held;
+		const { paused, taught, lost, notice, replacedUnclear } = held;
 		const before = tasksRun;
 		const timing = macTurnTiming();
 		const result = await (
@@ -4518,6 +4551,7 @@ correction.addEventListener("keydown", (event) => {
 						taught || paused?.unanswered ? paused : undefined,
 						replace,
 						paused,
+						true,
 					)
 		).finally(() => routed.resolve());
 		if (correctionEdit) await correctionEdit.promise;
@@ -4543,7 +4577,13 @@ correction.addEventListener("keydown", (event) => {
 		const dropped = cancelledByPause ? pausedTaskCancelled() : undefined;
 		if (left && !resume) parked = undefined;
 		if (!replaced) resumeWatch();
-		const text = [lost, notice, withoutMark(result)].filter(Boolean).join(" ");
+		const text = [
+			lost,
+			notice,
+			replacedUnclear ? replacementResult(result) : withoutMark(result),
+		]
+			.filter(Boolean)
+			.join(" ");
 		// A held start ends no session: the unanswered request is still kept.
 		if (typedSession && !resume && result !== heldStart)
 			return endTyped([text, dropped].filter(Boolean).join(" "));

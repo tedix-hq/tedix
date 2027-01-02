@@ -447,6 +447,11 @@ function englishActionStem(word: string, ending: RegExp) {
 	);
 }
 
+// An ordering modifier overrides an additive conjunction. Keep the request
+// unresolved instead of telling the planner to run it after the pending work.
+const ORDER_BEFORE =
+	/(?:^|[,; ]+)(?:before (?:that|this|it)\b|(?:first|zuerst)(?=$|[,;:]))/u;
+
 function additiveTurn(request: string): "after" | "replace" | undefined {
 	const sequence = AFTER.exec(request)?.[0];
 	const clause = request
@@ -458,6 +463,7 @@ function additiveTurn(request: string): "after" | "replace" | undefined {
 		.replace(POLITE_ASIDE, "")
 		.replace(TURN_PREAMBLE, "");
 	if (CORRECTION.test(action)) return "replace";
+	if (/^(?:first|before|zuerst|bevor)\b/u.test(action)) return;
 	const parsed = actionObject(action);
 	if (!parsed) return sequence ? "after" : undefined;
 
@@ -469,6 +475,7 @@ function additiveTurn(request: string): "after" | "replace" | undefined {
 	const target = modifiers.replace(ADDITIVE_MIDDLE, "");
 	// Exclusion applies even when we do not recognize the replacement verb.
 	if (REPLACEMENT.test(target)) return "replace";
+	if (ORDER_BEFORE.test(target)) return;
 	if (
 		sequence ||
 		(parsed.screen &&
@@ -482,12 +489,24 @@ function additiveTurn(request: string): "after" | "replace" | undefined {
 		return "after";
 }
 
-export function macTurn(text: string): MacTurn {
+function turnRelation(text: string): MacTurn | undefined {
 	const said = plain(text);
 	if (calledOff(said)) return "stop";
 	const intent = additiveTurn(unquoted(said).replace(TURN_PREAMBLE, ""));
 	// "Next tab" is a new command, even when a review is still open.
-	return intent === "after" && !keyCommand(text) ? "after" : "replace";
+	return intent === "after" && keyCommand(text) ? undefined : intent;
+}
+
+export function macTurn(text: string): MacTurn {
+	return turnRelation(text) ?? "replace";
+}
+
+/** No stated relation is different from a request that explicitly replaces one. */
+export function pendingMacTurn(task: string, text: string) {
+	// Keep the pending work on an exact repeat. Case and punctuation can be
+	// part of a target or text to type, so don't normalize them for comparison.
+	if (task.trim() === text.trim()) return "same";
+	return turnRelation(text) ?? "unclear";
 }
 
 /** The last result can explain a reference without becoming a new request. */
