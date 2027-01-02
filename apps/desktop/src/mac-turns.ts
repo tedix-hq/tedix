@@ -25,16 +25,40 @@ const NO =
 	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
 /** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
-const SOUND_NOTES = /\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪/gu;
+const NOTE = String.raw`\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪`;
+const SOUND_NOTES = new RegExp(NOTE, "gu");
+/** Notes, or what closes one, at either end of a piece of transcript. */
+const EDGE_NOTES = new RegExp(
+	String.raw`^(?:\s*(?:${NOTE}|[\])]))+|(?:(?:${NOTE})\s*)+$`,
+	"gu",
+);
+/** A note that is begun and not closed. A longer run is read as words. */
+const OPEN_NOTE = /[[(*][^[\]()*]{0,40}$/u;
 /** A note that may be the person's own "stop" is read as words. */
 const NOTED_STOP =
 	/^\s*[[(*]\s*(?:stop|stopp|halt|cancel|abbrechen|no|nein|wait|warte)[.!]*\s*[\])*]\s*$/iu;
 
-/** Only a recognizer naming a sound: no words and no punctuation. */
-export const isSoundNote = (text: string) =>
-	!!text.trim() &&
-	!NOTED_STOP.test(text) &&
-	!text.replace(SOUND_NOTES, " ").trim();
+/**
+ * Reads a piece of a live transcript, which may end in the middle of a note:
+ * "[noi", then "se]". `said` leaves out the notes at its ends, `open` is the
+ * unfinished one to put before the next piece, and `note` means that nothing
+ * else was in it. A "stop" is never held back as part of a note.
+ */
+export function readPiece(text: string) {
+	let said = text;
+	let open = "";
+	const at = OPEN_NOTE.exec(
+		text.replace(SOUND_NOTES, (note) => " ".repeat(note.length)),
+	)?.index;
+	if (at !== undefined) {
+		const inside = text.slice(at + 1);
+		const stop = macHeard(inside) === "stop";
+		said = text.slice(0, at) + (stop ? inside : "");
+		if (!stop) open = text.slice(at);
+	}
+	if (!NOTED_STOP.test(said)) said = said.replace(EDGE_NOTES, "");
+	return { said, open, note: !said.trim() && said !== text };
+}
 
 function withoutSoundNotes(text: string) {
 	if (NOTED_STOP.test(text)) return text.replace(/[[\]()*]/g, " ");

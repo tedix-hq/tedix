@@ -5,9 +5,9 @@
  * main process still decides what may run.
  */
 import {
-	isSoundNote,
 	leadsOn,
 	macHeard,
+	readPiece,
 	sentenceClosed,
 	startsStop,
 } from "./mac-turns";
@@ -140,7 +140,22 @@ export function macTaskController({
 	let waiting:
 		| { id: string; resolve: (delegation: MacDelegation) => void }
 		| undefined;
+	// A sound note still being written, and whether one was heard since the
+	// quiet timer last looked.
+	let openNote = "";
+	let openNoteTimer: Timer | undefined;
+	let noted = false;
+	/** The last piece of transcript held nothing but a sound note. */
+	let noteOnly = false;
 
+	const holdNote = (open: string) => {
+		if (openNoteTimer !== undefined) clearTimer(openNoteTimer);
+		openNote = open;
+		// A note that is never closed must not swallow later words.
+		openNoteTimer = open
+			? setTimer(() => holdNote(""), SENTENCE_END_MS)
+			: undefined;
+	};
 	const clearGapTimer = () => {
 		if (gapTimer !== undefined) clearTimer(gapTimer);
 		gapTimer = undefined;
@@ -252,6 +267,7 @@ export function macTaskController({
 			forgetWords();
 			clearGapTimer();
 			forgetSentence();
+			holdNote("");
 			dismissPause();
 			return true;
 		},
@@ -322,7 +338,7 @@ export function macTaskController({
 		/** False while a sound has not yet turned out to be words. */
 		confirmOnset(text: string) {
 			if (!onset) return true;
-			if (!words(text)) return false;
+			if (!words(readPiece(openNote + text).said)) return false;
 			const start = onset;
 			onset = undefined;
 			start();
@@ -344,12 +360,14 @@ export function macTaskController({
 			onset = undefined;
 			forgetWords();
 			forgetSentence();
+			holdNote("");
 			delegated = true;
 		},
 		/** The live session is gone. */
 		disconnected() {
 			endSentence();
 			if (stopped) return;
+			holdNote("");
 			forgetWords();
 			delegated = false;
 			liveRevision = undefined;
@@ -366,10 +384,18 @@ export function macTaskController({
 		 * do not end the session. Mute and disconnect also end the sentence.
 		 */
 		overhear(delta: string, speaking: () => boolean) {
+			noteOnly = false;
+			if (stopped || muted) return;
+			const piece = readPiece(openNote + delta);
+			holdNote(piece.open);
+			noted = piece.note || !!piece.open;
 			// A sound note neither extends a pending Stop nor opens its sentence again.
-			if (stopped || muted || isSoundNote(delta)) return;
+			if (piece.note) {
+				noteOnly = true;
+				return;
+			}
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
-			sentence = (sentence + delta).slice(0, MAX_WORDS);
+			sentence = (sentence + piece.said).slice(0, MAX_WORDS);
 			// "Stop" with no full stop may go on: "Stop … watching".
 			if (pendingStop() && !sentenceClosed(sentence)) {
 				sentenceTimer = setTimer(() => endSentence(true), SENTENCE_LIMIT_MS);
@@ -378,7 +404,10 @@ export function macTaskController({
 			const wait = (remaining: number) => {
 				const delay = Math.min(SENTENCE_END_MS, remaining);
 				sentenceTimer = setTimer(() => {
-					if (remaining > delay && speaking()) return wait(remaining - delay);
+					// Half a "Stop" also outlasts a quiet gap that had a sound note.
+					const more = speaking() || (noted && startsStop(sentence));
+					noted = false;
+					if (remaining > delay && more) return wait(remaining - delay);
 					endSentence(true);
 				}, delay);
 			};
@@ -391,7 +420,7 @@ export function macTaskController({
 			if (delegated) return "ignore" as const;
 			const first = !heard;
 			if (first) {
-				if (!words(delta)) return "ignore" as const;
+				if (noteOnly || !words(delta)) return "ignore" as const;
 				said = "";
 				missed = false;
 				heardUntil = undefined;

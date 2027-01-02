@@ -7,28 +7,43 @@ import {
 } from "./mac-task-controller";
 import { spokenWords } from "./mac-turns";
 
+/** The controller on a virtual clock. */
 function controller() {
 	const events: MacTaskEvent[] = [];
-	let pending: { run: () => void; delay: number } | undefined;
+	const timers = new Map<
+		number,
+		{ run: () => void; delay: number; at: number }
+	>();
+	let now = 0;
+	let next = 0;
 	const session = macTaskController({
 		emit: (event) => events.push(event),
 		words: spokenWords,
 		setTimer: (run, delay) => {
-			pending = { run, delay };
-			return 1 as unknown as ReturnType<typeof setTimeout>;
+			timers.set(++next, { run, delay, at: now + delay });
+			return next as unknown as ReturnType<typeof setTimeout>;
 		},
-		clearTimer: () => {
-			pending = undefined;
+		clearTimer: (timer) => {
+			timers.delete(timer as unknown as number);
 		},
 	});
+	/** Runs the next timer, if it is due by then. */
+	const elapse = (by = Infinity) => {
+		const first = [...timers].sort(([, a], [, b]) => a.at - b.at)[0];
+		if (!first || first[1].at > by) return;
+		timers.delete(first[0]);
+		now = first[1].at;
+		first[1].run();
+		return first[1].delay;
+	};
 	return {
 		session,
 		events,
-		elapse() {
-			const timer = pending;
-			pending = undefined;
-			timer?.run();
-			return timer?.delay;
+		elapse,
+		/** To this time, running every timer due before or at it. */
+		until(time: number) {
+			while (elapse(time) !== undefined);
+			now = time;
 		},
 	};
 }
@@ -204,6 +219,167 @@ test("a sound note does not extend the wait for a Stop", () => {
 		expect(elapse()).toBe(stop === "Stop" ? 3000 : 1200);
 		expect(events).toEqual([{ type: "spokenStop" }]);
 	}
+});
+
+/**
+ * Pieces as live voice writes them, at their times in ms: when Control Mac
+ * stopped, and what its words held by then.
+ */
+function spoken(pieces: [number, string][]) {
+	const { session, events, elapse, until } = controller();
+	for (const [time, piece] of pieces) {
+		until(time);
+		session.overhear(piece, () => false);
+	}
+	let last = pieces.at(-1)![0];
+	for (let delay; !events.length && (delay = elapse(20_000)); last += delay);
+	return events.length > 0;
+}
+
+test("a sound note does not break a Stop apart", () => {
+	for (const pieces of [
+		// Half a word outlasts the quiet gap a note fell into.
+		[
+			[0, " St"],
+			[600, " [noise]"],
+			[1200, "op"],
+		],
+		[
+			[0, " St"],
+			[600, "[noi"],
+			[700, "se]"],
+			[2399, "op."],
+		],
+		[
+			[0, " St"],
+			[1199, " (wind)"],
+			[2000, " *cough*"],
+			[2999, "op"],
+		],
+		[
+			[0, " St"],
+			[100, "[noi"],
+			[200, "se]op."],
+		],
+		[
+			[0, " St"],
+			[100, " [noise]op. [noise]"],
+		],
+		[
+			[0, "No, st"],
+			[600, " ♪"],
+			[1300, "op."],
+		],
+		// A split note never becomes words after the Stop.
+		[
+			[0, " Stop."],
+			[600, " [noi"],
+			[700, "se]"],
+		],
+		[
+			[0, " Stop"],
+			[600, " (wind"],
+			[700, " blowing)"],
+		],
+		[
+			[0, " Stop."],
+			[600, " [noi"],
+		],
+		// A Stop written inside or after brackets is still one.
+		[
+			[0, "[st"],
+			[100, "op]"],
+		],
+		[
+			[0, "[stop"],
+			[100, "]"],
+		],
+		[
+			[0, "("],
+			[100, " Stop."],
+		],
+		[
+			[0, "[noi"],
+			[1300, " Stop."],
+		],
+	] satisfies [number, string][][])
+		expect([pieces, spoken(pieces)]).toEqual([pieces, true]);
+});
+
+test("a sound note neither makes a Stop nor carries one over other words", () => {
+	for (const pieces of [
+		// No note, or one after the gap: the pause ends the half word.
+		[
+			[0, " St"],
+			[1200, "op"],
+		],
+		[
+			[0, " St"],
+			[1300, " [noise]"],
+			[1400, "op"],
+		],
+		[
+			[0, " St"],
+			[600, " [noise]"],
+			[2400, "op"],
+		],
+		// Repeated notes never pass the limit of continuing sound.
+		[
+			[0, " St"],
+			[900, "♪"],
+			[1800, "♪"],
+			[2700, "♪"],
+			[3000, "op"],
+		],
+		[
+			[0, " St"],
+			[600, " [noise]"],
+			[700, "art a timer."],
+		],
+		[
+			[0, " St"],
+			[600, " [noise]"],
+			[700, " op"],
+		],
+		[
+			[0, " Sta"],
+			[600, " [noise]"],
+			[700, "op."],
+		],
+		[
+			[0, " Stop."],
+			[600, " (wind) and open Notes"],
+		],
+		[
+			[0, " Stop"],
+			[600, " [noi"],
+			[700, "se] watching."],
+		],
+		[
+			[0, "Please don't"],
+			[600, " [noise]"],
+			[700, " stop."],
+		],
+		[
+			[0, "Type the word"],
+			[600, " [noi"],
+			[700, "se] stop."],
+		],
+	] satisfies [number, string][][])
+		expect([pieces, spoken(pieces)]).toEqual([pieces, false]);
+});
+
+test("a note split over two pieces is not speech", () => {
+	const { session } = controller();
+	let turns = 0;
+	session.onset(() => turns++, true);
+	for (const piece of ["[noi", "se]"]) {
+		expect(session.confirmOnset(piece)).toBe(false);
+		session.overhear(piece, () => false);
+		expect(session.hear(piece)).toBe("ignore");
+	}
+	expect(session.confirmOnset(" Open Mail")).toBe(true);
+	expect(turns).toBe(1);
 });
 
 test("input waits while a Stop is still being written down", () => {
