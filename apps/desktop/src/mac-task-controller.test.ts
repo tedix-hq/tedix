@@ -234,6 +234,52 @@ test("an idle onset needs no transcript for a fresh reply", () => {
 	}
 });
 
+test("an idle onset can show a fresh reply after earlier words are discarded", async () => {
+	for (const [words, outcome] of [
+		["Scratch that.", "unsureCancel"],
+		["Never mind.", "spokenCancel"],
+		["And also the apple.", "turn"],
+	] as const) {
+		for (const timed of [false, true]) {
+			const { session, events, until } = controller(false);
+			const onset = () => {
+				session.newTurn(true);
+				session.interrupt("speech-onset");
+				session.followSpeech();
+			};
+			const hear = (text: string) =>
+				session.livePiece(text, () => false, session.hear);
+			onset();
+			hear("Choose the pear.");
+			until(1400);
+			onset();
+			hear(` ${words}`);
+			until(2800);
+
+			const request = await session.delegate("earlier");
+			if (outcome === "turn") {
+				expect(request).toEqual({
+					type: "turn",
+					id: "earlier",
+					words: `Choose the pear. ${words}`,
+				});
+				session.running();
+				expect(events).toEqual([]);
+			} else {
+				expect(request).toMatchObject({ type: "cancelled" });
+				expect(events).toMatchObject([{ type: outcome }]);
+			}
+
+			onset();
+			expect(
+				session.say("I heard a bump.", timed ? { start: 3000, end: 3600 } : {}),
+			).toEqual({ text: "I heard a bump.", missed: false });
+			onset();
+			expect(session.say(" The rest of that reply.")).toBeUndefined();
+		}
+	}
+});
+
 test("an onset with no transcript keeps stale replies and pending work quiet", () => {
 	const { session } = controller(false);
 	session.say("Earlier answer", { start: 0, end: 900 });

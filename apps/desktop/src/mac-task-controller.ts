@@ -163,7 +163,7 @@ export function macTaskController({
 	let earlierUntil: number | undefined;
 	/** A new turn whose words have not been written down yet. */
 	let awaitingWords = false;
-	/** The latest transcript held words rather than a sound note. */
+	/** The buffered transcript held words rather than a sound note. */
 	let transcriptHasWords = false;
 	let replied = false;
 	/** A reply came before that turn, so a fragment may be the rest of it. */
@@ -410,6 +410,7 @@ export function macTaskController({
 	};
 	const forgetWords = () => {
 		heard = said = "";
+		transcriptHasWords = false;
 		droppedNote = -1;
 		heardAfterNoteExpiry = false;
 		missed = false;
@@ -726,7 +727,6 @@ export function macTaskController({
 				if (doubted) clearDoubt();
 				return;
 			}
-			if (words(piece.said)) transcriptHasWords = true;
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			if (!sentence) {
 				// A call-off that had nothing to cancel is no part of what follows.
@@ -740,6 +740,7 @@ export function macTaskController({
 				earlier = heard;
 				checkingFollowUp ||= handedOff();
 			}
+			if (words(piece.said)) transcriptHasWords = true;
 			sentence = (sentence + piece.said).slice(0, MAX_WORDS);
 			if (doubted) clearDoubt();
 			// "Stop" with no full stop may go on: "Stop … watching".
