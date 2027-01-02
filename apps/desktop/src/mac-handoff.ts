@@ -7,8 +7,8 @@ import type {
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
 import {
-	aboutJobOnly,
 	ending,
+	jobActivityQuestion,
 	POLITE_QUESTION,
 	saidToAgent,
 } from "./mac-cancel";
@@ -90,6 +90,9 @@ const plain = (message: string): string => {
 const sameOwner = (one?: JobOwner, other?: JobOwner) =>
 	one?.account === other?.account && one?.organization === other?.organization;
 
+const jobIsFor = (job: Pick<HandedJob, "who">, who?: string) =>
+	!who || `${job.who.toLowerCase()} `.startsWith(`${who.toLowerCase()} `);
+
 type Handoff = Pick<
 	ReturnType<typeof macHandoff>,
 	"owner" | "start" | "jobs" | "stop" | "check"
@@ -159,11 +162,7 @@ async function handoffAnswer(
 			};
 		}
 		const asked = request.who?.toLowerCase();
-		const mine = handoff
-			.jobs()
-			.filter(
-				({ who }) => !asked || `${who.toLowerCase()} `.startsWith(`${asked} `),
-			);
+		const mine = handoff.jobs().filter((job) => jobIsFor(job, request.who));
 		const none = request.who ? `${request.who} has no job` : "There is no job";
 		if (request.do === "status") {
 			if (!mine[0]) return { text: `${none} from here.` };
@@ -418,14 +417,15 @@ function namedProject(job: string): StartRequest["project"] {
 export function handoffRequest(
 	text: string,
 	agents: readonly string[],
+	jobs?: () => readonly Pick<HandedJob, "who">[],
 ): HandoffRequest | undefined {
 	// A correction opens like "No, Tedix, please …" and is still about a job.
 	const said = withoutOpeners(
 		text.normalize("NFC").replace(/\s+/g, " ").trim(),
 	);
 	// "Claude" is enough for "Claude Code".
-	const names = agents
-		.flatMap((name) => [name, name.split(" ", 1)[0]!])
+	const agentNames = agents.flatMap((name) => [name, name.split(" ", 1)[0]!]);
+	const names = agentNames
 		.sort((a, b) => b.length - a.length)
 		.map((name) => name.replace(/[^\p{L}\p{N} ]/gu, "\\$&"));
 	if (!names.length) return undefined;
@@ -457,7 +457,7 @@ export function handoffRequest(
 		? undefined
 		: ending(
 				control.words.replace(/[.!]+$/u, ""),
-				agents.flatMap((name) => [name, name.split(" ", 1)[0]!]),
+				agentNames,
 				control.question,
 			);
 	if (end?.what === "agent" || end?.what === "job")
@@ -498,15 +498,30 @@ export function handoffRequest(
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
 	if (!start) {
+		if (worksScreen(control.words)) return;
+		// A name alone doesn't make an instruction about a job. Look for a
+		// direct job-control question, a question about its activity, or "kill",
+		// which can end either the app or the job and must never choose for you.
+		const stopQuestion = ending(
+			control.words
+				.replace(/^(?:did|do|should) you /i, "")
+				.replace(/[?.!]+$/u, ""),
+			agentNames,
+		);
+		const termination = findIn(
+			control.words,
+			`kill ${who}[?.!]*`,
+			"kill the job[?.!]*",
+		);
 		const about =
-			!worksScreen(control.words) &&
-			aboutJobOnly(
-				control.words,
-				called.flatMap((name) => [name.replaceAll("\\", "")]),
-			);
-		return about
-			? { do: "which", ...(about.who && { who: about.who }) }
-			: undefined;
+			termination ??
+			(stopQuestion?.how === "stop" &&
+			(stopQuestion.what === "agent" || stopQuestion.what === "job")
+				? stopQuestion
+				: jobActivityQuestion(control.words, agentNames));
+		if (!about || (jobs && !jobs().some((job) => jobIsFor(job, about.who))))
+			return;
+		return { do: "which", ...(about.who && { who: about.who }) };
 	}
 	// "Hand this to Codex: never mind"
 	if (saidToAgent(start.job!) !== "work")

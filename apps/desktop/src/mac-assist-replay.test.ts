@@ -303,11 +303,12 @@ const { inGerman, joinAnswers } = await import("./mac-german");
  * kept by the real handoff. A stop waits here until the replay lets it through.
  */
 let jobServer: ReturnType<typeof simulatedJobs> | undefined;
-function simulatedJobs() {
+function simulatedJobs(pollMs = 20) {
 	const runs = new Map<string, { id: string; runtimeState: string }>();
 	const server = {
 		handoff: undefined as ReturnType<typeof macHandoff> | undefined,
 		created: [] as string[],
+		calls: [] as string[],
 		/** Jobs whose stop reached Tedix. */
 		asked: [] as string[],
 		/** Jobs whose run Tedix took a stop for. */
@@ -324,8 +325,9 @@ function simulatedJobs() {
 			filing: { projectId: "fixture" },
 			job: request.job,
 			show: noop,
-			pollMs: 20,
+			pollMs,
 			call: async <T>(path: string, input: object) => {
+				server.calls.push(path);
 				const { title, id = title! } = input as {
 					title?: string;
 					id?: string;
@@ -373,7 +375,13 @@ mock.module("./mac-handoff", () => ({
 			jobs: () =>
 				handedJobs === undefined
 					? handoff.jobs()
-					: new Array<ReturnType<typeof handoff.jobs>[number]>(handedJobs),
+					: Array.from({ length: handedJobs }, () => ({
+							id: "fixture",
+							who: "Codex",
+							title: "fixture",
+							where: "Fixture",
+							state: "running" as const,
+						})),
 		};
 	},
 	answerHandoff: async (...args: Parameters<typeof answerHandoff>) => {
@@ -948,6 +956,7 @@ async function replay(
 		| "lessonSessionWatch"
 		| "lessonSessionKeep"
 		| "lessonSessionOff"
+		| "lessonScreenHandoff"
 		| "lessonOffTask"
 		| "lessonOffWatch"
 		| "lessonOffLesson"
@@ -1943,6 +1952,7 @@ async function replay(
 			mode === "lessonQueuedJobEffects"
 		)
 			jobServer = simulatedJobs();
+		if (mode === "lessonScreenHandoff") jobServer = simulatedJobs(60_000);
 		const controller = createMacAssist(
 			root,
 			undefined,
@@ -6012,6 +6022,70 @@ async function replay(
 			};
 			const says = (text: string) =>
 				until(() => element("caption").textContent === text, text, 6000);
+			if (mode === "lessonScreenHandoff") {
+				const server = jobServer!;
+				const title = "tidy the folder";
+				for (const withJob of [false, true]) {
+					if (withJob)
+						await server.handoff!.start({
+							do: "start",
+							who: "Codex",
+							job: title,
+						});
+					const before = server.calls.length;
+					for (const deliver of [typed, speak])
+						for (const text of [
+							"Scroll Codex down",
+							"Minimize Codex",
+							"Codex minimieren",
+							"Move the cursor",
+							"Hide the cursor",
+							"Close Claude",
+							"Lower the shade",
+							"Kill Claude",
+						]) {
+							inputs.length = 0;
+							await deliver(text);
+							await until(
+								() => inputs.length > 0,
+								`screen input for ${text}`,
+								6000,
+							);
+							await says("The apple is selected.");
+							expect(plans.at(-1)?.task).toBe(text);
+							expect(inputs).toHaveLength(1);
+							expect(server.calls).toHaveLength(before);
+						}
+				}
+				const sent = inputs.length;
+				const planned = plans.length;
+				const before = server.calls.length;
+				await typed("Kill Codex");
+				await until(
+					() =>
+						element("caption").textContent?.startsWith(
+							"Do you mean the job Codex has?",
+						) === true,
+					"job ambiguity",
+					6000,
+				);
+				expect(server.calls).toHaveLength(before);
+				const finish = server.hold(title);
+				await speak("Stop what Codex is doing");
+				await until(() => server.asked.length === 1, "one stop was sent", 6000);
+				expect(server.stopped).toEqual([]);
+				expect(inputs).toHaveLength(sent);
+				expect(plans).toHaveLength(planned);
+				finish(false);
+				await until(() => server.stopped.length === 1, "stop was taken", 6000);
+				await Bun.sleep(400);
+				expect(server.asked).toEqual([title]);
+				expect(server.stopped).toEqual([title]);
+				expect(inputs).toHaveLength(sent);
+				expect(plans).toHaveLength(planned);
+				element("stop").click();
+				return;
+			}
 			if (mode.startsWith("lessonQueued")) {
 				const posted = (agentJobs = []) as string[];
 				const begin = async () => {
@@ -8492,6 +8566,11 @@ test("a held job explains how to cancel in German", async () => {
 		language = "en-US";
 	}
 }, 20_000);
+test(
+	"screen instructions bypass the job, while ambiguity and a delayed stop send no screen input",
+	() => replay("lessonScreenHandoff", undefined, "runs"),
+	55_000,
+);
 for (const acts of ["runs", undefined] as const)
 	test(
 		`job status and stop with the pointer kept in place, ${acts ? "without" : "with"} cards`,

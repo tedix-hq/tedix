@@ -279,27 +279,31 @@ const endsNot = (clause: string) =>
 		[verb, off].every((word) => !word || ` ${clause} `.includes(` ${word} `)),
 	);
 
-/** Before a name they make it the place, not what is meant. */
-const PLACE = list(
-	"in on at to from with into im auf bei von mit ins zu zum zur",
+/** These make a following name a place or an ordinary noun. */
+const NOT_AGENT = list(
+	"in on at to from with into im auf bei von mit ins zu zum zur the a an der die das den dem ein eine einen",
 );
 const JOB_NOUNS = list("job agent auftrag agenten");
-const GIVES = /^(?:ask|tell|sag|sage|bitte|have|let|lass|hand|give) /;
+const ACTIVITY_QUESTION = /^(?:what(?:'s)?|how|was|wie) /;
 
 /**
- * Whether a sentence is about an agent or its job and nothing else: at most one
- * other word with a meaning, as in "Kill Codex" or "Was treibt Codex?". It does
- * not say whether the job or the screen is meant. "who" is the agent it names.
+ * A question that may be asking what an agent or job is doing, as in
+ * "Was treibt Codex?". A name in a screen instruction is not enough.
  */
-export function aboutJobOnly(
+export function jobActivityQuestion(
 	words: string,
 	names: readonly string[],
 ): { who?: string } | undefined {
 	const said = unsoftened(simple(words));
-	// "Ask Codex to …" gives it work.
-	if (NEGATED.test(said) || said.search(QUOTED) >= 0 || GIVES.test(said))
+	if (
+		!ACTIVITY_QUESTION.test(said) ||
+		NEGATED.test(said) ||
+		said.search(QUOTED) >= 0
+	)
 		return;
-	const longest = [...names].sort((a, b) => b.length - a.length);
+	const longest = names
+		.filter((name) => simple(name) !== "tedi")
+		.sort((a, b) => b.length - a.length);
 	const who = longest.find((name) =>
 		new RegExp(
 			`(?<![\\p{L}\\p{N}-])${simple(name)}(?![\\p{L}\\p{N}-])`,
@@ -313,7 +317,12 @@ export function aboutJobOnly(
 				.trim()
 				.split(" ")
 		: [];
-	if (who && PLACE.has(at.at(-1)!)) return;
+	if (
+		who &&
+		(NOT_AGENT.has(at.at(-1)!) ||
+			at.some((word) => /^(?:i|we|you|ich|wir|du)$/.test(word)))
+	)
+		return;
 	// "What is Codex?" asks what it is, not what it is up to.
 	if (
 		who &&

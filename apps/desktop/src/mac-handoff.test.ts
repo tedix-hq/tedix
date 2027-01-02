@@ -1697,6 +1697,23 @@ test("asking which was meant looks up and stops no job", async () => {
 		]);
 });
 
+test("an ordinary noun is not a job target even when it shares an active agent's name", () => {
+	const jobs = () => [{ who: "Cursor" }];
+	for (const text of [
+		"Hide the cursor",
+		"How do I hide the cursor?",
+		"Wie bewege ich den Cursor?",
+	])
+		expect([text, handoffRequest(text, ["Cursor"], jobs)]).toEqual([
+			text,
+			undefined,
+		]);
+	expect(handoffRequest("Kill Cursor", ["Cursor"], jobs)).toEqual({
+		do: "which",
+		who: "Cursor",
+	});
+});
+
 test("calling something off after a name posts and stops nothing", async () => {
 	const agents = ["Tedi", "Claude Code", "Codex"];
 	const touched: string[] = [];

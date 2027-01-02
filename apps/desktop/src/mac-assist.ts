@@ -1845,11 +1845,13 @@ export function createMacAssist(
 				classify?: unknown;
 			};
 			if (job || typeof text !== "string") return;
-			const request = handoffRequest(text, JOB_AGENTS);
+			const request = handoffRequest(text, JOB_AGENTS, handoff.jobs);
 			// Without a job here, "What is it doing?" is about the screen.
-			if (!request || !(request.who || handoff.jobs().length)) return;
-			// Without any job there is none to mean.
-			if (request.do === "which" && !handoff.jobs().length) return;
+			if (
+				!request ||
+				(!request.who && request.do !== "which" && !handoff.jobs().length)
+			)
+				return;
 			// An overtaken turn only asks what the words meant. Never run its job.
 			if (classify === true) return request.do !== "start" || !background;
 			// In a lesson these words are shown, and in a background window no job
@@ -2021,7 +2023,7 @@ export function createMacAssist(
 					!watching ||
 					typeof task !== "string" ||
 					noteRequest(task) ||
-					handoffRequest(task, JOB_AGENTS) ||
+					handoffRequest(task, JOB_AGENTS, handoff.jobs) ||
 					(!acts && grant?.taskId !== id))
 			)
 				return;
