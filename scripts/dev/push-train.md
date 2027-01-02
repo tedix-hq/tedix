@@ -63,7 +63,9 @@ and restores the exact per-lane SHA receipts from its journal. A journal whose
 candidate never landed is removed once all its waiting processes have exited.
 Living train locks do not expire during fallback; dead holders remain
 recoverable.
-The temporary integration worktree is removed on normal success or failure.
+The temporary integration worktree is unregistered on normal success or failure
+while the lock is held. Its files are deleted in the background, so the next
+push does not wait for them.
 
 ## Six-lane simulation
 

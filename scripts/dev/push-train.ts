@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import {
 	existsSync,
 	mkdtempSync,
@@ -217,6 +218,9 @@ export function finishLane(
 	return result.code;
 }
 
+/** Marks an integration worktree whose files are being deleted. */
+const REMOVED = ".removed";
+
 /** Batches at or below this size fall back lane by lane; larger ones split in half. */
 export const LINEAR_FALLBACK_MAX = 3;
 
@@ -382,6 +386,7 @@ export async function runTrain(
 	const removeIntegration = (path: string) => {
 		// A timeout can leave a registered, partially populated worktree.
 		// Only remove the fresh directory allocated for this setup attempt.
+		renameSync(path, `${path}${REMOVED}`);
 		git(
 			cwd,
 			["worktree", "remove", "--force", "--force", path],
@@ -389,7 +394,20 @@ export async function runTrain(
 			undefined,
 			GIT_TIMEOUT_MS,
 		);
-		rmSync(path, { recursive: true, force: true });
+		// Deleting its files and node_modules takes 10 to 20 s, so do it without
+		// holding up the queue. This also finishes an earlier, interrupted one.
+		const removed = readdirSync(worktreeRoot).filter(
+			(name) => name.startsWith("push-train-") && name.endsWith(REMOVED),
+		);
+		spawn("nice", ["rm", "-rf", ...removed], {
+			cwd: worktreeRoot,
+			detached: true,
+			stdio: "ignore",
+		})
+			.on("error", () => {
+				// The next train tries again.
+			})
+			.unref();
 	};
 	const createIntegration = () => {
 		const path = mkdtempSync(join(worktreeRoot, "push-train-"));

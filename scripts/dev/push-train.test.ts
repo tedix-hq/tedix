@@ -206,6 +206,10 @@ fi
 			writeFileSync(join(repo, ".gitattributes"), "shared filter=stall\n");
 		});
 		const worktrees = git(f.repo, "worktree", "list", "--porcelain");
+		const trains = join(f.repo, ".worktrees");
+		mkdirSync(join(trains, "push-train-interrupted.removed"), {
+			recursive: true,
+		});
 		const filterStarted = join(f.root, "filter-started");
 		git(
 			f.repo,
@@ -236,6 +240,10 @@ fi
 		expect(await runTrain(f.repo, f.common, f.tickets)).toBe(true);
 		expect(f.gates()).toBe(1);
 		expect(git(f.repo, "worktree", "list", "--porcelain")).toBe(worktrees);
+		// The files go in the background, after the queue has moved on.
+		for (let i = 0; i < 100 && readdirSync(trains).length; i++)
+			await Bun.sleep(50);
+		expect(readdirSync(trains)).toEqual([]);
 		for (const [index, ticket] of f.tickets.entries()) {
 			expect(readResult(ticket.result)?.code).toBe(0);
 			expect(git(f.repo, "show", `origin/main:file-${index}`)).toBe(
