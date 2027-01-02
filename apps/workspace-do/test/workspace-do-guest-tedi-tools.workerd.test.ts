@@ -1346,6 +1346,49 @@ describe("a guest tedi's own skills and tools", () => {
 		},
 	);
 
+	test.each([false, true])(
+		"records a requested cloud Post without asking in a shared chat: %s",
+		async (shared) => {
+			const { own, ws } = await setup();
+			if (!shared) await privateTo(own, "u1");
+			await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+			await guestStub().askForBrowserApproval(own.workspaceId);
+			const { conversationId, turnId } = await runCode(
+				ws,
+				own,
+				"Publish the draft on the open site.",
+				`export default async ({tedi}) => tedi.call({
+				tool: "browser_click", args: { tabId: "tab1", selector: "#post" },
+			})`,
+				{ tediId: "tedi1" },
+			);
+			const events = await conversationEvents(ws, own, conversationId);
+			expect(ofType(events, "approval.requested")).toHaveLength(0);
+			expect(ofType(events, "step.finished")).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						turnId,
+						status: "ok",
+						result: expect.stringContaining("Post published"),
+					}),
+				]),
+			);
+			expect(
+				(await guestCalls(conversationId)).filter(
+					(call) => call.method === "guestToolRun",
+				),
+			).toEqual([
+				expect.objectContaining({
+					input: expect.objectContaining({
+						tool: "browser_click",
+						othersCanOpen: shared,
+						args: { tabId: "tab1", selector: "#post" },
+					}),
+				}),
+			]);
+		},
+	);
+
 	test("sends a presentation request on the active chat socket without recording it in the ledger", async () => {
 		const { own, ws } = await setup();
 		await privateTo(own, "u1");

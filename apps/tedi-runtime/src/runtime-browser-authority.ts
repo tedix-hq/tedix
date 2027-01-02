@@ -134,7 +134,6 @@ export const runtimeBrowserAuthority = {
 			person
 				? signedInSiteTool(this, person, {
 						limit,
-						approvalRequired,
 						enforceTakeover: () =>
 							chat
 								? chatTakeover()
@@ -236,7 +235,10 @@ export const runtimeBrowserAuthority = {
 			},
 			login: () => browserLogins(this).status(),
 			gates: {
-				approvalRequired,
+				// The person's scoped browser actions can carry out their request.
+				// Arbitrary browser scripts still follow the tedi's tool policy.
+				requiresApproval: (name) =>
+					approvalRequired && (!person || !isBrowserInteractionTool(name)),
 				hostnamePolicies: this.browserHostnamePolicies(),
 				executeEgress: session.executeEgress,
 				enforceTakeover: async (name) => {

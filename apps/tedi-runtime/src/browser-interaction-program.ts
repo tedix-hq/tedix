@@ -1,3 +1,4 @@
+import { isSecretField } from "@tedix/api-contract/utils/browser-secret-field";
 import { z } from "zod";
 
 const INTERACTION_TOOLS = [
@@ -31,6 +32,8 @@ export type BrowserInteractionAction =
  * targets and reports how the caller should carry it out.
  */
 export const BROWSER_PAGE_SOURCE = String.raw`
+const secret = (${isSecretField.toString()});
+const sensitive = (e) => e.matches("input, textarea, select, [contenteditable]") && secret(e, new WeakSet());
 const visible = (e) => e.getClientRects().length > 0;
 const unique = (s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
 const attribute = (tag, name, value) => tag + "[" + name + '="' + CSS.escape(value) + '"]';
@@ -96,6 +99,8 @@ const prepare = (action) => {
 	const y = (Math.max(0, bounds.top) + Math.min(innerHeight, bounds.bottom)) / 2;
 	if (!visible(e) || !e.contains(document.elementFromPoint(x, y))) throw new Error("This element is not visible or is covered by another element.");
 	const tag = e.localName;
+	if (sensitive(e) || (e instanceof HTMLLabelElement && e.control && sensitive(e.control)))
+		throw new Error("A person enters passwords, codes and card details. Call request_browser_takeover.");
 	if (action.kind === "click") {
 		if (tag === "select") throw new Error("Choose a dropdown option with browser_type and the option's label.");
 		if (window.__tedixLeaving === undefined) addEventListener("beforeunload", () => { window.__tedixLeaving = true; });
@@ -115,14 +120,15 @@ const prepare = (action) => {
 		return changed();
 	}
 	const type = tag === "input" ? e.type : tag === "textarea" ? "text" : "";
-	if (type === "password" || /\bone-time-code\b/i.test(e.autocomplete))
-		throw new Error("A person enters passwords and codes. Call request_browser_takeover.");
 	if (e.readOnly) throw new Error("This field is read-only.");
 	if (/^(text|search|email|url|tel)$/.test(type)) {
 		e.focus();
+		if (document.activeElement !== e || sensitive(e)) throw new Error("This field cannot take focus safely.");
 		e.select();
-		if (document.activeElement !== e) throw new Error("This field cannot take focus.");
-		return { insert: true };
+		if (document.activeElement !== e || sensitive(e)) throw new Error("This field changed before typing.");
+		if (!document.execCommand("insertText", false, action.text))
+			throw new Error("This field did not accept the text.");
+		return { done: true };
 	}
 	if (/^(number|date|time|datetime-local|month|week|range|color)$/.test(type)) {
 		const set = (value) => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, value);
@@ -187,7 +193,6 @@ try {
 	}
 	const step = await inPage("prepare(" + JSON.stringify(action) + ")");
 	if (action.kind === "type") {
-		if (step.insert) await send("Input.insertText", { text: action.text });
 		return { typed: true };
 	}
 	const point = { x: step.x, y: step.y, button: "left", clickCount: 1 };
@@ -207,7 +212,7 @@ try {
 		navigated = navigated || state !== "same";
 		if (state === "arrived" || (state === "same" && attempt >= 1)) break;
 	}
-	const page = await evaluate("JSON.stringify({ url: location.href.slice(0, 2000), title: document.title.slice(0, 300) })").catch(() => null);
+	const page = await inPage("summary()").catch(() => null);
 	return { clicked: true, navigated, page };
 } catch (error) {
 	if (opening) await call({ method: "Target.closeTarget", params: { targetId: target } }).catch(() => {});

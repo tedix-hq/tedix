@@ -68,6 +68,8 @@ export const GUEST_BROWSER_TOOLS: readonly string[] = [
 	GUEST_BROWSER_SCRAPE_TOOL,
 	GUEST_SIGNED_IN_SITE_TOOL,
 	"browser_open",
+	"browser_click",
+	"browser_type",
 	"request_browser_takeover",
 	"get_browser_takeover_status",
 ];

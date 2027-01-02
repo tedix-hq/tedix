@@ -241,8 +241,11 @@ To keep one browser's tabs, cookies and logins across a tedi's turns, set
 
 `keepAliveMs` (60000 to 600000, the default) is the idle time before Browser
 Run reclaims it. A lost browser is replaced on the next call, and the tedi is
-told it restarted and may need to sign in again. Budget, hostname, approval
-and human takeover policies still apply. Use `{ "mode": "dynamic" }` to stop.
+told it restarted and may need to sign in again. Budget, hostname and human
+takeover rules still apply. When you ask the tedi to finish a site action, it
+can use the ordinary browser tools without asking again and records the step
+in the chat. Password, code and card fields stay with you. Browser scripts
+still follow the tedi's tool policy. Use `{ "mode": "dynamic" }` to stop.
 
 Hostname rules (`browserEgress` on the organization and the tedi) become
 Browser Run guardrails: the browser launches with the allowlist both rules

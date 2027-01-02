@@ -19,7 +19,7 @@ import {
 export class BrowserActionRefused extends Error {}
 
 export interface BrowserToolGates {
-	approvalRequired: boolean;
+	requiresApproval(toolName: string): boolean;
 	hostnamePolicies: readonly (BrowserHostnamePolicy | undefined)[];
 	/** Session-level egress verdict for interactive tools; undefined uses per-call policy. */
 	executeEgress?: BrowserEgressDecision | null;
@@ -59,7 +59,7 @@ export function governBrowserTools(
 						description: `${definition.description} Reads of these release pointers verify the published version and sourceSha without consuming browser allowance, even at zero remaining calls: ${releasePointerUrls.join(", ")}. Report a current version only when status is verified.`,
 					}
 				: {}),
-			...(gates.approvalRequired ? { needsApproval: true } : {}),
+			...(gates.requiresApproval(name) ? { needsApproval: true } : {}),
 			...(execute
 				? {
 						execute: async (input: unknown, options: unknown) => {

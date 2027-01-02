@@ -1248,6 +1248,11 @@ export class TediAgentFixture extends DurableObject<WorkspaceEnv> {
 				result: { chatPanel: notified ? "requested" : "available" },
 			};
 		}
+		if (input.tool === "browser_click")
+			return {
+				status: "ok",
+				result: { clicked: true, page: "Post published" },
+			};
 		if (input.tool === "gmail.search_threads")
 			return {
 				status: "ok",

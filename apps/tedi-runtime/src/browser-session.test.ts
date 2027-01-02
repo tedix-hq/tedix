@@ -131,7 +131,7 @@ const allowHttpbin = [
 	{ allowedHostnames: ["httpbin.org", "*.example.com"], deniedHostnames: [] },
 ];
 const defaultGates: BrowserToolGates = {
-	approvalRequired: false,
+	requiresApproval: () => false,
 	hostnamePolicies: [],
 	enforceTakeover: async () => {},
 	onEgressDenied: async () => {},
@@ -379,7 +379,7 @@ const spentBudget = () => {
 
 	const seen: string[] = [];
 	const budgeted = govern({
-		approvalRequired: true,
+		requiresApproval: () => true,
 		onBudgetExhausted: (name, usage) =>
 			void seen.push(`${name}:${usage.used}/${usage.limit}`),
 	});

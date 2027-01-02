@@ -229,8 +229,7 @@ export async function attachSignedInPage(
 			return settled("summary()", true);
 		},
 		async type(selector, text) {
-			const step = await prepare({ kind: "type", tabId: "", selector, text });
-			if (step.insert) await send("Input.insertText", { text });
+			await prepare({ kind: "type", tabId: "", selector, text });
 		},
 	};
 }

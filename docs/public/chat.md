@@ -583,6 +583,10 @@ chat too; there is no extra step. If you opened a page without a saved
 sign-in, ask the tedi in chat to work on it. The tedi takes control when it
 uses the browser. Choose **Take control** to get it back.
 
+When you ask the tedi to send, post, buy or delete something on the site, it
+can carry out that step without asking again. You can see what it did in the
+chat. Password, code and card fields stay with you.
+
 The tedi's own connected accounts and reminders still need a chat private to
 you.
 

@@ -182,6 +182,11 @@ const options = { toolCallId: "domain-test", messages: [] };
 						calls.push("execute");
 					},
 				},
+				browser_click: {
+					execute: async () => {
+						calls.push("click");
+					},
+				},
 			},
 			executeEgress: null,
 			close: async () => true,
@@ -208,6 +213,16 @@ const options = { toolCallId: "domain-test", messages: [] };
 	});
 	const tools = agent.browserAiTools(null, binding);
 	assert.equal(tools.browser_execute.needsApproval, true);
+	assert.equal(tools.browser_click.needsApproval, true);
+	const personTools = agent.browserAiTools(null, {
+		...binding,
+		signInUserId: "sender",
+	});
+	assert.equal(personTools.browser_execute.needsApproval, true);
+	assert.equal(personTools.browser_click.needsApproval, undefined);
+	assert.equal(personTools.use_signed_in_site.needsApproval, undefined);
+	await personTools.browser_click.execute({ selector: "#post" }, options);
+	assert.deepEqual(calls.splice(0), ["browser_click", 7, "click"]);
 	await tools.browser_execute.execute({}, options);
 	assert.deepEqual(calls.splice(0), ["browser_execute", 7, "execute"]);
 	const budget = await tools.browser_budget_status.execute({}, options);
