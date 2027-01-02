@@ -30,6 +30,12 @@ const SOUND_NOTES = /\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪/gu;
 const NOTED_STOP =
 	/^\s*[[(*]\s*(?:stop|stopp|halt|cancel|abbrechen|no|nein|wait|warte)[.!]*\s*[\])*]\s*$/iu;
 
+/** Only a recognizer naming a sound: no words and no punctuation. */
+export const isSoundNote = (text: string) =>
+	!!text.trim() &&
+	!NOTED_STOP.test(text) &&
+	!text.replace(SOUND_NOTES, " ").trim();
+
 function withoutSoundNotes(text: string) {
 	if (NOTED_STOP.test(text)) return text.replace(/[[\]()*]/g, " ");
 	const words = text.replace(SOUND_NOTES, " ");

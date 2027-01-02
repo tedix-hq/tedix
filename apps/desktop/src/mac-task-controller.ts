@@ -4,7 +4,13 @@
  * already went out. It touches no screen, page or IPC, and grants nothing: the
  * main process still decides what may run.
  */
-import { leadsOn, macHeard, sentenceClosed, startsStop } from "./mac-turns";
+import {
+	isSoundNote,
+	leadsOn,
+	macHeard,
+	sentenceClosed,
+	startsStop,
+} from "./mac-turns";
 
 /** Live voice heard or answered something and no request arrived. */
 export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
@@ -360,7 +366,8 @@ export function macTaskController({
 		 * do not end the session. Mute and disconnect also end the sentence.
 		 */
 		overhear(delta: string, speaking: () => boolean) {
-			if (stopped || muted) return;
+			// A sound note neither extends a pending Stop nor opens its sentence again.
+			if (stopped || muted || isSoundNote(delta)) return;
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			sentence = (sentence + delta).slice(0, MAX_WORDS);
 			// "Stop" with no full stop may go on: "Stop … watching".

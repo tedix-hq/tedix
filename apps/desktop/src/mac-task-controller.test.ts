@@ -196,6 +196,16 @@ test("a pause inside a sentence does not turn its end into Stop", () => {
 	expect(events).toEqual([{ type: "spokenStop" }]);
 });
 
+test("a sound note does not extend the wait for a Stop", () => {
+	for (const stop of ["Stop", "Stop."]) {
+		const { session, events, elapse } = controller();
+		session.overhear(stop, () => false);
+		session.overhear(" [noise]", () => false);
+		expect(elapse()).toBe(stop === "Stop" ? 3000 : 1200);
+		expect(events).toEqual([{ type: "spokenStop" }]);
+	}
+});
+
 test("input waits while a Stop is still being written down", () => {
 	const { session } = controller();
 	session.overhear(" St", () => false);
