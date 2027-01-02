@@ -477,6 +477,36 @@ test("a pause inside a sentence does not turn its end into Stop", () => {
 	expect(events).toEqual([{ type: "spokenStop" }]);
 });
 
+test("a negated modal Stop does not cancel a handed-off step without local onset", () => {
+	for (const pieces of [
+		["You should never", " stop!"],
+		["You must ", "not halt."],
+		["You shouldn’t ", "stop."],
+		["You cannot stop."],
+		["You should not cancel the task."],
+		["You must not stop watching."],
+	]) {
+		const { session, events, until } = controller();
+		const transcript = (delta: string) =>
+			session.livePiece(delta, () => false, session.hear);
+		transcript("Open Notes.");
+		expect(session.delegate("notes")).toMatchObject({ type: "turn" });
+		const revision = session.running();
+		for (const piece of pieces) transcript(piece);
+		until(3000);
+		expect([pieces, events, session.current(revision)]).toEqual([
+			pieces,
+			[],
+			true,
+		]);
+		expect(session.waitForStop()).toBeUndefined();
+
+		transcript("Stop.");
+		until(6000);
+		expect(events).toEqual([{ type: "spokenStop" }]);
+	}
+});
+
 test("a sound note does not extend the wait for a Stop", () => {
 	for (const stop of ["Stop", "Stop."]) {
 		const { session, events, elapse } = controller();

@@ -256,6 +256,8 @@ const keepsFromStop = (words: string) =>
 
 const NEGATOR =
 	/^not |(?<![\p{L}\p{N}])(?:don't|do not|never(?! mind)|no need to|nicht(?! mehr)|niemals|keinesfalls)(?![\p{L}\p{N}])/u;
+const MODAL_NEGATOR =
+	/^you (?:(?:can|could|may|might|must|shall|should|will|would) (?:not|never)|(?:can|could|might|must|should|would)n't|cannot|shan't|won't) (?!only\b|just\b)/u;
 
 /** "Don't cancel", "Nicht abbrechen": what goes on is to go on. */
 export function keepsOn(
@@ -271,8 +273,11 @@ export function keepsOn(
 	const doing = doingClause(unsoftened(said), names);
 	if (doing && (doing.negatedObject || keepsFromStop(doing.command)))
 		return true;
-	if (!NEGATOR.test(said)) return false;
-	const meant = unsoftened(said.replace(NEGATOR, " "))
+	// Remove the negated modal as a unit so its verb and object can be read
+	// by the same ending rules as a direct "don't".
+	const negator = MODAL_NEGATOR.test(said) ? MODAL_NEGATOR : NEGATOR;
+	if (!negator.test(said)) return false;
+	const meant = unsoftened(said.replace(negator, " "))
 		// "Nicht aufhören zu beobachten" puts the verb first.
 		.replace(/^(\S+) (zu \S+)$/, "$2 $1");
 	// A negated call-off also asks the request to go on.
