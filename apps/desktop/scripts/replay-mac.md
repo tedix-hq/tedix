@@ -132,6 +132,21 @@ There is no Mac control identity or text-field evidence, so a queued type
 after a click requires another model call. The replay counts reused actions
 in results.json. Test permissions, interruptions and focus in the packaged app.
 
+A wait reply waits for its region to change, with the app's own comparison, and
+the next turn plans on the picture that ended the wait. After 30 seconds without
+a change the task ends, as in the app: the replay sends nothing more and waits
+for Arena to finish the game. A show-only reply, and every later one in that
+task, sends no input. No input starts once the level it was planned in has
+ended.
+
+`turns.jsonl` has one line per turn with the reply, its planning time and what
+happened to it, and one line for the follow-ups a reply carried. With Azure,
+`replies.jsonl` also has each model reply, including recall, note and completion
+check replies. Neither holds pictures, prompts, heard words or credentials.
+`results.json` has `harness: 2` and lists what still differs from the app.
+Do not compare its scores with runs from another harness number or from runs
+without one.
+
 Continuous mode uses the bounded task context and clears its local archive
 after each game. Baseline mode uses the previous action list and, for Azure,
 up to seven earlier pictures. The replay never gives the model access

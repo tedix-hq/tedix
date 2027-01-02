@@ -4,12 +4,11 @@ import { playKeyCycle } from "./play-key-cycle";
 import { keyCycle } from "../src/mac-control";
 import { decode } from "jpeg-js";
 import {
-	arrived,
-	followUps,
-	nextInSequence,
-	sameTargets,
-	type Sequence,
-} from "../src/mac-sequence";
+	ARENA_HARNESS,
+	ARENA_UNMATCHED,
+	playTurns,
+	type ArenaReply,
+} from "./arena-turns";
 import { macStepRecords } from "@tedix/api-contract/utils/mac-step-stream";
 import { tapGatewayUsage } from "../../../packages/workers-ai/src/customer-gateway";
 import {
@@ -25,6 +24,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Glance } from "../src/mac-picture";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright";
@@ -62,6 +62,13 @@ const speech = macSpeech(join(import.meta.dirname, ".."));
 if ((await speech.languages(["en-US"]))["en-US"] !== "ready")
 	throw Error("Build mac-speech and enable on-device US English");
 mkdirSync(output);
+// The app's own picture comparison runs in a page; give it one beside the game.
+const comparing = await Bun.build({
+	entrypoints: [join(import.meta.dirname, "../src/mac-picture.ts")],
+});
+if (!comparing.success) throw Error("Could not bundle the picture comparison");
+const comparison =
+	(await comparing.outputs[0]!.text()) + "\nglobalThis.replayGlance = glance;";
 let credential: { accessToken: string; expires_on: number } | undefined;
 function token() {
 	if (!credential || credential.expires_on * 1000 < Date.now() + 60000) {
@@ -108,6 +115,7 @@ const planner = (
 		phase: string,
 		turn: number,
 	) => void,
+	reply: (steps: unknown[], turn: number) => void,
 ) => {
 	let turn = 0;
 	const plan = screenPlanner(
@@ -200,7 +208,11 @@ const planner = (
 						}
 						const then = (async () => {
 							const steps: unknown[] = [];
-							for await (const record of records) steps.push(record.step);
+							try {
+								for await (const record of records) steps.push(record.step);
+							} finally {
+								reply([first.value.step, ...steps], plannedTurn);
+							}
 							saveUsage();
 							return steps;
 						})();
@@ -219,6 +231,33 @@ const planner = (
 		return plan(...args);
 	};
 };
+
+async function glanceOn(page: Page) {
+	await page.addScriptTag({ type: "module", content: comparison });
+	return async (frame: string): Promise<Glance> => {
+		const seen = await page.evaluate(async (source) => {
+			const image = new Image();
+			image.src = source;
+			await image.decode();
+			const canvas = document.createElement("canvas");
+			canvas.width = image.width;
+			canvas.height = image.height;
+			canvas.getContext("2d")!.drawImage(image, 0, 0);
+			const compare = (
+				window as unknown as {
+					replayGlance: (
+						source: HTMLCanvasElement,
+						skipTop: number,
+						points: number,
+					) => { width: number; height: number; light: Uint8Array };
+				}
+			).replayGlance;
+			const small = compare(canvas, 0, 480);
+			return { ...small, light: Array.from(small.light) };
+		}, frame);
+		return { ...seen, light: Uint8Array.from(seen.light) };
+	};
+}
 
 // The previous Azure planner's frame sampling, only for paired benchmarks.
 function legacyPictures() {
@@ -369,7 +408,7 @@ async function apply(
 	}
 }
 
-async function play(page: Page, id: string) {
+async function play(page: Page, compare: Page, id: string) {
 	// Count malformed model replies even after a usable first action.
 	// Missing usage, transport failures and model changes invalidate the run.
 	let invalidResponses = 0;
@@ -405,11 +444,12 @@ async function play(page: Page, id: string) {
 				}) + "\n",
 			);
 		},
+		(steps, turn) =>
+			appendFileSync(
+				join(output!, "replies.jsonl"),
+				JSON.stringify({ id, turn, steps }) + "\n",
+			),
 	);
-	let pending: Sequence | undefined;
-	let previousFrame = "";
-	let previousAudio = "";
-	let reused = 0;
 	// Each game owns one fixed, isolated browser page.
 	const scope = {
 		taskId: id,
@@ -483,112 +523,79 @@ async function play(page: Page, id: string) {
 		const history = ["Clicked Start. The timed task is running."],
 			out = ui.locator(cups ? "#rDownload" : "#download");
 		memory?.record("result", history[0]!);
-		const planSteps: { turn: number; ms: number }[] = [];
-		let earlyDone = 0,
-			inputs = 0,
-			turn = 0;
-		while (!(await out.isVisible())) {
-			turn++;
-			if (closed || Date.now() - start > 15 * 60_000)
-				throw Error(
-					closed ? "Speech helper closed" : "No result within fifteen minutes",
-				);
-			const waiting: Sequence | undefined = pending && (await arrived(pending));
-			if (failure) throw failure;
-			const frame =
-				"data:image/jpeg;base64," +
-				(await page.screenshot({ type: "jpeg" })).toString("base64");
-			const t = Date.now();
-			const heard =
-				words + (partial ? "\n" + heardAt + "ms (partial): " + partial : "");
-
-			pending = undefined;
-			const candidate =
-				waiting && nextInSequence(waiting, { ...scope, time: t, turn });
-			const queued =
-				candidate &&
-				waiting &&
-				heard === previousAudio &&
-				frame !== previousFrame &&
-				sameTargets(candidate.action, waiting.frame, frame, bitmap)
-					? candidate
-					: undefined;
-
-			const audioNote =
-				"Screen at " +
-				(t - start) +
-				"ms." +
-				(heard ? " Recent game audio:" + heard.slice(-800) : "");
-			if (heard !== previousAudio && heard) memory?.record("result", audioNote);
-			const step =
-				queued ??
-				(await plan(
-					turn,
-					{
-						frame,
-						task: prompt,
-						...(baseline && {
-							history: [...history.slice(-15), audioNote],
-							recent: remember?.(frame),
-						}),
-						width,
-						height,
-					},
-					AbortSignal.timeout(30000),
-					false,
-					false,
-					memory,
-					azure,
-				).catch((error: unknown) => {
-					// A malformed answer costs the time spent on it. Never replay a
-					// stale frame or infer an action from an incomplete response.
-					if (!(error instanceof SyntaxError)) throw error;
-					invalidResponses++;
-					return { message: "invalid: incomplete JSON", action: undefined };
-				}));
-			memory?.observe(frame);
-			if (!queued) planSteps.push({ turn, ms: Date.now() - t });
-			if (await out.isVisible()) break;
-			if (step.action) {
-				await apply(page, step.action);
-				inputs++;
-				if (queued) reused++;
-				previousAudio = heard;
-				previousFrame = frame;
-				const action = step.action;
-				const steps = queued && waiting ? waiting.steps.slice(1) : [];
-				const tail =
-					"then" in step && step.then instanceof Promise
-						? step.then.then((items) => followUps(action, items))
-						: undefined;
-				if (steps.length || tail)
-					pending = {
-						...scope,
-						ticket: String(inputs),
+		const glance = await glanceOn(compare);
+		// Cups shows its level. The other games build a new stage for each one.
+		const level = () =>
+			ui.locator("body").evaluate((): string => {
+				const shown = document.querySelector("#hudLevel");
+				if (shown) return "level:" + shown.textContent;
+				const stage = document.querySelector("#stage");
+				if (!stage) return "";
+				const page = window as unknown as {
+					replayStages?: Element[];
+				};
+				const stages = (page.replayStages ??= []);
+				if (!stages.includes(stage)) stages.push(stage);
+				return "stage:" + (stages.indexOf(stage) + 1);
+			});
+		const turns = await playTurns(
+			{
+				// Each game owns one fixed, isolated browser page.
+				scope: {
+					taskId: id,
+					revision: 0,
+					pid: process.pid,
+					window: 1,
+					width,
+					height,
+				},
+				picture: async () =>
+					"data:image/jpeg;base64," +
+					(await page.screenshot({ type: "jpeg" })).toString("base64"),
+				glance,
+				level,
+				finished: () => out.isVisible(),
+				plan: (turn, frame, show, { audioNote }) =>
+					plan(
 						turn,
-						steps,
-						tail,
-						frame: queued && waiting ? waiting.frame : frame,
-						sent: {
-							pid: scope.pid,
-							window: scope.window,
-							at: Date.now(),
-							action: step.action,
-							said: "",
+						{
+							frame,
+							task: prompt,
+							...(baseline && {
+								history: [...history.slice(-15), audioNote],
+								recent: remember?.(frame),
+							}),
+							width,
+							height,
 						},
-					};
-				const result =
-					Date.now() - start + "ms: Sent " + JSON.stringify(step.action);
-				if (baseline) history.push(result.replace("ms: Sent ", "ms: "));
-				memory?.record("result", result);
-			} else {
-				// Arena, not the planner, determines the end of a timed round.
-				if (step.message.startsWith("done:")) earlyDone++;
-				if (baseline) history.push(Date.now() - start + "ms: " + step.message);
-				memory?.record("result", step.message);
-				await sleep(200);
-			}
-		}
+						AbortSignal.timeout(30000),
+						false,
+						show,
+						memory,
+						azure,
+					) as Promise<ArenaReply>,
+				apply: (action) => apply(page, action),
+				decode: bitmap,
+				heard: () =>
+					words + (partial ? "\n" + heardAt + "ms (partial): " + partial : ""),
+				check: () => {
+					if (closed) throw Error("Speech helper closed");
+					if (failure) throw failure;
+				},
+				remember: (text, line) => {
+					if (baseline && line) history.push(line);
+					memory?.record("result", text);
+				},
+				observe: (frame) => void memory?.observe(frame),
+				record: (record) =>
+					appendFileSync(
+						join(output!, "turns.jsonl"),
+						JSON.stringify({ id, ...record }) + "\n",
+					),
+			},
+			start,
+		);
+		const { planSteps } = turns;
 		await Promise.all(receipts);
 		if (failure) throw failure;
 		if (modelCalls < planSteps.length)
@@ -624,13 +631,10 @@ async function play(page: Page, id: string) {
 			ms: Date.now() - start,
 			audio,
 			sentences,
-			invalidResponses,
-			inputs,
+			...turns,
+			invalidResponses: invalidResponses + turns.invalidResponses,
 			inputTokens,
 			modelCalls,
-			reused,
-			earlyDone,
-			planSteps,
 			medianPlanMs: !sorted.length
 				? null
 				: sorted.length % 2
@@ -650,8 +654,9 @@ try {
 			offline: true,
 			viewport: { width, height },
 		});
+		const compare = await browser.newPage({ offline: true });
 		try {
-			const result = await play(page, id);
+			const result = await play(page, compare, id);
 			results.push(result);
 			console.log(id, result.score, result.planSteps.length, {
 				medianPlanMs: result.medianPlanMs,
@@ -663,6 +668,7 @@ try {
 			process.exitCode = 1;
 		} finally {
 			await page.close();
+			await compare.close();
 		}
 	}
 } finally {
@@ -677,6 +683,9 @@ writeFileSync(
 	JSON.stringify(
 		{
 			mode: "ladder",
+			// Scores from another harness number, or from none, are not comparable.
+			harness: ARENA_HARNESS,
+			unmatched: ARENA_UNMATCHED,
 			model,
 			stream: azure,
 			returnedModel,
