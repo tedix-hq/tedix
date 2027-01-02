@@ -6,9 +6,9 @@ import type {
 } from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
+import { ending, POLITE_QUESTION, saidToAgent } from "./mac-cancel";
 import { withoutAddress, withoutOpeners } from "./mac-commands";
 import { joinAnswers } from "./mac-german";
-import { macHeard, POLITE_QUESTION } from "./mac-turns";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 import { OsCallError } from "./os-call";
@@ -118,7 +118,9 @@ async function handoffAnswer(
 ): Promise<HandoffAnswer & { posting?: boolean }> {
 	if (request.do === "nothing")
 		return {
-			text: `I did not start a job for ${request.who}. To stop one, say “Stop ${request.who}”.`,
+			text: request.who
+				? `I did not start a job for ${request.who}. To start one, say what it should work on. To stop one, say “Stop ${request.who}”.`
+				: "I did not stop a job. To stop one, say “Stop the job”.",
 		};
 	try {
 		if (request.do === "start") {
@@ -348,56 +350,11 @@ export type HandoffRequest =
 	| StartRequest
 	/** Without a name it is about the newest job. */
 	| { do: "status" | "stop"; who?: string }
-	/** Only calls something off after an agent's name. Posts and stops nothing. */
-	| { do: "nothing"; who: string };
-
-/**
- * Call-offs that the words for a running task do not have. Each stands for a
- * whole clause, so "abort the migration" and "skip the flaky test" stay jobs.
- */
-const MORE_CALL_OFFS = new RegExp(
-	String.raw`(?<![\p{L}\p{N}])(?:(?:just )?(?:${[
-		"that(?:'s| is) (?:enough|all)",
-		"never[ -]?mind (?:that|it|the (?:job|task))",
-		"never-?mind",
-		"(?:forget|skip|scrap|drop|disregard|ignore) (?:it|that|this)",
-		"forget (?:about (?:it|that))",
-		"abort(?: (?:it|that|this|(?:the|that|this) (?:job|task|run)))?",
-		"cancel (?:it|(?:the|that|this) (?:job|task|run))",
-		"stop (?:the|that|this) (?:task|run|job)",
-		"call (?:it|that|this|the (?:whole )?thing) off",
-		"call off (?:the|that|this) (?:job|task|run)",
-		"(?:abort|cancel|stop|scrap|forget|drop) (?:everything|the whole thing)",
-		"you can stop",
-		"stand down",
-		"let it be",
-		"leave it",
-		"don't bother",
-		"no need",
-	].join(
-		"|",
-	)})|das reicht|lass (?:es(?: bleiben| gut sein)?|gut sein|stecken)|vergiss (?:(?:es|das)(?: wieder)?|den (?:auftrag|job))|brich (?:(?:es|das|den (?:auftrag|job)) )?ab|(?:stopp?|stoppe|beende) (?:es|das|den (?:auftrag|job))|überspring (?:es|das|den (?:auftrag|job))|hör (?:damit auf|auf damit)|(?:er|sie|es) soll aufhören|(?:es|das|den (?:auftrag|job)) (?:abbrechen|stoppen|beenden|vergessen|überspringen|lassen)|schon gut|doch nicht|nicht mehr nötig)(?![\p{L}\p{N}])`,
-	"giu",
-);
-
-/** Whether all that is said to the agent is to leave it. */
-function callsOff(words: string) {
-	// Before the openers go: "no need" would lose its "no".
-	const said = withoutAddress(
-		words.replaceAll("’", "'").replace(MORE_CALL_OFFS, "enough"),
-	)
-		// "Could you stop?" is said to the agent, not asked about it.
-		.replace(POLITE_QUESTION, "")
-		// "not now" and "nicht jetzt" are call-offs of their own.
-		.replace(
-			/(?<!\b(?:not|nicht)),? (?:for now|then|now|jetzt)(?=[.!?…]*$)/i,
-			"",
-		);
-	// "Let Codex know" names nothing to tell.
-	if (/^know[.!?]*$/i.test(said)) return true;
-	const heard = macHeard(said);
-	return heard === "stop" || heard === "cancel" || heard === "stop_watching";
-}
+	/**
+	 * Calls something off or names nothing to work on, so it posts and stops
+	 * nothing. Without a name it is about "the job".
+	 */
+	| { do: "nothing"; who?: string };
 
 /**
  * A status or stop request without the politeness around it: "So, could you
@@ -478,35 +435,41 @@ export function handoffRequest(
 		`(?:was macht ${who}(?: gerade)?|wie weit ist ${who}|ist ${who} (?:schon )?fertig)[?.!]*`,
 	);
 	if (status) return { do: "status", ...(status.who && { who: status.who }) };
-	const stop = findIn(
-		control.words,
-		// "Kannst du Codex stoppen?"
-		...(control.question
-			? [
-					`(?:${who}|(?:den|diesen) (?:job|auftrag|agenten)) (?:stoppen|anhalten|beenden|abbrechen)[.!?]*`,
-				]
-			: []),
-		`(?:stop|cancel) ${who}[.!]*`,
-		"(?:stop|cancel) (?:the|that|this) (?:job|agent)[.!]*",
-		"(?:stopp?|stoppe|beende) (?:den|diesen) (?:job|auftrag|agenten)[.!]*",
-		`(?:stopp?|stoppe|beende) ${who}[.!]*`,
-	);
-	if (stop) return { do: "stop", ...(stop.who && { who: stop.who }) };
+	// "Stop Codex?" only asks about it. "Forget Codex" does not say to stop it.
+	const end = control.words.includes("?")
+		? undefined
+		: ending(
+				control.words.replace(/[.!]+$/u, ""),
+				agents.flatMap((name) => [name, name.split(" ", 1)[0]!]),
+				control.question,
+			);
+	if (end?.what === "agent" || end?.what === "job")
+		return {
+			do: end.how === "stop" ? "stop" : "nothing",
+			...(end.who && { who: end.who }),
+		};
 	// "Codex, never mind" and "Never mind, Codex" are no job, and "never mind"
 	// does not say which job to stop. "Tedi, never mind" calls off what Control
 	// Mac itself is doing, unless it is to be passed on: "Ask Tedi to …".
 	const pause = "[,.:;!?…—–-]";
 	const other = `(?<who>${called.join("|")})`;
-	const leave = `(?:${pause}| )+(?:to )?(?<words>.+)`;
-	for (const pattern of [
-		`(?:ask|tell|get|have|let|lass|sag|sage|bitte) ${who}${leave}`,
-		...(called.length
-			? [`${other}${leave}`, `(?<words>.+?)${pause} ?${other}[.!?]*`]
-			: []),
-	]) {
+	const words = "(?:to )?(?<words>.+)";
+	const forms: [pattern: string, addressed: boolean][] = [
+		[`(?:ask|tell|sag|sage|bitte) ${who}(?:${pause}| )+${words}`, true],
+		// "Get Codex running" may be about the app.
+		[`(?:get|have|let|lass) ${who}(?:${pause}| )+${words}`, false],
+	];
+	if (called.length)
+		forms.push(
+			[`${other} ?${pause}(?:${pause}| )*${words}`, true],
+			[`${other} ${words}`, false],
+			[`(?<words>.+?)${pause} ?${other}[.!?]*`, true],
+		);
+	for (const [pattern, addressed] of forms) {
 		const found = find(pattern);
-		if (found && callsOff(found.words!))
-			return { do: "nothing", who: found.who! };
+		const said = found && saidToAgent(found.words!);
+		if (said === "off" || (addressed && said === "unclear"))
+			return { do: "nothing", who: found!.who! };
 	}
 	const start = find(
 		`(?:ask|tell|get) ${who} to (?<job>.+)`,
@@ -519,7 +482,8 @@ export function handoffRequest(
 	);
 	if (!start) return undefined;
 	// "Hand this to Codex: never mind"
-	if (callsOff(start.job!)) return { do: "nothing", who: start.who! };
+	if (saidToAgent(start.job!) !== "work")
+		return { do: "nothing", who: start.who! };
 	const project = namedProject(start.job!);
 	return {
 		do: "start",

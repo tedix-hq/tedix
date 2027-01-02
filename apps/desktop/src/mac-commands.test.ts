@@ -495,6 +495,41 @@ describe("short spoken Mac commands", () => {
 			expect([words, startsStop(words)]).toEqual([words, true]);
 	});
 
+	test("every ending verb works on this Mac's task, and an object makes it a request", () => {
+		const cases: [string, ReturnType<typeof macHeard>][] = [
+			["Abort", "stop"],
+			["Tedi, abort", "stop"],
+			["Could you call it off?", "stop"],
+			["Brich das bitte ab", "stop"],
+			["(abort)", "stop"],
+			["Tedi, vergiss das", "cancel"],
+			["Forget about it", "cancel"],
+			// The task is named, so the session goes on.
+			["Cancel the task", "cancel"],
+			["Brich die Aufgabe ab", "cancel"],
+			["Abort the watch", "stop_watching"],
+			// A job is not this Mac's to drop.
+			["Abort the job", "unclear"],
+			["Abort Codex", "unclear"],
+			["Cancel the run", "unclear"],
+			["Don't abort", "unclear"],
+			["Brich nicht ab", "unclear"],
+			["Vergiss das nicht", "unclear"],
+			['"Abort"', "unclear"],
+			["Abort the download", "unclear"],
+			["Brich den Download ab", "unclear"],
+			["Call Anna", "unclear"],
+			["Forget this network", "unclear"],
+			// Also a button.
+			["Skip it", "unclear"],
+			["End it", "unclear"],
+		];
+		for (const [words, heard] of cases)
+			expect([words, macHeard(words)]).toEqual([words, heard]);
+		for (const words of ["Could you abo", "Call it o", "Brich das a"])
+			expect([words, startsStop(words)]).toEqual([words, true]);
+	});
+
 	test("only the watching is stopped when the person says so", () => {
 		for (const text of [
 			"Stop watching.",

@@ -8,6 +8,7 @@
  * "press" and "again" follow the grammar of OpenSkydive's instant.py (MIT,
  * Copyright (c) 2026 Open Skydive contributors).
  */
+import { endsHere } from "./mac-cancel";
 
 /** The same shape as an action of the screen planner. */
 export interface MacCommandAction {
@@ -160,24 +161,6 @@ const APP_NAMES: Record<string, string> = {
 	uhr: "Clock",
 };
 
-export const STOP_PHRASES = [
-	"stop",
-	"stop it",
-	"stop now",
-	"stop that",
-	"stop sharing",
-	"end session",
-	"end the session",
-	"cancel",
-	"cancel that",
-	"stopp",
-	"halt",
-	"hör auf",
-	"abbrechen",
-	"abbruch",
-	"anhalten",
-];
-const STOP = new RegExp(`^(?:${STOP_PHRASES.join("|")})$`);
 const BACK = /^(?:go back|back|geh zurück|gehe zurück|zurück)$/;
 const UNDO =
 	/^(?:undo|undo that|undo it|rückgängig|rückgängig machen|mach das rückgängig|mache das rückgängig)$/;
@@ -423,7 +406,7 @@ function spoken(text: string): string {
 }
 
 /** Somebody in a hurry says it more than once: "Stop, stop, stop!" */
-const once = (text: string) =>
+export const once = (text: string) =>
 	text.replace(/^(\p{L}+)(?:[\s\p{P}]+\1)+$/u, "$1");
 
 function act(
@@ -634,7 +617,7 @@ export function macCommand(
 	{ apps, bundle, frontApp, preferred }: MacCommandContext,
 ): MacCommand | undefined {
 	const said = spoken(text);
-	if (STOP.test(once(said))) return { type: "stop" };
+	if (endsHere(once(said)) === "stop") return { type: "stop" };
 	const pair = frontApp && browserFocus(text, preferred);
 	// The app named first is in front, so only the second clause is left.
 	const left =

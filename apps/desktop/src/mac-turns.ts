@@ -1,9 +1,11 @@
 import {
-	keyCommand,
-	macCommand,
-	STOP_PHRASES,
-	withoutAddress,
-} from "./mac-commands";
+	beginsStop,
+	ending,
+	endsHere,
+	POLITE_QUESTION,
+	QUOTED,
+} from "./mac-cancel";
+import { keyCommand, once, withoutAddress } from "./mac-commands";
 
 /**
  * What new words mean while a task is still running. The rules follow
@@ -26,8 +28,6 @@ const CORRECTION =
 /** Opens a correction and asks for nothing by itself. */
 const LEAD_IN =
 	/^(?:actually|instead|i meant|nein|stattdessen|ich meinte|ok|okay|hey)$/;
-const NO =
-	/^(?:no|nope|don't|do not|don't do (?:it|that)|not now|never[ -]?mind|wait|hold on|enough|nein|nee|nicht|nicht jetzt|lass das|warte|warte mal|genug|vergiss es)$/;
 
 /** "[BLANK_AUDIO]" or "(wind blowing)": a recognizer naming a sound. */
 const NOTE = String.raw`\[[^[\]]*\]|\([^()]*\)|\*[^*]*\*|♪`;
@@ -43,8 +43,10 @@ const EDGE_NOTES = new RegExp(
 /** A note that is begun and not closed. A longer run is read as words. */
 const OPEN_NOTE = /[[(*][^[\]()*]{0,40}$/u;
 /** A note that may be the person's own "stop" is read as words. */
-const NOTED_STOP =
-	/^\s*[[(*]\s*(?:stop|stopp|halt|cancel|abbrechen|no|nein|wait|warte)[.!]*\s*[\])*]\s*$/iu;
+function notedStop(text: string) {
+	const inside = /^\s*[[(*]([^[\]()*]+)[\])*]\s*$/u.exec(text)?.[1];
+	return !!inside && !!endsHere(inside.replace(/[.!\s]+$/u, ""));
+}
 
 /**
  * Reads a piece of a live transcript, which may end in the middle of a note:
@@ -64,12 +66,12 @@ export function readPiece(text: string) {
 		said = text.slice(0, at) + (stop ? inside : "");
 		if (!stop) open = text.slice(at);
 	}
-	if (!NOTED_STOP.test(said)) said = said.replace(EDGE_NOTES, "");
+	if (!notedStop(said)) said = said.replace(EDGE_NOTES, "");
 	return { said, open, note: !said.trim() && said !== text };
 }
 
 function withoutSoundNotes(text: string) {
-	if (NOTED_STOP.test(text)) return text.replace(/[[\]()*]/g, " ");
+	if (notedStop(text)) return text.replace(/[[\]()*]/g, " ");
 	const words = text.replace(SOUND_NOTES, " ");
 	return /[\p{L}\p{N}]/u.test(words) ? words : "";
 }
@@ -85,8 +87,7 @@ const plain = (text: string) =>
 		.replace(/^[\s,.;:!?…—–-]+|[\s,.;:!?…—–-]+$/gu, "");
 
 /** Quoted words are text to write, not a word about the task. */
-const unquoted = (said: string) =>
-	said.replace(/"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»/gu, '""');
+const unquoted = (said: string) => said.replace(QUOTED, '""');
 
 /**
  * Control Mac's own name in front of what is said to it. A recognizer may add
@@ -95,26 +96,11 @@ const unquoted = (said: string) =>
 const SELF =
 	/^(?:(?:(?:hey|ok|okay) )?(?:tedix|tedi)|(?:hey|ok|okay) (?:teddics|tedx))(?: |$)/;
 
-const isStopCommand = (said: string) =>
-	macCommand(said, { apps: [] })?.type === "stop";
-
 /** Said around a call-off. Alone it calls nothing off. */
 const POLITENESS =
 	/^(?:please|bitte|thanks|thank you|danke(?: schön| dir)?|(?:can|could|will|would) you(?: please)?)$/;
-/** "Could you stop?" and "Kannst du bitte aufhören?" ask for a Stop. */
-const ASKED =
-	/^(?:(?:please|bitte) )?(?:(?:can|could|will|would) you|(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie)(?: (?:please|bitte|just|mal|einfach))*(?: |$)/;
-
-/** A Stop, also when it is asked for as a favour. Nothing else may follow. */
-function asksStop(clause: string) {
-	const asked = clause.replace(ASKED, "");
-	if (asked === clause) return isStopCommand(clause);
-	// German puts these verbs last only in a question.
-	return (
-		isStopCommand(asked) ||
-		/^(?:(?:das|es) )?(?:stoppen|aufhören|abbrechen|anhalten)$/.test(asked)
-	);
-}
+const ends = (clause: string) =>
+	endsHere(once(withoutAddress(clause))) ?? endsHere(clause);
 
 const clausesOf = (said: string) =>
 	said
@@ -127,15 +113,16 @@ const clausesOf = (said: string) =>
  * stops like "Stop.", while "No, the blue one." asks for something.
  */
 function calledOff(said: string): "stop" | "cancel" | undefined {
-	if (NO.test(said)) return "cancel";
-	if (asksStop(said)) return "stop";
+	const whole = ends(said);
+	if (whole) return whole;
 	const clauses = clausesOf(said);
-	let off = false;
+	let off: ReturnType<typeof ends>;
 	for (const clause of clauses) {
-		if (NO.test(clause) || asksStop(clause)) off = true;
-		else if (!LEAD_IN.test(clause)) return;
+		const end = ends(clause);
+		if (!end && !LEAD_IN.test(clause)) return;
+		if (end || off) off = end ?? "cancel";
 	}
-	if (off) return asksStop(clauses.at(-1)!) ? "stop" : "cancel";
+	return off;
 }
 
 export function macTurn(text: string): MacTurn {
@@ -152,22 +139,16 @@ export function refersToPriorTurn(text: string): boolean {
 	);
 }
 
-const STOP_WATCHING =
-	/^(?:(?:stop|quit|cancel) (?:watching|waiting|looking|the watch)(?: (?:for )?(?:it|that|this))?|(?:hör auf|aufhören),? zu (?:beobachten|warten|schauen)|nicht mehr (?:beobachten|warten)|beobachten (?:stoppen|beenden))$/;
-/** "Could you stop watching?" asks for it too. */
-export const POLITE_QUESTION =
-	/^(?:(?:can|could|will|would) you|(?:kannst|könntest|würdest) du|(?:können|könnten|würden) sie) /i;
-
 /** Ends only the watching. A task on the screen goes on. */
 export const stopsWatching = (text: string) =>
-	STOP_WATCHING.test(
+	ending(
 		withoutAddress(
 			withoutAddress(plain(text).replace(SELF, "")).replace(
 				POLITE_QUESTION,
 				"",
 			),
-		).replace(/,? (?:please|bitte),? /g, " "),
-	);
+		).replaceAll(",", ""),
+	)?.what === "watch";
 
 /** The same words, whatever punctuation the recognizer added at the end. */
 export const spokenWords = (text: string) =>
@@ -194,14 +175,13 @@ export function startsStop(text: string) {
 	const clauses = clausesOf(plain(text));
 	const last = clauses
 		.pop()
-		?.replace(ASKED, "")
-		.replace(/^(?:please|bitte) /, "");
+		?.replace(/^(?:please|bitte) /, "")
+		.replace(POLITE_QUESTION, "")
+		.replace(/^(?:(?:please|bitte|just|mal|einfach) )+/, "");
 	return (
 		!!last &&
-		clauses.every(
-			(clause) => NO.test(clause) || LEAD_IN.test(clause) || asksStop(clause),
-		) &&
-		STOP_PHRASES.some((stop) => stop !== last && stop.startsWith(last))
+		clauses.every((clause) => LEAD_IN.test(clause) || ends(clause)) &&
+		beginsStop(last)
 	);
 }
 

@@ -217,7 +217,8 @@ sends screenshots only. Azure uses your Azure CLI sign-in and the resource
 name you enter or set in `TEDIX_AZURE_VOICE_RESOURCE` at launch. Voice can
 open Downloads or reveal the newest PDF there immediately on the full display.
 
-To hand over a longer job, say or type “Ask Tedi to …” or “Ask Codex to …”. When
+To hand over a longer job, say or type “Ask Tedi to …” or “Ask Codex to …” and
+name what to work on. “Codex, fix it” starts nothing, and Control Mac says so. When
 you are signed in to Tedix Cloud, the job goes to the project you name (“in the
 Website project”). Otherwise it goes to the workspace open in Tedix, or to that
 workspace's project if it has exactly one. Control Mac says where the job went.

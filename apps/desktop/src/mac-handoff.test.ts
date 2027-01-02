@@ -231,8 +231,13 @@ function handoffRace(
 		runs,
 		told,
 		failing,
-		say: (text: string) =>
-			answerHandoff(handoff, handoffRequest(text, ["Tedi", "Claude Code"])!),
+		say: (said: string | ReturnType<typeof ask>) =>
+			answerHandoff(
+				handoff,
+				typeof said === "string"
+					? handoffRequest(said, ["Tedi", "Claude Code"])!
+					: said,
+			),
 		calls,
 		dispositions,
 		limited,
@@ -252,10 +257,10 @@ function handoffRace(
 test("named stop cancels both older jobs and the delayed create, leaving another agent alone", async () => {
 	const { handoff, say, calls, dispositions, entered, release } =
 		handoffRace("create");
-	await say("Ask Tedi to do one");
-	await say("Ask Tedi to do two");
-	await say("Ask Claude to do other");
-	const start = say("Ask Tedi to delayed");
+	await say(ask("Tedi", "do one"));
+	await say(ask("Tedi", "do two"));
+	await say(ask("Claude", "do other"));
+	const start = say(ask("Tedi", "delayed"));
 	await entered;
 	// "The job" is the one being posted, and a repeat sends nothing more.
 	const generic = say("Stop the job");
@@ -351,7 +356,7 @@ test.each([
 				"create",
 				"failure" in scenario ? scenario.failure : undefined,
 			);
-		const start = say("Ask Tedi to delayed");
+		const start = say(ask("Tedi", "delayed"));
 		await entered;
 		const stop = say("Stop Tedi");
 		const repeated = say("Stop Tedi");
@@ -394,7 +399,7 @@ test.each(["CONFLICT", "FORBIDDEN"])(
 			"accept",
 			{ at: "accept", error: new OsCallError(code, "No.") },
 		);
-		const start = say("Ask Tedi to delayed");
+		const start = say(ask("Tedi", "delayed"));
 		await entered;
 		await say("Stop the job");
 		release();
@@ -459,7 +464,9 @@ test.each([
 		);
 		const say = async (text: string) =>
 			(await answerHandoff(handoff, handoffRequest(text, ["Tedi"])!)).text;
-		const start = say("Ask Tedi to x");
+		const start = answerHandoff(handoff, ask("Tedi", "x")).then(
+			({ text }) => text,
+		);
 		await Bun.sleep(0);
 		const stops = [say("Stop Tedi"), say("Stop the job")];
 		await Bun.sleep(0);
@@ -496,7 +503,7 @@ test.each([
 		const setUp = async () => {
 			const race = handoffRace("accept", { at: "cancel", error }, 5);
 			race.release();
-			await race.say("Ask Tedi to delayed");
+			await race.say(ask("Tedi", "delayed"));
 			const said = async (text: string) => (await race.say(text)).text;
 			expect(await said("Stop Tedi")).toBe(
 				`Tedi may not have been stopped: delayed\n${why}`,
@@ -564,10 +571,11 @@ const ended = (id: string, outcome: string, summary: string) => ({
 async function followed(failure?: Parameters<typeof handoffRace>[1]) {
 	const race = handoffRace("accept", failure, 5);
 	race.release();
-	await race.say("Ask Tedi to delayed");
+	await race.say(ask("Tedi", "delayed"));
 	return {
 		...race,
-		said: async (text: string) => (await race.say(text)).text,
+		said: async (text: Parameters<typeof race.say>[0]) =>
+			(await race.say(text)).text,
 		/** What was sent after posting and accepting. */
 		sent: () => race.calls.slice(2),
 		run: async (next: object) => {
@@ -693,7 +701,7 @@ test.each(
 		expect(told).toEqual(["stopped:delayed"]);
 		expect(await said("Stop Tedi")).toBe("Tedi has no job to stop.");
 		// The next job is handed over and stopped as any other.
-		await said("Ask Tedi to next");
+		await said(ask("Tedi", "next"));
 		expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
 		expect(sent().at(-1)).toBe("cancel:next");
 	},
@@ -984,8 +992,8 @@ test("a named stop reports every job it did not stop", async () => {
 		at: "create",
 		error: new OsCallError("FORBIDDEN", "No."),
 	});
-	await say("Ask Tedi to one");
-	const start = say("Ask Tedi to delayed");
+	await say(ask("Tedi", "one"));
+	const start = say(ask("Tedi", "delayed"));
 	await entered;
 	const stop = say("Stop Tedi");
 	release();
@@ -1325,7 +1333,7 @@ test("nothing is posted when no computer can take it or the project is unknown",
 		...workspace,
 		"dispatcherHealth/list": { data: [lane] },
 	});
-	expect((await none.say("Ask Codex to fix it")).text).toStartWith(
+	expect((await none.say("Ask Codex to fix the title")).text).toStartWith(
 		"No computer that runs Codex is connected",
 	);
 	expect((await none.say("Ask Tedi to fix it in project Moon")).text).toBe(
@@ -1338,8 +1346,8 @@ test("nothing is posted when no computer can take it or the project is unknown",
 		"dispatcherHealth/list": { data: [{ ...lane, stale: false }] },
 		"workItems/accept": new OsCallError("FORBIDDEN", "No."),
 	});
-	expect((await ready.say("Ask Codex to fix it")).text).toBe(
-		"Posted. An owner or admin has to accept it before it starts: fix it\nIn workspace Team.",
+	expect((await ready.say("Ask Codex to fix the title")).text).toBe(
+		"Posted. An owner or admin has to accept it before it starts: fix the title\nIn workspace Team.",
 	);
 });
 
@@ -1575,6 +1583,79 @@ test("a place name reading like other news stays whole in German", async () => {
 	expect(inGerman("macOS changed a to b.")).toBe("macOS hat a zu b geändert.");
 });
 
+test("the same verbs stop a named job, and only when that is all they say", () => {
+	const said = (text: string) =>
+		handoffRequest(text, ["Tedi", "Claude Code", "Codex"]);
+	for (const [text, who] of [
+		["Abort Codex", "Codex"],
+		["Could you call Codex off?", "Codex"],
+		["Tedi, abort Claude Code", "Claude Code"],
+		["Abort Tedi", "Tedi"],
+		["Brich Codex ab", "Codex"],
+		["Abort the job", undefined],
+		["Tedi, call off the job", undefined],
+		["Brich den Auftrag ab", undefined],
+		["Halte den Job bitte an", undefined],
+	])
+		expect([text, said(text!)]).toEqual([
+			text,
+			{ do: "stop", ...(who && { who }) },
+		]);
+	// Letting go of a job does not say to stop it.
+	expect(said("Forget Codex")).toEqual({ do: "nothing", who: "Codex" });
+	expect(said("Never mind the job")).toEqual({ do: "nothing" });
+	for (const other of [
+		"Abort Codex?",
+		"Don't abort Codex",
+		"Brich den Auftrag nicht ab",
+		'"Abort Codex"',
+		"Abort the job application form",
+		"Abort Codex from the menu",
+		"Quit Codex",
+		// Said to Control Mac, about its own task.
+		"Cancel the task",
+		"Tedi, abort",
+	])
+		expect([other, said(other)]).toEqual([other, undefined]);
+});
+
+test("words that name nothing to work on are not posted as a job", () => {
+	const said = (text: string) =>
+		handoffRequest(text, ["Tedi", "Claude Code", "Codex"])?.do;
+	for (const text of [
+		"Codex, scratch that",
+		"Scratch that, Codex",
+		"Tell Codex to hold off",
+		"Codex, we don't need it anymore",
+		"Codex, I changed my mind",
+		"Codex, stop it and leave it",
+		"Codex, brich die Aufgabe ab",
+		"Codex, hat sich erledigt",
+		"Codex, ich habe es mir anders überlegt",
+		// The same shape, so these need the thing to work on too.
+		"Codex, fix it",
+		"Codex, continue",
+	])
+		expect([text, said(text)]).toEqual([text, "nothing"]);
+	for (const text of [
+		"Codex, make a plan",
+		"Codex, update dependencies",
+		"Codex, commit and push",
+		"Codex, the title is wrong. Fix it",
+		"Codex, we need a dark mode",
+		"Codex, I changed my mind, use the old header",
+		"Codex, explain the cancel logic",
+		"Codex, abort, then retry the upload",
+		"Codex, never cancel it",
+		"Codex, hör nicht auf",
+		"Codex, mach eine Liste der Fehler",
+		"Codex, Tests reparieren",
+	])
+		expect([text, said(text)]).toEqual([text, "start"]);
+	// May be about the app.
+	expect(said("Get Codex running")).toBeUndefined();
+});
+
 test("calling something off after a name posts and stops nothing", async () => {
 	const agents = ["Tedi", "Claude Code", "Codex"];
 	const touched: string[] = [];
@@ -1623,6 +1704,8 @@ test("calling something off after a name posts and stops nothing", async () => {
 		expect(text).toStartWith("I did not start a job for ");
 		expect(inGerman(text)).toStartWith("Ich habe für ");
 	}
+	const unnamed = await answerHandoff(handoff, { do: "nothing" });
+	expect(inGerman(unnamed.text)).toStartWith("Ich habe keinen Auftrag ");
 	expect(touched).toEqual([]);
 	for (const job of [
 		"add a never mind button",

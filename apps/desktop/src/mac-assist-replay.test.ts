@@ -4686,6 +4686,10 @@ async function replay(
 				["Was macht Codex, bitte?", "status"],
 				["Kannst du Codex bitte stoppen?", "stop"],
 				["Könntest du den Auftrag abbrechen?", "stop"],
+				["Abort Codex", "stop"],
+				["Brich den Auftrag ab", "stop"],
+				// Names nothing to work on, so nothing is posted or planned.
+				["Codex, scratch that", "nothing"],
 			] as const) {
 				handedJobs = 1;
 				agentAnswer = `Answer ${posted.length + 1}`;
