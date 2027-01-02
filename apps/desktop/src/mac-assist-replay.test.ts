@@ -167,6 +167,7 @@ mock.module("electron", () => ({
 			if (shortcutAvailable) shortcuts.set(key, callback);
 			return shortcutAvailable;
 		},
+		unregister: (key: string) => shortcuts.delete(key),
 	},
 	powerMonitor: Object.assign(powerEvents, {
 		getSystemIdleState: () => "active",
@@ -2388,7 +2389,6 @@ async function replay(
 		}
 		if (mode === "shortcut") {
 			const prompt = browser.document.querySelector("textarea#prompt")!;
-			expect(browser.document.body.classList.contains("shortcut")).toBe(true);
 			expect(browser.document.activeElement?.id).toBe("prompt");
 			// What is shared and that nothing is asked first stay in view.
 			expect(element("chip").hidden).toBe(false);
@@ -2446,8 +2446,12 @@ async function replay(
 			return;
 		}
 		if (mode === "idleStop") {
+			expect(element("home").classList.contains("ready")).toBe(true);
+			expect(element("chip").hidden).toBe(false);
+			expect(browser.document.activeElement?.id).not.toBe("prompt");
+			expect(shortcuts.has("Command+Shift+.")).toBe(false);
 			// The click left Tedix in front and nothing runs.
-			element("stop").click();
+			element("chip-close").click();
 			await until(() => panel.webContents.isDestroyed(), "idle Stop closed");
 			expect(restored).toEqual([30]);
 			expect(calls("share")).toBe(0);
@@ -9226,7 +9230,7 @@ async function replay(
 				free();
 				await finished();
 				await Bun.sleep(300);
-				idle("Listening locally");
+				idle("Listening");
 				// A task that fails after going on does not stay at work.
 				inputs.length = plans.length = posted.length = 0;
 				const broken = (holdLesson = Promise.withResolvers<void>());
@@ -9762,10 +9766,16 @@ async function replay(
 		await until(() => plans.some(({ task }) => task === peach), "peach plan");
 		expect(plans.at(-1)?.steps).toEqual([]);
 		const beforeStop = calls("planStep");
-		element("stop").click();
+		const stop = shortcuts.get("Command+Shift+.");
+		expect(stop).toBeDefined();
+		stop?.();
 		await until(
 			() => plans.at(-1)?.signal?.aborted === true,
 			"stop cancelled the plan",
+		);
+		await until(
+			() => !shortcuts.has("Command+Shift+."),
+			"stop shortcut released with the session",
 		);
 		await say(words("final", 7, peach));
 		stoppedPlan.resolve();

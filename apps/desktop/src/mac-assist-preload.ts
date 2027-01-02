@@ -90,7 +90,6 @@ if (location.pathname.endsWith("/mac-launch.html")) {
 			ipcRenderer.invoke("mac-assist:hold", { move, revision }),
 		continueTask: (revision: number, manual: boolean) =>
 			ipcRenderer.invoke("mac-assist:continue", { revision, manual }),
-		minimize: () => ipcRenderer.invoke("mac-assist:minimize"),
 		acted: (callback: () => void) =>
 			ipcRenderer.on("mac-assist:acted", () => callback()),
 		hideable: () => ipcRenderer.invoke("mac-assist:hideable"),

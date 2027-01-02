@@ -147,6 +147,7 @@ import { log } from "./log";
 
 const exec = promisify(execFile);
 const shortcut = controlMacKeys.open;
+const stopShortcut = "Command+Shift+.";
 /** From the screen to its picture, and from starting the helper to its click. */
 const HELPER_MS = 115;
 /** A save sheet slides out within this time. */
@@ -334,9 +335,8 @@ export function createMacAssist(
 			return tour.show(reopen, hasShortcut);
 		const isolation = session.fromPartition("mac-assist");
 		const page = join(root, "mac-assist.html");
-		/** Opened by the keyboard shortcut: a capsule that is ready to type in. */
-		const capsule = fromShortcut && !job;
-		const url = pathToFileURL(page).href + (capsule ? "?shortcut=1" : "");
+		const capsule = !job;
+		const url = pathToFileURL(page).href + (fromShortcut ? "?shortcut=1" : "");
 		/** The one that is shared, or that the shared window is on. */
 		let display = screen.getPrimaryDisplay();
 		let area = display.workArea;
@@ -358,10 +358,16 @@ export function createMacAssist(
 				show: false,
 				fullscreenable: false,
 				acceptFirstMouse: true,
-				// The shortcut opens under the menu bar, centred, at its final size.
+				// The personal composer opens under the menu bar or menu icon.
 				...(capsule
 					? {
-							x: Math.round(center - CAPSULE.min / 2),
+							x: Math.max(
+								room.x,
+								Math.min(
+									Math.round(center - CAPSULE.min / 2),
+									room.x + room.width - CAPSULE.min,
+								),
+							),
 							y: room.y,
 							width: CAPSULE.min,
 							height: CAPSULE.height,
@@ -429,10 +435,13 @@ export function createMacAssist(
 				centred?.x === bounds.x && centred.width === bounds.width
 					? centred.middle
 					: bounds.x + bounds.width / 2;
-			const x = Math.round(middle - width / 2);
-			centred = { middle, x, width };
 			// Control Mac can be on another display than the shared window.
 			const room = screen.getDisplayMatching(bounds).workArea;
+			const x = Math.max(
+				room.x,
+				Math.min(Math.round(middle - width / 2), room.x + room.width - width),
+			);
+			centred = { middle, x, width };
 			window.setBounds({
 				x,
 				y: Math.max(room.y, Math.min(bounds.y, room.y + room.height - height)),
@@ -610,7 +619,7 @@ export function createMacAssist(
 				if (window.isDestroyed()) return;
 				// Only the person's shortcut takes the keyboard. The tray and another
 				// program's request leave it where it is.
-				if (!capsule) return window.showInactive();
+				if (!fromShortcut) return window.showInactive();
 				window.show();
 				contents.focus();
 			});
@@ -754,7 +763,6 @@ export function createMacAssist(
 			const timing = safeMacTurnTiming({ ...value, ...ledger.take() });
 			if (timing) log(macTurnTimingPrefix + JSON.stringify(timing));
 		});
-		handle("minimize", () => window.minimize());
 		// Where the picture differed, as numbers only: step, compared size and its
 		// left top, the changed area (left, top, width, height, pixels), how many
 		// of those pixels touch another and the largest level difference, then
@@ -1000,6 +1008,15 @@ export function createMacAssist(
 					? s.id === config.windowId && s.name === availableWindows.get(s.id)
 					: s.display_id === String(display.id),
 			);
+			if (
+				source &&
+				globalShortcut.register(stopShortcut, () => stopFromShortcut?.())
+			)
+				controller.signal.addEventListener(
+					"abort",
+					() => globalShortcut.unregister(stopShortcut),
+					{ once: true },
+				);
 			if (source && !teach)
 				input.watch(
 					controller.signal,
@@ -1167,7 +1184,7 @@ export function createMacAssist(
 			return true;
 		});
 		handle("height", (size) => {
-			// The shortcut capsule also says how wide its text makes it.
+			// The composer also says how wide its text makes it.
 			const { pixels, width } =
 				typeof size === "number"
 					? { pixels: size, width: undefined }
@@ -4629,7 +4646,7 @@ export function createMacAssist(
 			return "Asked Finder to reveal the most recently modified PDF in Downloads.";
 		});
 		void window
-			.loadFile(page, capsule ? { query: { shortcut: "1" } } : undefined)
+			.loadFile(page, fromShortcut ? { query: { shortcut: "1" } } : undefined)
 			.catch(() => close("panel failed to open"));
 	}
 

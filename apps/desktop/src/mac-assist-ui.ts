@@ -119,7 +119,6 @@ declare const macVoice: {
 	/** True: a takeover follows. False: input ends the task here. */
 	hold: (move: boolean, revision: number) => Promise<boolean>;
 	continueTask: (revision: number, manual: boolean) => Promise<boolean>;
-	minimize: () => Promise<void>;
 	hideable: () => Promise<[string, string][]>;
 	/** Empty if nothing changed, missing if the pictures ended. */
 	picture: (cb: (picture?: Uint8Array) => void) => void;
@@ -314,8 +313,6 @@ if (german) {
 		node.lang = "de";
 		node.textContent = node.dataset.de!;
 	}
-	document.querySelector<HTMLTextAreaElement>("#prompt")!.placeholder =
-		"Nachricht senden";
 	document
 		.getElementById("hide")!
 		.setAttribute("aria-label", "App oder Fenster ausblenden");
@@ -330,24 +327,6 @@ if (german) {
 		document.getElementById(id)!.setAttribute(attribute, text);
 }
 const label = document.getElementById("label")!;
-const minimize = document.querySelector<HTMLButtonElement>("#minimize")!;
-minimize.title = wording("Minimize", "Minimieren");
-minimize.setAttribute("aria-label", minimize.title);
-minimize.onclick = () => {
-	const name = wording("Minimized", "Minimiert");
-	document.title = name + " · Control Mac";
-	void macVoice.minimize();
-	window.addEventListener(
-		"focus",
-		() => {
-			document.title = "Control Mac";
-		},
-		{ once: true },
-	);
-};
-const build = document.getElementById("build")!;
-build.textContent = macVoice.desktopName.replace(/^Tedix /, "");
-build.title = macVoice.desktopName;
 const caption = document.getElementById("caption")!;
 let clarification = "";
 const openJob = document.querySelector<HTMLButtonElement>("#open-job")!;
@@ -400,12 +379,11 @@ function fit() {
 	if (width) macVoice.height(pixels, width);
 	else macVoice.height(pixels);
 }
-/** The window width of the shortcut's idle capsule; undefined for any other view. */
+/** The window width of the idle personal composer; undefined for other views. */
 function capsuleWidth() {
 	const home = document.getElementById("home")!;
 	const prompt = document.querySelector<HTMLTextAreaElement>("#prompt")!;
 	if (
-		!document.body.classList.contains("shortcut") ||
 		document.body.dataset.state ||
 		setup.hidden ||
 		home.hidden ||
@@ -1056,10 +1034,6 @@ macVoice.notice((text) => {
 	label.textContent = label.title = onScreen(text);
 });
 const start = document.querySelector<HTMLButtonElement>("#start")!;
-const call = document.querySelector<HTMLButtonElement>("#call")!;
-call.title = wording("Start voice", "Spracheingabe starten");
-call.setAttribute("aria-label", call.title);
-call.onclick = () => start.click();
 const revise = document.querySelector<HTMLButtonElement>("#revise")!;
 const correction = document.querySelector<HTMLInputElement>("#correction")!;
 const correctionLabel = wording("Type a correction", "Korrektur eingeben");
@@ -3719,11 +3693,7 @@ async function share(task?: string) {
 			if (session.stopped) return;
 			revise.disabled = revise.hidden = mute.hidden = false;
 			label.textContent = onScreen(
-				direct
-					? "Connecting live voice…"
-					: cloud
-						? "Listening"
-						: "Listening locally",
+				direct ? "Connecting live voice…" : "Listening",
 			);
 			state("listening");
 			session.followSpeech();
@@ -3834,13 +3804,13 @@ async function share(task?: string) {
 					await openPeer(mixed?.stream ?? microphone, screen, online);
 					hearMac(true);
 					if (!session.stopped && !session.muted && remote)
-						label.textContent = onScreen("Listening · Live");
+						label.textContent = onScreen("Listening");
 				} catch (error) {
 					disconnect();
 					if (session.stopped) return;
 					if (!direct) await macVoice.disconnect();
 					if (!result.onDevice) throw error;
-					label.textContent = onScreen("Listening on this Mac");
+					label.textContent = onScreen("Listening");
 					showCaption(
 						onScreen(
 							error instanceof Error
@@ -3867,11 +3837,7 @@ async function share(task?: string) {
 					? pausedTaskCancelled()
 					: interrupted
 						? speechInterruption
-						: remote
-							? "Listening · Live"
-							: cloud
-								? "Listening"
-								: "Listening locally";
+						: onScreen("Listening");
 			});
 			/** The words were not about the task on the screen, so it goes on. */
 			const goOn = (paused: NonNullable<typeof running>, version: number) => {
@@ -3884,13 +3850,7 @@ async function share(task?: string) {
 						return;
 					tell(result);
 					state("listening");
-					label.textContent = onScreen(
-						remote
-							? "Listening · Live"
-							: cloud
-								? "Listening"
-								: "Listening locally",
-					);
+					label.textContent = onScreen("Listening");
 				});
 			};
 			const turn = async (input: Uint8Array | string) => {
@@ -4050,13 +4010,7 @@ async function share(task?: string) {
 						if (!clarification && !lost && !shownJob && response !== heldStart)
 							caption.dataset.finished = "true";
 						state("listening");
-						label.textContent = onScreen(
-							remote
-								? "Listening · Live"
-								: cloud
-									? "Listening"
-									: "Listening locally",
-						);
+						label.textContent = onScreen("Listening");
 						if (paused && tasksRun === before) {
 							if (dropped) label.textContent = pausedTaskCancelled();
 							else if (!paused.ended) {
@@ -4073,9 +4027,7 @@ async function share(task?: string) {
 						return;
 					}
 					state("listening");
-					label.textContent = onScreen(
-						cloud ? "Listening" : "Listening locally",
-					);
+					label.textContent = onScreen("Listening");
 					if (lost) {
 						const result = [lost, notice].filter(Boolean).join(" ");
 						tell(result);
@@ -4567,10 +4519,8 @@ async function access(request: boolean) {
 									"Du erlaubst jede Aufgabe einmal für ihr Fenster. Stopp beendet sie und die Freigabe.",
 								);
 	start.onclick = () => void (allowed ? share() : access(true));
-	if (document.body.classList.contains("shortcut")) {
-		showChip(allowed && !agent);
-		fit();
-	}
+	showChip(allowed && !agent);
+	fit();
 }
 /**
  * Under the capsule: what is shared and whether Tedix asks first, always in
@@ -4607,32 +4557,30 @@ function showChip(ready: boolean) {
 window.addEventListener("focus", () => {
 	if (!setup.hidden && !start.disabled && !session.stopped) void access(false);
 });
-// The shortcut's window has the keyboard. Show the capsule and the caret at
-// once; what can be run is known a moment later.
+prompt.placeholder = wording("Control computer", "Computer steuern");
+prompt.addEventListener("input", fit);
+// Only the shortcut opens with the keyboard.
 if (new URLSearchParams(location.search).has("shortcut")) {
-	document.body.classList.add("shortcut");
 	document.getElementById("home")!.classList.add("ready");
-	prompt.placeholder = wording("Control computer", "Computer steuern");
-	prompt.addEventListener("input", fit);
 	statusMessage.textContent = "";
 	prompt.focus();
-	const details = document.querySelector<HTMLButtonElement>("#details")!;
-	details.onclick = () => {
-		const open = document.body.classList.toggle("expanded");
-		details.setAttribute("aria-expanded", String(open));
-		fit();
-	};
-	const settingsButton = document.getElementById("chip-settings")!;
-	const closeButton = document.getElementById("chip-close")!;
-	settingsButton.title = wording("Settings", "Einstellungen");
-	closeButton.title = wording("Close", "Schließen");
-	for (const button of [settingsButton, closeButton])
-		button.setAttribute("aria-label", button.title);
-	settingsButton.onclick = () => {
-		if (!customize.disabled) configure();
-	};
-	closeButton.onclick = () => stopRequest();
 }
+const details = document.querySelector<HTMLButtonElement>("#details")!;
+details.onclick = () => {
+	const open = document.body.classList.toggle("expanded");
+	details.setAttribute("aria-expanded", String(open));
+	fit();
+};
+const settingsButton = document.getElementById("chip-settings")!;
+const closeButton = document.getElementById("chip-close")!;
+settingsButton.title = wording("Settings", "Einstellungen");
+closeButton.title = wording("Close", "Schließen");
+for (const button of [settingsButton, closeButton])
+	button.setAttribute("aria-label", button.title);
+settingsButton.onclick = () => {
+	if (!customize.disabled) configure();
+};
+closeButton.onclick = () => stopRequest();
 void macVoice.options().then((options) => {
 	if (options.hasReviseShortcut) revise.title += ` (${macVoice.keys}↩)`;
 	if (options.result) {

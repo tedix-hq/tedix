@@ -431,10 +431,7 @@ const MESSAGES: Record<string, string> = {
 		"Live-Sprache hat keine Anfrage an Control Mac gesendet. ",
 	// The bar.
 	Listening: "Hört zu",
-	"Listening locally": "Hört lokal zu",
-	"Listening on this Mac": "Hört auf diesem Mac zu",
 	"Listening · Screen shared": "Hört zu · Bildschirm geteilt",
-	"Listening · Live": "Hört zu · Live",
 	"Listening · Live paused": "Hört zu · Live pausiert",
 	"Connecting live voice…": "Live-Sprache wird verbunden…",
 	"Transcribing…": "Wird in Text umgewandelt…",
