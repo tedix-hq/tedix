@@ -635,7 +635,11 @@ export function createMacAssist(
 		let hideableNow: Hidden = new Map();
 		const pictures = macScreen(root);
 		/** What the model draws. Shown only: it never reaches the input helper. */
-		const overlay = macOverlay(BrowserWindow, !showOwnWindows());
+		const overlay = macOverlay(
+			BrowserWindow,
+			!showOwnWindows(),
+			() => systemPreferences.getAnimationSettings().prefersReducedMotion,
+		);
 		/** A step is being pointed at, and the person does it. */
 		let guiding = false;
 		/** The task whose planner declared that the person wants to be shown. */
@@ -1688,6 +1692,7 @@ export function createMacAssist(
 			initial = undefined;
 			grant = undefined;
 			pending = undefined;
+			overlay.stop();
 			clearMarkers();
 			actionController.abort();
 			actionController = new AbortController();
