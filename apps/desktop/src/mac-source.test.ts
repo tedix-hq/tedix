@@ -1,5 +1,18 @@
 import { expect, test } from "bun:test";
-import { sourceVerdict } from "./mac-source";
+import { delivers, sourceVerdict } from "./mac-source";
+
+test("a source-checked identifier delivers only its whole components", () => {
+	const identifier = "X-AB-123-456";
+	const delivered = (held: string, sent: string, checked = true) =>
+		delivers(held, sent, [identifier], checked);
+	expect(delivered("AB-123", identifier)).toBe(true);
+	expect(delivered("123-456", identifier)).toBe(true);
+	expect(delivered("B-123", identifier)).toBe(false);
+	expect(delivered("AB-12", identifier)).toBe(false);
+	expect(delivered("AB-123", "AB-124")).toBe(false);
+	expect(delivered("AB-123", "Reference AB-123", false)).toBe(false);
+	expect(delivered("AB-123", identifier, false)).toBe(false);
+});
 
 test("typed text is compared with its source exactly, punctuation included", () => {
 	const verdict = (text: string, source: string, task = "Copy it over.") =>

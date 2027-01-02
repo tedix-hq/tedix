@@ -1527,6 +1527,8 @@ export function createMacAssist(
 					alertPossible: boolean;
 					/** Its text was found in no source. */
 					unverified?: boolean;
+					/** The typed value was checked as a whole against its source. */
+					copiedFromSource?: boolean;
 					/** Issued without a card. Only then may "automatic" send it. */
 					automatic: boolean;
 					window: number;
@@ -3041,6 +3043,7 @@ export function createMacAssist(
 			// The receipt after typing only proves what was written, not that it
 			// is what the source says. Compare before anything goes out.
 			let unverified = false;
+			let copiedFromSource = false;
 			// The planner's declaration, never the request's wording.
 			const copied = "copied" in next && next.copied === true;
 			if (
@@ -3087,6 +3090,7 @@ export function createMacAssist(
 						: [];
 				if (signal.aborted) return;
 				const verdict = sourceVerdict(task, action.text, sources, copied);
+				copiedFromSource = copied && verdict === "shown";
 				if (owed?.taskId === taskId)
 					for (const held of owed.texts) held.windows.push(...sources);
 				const hold = async () => {
@@ -3417,6 +3421,7 @@ export function createMacAssist(
 			}
 			pending = {
 				unverified,
+				copiedFromSource,
 				from,
 				alertPossible,
 				destination,
@@ -3535,10 +3540,12 @@ export function createMacAssist(
 								name +
 								" window?"
 							: action.action === "type"
-								? `Fill “${button}” in the shared ${name} window with ${JSON.stringify(action.text)}?`
+								? `Fill “${button}” in the shared ${name} window with ${secret ? "private text" : JSON.stringify(action.text)}?`
 								: `Press “${button}” in the shared ${name} window?`
 						: (repeated ? "Repeat this action? " : "") +
-							describeAction(action, name),
+							(secret
+								? `Type in ${name}\nprivate text`
+								: describeAction(action, name)),
 				automatic,
 				fixedAppLaunch:
 					!!pending.launch &&
@@ -4087,7 +4094,13 @@ export function createMacAssist(
 				const went = a.action === "type" ? a.text : pasted;
 				if (went !== undefined && owed?.taskId === request.taskId)
 					owed.texts = owed.texts.filter(
-						(held) => !delivers(held.text, went, held.windows),
+						(held) =>
+							!delivers(
+								held.text,
+								went,
+								held.windows,
+								a.action === "type" && request.copiedFromSource === true,
+							),
 					);
 				// While one is owed, no step ends the task by itself.
 				const due = owes(request.taskId);

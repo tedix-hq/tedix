@@ -33,6 +33,12 @@ const ENDS_VALUE = /[\p{L}\p{M}\p{N}]$/u;
 const STARTS_VALUE = /^[\p{L}\p{N}]/u;
 const ENDS_BOUND = new RegExp(String.raw`[\p{L}\p{M}\p{N}]${BINDER}$`, "u");
 const STARTS_BOUND = new RegExp(String.raw`^${BINDER}[\p{L}\p{N}]`, "u");
+const COMPONENT = String.raw`[\p{L}\p{N}][\p{L}\p{M}\p{N}]*`;
+const NUMERIC_BINDER = String.raw`(?<=\p{N})[:,](?=\p{N})`;
+const IDENTIFIER = new RegExp(
+	`^${COMPONENT}(?:(?:${BINDER}|${NUMERIC_BINDER})${COMPONENT})+$`,
+	"u",
+);
 
 /** Whether this place is inside one longer value. */
 function inside(source: string, at: number) {
@@ -112,26 +118,52 @@ const lined = (value: string) =>
 		.filter(Boolean)
 		.join("\n");
 
-/**
- * Whether a text that went out is the one held back before: that text itself,
- * as its own value, or a second reading of it a character or two away. A second
- * reading does not count where the sources hold several values that close, for
- * it could be any of the others.
- */
+/** A whole component of a longer value, rather than a substring of a word. */
+function boundPart(source: string, part: string) {
+	if (!STARTS_VALUE.test(part) || !ENDS_VALUE.test(part) || part.includes(" "))
+		return false;
+	for (
+		let at = source.indexOf(part);
+		at >= 0;
+		at = source.indexOf(part, at + 1)
+	) {
+		const end = at + part.length;
+		if (
+			(inside(source, at) || inside(source, end)) &&
+			!ENDS_VALUE.test(source.slice(Math.max(0, at - 2), at)) &&
+			!/^[\p{L}\p{M}\p{N}]/u.test(source.slice(end, end + 2))
+		)
+			return true;
+	}
+	return false;
+}
+
+/** Discharge a held value only on an exact delivery or a supported correction. */
 export function delivers(
 	held: string,
 	sent: string,
 	windows: readonly string[],
+	copiedFromSource: boolean,
 ) {
 	const wanted = spaced(held);
-	if (holds(lined(sent), wanted, true)) return true;
+	const written = spaced(sent);
+	// Only typing an exact, source-checked identifier can deliver its bound part.
+	if (wanted === written && copiedFromSource) return true;
+	if (boundPart(written, wanted))
+		return copiedFromSource && IDENTIFIER.test(written);
+	const exact = holds(lined(sent), wanted, true);
 	const limit = wanted.length < 3 ? 0 : wanted.length < 5 ? 1 : 2;
-	if (wanted.length > NEAR_LENGTH || !near(wanted, spaced(sent), limit))
+	if (!exact && (wanted.length > NEAR_LENGTH || !near(wanted, written, limit)))
 		return false;
 	const count = wanted.split(" ").length;
 	const alike = new Set<string>();
 	for (const window of windows) {
-		const parts = spaced(window).split(" ");
+		const source = spaced(window);
+		// A known fragment needs the whole identifier, not a near reading or
+		// the same fragment as standalone text with no source check.
+		if (boundPart(source, wanted)) return false;
+		if (exact) continue;
+		const parts = source.split(" ");
 		for (let i = 0; i + count <= parts.length; i++) {
 			const part = parts
 				.slice(i, i + count)

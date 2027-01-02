@@ -2768,6 +2768,7 @@ async function replay(
 				return;
 			}
 			if (two) {
+				const cards: string[] = [];
 				if (two.cards) {
 					const waits = () => !element("review").hidden;
 					while (calls("timing") === 0) {
@@ -2782,6 +2783,7 @@ async function replay(
 							4000,
 						);
 						if (!waits()) break;
+						cards.push(element("review").textContent ?? "");
 						element(element("task").hidden ? "allow" : "task").click();
 						await until(() => !waits(), "card answered", 4000);
 					}
@@ -2837,6 +2839,7 @@ async function replay(
 					sent: inputs.map(({ action, text }) => text || action),
 					pictured,
 					pasted,
+					cards,
 					status: element("status").textContent,
 					steps: listed(),
 				};
@@ -12000,6 +12003,103 @@ for (const [how, source, steps, sent, done, copies] of [
 						if (step.action === "type" && !went.includes(step.text!))
 							expect(told).not.toContain(step.text);
 					if (marked) expect(told).not.toMatch(/(zq7|vx4)mark/i);
+				} finally {
+					privateField = false;
+					windowTexts = [];
+					fixtureClipboard = "";
+				}
+			});
+
+const partialId = "Kv9mark-5817";
+const wholeId = `${partialId}-204`;
+const shortExtension = `${partialId}-2`;
+const secondId = "Jv8mark-1350-642";
+const sentenceWithId = `The reference is ${wholeId}.`;
+for (const [name, source, steps, sent, done, pasted] of [
+	["whole source value", wholeId, [copy(wholeId)], [wholeId], true, undefined],
+	["direct whole value", wholeId, [], [wholeId], true, undefined],
+	[
+		"different source value",
+		`${wholeId}\n${secondId}`,
+		[copy(secondId)],
+		[secondId],
+		false,
+		undefined,
+	],
+	[
+		"composed sentence",
+		wholeId,
+		[{ ...copy(sentenceWithId), copied: false }],
+		[sentenceWithId],
+		false,
+		undefined,
+	],
+	[
+		"unseen whole value",
+		wholeId,
+		[copy(`${partialId}-903`)],
+		[],
+		false,
+		undefined,
+	],
+	[
+		"pasted source value",
+		wholeId,
+		[press("cmd+c"), press("cmd+v")],
+		["cmd+c", "cmd+v"],
+		false,
+		wholeId,
+	],
+	[
+		"pasted short extension",
+		shortExtension,
+		[press("cmd+c"), press("cmd+v")],
+		["cmd+c", "cmd+v"],
+		false,
+		shortExtension,
+	],
+] as const)
+	for (const marked of [false, true])
+		for (const cards of [false, true])
+			test(`identifier debt: ${name} (${marked ? "private" : "ordinary"}, ${cards ? "cards" : "no cards"})`, async () => {
+				privateField = marked;
+				log.mockClear();
+				windowTexts = [source];
+				fixtureClipboard = "prior-clipboard";
+				const bodies: string[] = [];
+				try {
+					const run = await twoWindows({
+						task: "Copy the reference from Safari into the open TextEdit note.",
+						plan: [
+							inSafari("open_app", "TextEdit"),
+							...(name === "direct whole value"
+								? [copy(wholeId)]
+								: [copy(partialId)]),
+							...steps,
+							claim,
+							claim,
+						],
+						switches: ["ok"],
+						cards,
+						copies: pasted ? [pasted] : undefined,
+						bodies,
+					});
+					await Bun.sleep(300);
+					expect(inputs.map(({ action, text }) => text || action)).toEqual([
+						"TextEdit",
+						...sent,
+					]);
+					expect(run.pasted).toEqual(pasted ? [pasted] : []);
+					expect(run.status).toContain(
+						done ? "done: The note is written." : "Not typed:",
+					);
+					const shown = [run.status, ...run.steps, ...run.cards].join("\n");
+					const logs = log.mock.calls.flat().join("\n");
+					const identifier = /[kj]v[98]mark/i;
+					expect(identifier.test(logs)).toBe(false);
+					const told = [...bodies, logs, shown].join("\n");
+					expect(told.replaceAll(wholeId, "").includes(partialId)).toBe(false);
+					if (marked || pasted) expect(identifier.test(told)).toBe(false);
 				} finally {
 					privateField = false;
 					windowTexts = [];
