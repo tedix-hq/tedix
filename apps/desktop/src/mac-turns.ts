@@ -2,9 +2,11 @@ import {
 	beginsStop,
 	ending,
 	endsHere,
+	keepsOn,
 	POLITE_QUESTION,
 	QUOTED,
 } from "./mac-cancel";
+import { WORK_EXECUTOR_LABELS } from "@tedix/api-contract/utils/work-executor-label";
 import { keyCommand, once, withoutAddress } from "./mac-commands";
 
 /**
@@ -123,6 +125,26 @@ function calledOff(said: string): "stop" | "cancel" | undefined {
 		if (end || off) off = end ?? "cancel";
 	}
 	return off;
+}
+
+/** Who a job may be meant for, also by the first word: "Claude". */
+const AGENTS = Object.values(WORK_EXECUTOR_LABELS).flatMap((label) => [
+	label,
+	label.split(" ", 1)[0]!,
+]);
+
+/** Every clause says that something is to go on: "No, don't stop." */
+function keptOn(said: string) {
+	const clauses = clausesOf(said);
+	return (
+		clauses.some((clause) => keepsOn(clause, AGENTS)) &&
+		clauses.every(
+			(clause) =>
+				keepsOn(clause, AGENTS) ||
+				LEAD_IN.test(clause) ||
+				/^(?:no|nope|nein|nee)$/.test(clause),
+		)
+	);
 }
 
 export function macTurn(text: string): MacTurn {
@@ -245,7 +267,8 @@ export type MacHeard =
 
 export function macHeard(text: string): MacHeard {
 	const words = plain(text);
-	if (!spokenWords(words)) return "noise";
+	// A negated call-off asks for nothing, like a sound.
+	if (!spokenWords(words) || keptOn(words)) return "noise";
 	const off = calledOff(words);
 	if (off) return off;
 	if (stopsWatching(words)) return "stop_watching";

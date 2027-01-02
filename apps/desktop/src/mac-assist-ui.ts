@@ -4043,6 +4043,8 @@ correction.addEventListener("keydown", (event) => {
 	// Bare Stop and cancel mean what they mean aloud, and are never planned.
 	// Typed brackets are words, not a recognizer's note of a sound.
 	const meant = macHeard(task.replace(/[[\]()*]/g, " "));
+	// "Don't cancel" leaves the task, its next step and the watch alone.
+	if (meant === "noise") return;
 	if (meant === "stop" || meant === "cancel")
 		return callOffTyped(meant, edit.promise);
 	const prior = lastTask;

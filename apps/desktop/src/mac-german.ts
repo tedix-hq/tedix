@@ -676,6 +676,16 @@ const RULES: Rule[] = [
 	],
 	[/^Stopping (.+)\.$/, ([who]) => `${who} wird angehalten.`],
 	[
+		/^Do you mean the job (.+) has\? Say “.+$/,
+		([who]) =>
+			`Meinst du den Auftrag von ${who}? Sag „Stoppe ${who}“, um ihn anzuhalten, oder „Was macht ${who}?“ für den Stand. Für den Bildschirm sag, was du öffnen oder anklicken willst.`,
+	],
+	[
+		/^Do you mean the job\? Say “.+$/,
+		() =>
+			"Meinst du den Auftrag? Sag „Stoppe den Auftrag“, um ihn anzuhalten, oder „Was macht er?“ für den Stand. Für den Bildschirm sag, was du öffnen oder anklicken willst.",
+	],
+	[
 		/^I did not start a job for (.+)\. To start one, say what it should work on\. To stop one, say “Stop .+”\.$/,
 		([who]) =>
 			`Ich habe für ${who} keinen Auftrag gestartet. Um einen zu starten, sag, woran ${who} arbeiten soll. Um einen anzuhalten, sag „Stoppe ${who}“.`,

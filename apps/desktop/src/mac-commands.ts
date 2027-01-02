@@ -365,6 +365,22 @@ const OPEN = [
 	/^(?:den |die |das )?(?<app>.+?) (?:öffnen|starten)$/,
 ];
 
+/**
+ * Whether the words work a thing or an app on the screen: open, quit, switch to,
+ * press, click, select or type it.
+ */
+export function worksScreen(text: string) {
+	const said = spoken(text).replace(/\?+$/, "");
+	return (
+		OPEN.some((pattern) => pattern.test(said)) ||
+		!!requestedWindow(said) ||
+		!!keyCommand(said) ||
+		/^(?:(?:double|right)[- ]?)?(?:get|quit|click|tap|select|choose|type|write|klick\p{L}*|tipp\p{L}*|wähl\p{L}*|schreib\p{L}*)(?![\p{L}\p{N}])/u.test(
+			said,
+		)
+	);
+}
+
 /** What a recognizer may put after a name that is called. */
 const PAUSE = String.raw`(?:(?: ?[,.:;!?…]| ?[—–]| -)+ |[—–])`;
 /**

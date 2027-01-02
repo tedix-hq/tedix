@@ -6,8 +6,13 @@ import type {
 } from "@tedix/api-contract/schemas/work-item-detail";
 import type { FolderWorkspace } from "./local-folder-workspace";
 import { call } from "./local-rpc";
-import { ending, POLITE_QUESTION, saidToAgent } from "./mac-cancel";
-import { withoutAddress, withoutOpeners } from "./mac-commands";
+import {
+	aboutJobOnly,
+	ending,
+	POLITE_QUESTION,
+	saidToAgent,
+} from "./mac-cancel";
+import { withoutAddress, withoutOpeners, worksScreen } from "./mac-commands";
 import { joinAnswers } from "./mac-german";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
@@ -125,6 +130,12 @@ async function handoffAnswer(
 			text: request.who
 				? `I did not start a job for ${request.who}. To start one, say what it should work on. To stop one, say “Stop ${request.who}”.`
 				: "I did not stop a job. To stop one, say “Stop the job”.",
+		};
+	if (request.do === "which")
+		return {
+			text: request.who
+				? `Do you mean the job ${request.who} has? Say “Stop ${request.who}” to stop it, or “What is ${request.who} doing?” to hear how it is. For the screen, say what to open or click.`
+				: "Do you mean the job? Say “Stop the job” to stop it, or “What is it doing?” to hear how it is. For the screen, say what to open or click.",
 		};
 	try {
 		if (request.do === "start") {
@@ -358,7 +369,9 @@ export type HandoffRequest =
 	 * Calls something off or names nothing to work on, so it posts and stops
 	 * nothing. Without a name it is about "the job".
 	 */
-	| { do: "nothing"; who?: string };
+	| { do: "nothing"; who?: string }
+	/** About a job or the screen: the person is asked which. */
+	| { do: "which"; who?: string };
 
 /**
  * A status or stop request without the politeness around it: "So, could you
@@ -484,7 +497,17 @@ export function handoffRequest(
 		`${who} soll (?<job>.+)`,
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);
-	if (!start) return undefined;
+	if (!start) {
+		const about =
+			!worksScreen(control.words) &&
+			aboutJobOnly(
+				control.words,
+				called.flatMap((name) => [name.replaceAll("\\", "")]),
+			);
+		return about
+			? { do: "which", ...(about.who && { who: about.who }) }
+			: undefined;
+	}
 	// "Hand this to Codex: never mind"
 	if (saidToAgent(start.job!) !== "work")
 		return { do: "nothing", who: start.who! };

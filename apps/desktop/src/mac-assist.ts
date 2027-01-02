@@ -1848,6 +1848,8 @@ export function createMacAssist(
 			const request = handoffRequest(text, JOB_AGENTS);
 			// Without a job here, "What is it doing?" is about the screen.
 			if (!request || !(request.who || handoff.jobs().length)) return;
+			// Without any job there is none to mean.
+			if (request.do === "which" && !handoff.jobs().length) return;
 			// An overtaken turn only asks what the words meant. Never run its job.
 			if (classify === true) return request.do !== "start" || !background;
 			// In a lesson these words are shown, and in a background window no job

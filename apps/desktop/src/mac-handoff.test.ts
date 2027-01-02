@@ -1203,11 +1203,14 @@ test("a polite or trailing form of a job control is still one", () => {
 		["Wie weit ist Codex, bitte?", "status"],
 	])
 		expect([text, said(text!)?.do]).toEqual([text, request]);
-	for (const other of [
-		// A bare question only asks about stopping.
+	// A question does not say to stop it: which is meant is asked.
+	for (const text of [
 		"Stop Codex?",
 		"Did you stop Codex?",
 		"Should you stop Codex, please?",
+	])
+		expect([text, said(text)?.do]).toEqual([text, "which"]);
+	for (const other of [
 		"Don't stop Codex, please",
 		"Could you not stop Codex?",
 		"Kannst du Codex nicht stoppen?",
@@ -1219,9 +1222,9 @@ test("a polite or trailing form of a job control is still one", () => {
 		"Could you ask Codex to fix it?",
 	])
 		expect([other, said(other)]).toEqual([other, undefined]);
-	// Without the question, this calls Codex off and stops nothing, as before.
+	// The infinitive is a German order too, as "Den Job anhalten" is.
 	expect(said("Codex anhalten, bitte")).toEqual({
-		do: "nothing",
+		do: "stop",
 		who: "Codex",
 	});
 	// A job keeps its words.
@@ -1604,8 +1607,9 @@ test("the same verbs stop a named job, and only when that is all they say", () =
 	// Letting go of a job does not say to stop it.
 	expect(said("Forget Codex")).toEqual({ do: "nothing", who: "Codex" });
 	expect(said("Never mind the job")).toEqual({ do: "nothing" });
+	// A question does not say to stop it: which is meant is asked.
+	expect(said("Abort Codex?")).toEqual({ do: "which", who: "Codex" });
 	for (const other of [
-		"Abort Codex?",
 		"Don't abort Codex",
 		"Brich den Auftrag nicht ab",
 		'"Abort Codex"',
@@ -1654,6 +1658,43 @@ test("words that name nothing to work on are not posted as a job", () => {
 		expect([text, said(text)]).toEqual([text, "start"]);
 	// May be about the app.
 	expect(said("Get Codex running")).toBeUndefined();
+});
+
+test("asking which was meant looks up and stops no job", async () => {
+	const touched: string[] = [];
+	const handoff = {
+		owner: () => ({ account: "", organization: "" }),
+		jobs: () => (touched.push("jobs"), []),
+		start: () => (touched.push("start"), Promise.reject(new Error())),
+		stop: () => (touched.push("stop"), Promise.reject(new Error())),
+		check: () => (touched.push("check"), Promise.reject(new Error())),
+	};
+	for (const said of ["Kill Codex", "Was treibt Codex?", "Kill the job"]) {
+		const request = handoffRequest(said, ["Codex"])!;
+		expect(request.do).toBe("which");
+		const { text, stops } = await answerHandoff(handoff, request);
+		expect(text).toStartWith("Do you mean the job");
+		expect(stops).toBeUndefined();
+		expect(inGerman(text)).toStartWith("Meinst du den Auftrag");
+	}
+	expect(touched).toEqual([]);
+	// The screen, an object, a negation, a quote or a question of what it is.
+	for (const other of [
+		"Open Codex",
+		"Quit Codex",
+		"Click on the Codex tab",
+		"Scroll down in Codex",
+		"Stop the Codex download",
+		"Don't kill Codex",
+		'Type "kill Codex"',
+		"Type kill Codex",
+		"What is Codex?",
+		"Kill the process",
+	])
+		expect([other, handoffRequest(other, ["Codex"])]).toEqual([
+			other,
+			undefined,
+		]);
 });
 
 test("calling something off after a name posts and stops nothing", async () => {

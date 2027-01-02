@@ -942,6 +942,7 @@ async function replay(
 		| "lessonSessionLesson"
 		| "lessonSessionTask"
 		| "lessonSessionWatch"
+		| "lessonSessionKeep"
 		| "lessonSessionOff"
 		| "lessonOffTask"
 		| "lessonOffWatch"
@@ -1606,6 +1607,7 @@ async function replay(
 				mode === "lessonWaitingInput" ||
 				mode === "lessonEmptyFinal" ||
 				mode === "lessonSessionTask" ||
+				mode === "lessonSessionKeep" ||
 				mode === "lessonSessionOff" ||
 				mode === "lessonOffTask" ||
 				mode === "lessonPairs" ||
@@ -3848,6 +3850,43 @@ async function replay(
 				} else expect(plans.every(({ task }) => task === apple)).toBe(true);
 				return;
 			}
+			if (mode === "lessonSessionKeep") {
+				handedJobs = 1;
+				const held = (holdLesson = Promise.withResolvers<void>());
+				run(apple);
+				await until(() => plans.length === 1, "typed request planned");
+				await typed("After that, click the pear");
+				for (const words of [
+					"Don't cancel",
+					"Nicht abbrechen",
+					"Don't stop Codex",
+					"Kill Codex",
+				])
+					await typed(words);
+				expect(inputs).toHaveLength(0);
+				holdLesson = undefined;
+				held.resolve();
+				await until(() => posted.length === 1, "job request", 6000);
+				if (!acts) {
+					await until(() => !element("review").hidden, "card", 6000);
+					expect(inputs).toHaveLength(0);
+					element("allow").click();
+				}
+				await until(() => inputs.length === 1, "apple clicked", 6000);
+				await until(
+					() => plans.at(-1)?.task.includes("click the pear") === true,
+					"next step",
+					6000,
+				);
+				expect(posted).toEqual(["which"]);
+				// The task and its next step stayed, and no command became either.
+				for (const { task } of plans) {
+					expect(task).toStartWith(apple);
+					expect(task).not.toMatch(/cancel|abbrechen|Codex/);
+				}
+				element("stop").click();
+				return;
+			}
 			if (mode === "lessonSessionTask") {
 				const held = (holdLesson = Promise.withResolvers<void>());
 				run(apple);
@@ -3886,6 +3925,16 @@ async function replay(
 				await Bun.sleep(300);
 				expect(calls("end")).toBe(0);
 				expect(element("watch").hidden).toBe(false);
+				for (const words of [
+					"Don't stop watching",
+					"Nicht aufhören zu beobachten",
+				]) {
+					await typed(words);
+					await Bun.sleep(300);
+					expect(element("watch").hidden).toBe(false);
+					expect(calls("end")).toBe(0);
+					expect(plans).toHaveLength(0);
+				}
 				await typed("stop watching");
 				expect(posted).toEqual(["status", "start"]);
 			}
@@ -5119,6 +5168,13 @@ async function replay(
 				["Brich den Auftrag ab", "stop"],
 				// Names nothing to work on, so nothing is posted or planned.
 				["Codex, scratch that", "nothing"],
+				["Codex abbrechen", "stop"],
+				["Stop what Codex is doing", "stop"],
+				["Cancel what Codex is doing", "stop"],
+				// The job or the screen: asked, and nothing is sent to either.
+				["Kill Codex", "which"],
+				["What's Codex up to?", "which"],
+				["Was treibt Codex?", "which"],
 			] as const) {
 				handedJobs = 1;
 				agentAnswer = `Answer ${posted.length + 1}`;
@@ -5135,8 +5191,20 @@ async function replay(
 			expect(calls("approve")).toBe(0);
 			expect(element("review").hidden).toBe(true);
 			expect(inputs).toHaveLength(0);
-			// An unnamed request without a job, an ordinary task, and what is negated
-			// or quoted still go to the planner. So does starting a job while the
+			// What is to go on asks for nothing.
+			const kept = posted.length;
+			for (const said of [
+				"Don't stop Codex, please",
+				"Could you not stop Codex?",
+				"Kannst du Codex nicht stoppen?",
+			]) {
+				await speak(said);
+				await Bun.sleep(400);
+				expect(plans).toHaveLength(0);
+			}
+			expect(posted).toHaveLength(kept);
+			// An unnamed request without a job, an ordinary task, and what is
+			// quoted still go to the planner. So does starting a job while the
 			// pointer is kept in place.
 			handedJobs = 0;
 			if (!background) {
@@ -5152,9 +5220,6 @@ async function replay(
 				...(background ? ["Ask Codex to delete the apple file"] : []),
 				"Stop the job, please.",
 				"Stop the music",
-				"Don't stop Codex, please",
-				"Could you not stop Codex?",
-				"Kannst du Codex nicht stoppen?",
 				'Write "stop Codex, please"',
 			]) {
 				const before = plans.length;
@@ -7740,6 +7805,7 @@ for (const acts of [undefined, "runs"] as const)
 		["a typed lesson takes no typed job request", "lessonSessionLesson"],
 		["typed commands keep a typed task to its end", "lessonSessionTask"],
 		["a typed watch session takes typed commands", "lessonSessionWatch"],
+		["call-offs negated or unclear keep a delayed task", "lessonSessionKeep"],
 		["a typed never mind ends a typed task's session", "lessonSessionOff"],
 		["typed Stop and cancel call off a task and its card", "lessonOffTask"],
 		["typed Stop and cancel call off a watch", "lessonOffWatch"],

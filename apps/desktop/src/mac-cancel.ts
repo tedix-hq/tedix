@@ -138,8 +138,11 @@ export function ending(
 	const asked = question || request !== polite;
 	const said = unsoftened(request.replace(TOLD, ""));
 	for (const verb of VERBS) {
-		const object = rest(said, verb);
+		let object = rest(said, verb);
 		if (object === undefined) continue;
+		// "Stop what Codex is doing" ends what Codex has.
+		const doing = DOING.exec(object)?.slice(1).find(Boolean);
+		if (doing && names.some((name) => simple(name) === doing)) object = doing;
 		const who = names.find((name) => simple(name) === object);
 		const what = who
 			? "agent"
@@ -147,7 +150,8 @@ export function ending(
 		if (
 			!what ||
 			(verb.only && !verb.only.includes(what)) ||
-			(who && verb.last && !asked)
+			// "Codex beenden" may quit the app, "Codex vergessen" stops nothing.
+			(who && verb.last && !asked && (verb.onScreen || verb.how === "leave"))
 		)
 			continue;
 		return {
@@ -158,6 +162,26 @@ export function ending(
 		};
 	}
 	return undefined;
+}
+
+/** "What Codex is doing", "was Codex gerade macht": it names the one doing it. */
+const DOING =
+	/^(?:what(?:ever)? (.+?)(?: is|'s) doing|was (.+?)(?: gerade)? macht)$/;
+
+const NEGATOR =
+	/^not |(?<![\p{L}\p{N}])(?:don't|do not|never(?! mind)|no need to|nicht(?! mehr)|niemals|keinesfalls)(?![\p{L}\p{N}])/u;
+
+/** "Don't cancel", "Nicht abbrechen": what goes on is to go on. */
+export function keepsOn(clause: string, names: readonly string[]): boolean {
+	const said = simple(clause)
+		.replace(/^(?:please|bitte) /, "")
+		.replace(POLITE_QUESTION, "");
+	if (!NEGATOR.test(said)) return false;
+	const meant = unsoftened(said.replace(NEGATOR, " "))
+		// "Nicht aufhören zu beobachten" puts the verb first.
+		.replace(/^(\S+) (zu \S+)$/, "$2 $1");
+	// "Vergiss das nicht" asks to remember it.
+	return ending(meant, names, true)?.how === "stop";
 }
 
 /**
@@ -251,6 +275,62 @@ const endsNot = (clause: string) =>
 	VERBS.some(({ verb, off }) =>
 		[verb, off].every((word) => !word || ` ${clause} `.includes(` ${word} `)),
 	);
+
+/** Before a name they make it the place, not what is meant. */
+const PLACE = list(
+	"in on at to from with into im auf bei von mit ins zu zum zur",
+);
+const JOB_NOUNS = list("job agent auftrag agenten");
+const GIVES = /^(?:ask|tell|sag|sage|bitte|have|let|lass|hand|give) /;
+
+/**
+ * Whether a sentence is about an agent or its job and nothing else: at most one
+ * other word with a meaning, as in "Kill Codex" or "Was treibt Codex?". It does
+ * not say whether the job or the screen is meant. "who" is the agent it names.
+ */
+export function aboutJobOnly(
+	words: string,
+	names: readonly string[],
+): { who?: string } | undefined {
+	const said = unsoftened(simple(words));
+	// "Ask Codex to …" gives it work.
+	if (NEGATED.test(said) || said.search(QUOTED) >= 0 || GIVES.test(said))
+		return;
+	const longest = [...names].sort((a, b) => b.length - a.length);
+	const who = longest.find((name) =>
+		new RegExp(
+			`(?<![\\p{L}\\p{N}-])${simple(name)}(?![\\p{L}\\p{N}-])`,
+			"u",
+		).test(said),
+	);
+	const left = named(who ? said.replace(simple(who), "\u0000") : said);
+	const at = who
+		? said
+				.slice(0, said.indexOf(simple(who)))
+				.trim()
+				.split(" ")
+		: [];
+	if (who && PLACE.has(at.at(-1)!)) return;
+	// "What is Codex?" asks what it is, not what it is up to.
+	if (
+		who &&
+		/^(?:what(?: is|'s)|was ist) $/.test(said.split(simple(who))[0]!) &&
+		/^[?.!]*$/.test(said.split(simple(who))[1]!)
+	)
+		return;
+	const other = left.filter(
+		(word) => word !== "\u0000" && !JOB_NOUNS.has(word) && !ANY_WORK.has(word),
+	);
+	if (other.length > 1) return;
+	if (who) return { who };
+	// Without a name, "the job" or "den Auftrag" has to be what is meant.
+	if (
+		/(?<![\p{L}])(?:the|den|der) (?:job|agent|auftrag|agenten)[?.!]*$/u.test(
+			said,
+		)
+	)
+		return {};
+}
 
 /**
  * What is said to an agent: "off" only calls something off, "work" names what
