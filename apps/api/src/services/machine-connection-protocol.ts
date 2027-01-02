@@ -1,6 +1,7 @@
 import type {
 	MachineChatFileLink,
 	MachineToolCallOutcomeSchema,
+	SharedBrowserChatSchema,
 } from "@tedix/api-contract/schemas/machine-tool-calls";
 import type {
 	BrowserAccess,
@@ -10,12 +11,17 @@ import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-
 import type * as z from "zod";
 
 export const MACHINE_CONNECTION_IDENTITY_HEADER = "X-Tedix-Machine-Connection";
+// An older connection object must reject this upgrade rather than serve a general runner.
+export const SHARED_BROWSER_CONNECTION_IDENTITY_HEADER =
+	"X-Tedix-Shared-Browser-Connection";
 
 export interface MachineConnectionIdentity {
 	orgId: string;
 	machineName: string;
 	reporterId: string;
 	reporterAccount?: string;
+	/** A browser-only ticket binds the chat and tedi; the socket supplies the current tabs. */
+	sharedBrowser?: z.infer<typeof SharedBrowserChatSchema>;
 	/** The linked device the claim proved, when the Mac is linked. */
 	deviceId?: string;
 }
@@ -49,18 +55,6 @@ export function decodeMachineConnectionIdentity(
 	stamped: string,
 ): MachineConnectionIdentity {
 	return JSON.parse(decodeURIComponent(stamped)) as MachineConnectionIdentity;
-}
-
-export async function parseMachineToolCallOutcome(
-	message: string,
-): Promise<MachineToolCallOutcome | undefined> {
-	const { MachineToolCallOutcomeSchema } =
-		await import("@tedix/api-contract/schemas/machine-tool-calls");
-	try {
-		return MachineToolCallOutcomeSchema.parse(JSON.parse(message));
-	} catch {
-		return undefined;
-	}
 }
 
 /** A socket may close while a claim round or answer is in flight. */

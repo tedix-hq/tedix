@@ -2,6 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { runMachineClaimRoundChecked } from "./machine-claim-round";
 import { MachineConnectionDO } from "./machine-connection-do";
+import {
+	MACHINE_CONNECTION_IDENTITY_HEADER,
+	type MachineConnectionIdentity,
+	SHARED_BROWSER_CONNECTION_IDENTITY_HEADER,
+} from "./machine-connection-protocol";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
@@ -28,6 +33,9 @@ vi.mock("@tedix/db/queries/external-agent-identity/sessions", () => ({
 vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: () => ({}),
 	withCoreStore: (_env: unknown, run: () => Promise<unknown>) => run(),
+}));
+vi.mock("@tedix/db/queries/runner-policy", () => ({
+	getMachineWritesOff: async () => false,
 }));
 
 it("relays a comment watch separately from linked Work and cleans it up at its one deadline", async () => {
@@ -153,19 +161,26 @@ describe("machine connection lease and answer receipts", () => {
 			getWebSockets: () => sockets,
 			acceptWebSocket: (socket: FakeSocket) => sockets.push(socket),
 			setWebSocketAutoResponse: () => {},
+			getWebSocketAutoResponseTimestamp: () => null,
 			waitUntil: (run: Promise<unknown>) => pending.push(run),
 		} as unknown as DurableObjectState;
 		const connection = new MachineConnectionDO(state, {} as CloudflareEnv);
-		const connect = async () => {
+		const connect = async (
+			overrides: Partial<MachineConnectionIdentity> = {},
+		) => {
 			const before = sockets.length;
+			const header = overrides.sharedBrowser
+				? SHARED_BROWSER_CONNECTION_IDENTITY_HEADER
+				: MACHINE_CONNECTION_IDENTITY_HEADER;
 			const request = new Request("https://x/", {
 				headers: {
 					Upgrade: "websocket",
-					"X-Tedix-Machine-Connection": encodeURIComponent(
+					[header]: encodeURIComponent(
 						JSON.stringify({
 							orgId: "org",
 							machineName: "mac",
 							reporterId: "reporter-a",
+							...overrides,
 						}),
 					),
 				},
@@ -183,6 +198,51 @@ describe("machine connection lease and answer receipts", () => {
 	const callId = "6f1c1f0e-2f6a-4f0e-9f3e-1a2b3c4d5e6f";
 	const answer = JSON.stringify({ callId, ok: true, result: "x" });
 	const receipt = JSON.stringify({ answered: callId });
+
+	it("pushes calls and stores answers under the socket's current browser share", async () => {
+		const { connection, connect } = harness();
+		const share = { chat: "a".repeat(64), tedi: "tedi-a" };
+		const socket = await connect({
+			reporterAccount: "user:owner",
+			sharedBrowser: share,
+		});
+		await connection.push();
+		await connection.webSocketMessage(socket, answer);
+		expect(round).not.toHaveBeenCalled();
+
+		const tab = crypto.randomUUID();
+		await connection.webSocketMessage(socket, JSON.stringify({ tabs: [tab] }));
+		const roundInput = expect.objectContaining({
+			reporterAccount: "user:owner",
+			share: { ...share, tabs: [tab] },
+		});
+		expect(round.mock.lastCall?.[1]).toEqual(roundInput);
+		const call = {
+			callId,
+			tool: "browser_tab" as const,
+			input: { action: "snapshot", tab },
+		};
+		round.mockResolvedValueOnce({
+			fenced: false,
+			calls: [call],
+			answeredCallIds: [],
+		});
+		await connection.push();
+		expect(round.mock.lastCall?.[1]).toEqual(roundInput);
+		expect(socket.sent).toEqual([JSON.stringify(call)]);
+
+		const next = crypto.randomUUID();
+		await connection.webSocketMessage(socket, JSON.stringify({ tabs: [next] }));
+		await connection.webSocketMessage(socket, answer);
+		expect(round.mock.lastCall?.[1]).toMatchObject({
+			share: { ...share, tabs: [next] },
+			results: [JSON.parse(answer)],
+		});
+		expect(round.mock.lastCall?.[2]?.epoch).toBe(
+			acquireLease.mock.lastCall![0].epoch,
+		);
+		expect(socket.sent).toEqual([JSON.stringify(call)]);
+	});
 
 	it("does not submit an answer from a replaced connection", async () => {
 		const { connection, connect } = harness();

@@ -21,6 +21,7 @@ import type { MachineConnectionDO } from "./machine-connection-do";
 import type { MachineConnectionIdentity } from "./machine-connection-protocol";
 
 const TICKET_SCOPE = "machine:connect";
+const SHARED_BROWSER_TICKET_SCOPE = "machine:connect:shared-browser";
 const TICKET_TTL_MS = 60_000;
 
 type ConnectionEnv = {
@@ -61,7 +62,7 @@ export async function machineConnected(
 
 /**
  * Hands the machine's waiting calls to its connection, when one is open. A
- * failure changes nothing: the calls stay queued for the machine's next poll.
+ * failure changes nothing: the calls stay queued until the machine claims them.
  */
 export async function pushMachineToolCalls(
 	env: unknown,
@@ -95,7 +96,13 @@ export async function mintMachineConnectionTicket(
 	return {
 		url: url.toString(),
 		ticket: await signKernelWsTokenPayload(
-			{ scope: TICKET_SCOPE, ...identity, exp: expiresAt },
+			{
+				scope: identity.sharedBrowser
+					? SHARED_BROWSER_TICKET_SCOPE
+					: TICKET_SCOPE,
+				...identity,
+				exp: expiresAt,
+			},
 			PLATFORM_SERVICE_TOKEN,
 		),
 		expiresAt: new Date(expiresAt).toISOString(),
@@ -113,7 +120,8 @@ export async function verifyMachineConnectionTicket(
 		(env as ConnectionEnv).PLATFORM_SERVICE_TOKEN ?? "",
 	);
 	if (
-		payload?.scope !== TICKET_SCOPE ||
+		(payload?.scope !== TICKET_SCOPE &&
+			payload?.scope !== SHARED_BROWSER_TICKET_SCOPE) ||
 		typeof payload.exp !== "number" ||
 		payload.exp <= now ||
 		typeof payload.orgId !== "string" ||
@@ -121,10 +129,24 @@ export async function verifyMachineConnectionTicket(
 		typeof payload.reporterId !== "string"
 	)
 		return null;
+	let sharedBrowser: MachineConnectionIdentity["sharedBrowser"];
+	if (payload.scope === SHARED_BROWSER_TICKET_SCOPE) {
+		if (
+			typeof payload.reporterAccount !== "string" ||
+			!payload.reporterAccount.startsWith("user:")
+		)
+			return null;
+		const { SharedBrowserChatSchema } =
+			await import("@tedix/api-contract/schemas/machine-tool-calls");
+		const parsed = SharedBrowserChatSchema.safeParse(payload.sharedBrowser);
+		if (!parsed.success) return null;
+		sharedBrowser = parsed.data;
+	}
 	return {
 		orgId: payload.orgId,
 		machineName: payload.machineName,
 		reporterId: payload.reporterId,
+		...(sharedBrowser ? { sharedBrowser } : {}),
 		...(typeof payload.reporterAccount === "string"
 			? { reporterAccount: payload.reporterAccount }
 			: {}),

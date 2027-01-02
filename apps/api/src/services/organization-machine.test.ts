@@ -60,7 +60,19 @@ describe("machine tool calls", () => {
 			limit: 10,
 		};
 		const share = { chat: "chat", tedi: "tedi-1", tabs: ["one"] };
+		await store.organizationMachineLeaseAcquire({
+			...base,
+			epoch: 2,
+			openedAt: Date.parse(base.at),
+		});
 		await queue(store, { id: "other-tool" });
+		await queue(store, {
+			id: "different-tedi",
+			tool: "browser_tab",
+			requestedBy: { type: "tedi", id: "tedi-2" },
+			input:
+				'{"action":"snapshot","tab":"one","commandSession":"chat","sharedBrowserOwner":"owner"}',
+		});
 		for (const [id, chat, tab, owner] of [
 			["different-chat", "other", "one", "owner"],
 			["different-tab", "chat", "two", "owner"],
@@ -78,17 +90,25 @@ describe("machine tool calls", () => {
 				}),
 			});
 		}
+		expect(
+			await store.organizationSharedBrowserClaim({ ...base, share, epoch: 1 }),
+		).toEqual({ fenced: true });
+		expect(
+			await store.organizationSharedBrowserClaim({ ...base, share, limit: 0 }),
+		).toMatchObject({ calls: [] });
 		const round = await store.organizationSharedBrowserClaim({
 			...base,
 			share,
+			epoch: 2,
 		});
 		if (round.fenced) throw Error("fenced");
 		expect(round.calls.map((row) => row.id)).toEqual(["match"]);
 		const rest = await claimRound(store, base);
-		expect(rest.calls).toHaveLength(4);
+		expect(rest.calls).toHaveLength(5);
 		const reply = await store.organizationSharedBrowserClaim({
 			...base,
 			share,
+			epoch: 2,
 			results: [...round.calls, ...rest.calls].map((row) => ({
 				callId: row.id,
 				ok: true,

@@ -81,17 +81,30 @@ export const claimSharedBrowserCallsProcedure =
 					ErrorCodes.FORBIDDEN,
 					"Shared browser delivery is unavailable for this account or runner policy.",
 				);
+			const { chat, tedi } = input.share;
+			const [calls, connection] = await Promise.all([
+				input.connectOnly && !input.results?.length
+					? []
+					: runMachineClaimRound(
+							context.db,
+							{
+								...identity,
+								share: input.share,
+								limit: input.connectOnly ? 0 : input.limit,
+								results: input.results,
+							},
+							{ bindings: context.env },
+						),
+				input.connectOnly
+					? mintMachineConnectionTicket(context.env, {
+							...identity,
+							sharedBrowser: { chat, tedi },
+						})
+					: undefined,
+			]);
 			return {
-				calls: await runMachineClaimRound(
-					context.db,
-					{
-						...identity,
-						share: input.share,
-						limit: input.limit,
-						results: input.results,
-					},
-					{ bindings: context.env },
-				),
+				calls,
+				...(connection ? { connection } : {}),
 			};
 		});
 export const claimToolCallsProcedure = machinesOs.claimToolCalls

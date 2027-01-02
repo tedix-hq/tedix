@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { BrowserCallSchema } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import { ClaimSharedBrowserCallsInputSchema } from "@tedix/api-contract/schemas/machine-tool-calls";
 import * as z from "zod";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { desktopBrowser } from "./machine-browser";
@@ -15,15 +15,13 @@ import {
 import {
 	createMachineToolsLoop,
 	machineToolConnection,
+	openMachineSocket,
 } from "./machine-tools-loop";
 import type { MachineToolHandler } from "./machine-tool-handlers";
 import { parseRunnerPolicyResult } from "./runner-policy-client";
 
-const shareSchema = z.strictObject({
+const shareSchema = ClaimSharedBrowserCallsInputSchema.shape.share.extend({
 	channel: z.enum(["stable", "nightly", "local"]),
-	chat: z.string().regex(/^[a-f0-9]{64}$/),
-	tedi: z.string().min(1),
-	tabs: z.array(z.uuid()).min(1),
 });
 type Share = z.infer<typeof shareSchema>;
 
@@ -36,8 +34,8 @@ export function sharedBrowserHandler(
 		if (
 			!share ||
 			context?.commandSession !== share.chat ||
-			BrowserCallSchema.shape.requestedBy.safeParse(context.requestedBy).data
-				?.id !== share.tedi ||
+			context.requestedBy?.type !== "tedi" ||
+			context.requestedBy.id !== share.tedi ||
 			(input.action !== "list" &&
 				(typeof input.tab !== "string" || !share.tabs.includes(input.tab)))
 		)
@@ -84,18 +82,6 @@ export async function serveSharedBrowser(scope: string[]) {
 	const first = shareSchema.parse(JSON.parse(initial.value));
 	if (stop.signal.aborted) return 0;
 	current = first;
-	void (async () => {
-		for await (const line of lines) {
-			const next = shareSchema.parse(JSON.parse(line));
-			if (
-				next.chat !== first.chat ||
-				next.channel !== first.channel ||
-				next.tedi !== first.tedi
-			)
-				return close();
-			current = next;
-		}
-	})().catch(close);
 	const configDir = env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");
 	const paused = () =>
 		stop.signal.aborted || machineToolsPaused(configDir) || !enabled();
@@ -115,7 +101,7 @@ export async function serveSharedBrowser(scope: string[]) {
 			lastAdmissionAt: null,
 			topReason: null,
 		});
-	let stepEnded = new AbortController();
+	let wake = new AbortController();
 	const loop = createMachineToolsLoop({
 		machineName,
 		reporterId,
@@ -124,6 +110,7 @@ export async function serveSharedBrowser(scope: string[]) {
 			if (!share || paused()) return { calls: [] };
 			return call("tedis.claim_shared_browser_calls", {
 				...input,
+				connectOnly: true,
 				share: { chat: share.chat, tedi: share.tedi, tabs: share.tabs },
 			});
 		},
@@ -134,17 +121,29 @@ export async function serveSharedBrowser(scope: string[]) {
 			),
 		},
 		paused,
-		// No connection pushes to this loop, so it polls. A step's answer
-		// goes back when the step ends, not with the next poll.
-		pollMs: { active: 500, idle: 3_000 },
+		openSocket: openMachineSocket,
+		sharedBrowserTabs: () => (paused() ? undefined : current?.tabs),
+		onConnectionClosed: () => wake.abort(),
 		onRunningChange: (newest) => {
-			if (newest === undefined) stepEnded.abort();
+			if (newest === undefined) wake.abort();
 		},
-
 		log: () => {},
 		audit: (record) =>
 			appendMachineToolAudit(machineToolAuditPath(configDir), record),
 	});
+	void (async () => {
+		for await (const line of lines) {
+			const next = shareSchema.parse(JSON.parse(line));
+			if (
+				next.chat !== first.chat ||
+				next.channel !== first.channel ||
+				next.tedi !== first.tedi
+			)
+				return close();
+			current = next;
+			loop.updateSharedBrowserTabs();
+		}
+	})().catch(close);
 	let registered = false;
 	try {
 		let refresh = 0;
@@ -160,10 +159,10 @@ export async function serveSharedBrowser(scope: string[]) {
 				refresh = Date.now() + 60_000;
 			}
 			if (paused()) break;
-			stepEnded = new AbortController();
+			wake = new AbortController();
 			const ms = await loop.cycle();
 			await delay(Math.min(ms, 60000), undefined, {
-				signal: AbortSignal.any([stop.signal, stepEnded.signal]),
+				signal: AbortSignal.any([stop.signal, wake.signal]),
 			}).catch(() => {});
 		}
 		return 0;
@@ -171,6 +170,7 @@ export async function serveSharedBrowser(scope: string[]) {
 		close();
 		pipe.close();
 		loop.close();
+		process.off("SIGTERM", close);
 		if (registered) await report(false);
 	}
 }

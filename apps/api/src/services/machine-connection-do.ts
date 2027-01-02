@@ -27,8 +27,8 @@ import {
 	MACHINE_CONNECTION_IDENTITY_HEADER,
 	type MachineConnectionIdentity,
 	type MachineToolCallOutcome,
-	parseMachineToolCallOutcome,
 	sendIfOpen,
+	SHARED_BROWSER_CONNECTION_IDENTITY_HEADER,
 } from "./machine-connection-protocol";
 import {
 	RECENT_CHANGES_HEADER,
@@ -48,6 +48,7 @@ const SILENT_MS = 100_000;
 type Attachment = MachineConnectionIdentity & {
 	openedAt: number;
 	pullsCalls?: true;
+	sharedTabs?: string[];
 	/** The lease this socket was opened under. */
 	epoch: number;
 };
@@ -77,13 +78,19 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	override async fetch(request: Request): Promise<Response> {
 		if (request.headers.has(WORK_CHANGE_SUBSCRIBE_HEADER))
 			return this.#subscribeToWorkChanges(request);
-		const stamped = request.headers.get(MACHINE_CONNECTION_IDENTITY_HEADER);
+		const shared = request.headers.get(
+			SHARED_BROWSER_CONNECTION_IDENTITY_HEADER,
+		);
+		const stamped =
+			shared ?? request.headers.get(MACHINE_CONNECTION_IDENTITY_HEADER);
 		if (
 			request.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
 			!stamped
 		)
 			return new Response("Expected a WebSocket upgrade", { status: 426 });
 		const identity = decodeMachineConnectionIdentity(stamped);
+		if (Boolean(shared) !== Boolean(identity.sharedBrowser))
+			return new Response("Invalid machine connection scope", { status: 403 });
 		// One connection per machine: a new one replaces the old, and the lease
 		// moves to it before anything else runs, so two competing upgrades
 		// leave exactly one current epoch.
@@ -107,11 +114,12 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			new WebSocketRequestResponsePair("ping", "pong"),
 		);
 		// Calls that waited while the machine was away go out at once.
-		this.#state.waitUntil(
-			this.#round(server, { ...identity, openedAt: Date.now(), epoch }).catch(
-				() => {},
-			),
-		);
+		if (!identity.sharedBrowser)
+			this.#state.waitUntil(
+				this.#round(server, { ...identity, openedAt: Date.now(), epoch }).catch(
+					() => {},
+				),
+			);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -332,15 +340,32 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			}
 			return [];
 		}
-		const result = await withCoreStore(this.#bindings, () =>
-			runMachineClaimRoundChecked(
-				coreDb(this.#bindings),
+		const result = await withCoreStore(this.#bindings, async () => {
+			const db = coreDb(this.#bindings);
+			const { sharedBrowser } = identity;
+			if (sharedBrowser) {
+				const { getMachineWritesOff } =
+					await import("@tedix/db/queries/runner-policy");
+				if (await getMachineWritesOff(db, identity.orgId)) {
+					socket.close(4003, "Machine writes were turned off");
+					return null;
+				}
+			}
+			const tabs = sharedBrowser
+				? (socket.deserializeAttachment() as Attachment).sharedTabs
+				: undefined;
+			if (sharedBrowser && !tabs) return null;
+			return runMachineClaimRoundChecked(
+				db,
 				{
 					orgId: identity.orgId,
 					machineName: identity.machineName,
 					reporterId: identity.reporterId,
 					reporterAccount: identity.reporterAccount,
 					deviceId,
+					...(sharedBrowser && tabs
+						? { share: { ...sharedBrowser, tabs } }
+						: {}),
 					limit: 10,
 					results,
 				},
@@ -349,8 +374,9 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 					epoch: identity.epoch,
 					stillCurrent: () => this.#holdsLease(identity),
 				},
-			),
-		);
+			);
+		});
+		if (!result) return [];
 		if (result.fenced) {
 			try {
 				socket.close(4001, "Replaced by a newer connection");
@@ -359,8 +385,19 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			}
 			return result.answeredCallIds;
 		}
-		for (const call of result.calls)
+		const tabs = identity.sharedBrowser
+			? (socket.deserializeAttachment() as Attachment).sharedTabs
+			: undefined;
+		for (const call of result.calls) {
+			// The tab may have been unshared while the claim was in flight.
+			if (
+				identity.sharedBrowser &&
+				call.input.action !== "list" &&
+				(typeof call.input.tab !== "string" || !tabs?.includes(call.input.tab))
+			)
+				continue;
 			if (!sendIfOpen(socket, JSON.stringify(call))) break;
+		}
 		return result.answeredCallIds;
 	}
 
@@ -395,6 +432,8 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	async push(): Promise<boolean> {
 		const open = this.#open();
 		if (!open) return false;
+		if (open.identity.sharedBrowser)
+			return this.#pushSharedBrowser(open.socket, open.identity);
 		if (open.identity.pullsCalls) {
 			const { MACHINE_CALLS_PENDING_MESSAGE } =
 				await import("@tedix/api-contract/schemas/machine-constants");
@@ -403,6 +442,23 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			await this.#round(open.socket, open.identity);
 		}
 		return true;
+	}
+
+	async #pushSharedBrowser(socket: WebSocket, identity: Attachment) {
+		if (!identity.sharedTabs) return false;
+		try {
+			await this.#round(socket, identity);
+			return true;
+		} catch {
+			// There is no polling to pick up a missed push. Reconnect and send
+			// the current tab list again to recover any still-queued calls.
+			try {
+				socket.close(1011, "Shared browser delivery failed");
+			} catch {
+				// Already closed.
+			}
+			return false;
+		}
 	}
 
 	/** An answer from the machine: `{ callId, ok, result | error }`. */
@@ -423,13 +479,32 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		}
 		const { MACHINE_CLAIM_CALLS_MESSAGE } =
 			await import("@tedix/api-contract/schemas/machine-constants");
-		if (message === MACHINE_CLAIM_CALLS_MESSAGE) {
+		if (!identity.sharedBrowser && message === MACHINE_CLAIM_CALLS_MESSAGE) {
 			if (!identity.pullsCalls)
 				socket.serializeAttachment({ ...identity, pullsCalls: true });
 			await this.#round(socket, identity);
 			return;
 		}
-		const outcome = await parseMachineToolCallOutcome(message);
+		let value: unknown;
+		try {
+			value = JSON.parse(message);
+		} catch {
+			return;
+		}
+		const { MachineToolCallOutcomeSchema, SharedBrowserTabsSchema } =
+			await import("@tedix/api-contract/schemas/machine-tool-calls");
+		if (identity.sharedBrowser) {
+			const update = SharedBrowserTabsSchema.safeParse(value);
+			if (update.success) {
+				if (!this.#holdsLease(identity)) return;
+				const updated = { ...identity, sharedTabs: update.data.tabs };
+				socket.serializeAttachment(updated);
+				await this.#pushSharedBrowser(socket, updated);
+				return;
+			}
+			if (!identity.sharedTabs) return;
+		}
+		const outcome = MachineToolCallOutcomeSchema.safeParse(value).data;
 		if (!outcome) return;
 		if (outcome.partial) {
 			await this.#round(socket, identity, [outcome]);

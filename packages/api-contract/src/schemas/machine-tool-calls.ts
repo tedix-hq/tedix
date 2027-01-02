@@ -133,6 +133,15 @@ export const ClaimMachineToolCallsInputSchema = z.object({
 	recheck: z.array(MachineToolCallIdSchema).max(10).optional(),
 });
 
+export const SharedBrowserChatSchema = z.strictObject({
+	chat: z.string().regex(/^[a-f0-9]{64}$/),
+	tedi: z.string().min(1).max(200),
+});
+
+export const SharedBrowserTabsSchema = z.strictObject({
+	tabs: z.array(z.uuid()).min(1).max(100),
+});
+
 export const ClaimSharedBrowserCallsInputSchema =
 	ClaimMachineToolCallsInputSchema.pick({
 		reporterId: true,
@@ -140,11 +149,9 @@ export const ClaimSharedBrowserCallsInputSchema =
 		limit: true,
 		results: true,
 	}).extend({
-		share: z.strictObject({
-			chat: z.string().regex(/^[a-f0-9]{64}$/),
-			tedi: z.string().min(1),
-			tabs: z.array(z.uuid()).min(1).max(100),
-		}),
+		share: SharedBrowserChatSchema.extend(SharedBrowserTabsSchema.shape),
+		/** Get a ticket without taking calls off the queue. */
+		connectOnly: z.literal(true).optional(),
 	});
 
 export const ChatFileMimeTypeSchema = z.enum([

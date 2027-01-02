@@ -21,6 +21,7 @@ import { terminalsToClose } from "./machine-terminals";
 import type { BaseContext } from "../rpc/orpc";
 import { machinesContractRouter } from "../rpc/routers/machines";
 import { browserChatKey } from "./browser-chat-key";
+import { verifyMachineConnectionTicket } from "./machine-connections";
 import { useWorkspaceMachine } from "./workspace-machine";
 
 async function setup() {
@@ -722,8 +723,8 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		...mine,
 		tediId: "tedi-research",
 	};
-	const expectDelivery = async (chat: string, callId: string) => {
-		const delivery = await withCoreStore(env, () =>
+	const collect = (chat: string, connectOnly?: true) =>
+		withCoreStore(env, () =>
 			createRouterClient(machinesContractRouter, {
 				context: {
 					db: coreDb(env),
@@ -737,6 +738,7 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 				machineName: "Studio",
 				reporterId: "reporter-1",
 				limit: 5,
+				connectOnly,
 				share: {
 					chat,
 					tedi: named.tediId,
@@ -744,6 +746,8 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 				},
 			}),
 		);
+	const expectDelivery = async (chat: string, callId: string) => {
+		const delivery = await collect(chat);
 		expect(delivery).toEqual({
 			calls: [
 				expect.objectContaining({
@@ -755,6 +759,24 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 		});
 	};
 	if (!commandSession) throw Error("Missing browser chat");
+	Object.assign(env, {
+		API_URL: "https://api.example.test",
+		PLATFORM_SERVICE_TOKEN: "test-machine-connection-key",
+		MACHINE_CONNECTIONS: {},
+	});
+	const { calls: prefetched, connection } = await collect(commandSession, true);
+	expect(prefetched).toEqual([]);
+	expect(connection?.url).toBe("wss://api.example.test/machines/connect");
+	expect(
+		await verifyMachineConnectionTicket(env, connection!.ticket),
+	).toMatchObject({
+		orgId: "org-1",
+		machineName: "Studio",
+		reporterId: "reporter-1",
+		reporterAccount: "user:robin",
+		sharedBrowser: { chat: commandSession, tedi: named.tediId },
+	});
+	Reflect.deleteProperty(env, "MACHINE_CONNECTIONS");
 	await expectDelivery(commandSession, queued.callId);
 	await sql("UPDATE os_workspaces SET machine_access = false WHERE id = $1", [
 		workspaceId,

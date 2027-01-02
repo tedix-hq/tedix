@@ -514,6 +514,9 @@ test("a second organization can only use the current chat's shared tabs", async 
 		handle(read, { ...ctx, requestedBy: { type: "tedi", id: "other" } }),
 	).rejects.toThrow();
 	await expect(
+		handle(read, { ...ctx, requestedBy: { type: "user", id: "iris" } }),
+	).rejects.toThrow();
+	await expect(
 		handle({ ...read, tab: crypto.randomUUID() }, ctx),
 	).rejects.toThrow();
 	await expect(
@@ -782,6 +785,54 @@ test("an answer the server never confirms goes with a claim, so the process can 
 		expect(await left).toBe(true);
 	} finally {
 		vi.useRealTimers();
+		runner.close();
+	}
+});
+
+test("shared browser calls and tab changes use the socket without another HTTP claim", async () => {
+	const listeners = new Map<string, (event: { data?: unknown }) => void>();
+	const sent: string[] = [];
+	const socket: MachineSocket = {
+		send: (text) => sent.push(text),
+		close: () => {},
+		addEventListener: (type, listener) => listeners.set(type, listener),
+	};
+	const claim = mock(async () => ({
+		calls: [],
+		connection: { url: "wss://example.test", ticket: "ticket" },
+	}));
+	let tab = crypto.randomUUID();
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim,
+		handlers: { browser_tab: async () => "snapshot" },
+		log: () => {},
+		openSocket: () => socket,
+		sharedBrowserTabs: () => [tab],
+	});
+	try {
+		await runner.cycle();
+		listeners.get("open")!({});
+		expect(sent).toEqual([JSON.stringify({ tabs: [tab] })]);
+		tab = crypto.randomUUID();
+		runner.updateSharedBrowserTabs();
+		expect(sent.at(-1)).toBe(JSON.stringify({ tabs: [tab] }));
+		listeners.get("message")!({
+			data: JSON.stringify({
+				callId: "one",
+				tool: "browser_tab",
+				input: { action: "snapshot", tab },
+			}),
+		});
+		await runner.inFlight();
+		expect(sent.at(-1)).toBe(
+			JSON.stringify({ callId: "one", ok: true, result: "snapshot" }),
+		);
+		listeners.get("message")!({ data: JSON.stringify({ answered: "one" }) });
+		await runner.cycle();
+		expect(claim).toHaveBeenCalledTimes(1);
+	} finally {
 		runner.close();
 	}
 });

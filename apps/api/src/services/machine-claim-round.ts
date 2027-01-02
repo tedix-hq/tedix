@@ -59,6 +59,7 @@ export async function runMachineClaimRoundChecked(
 		? await runtime.organizationSharedBrowserClaim({
 				...params,
 				share: params.share,
+				epoch: options.epoch,
 			})
 		: await runtime.organizationMachineClaim({
 				...params,
@@ -66,7 +67,8 @@ export async function runMachineClaimRoundChecked(
 			});
 	if (result.fenced) return { fenced: true, answeredCallIds: [] };
 	const { calls: rows, storedCalls, answeredCallIds } = result;
-	await recordMachineToolPoll(db, params);
+	if (!params.share || options.epoch === undefined)
+		await recordMachineToolPoll(db, params);
 	await writeMachineToolResultRecords({
 		orgId: params.orgId,
 		reporterId: params.reporterId,

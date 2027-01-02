@@ -14,6 +14,7 @@ import {
 import {
 	encodeMachineConnectionIdentity,
 	MACHINE_CONNECTION_IDENTITY_HEADER,
+	SHARED_BROWSER_CONNECTION_IDENTITY_HEADER,
 } from "./machine-connection-protocol";
 import {
 	hasMachineConnections,
@@ -51,8 +52,12 @@ export async function handleMachineConnect(
 		);
 	const headers = new Headers(request.headers);
 	headers.delete("Authorization");
+	headers.delete(MACHINE_CONNECTION_IDENTITY_HEADER);
+	headers.delete(SHARED_BROWSER_CONNECTION_IDENTITY_HEADER);
 	headers.set(
-		MACHINE_CONNECTION_IDENTITY_HEADER,
+		identity.sharedBrowser
+			? SHARED_BROWSER_CONNECTION_IDENTITY_HEADER
+			: MACHINE_CONNECTION_IDENTITY_HEADER,
 		encodeMachineConnectionIdentity(identity),
 	);
 	const response = await machineConnectionStub(env, identity)!.fetch(

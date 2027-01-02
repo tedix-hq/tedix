@@ -246,8 +246,8 @@ export function claimRound(
 	const localChatOwner = input.reporterAccount?.startsWith("user:")
 		? input.reporterAccount.slice("user:".length)
 		: undefined;
-	const limit = Math.min(Math.max(1, Math.trunc(input.limit)), 10);
 	const share = input.share;
+	const limit = Math.min(Math.max(share ? 0 : 1, Math.trunc(input.limit)), 10);
 	function belongs(row: CallRow | undefined) {
 		if (!share) return true;
 		if (
@@ -395,6 +395,13 @@ export function claimRound(
 		)
 			answered.add(existing.id);
 	}
+	if (limit === 0)
+		return {
+			fenced: false,
+			calls: [],
+			storedCalls,
+			answeredCallIds: [...answered],
+		};
 	settleOverdue(sql, at, { machineName });
 	deleteFinishedCalls(sql, at);
 	const open = sql
