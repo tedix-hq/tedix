@@ -293,7 +293,10 @@ function recorded(entry: string, a: Action) {
 		const tail = named.slice(cut + 1);
 		return (
 			line.startsWith(named.slice(0, cut)) &&
-			(rest.endsWith(tail) || rest.includes(tail + "\n"))
+			(rest.endsWith(tail) ||
+				rest.includes(tail + "\n") ||
+				// A private field's text is not recorded, so it may be this one.
+				(a.action === "type" && /\nprivate text(?:\n|$)/.test(rest)))
 		);
 	}
 	const place = /^(.*) at (\d+)% across, (\d+)% down(.*)$/;

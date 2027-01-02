@@ -1740,6 +1740,16 @@ test("completion and repeats need support from the recorded steps", async () => 
 			act("press", "return"),
 		),
 	).toMatch(/changed nothing/);
+	// A private field's text is not recorded, so a return to it still counts.
+	expect(
+		unsupportedStep(
+			[
+				"Type in Safari\nprivate text\nText inserted." + nothing,
+				"Press tab in Safari" + nothing,
+			],
+			act("type", "pear"),
+		),
+	).toMatch(/changed nothing/);
 	// Anything that may have changed the screen allows the step again.
 	for (const between of ["waited", "Press tab in Safari"])
 		expect(

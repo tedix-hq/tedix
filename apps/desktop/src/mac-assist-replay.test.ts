@@ -446,6 +446,14 @@ type TwoWindows = {
 	navigates?: boolean;
 	/** How many steps are shown to the person, who goes on with Next step. */
 	shows?: number;
+	/** What the Mac says about typed text. */
+	receipt?: string;
+	/** The field is another one when the typed text reaches it. */
+	moved?: boolean;
+	/** The person takes the pointer while text is typed, then does this. */
+	afterPause?: "continue" | "command";
+	/** Collects every planner request. */
+	bodies?: string[];
 };
 let two: TwoWindows | undefined;
 /** The page scripts are loaded anew for each run. */
@@ -1304,11 +1312,14 @@ async function replay(
 	if (two) {
 		let clipboard = "";
 		const values = ["Ada", "Paris"];
-		noteInput = (_action, text) => {
+		noteInput = (action, text) => {
+			if (action === "type" && two?.afterPause) inputMonitor.write("input\n");
+			if (action === "type" && two?.moved) return Error("Control changed");
+			if (action === "type" && two?.receipt) return two.receipt;
 			if (text === "cmd+c" && frontApp() === "Safari")
 				clipboard = values.shift()!;
 			if (text === "cmd+v" && frontApp() === "TextEdit") pasted.push(clipboard);
-			return _action === "type" ? "Text inserted." : "";
+			return action === "type" ? "Text inserted." : "";
 		};
 	}
 	if (mode === "wordEffect")
@@ -1393,6 +1404,7 @@ async function replay(
 			expect(toolbarCovers(500, 75)).toBe(plans.length === 0);
 		expect(url).toBe("http://127.0.0.1:8080/v1/chat/completions");
 		const content = JSON.parse(String(init?.body)).messages[1].content;
+		two?.bodies?.push(String(init?.body));
 		if (two)
 			pictured.push(
 				content.at(-1).image_url.url === noteFrame ? "TextEdit" : "Safari",
@@ -2206,7 +2218,35 @@ async function replay(
 					await until(() => !element("lesson").hidden, "step shown", 6000);
 					element("next").click();
 				}
-				await until(() => calls("timing") === 1, "two-window task ended", 6000);
+				if (two.afterPause) {
+					await until(() => !element("continue").hidden, "typing paused", 6000);
+					if (two.afterPause === "continue") element("continue").click();
+					else {
+						const field = element("correction") as InstanceType<
+							typeof browser.HTMLInputElement
+						>;
+						element("revise").click();
+						await until(() => !field.hidden, "typed words open");
+						field.value = "Now finish the note.";
+						for (const type of ["keydown", "keyup"])
+							field.dispatchEvent(
+								new browser.KeyboardEvent(type, {
+									key: "Enter",
+									bubbles: true,
+								}),
+							);
+					}
+				}
+				if (two.afterPause)
+					await until(() => two!.bodies!.length > 2, "planned again", 6000);
+				else
+					await until(
+						() => calls("timing") === 1,
+						"two-window task ended",
+						6000,
+					);
+				if (two.afterPause)
+					await until(() => calls("end") > 0, "paused task ended", 6000);
 				return {
 					sent: inputs.map(({ action, text }) => text || action),
 					pictured,
@@ -7084,6 +7124,53 @@ test("two windows: composing with no other app named reads no window", async () 
 		cloudPlan = undefined;
 	}
 });
+
+// A private field's text must not come back to the planner as step history.
+for (const [how, afterPause, receipt] of [
+	["on the next turn", undefined, "Text inserted."],
+	["after a pause during typing", "continue", "Text inserted."],
+	["in new words over a paused task", "command", "Text inserted."],
+	[
+		"in a receipt for a changed word",
+		undefined,
+		"Text inserted. macOS changed “Zq7mark” to “Zq7Mark”.",
+	],
+	["in a step that was not sent", undefined, undefined],
+] as const)
+	for (const marked of [true, false])
+		test(`two windows: ${marked ? "private" : "ordinary"} typed text ${how} ${marked ? "stays out of" : "is in"} the step history`, async () => {
+			privateField = marked;
+			windowTexts = ['Zq7mark "ü"'];
+			const bodies: string[] = [];
+			try {
+				const run = await twoWindows({
+					task: "Write a short note from Safari into the open TextEdit note.",
+					plan: [
+						{ app: "Safari", action: "open_app", text: "TextEdit" },
+						{ app: "TextEdit", action: "type", text: 'Zq7mark "ü"' },
+						{ app: "TextEdit", action: "done", text: "The note is written." },
+					],
+					switches: ["ok"],
+					receipt,
+					moved: !receipt,
+					afterPause,
+					bodies,
+				});
+				// Sent once, and the steps before it are still told.
+				expect(run.sent).toEqual(["TextEdit", 'Zq7mark "ü"']);
+				const later = bodies.slice(2);
+				expect(later.length).toBeGreaterThan(0);
+				expect(later.some((body) => body.includes("Type in TextEdit"))).toBe(
+					true,
+				);
+				expect(later.filter((body) => /zq7mark/i.test(body)).length).toBe(
+					marked ? 0 : later.length,
+				);
+			} finally {
+				privateField = false;
+				windowTexts = [];
+			}
+		});
 
 // Nothing in the request's wording decides this: only the planner's declaration.
 for (const [task, copied] of [

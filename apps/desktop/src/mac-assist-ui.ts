@@ -1778,7 +1778,11 @@ function runTask(
 				task: task.slice(0, 400),
 				result:
 					version === session.revision
-						? result.slice(0, 400)
+						? // The person still hears which words macOS changed.
+							(run.secrets.length
+								? result.replace(/ ?macOS changed [^\n]*/g, "")
+								: result
+							).slice(0, 400)
 						: "The request was interrupted after sending input. The result was not confirmed.",
 			};
 		run.endedAt ??= performance.now();
@@ -2434,11 +2438,18 @@ async function execute(
 				result = "waited";
 				continue;
 			}
+			// The step as later plans are told it: without text for a private field.
+			const told = request.secret
+				? request.description.replaceAll(
+						JSON.stringify(request.secret),
+						"private text",
+					)
+				: request.description;
 			// Again what had no effect, or what would only undo it. Say so once,
 			// then the person decides.
 			if (request.repeated && (useless || verifiedChange)) {
 				await macVoice.drop(request.ticket);
-				const what = request.description.replace(/^Repeat .*?\? /, "");
+				const what = told.replace(/^Repeat .*?\? /, "");
 				if (refused++) {
 					traceEvent("stuckRepeating");
 					return `I am stuck at this step: ${what}. What should I do instead?`;
@@ -2544,7 +2555,7 @@ async function execute(
 						settled();
 						if (!current()) break;
 					}
-					result = "Not done, the screen changed first: " + request.description;
+					result = "Not done, the screen changed first: " + told;
 					discardPlan();
 					continue;
 				}
@@ -2612,7 +2623,7 @@ async function execute(
 				if (place === "changed") {
 					moving.forget(target);
 					await macVoice.drop(request.ticket);
-					result = "Not done, the screen changed first: " + request.description;
+					result = "Not done, the screen changed first: " + told;
 					discardPlan();
 					continue;
 				}
@@ -2654,9 +2665,7 @@ async function execute(
 						if (place !== "same") {
 							moving.forget(target);
 							await macVoice.drop(request.ticket);
-							result =
-								"Not done, the screen changed during review: " +
-								request.description;
+							result = "Not done, the screen changed during review: " + told;
 							discardPlan();
 							continue;
 						}
@@ -2695,7 +2704,7 @@ async function execute(
 			) {
 				moving.forget(target);
 				await macVoice.drop(request.ticket);
-				result = "Not done, the screen changed first: " + request.description;
+				result = "Not done, the screen changed first: " + told;
 				discardPlan();
 				continue;
 			}
@@ -2729,9 +2738,13 @@ async function execute(
 					delivery.sendingMs,
 				);
 			observeDispatch?.(delivery);
+			// A receipt can quote words from the text, such as a changed spelling.
+			const toldOutcome = request.secret
+				? outcome.replace(/(Text inserted\.)[\s\S]*/, "$1")
+				: outcome;
 			commitStep(progress, {
-				description: request.description,
-				outcome,
+				description: told,
+				outcome: toldOutcome,
 				delivered: !!delivery,
 				unconfirmed,
 				partial,
@@ -2745,12 +2758,12 @@ async function execute(
 			if (!current()) break;
 			moving.forget(target);
 			if (outcome.startsWith("Moved.")) {
-				result = "Not done, the target moved first: " + request.description;
+				result = "Not done, the target moved first: " + told;
 				discardPlan();
 				continue;
 			}
 			if (outcome.startsWith("Changed.")) {
-				result = "Not done, the screen changed first: " + request.description;
+				result = "Not done, the screen changed first: " + told;
 				discardPlan();
 				continue;
 			}
@@ -2758,9 +2771,10 @@ async function execute(
 			const said = outcome.slice("Action sent.".length).trim();
 			const adjustment = typingAdjustment(said);
 			if (adjustment) progress.typingAdjustments?.add(adjustment);
+			const toldSaid = toldOutcome.slice("Action sent.".length).trim();
 			verifiedChange =
 				said.startsWith("Text inserted.") || / (?:on|off) now\.$/.test(said)
-					? said
+					? toldSaid
 					: "";
 			refused = 0;
 			invalid = 0;
