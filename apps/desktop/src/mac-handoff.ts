@@ -317,15 +317,48 @@ export type HandoffRequest =
 	/** Only calls something off after an agent's name. Posts and stops nothing. */
 	| { do: "nothing"; who: string };
 
-/** Call-offs that the words for a running task do not have. */
-const MORE_CALL_OFFS =
-	/\b(?:that(?:'s| is) (?:enough|all)|never ?mind (?:that|it)|nevermind|forget (?:it|that|about (?:it|that))|cancel it|drop it|leave it|don't bother|das reicht|lass (?:es|gut sein))\b/gi;
+/**
+ * Call-offs that the words for a running task do not have. Each stands for a
+ * whole clause, so "abort the migration" and "skip the flaky test" stay jobs.
+ */
+const MORE_CALL_OFFS = new RegExp(
+	String.raw`(?<![\p{L}\p{N}])(?:(?:just )?(?:${[
+		"that(?:'s| is) (?:enough|all)",
+		"never[ -]?mind (?:that|it|the (?:job|task))",
+		"never-?mind",
+		"(?:forget|skip|scrap|drop|disregard|ignore) (?:it|that|this)",
+		"forget (?:about (?:it|that))",
+		"abort(?: (?:it|that|this|(?:the|that|this) (?:job|task|run)))?",
+		"cancel (?:it|(?:the|that|this) (?:job|task|run))",
+		"stop (?:the|that|this) (?:task|run|job)",
+		"call (?:it|that|this|the (?:whole )?thing) off",
+		"call off (?:the|that|this) (?:job|task|run)",
+		"(?:abort|cancel|stop|scrap|forget|drop) (?:everything|the whole thing)",
+		"you can stop",
+		"stand down",
+		"let it be",
+		"leave it",
+		"don't bother",
+		"no need",
+	].join(
+		"|",
+	)})|das reicht|lass (?:es(?: bleiben| gut sein)?|gut sein|stecken)|vergiss (?:(?:es|das)(?: wieder)?|den (?:auftrag|job))|brich (?:(?:es|das|den (?:auftrag|job)) )?ab|(?:stopp?|stoppe|beende) (?:es|das|den (?:auftrag|job))|überspring (?:es|das|den (?:auftrag|job))|hör (?:damit auf|auf damit)|(?:er|sie|es) soll aufhören|(?:es|das|den (?:auftrag|job)) (?:abbrechen|stoppen|beenden|vergessen|überspringen|lassen)|schon gut|doch nicht|nicht mehr nötig)(?![\p{L}\p{N}])`,
+	"giu",
+);
 
 /** Whether all that is said to the agent is to leave it. */
 function callsOff(words: string) {
-	const said = withoutAddress(words.replaceAll("’", "'"))
-		.replace(/,? (?:for now|then)(?=[.!…]*$)/i, "")
-		.replace(MORE_CALL_OFFS, "enough");
+	// Before the openers go: "no need" would lose its "no".
+	const said = withoutAddress(
+		words.replaceAll("’", "'").replace(MORE_CALL_OFFS, "enough"),
+	)
+		// "Could you stop?" is said to the agent, not asked about it.
+		.replace(POLITE_QUESTION, "")
+		// "not now" and "nicht jetzt" are call-offs of their own.
+		.replace(
+			/(?<!\b(?:not|nicht)),? (?:for now|then|now|jetzt)(?=[.!?…]*$)/i,
+			"",
+		);
 	// "Let Codex know" names nothing to tell.
 	if (/^know[.!?]*$/i.test(said)) return true;
 	const heard = macHeard(said);
