@@ -368,3 +368,92 @@ test("a job is not posted once someone else is here", async () => {
 	await handoff.start(ask("Tedi", "x"));
 	expect(paths).toEqual([]);
 });
+
+test("a switch while a job is being posted never asks for it again", async () => {
+	const person = (email: string, org: string): MacAccount => ({
+		session: {} as Electron.Session,
+		page: `https://${org}.os.tedix.dev/workspace/w1`,
+		email,
+	});
+	const alice = person("alice@example.com", "acme");
+	const held =
+		"Tedi has not started yet: read the secret plan\nPosted, but not started. Open it to start it";
+	const unsure = "Tedi may or may not have the job: read the secret plan\n";
+	const working = "Tedi is working on it: read the secret plan";
+	const cases = [
+		{ to: person("bob@example.com", "acme"), back: held, accepts: 0 },
+		{ to: "signed-out" as const, back: held, accepts: 0 },
+		{ to: "local" as const, back: held, accepts: 0 },
+		// The same person: the job is accepted where it was posted.
+		{ to: person("alice@example.com", "other"), back: working, accepts: 1 },
+		{ to: undefined, back: working, accepts: 1 },
+		{
+			to: "signed-out" as const,
+			fail: new TypeError("connection lost"),
+			back: unsure,
+			accepts: 0,
+		},
+		{
+			to: "local" as const,
+			fail: new OsCallError("FORBIDDEN", "Not for you."),
+			back: "Tedi did not get the job: read the secret plan\nNot for you.",
+			accepts: 0,
+		},
+	];
+	for (const { to, fail, back, accepts } of cases) {
+		let account: MacAccount = alice;
+		const reply = Promise.withResolvers<void>();
+		const posting = Promise.withResolvers<void>();
+		const sent: string[] = [];
+		const send = (async (_: unknown, origin: string, path: string) => {
+			sent.push(`${origin} ${path}`);
+			if (path === "workItems/create") {
+				posting.resolve();
+				await reply.promise;
+				if (fail) throw fail;
+			}
+			const run = { runtimeState: "running", outcome: null, summary: null };
+			return {
+				id: "job-1",
+				version: 1,
+				data: sent.some((call) => call.endsWith("/accept")) ? [run] : [],
+				items: [],
+				workspace: { name: "Team" },
+			};
+		}) as typeof osCall;
+		const handoff = macHandoff(
+			(request) =>
+				cloudPlace(
+					() => account,
+					request,
+					() => {},
+					send,
+				),
+			() => {},
+			() => jobOwner(account),
+			60_000,
+		);
+		const say = (text: string) =>
+			answerHandoff(handoff, handoffRequest(text, ["Tedi"])!);
+
+		const start = say("Ask Tedi to read the secret plan");
+		await posting.promise;
+		// Still on its way: asking how it is going must not say there is none.
+		expect((await say("What is it doing?")).text).toStartWith(unsure);
+		account = to ?? alice;
+		reply.resolve();
+		const { text, job } = await start;
+		if (to) {
+			expect(text).toContain("Do not ask for the job again.");
+			expect(text).not.toContain("secret");
+			expect(job).toBeUndefined();
+		}
+		account = alice;
+		expect((await say("What is it doing?")).text).toStartWith(back);
+		const count = (path: string) =>
+			sent.filter((call) => call.endsWith(` workItems/${path}`)).length;
+		expect([count("create"), count("accept")]).toEqual([1, accepts]);
+		expect(count("cancel") + count("stopAttempt")).toBe(0);
+		expect(sent.every((call) => call.startsWith("https://acme."))).toBe(true);
+	}
+});

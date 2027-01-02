@@ -18,6 +18,18 @@ export type JobOwner = { account: string; organization: string };
 
 const CHANGED =
 	"The account or organization changed, so I left that answer out. Ask again.";
+/** Once a job may be posted, asking for it again could post a second one. */
+const CHANGED_POSTING =
+	"The account or organization changed while I was handing the job over, so I left the answer out. Do not ask for the job again. Go back to where you were and ask “What is it doing?”, or look on the Work page there.";
+const UNSURE = "Look on the Work page before you ask again.";
+
+/** Codes that say Tedix took nothing. Any other failure may have posted the job. */
+const REFUSED =
+	/^(?:BAD_REQUEST|UNAUTHORIZED|FORBIDDEN|NOT_FOUND|CONFLICT|PRECONDITION_FAILED|PAYLOAD_TOO_LARGE|UNPROCESSABLE_CONTENT|TOO_MANY_REQUESTS|4(?!08)\d\d)$/;
+const refusal = (error: unknown): string | undefined =>
+	error instanceof Error && "code" in error && REFUSED.test(String(error.code))
+		? error.message
+		: undefined;
 
 const sameOwner = (one?: JobOwner, other?: JobOwner) =>
 	one?.account === other?.account && one?.organization === other?.organization;
@@ -33,23 +45,33 @@ export async function answerHandoff(
 	request: HandoffRequest,
 ): Promise<HandoffAnswer> {
 	const asked = handoff.owner();
-	const answer = await handoffAnswer(handoff, request);
+	const { posting, ...answer } = await handoffAnswer(handoff, request);
 	// Someone else, or another organization, may be here by now.
-	return sameOwner(asked, handoff.owner()) ? answer : { text: CHANGED };
+	if (sameOwner(asked, handoff.owner())) return answer;
+	return { text: posting ? CHANGED_POSTING : CHANGED };
 }
 
 async function handoffAnswer(
 	handoff: Handoff,
 	request: HandoffRequest,
-): Promise<HandoffAnswer> {
+): Promise<HandoffAnswer & { posting?: boolean }> {
 	try {
 		if (request.do === "start") {
 			const started = await handoff.start(request);
 			if ("missing" in started) return { text: started.missing };
 			const { job } = started;
+			const posting = true;
+			if (job.state === "refused")
+				return { text: `Tedix did not do that: ${job.answer}`, posting };
+			if (job.state === "unsure")
+				return {
+					text: `I don't know whether ${job.who} got the job: ${job.title}\nIn ${job.where}.\n${UNSURE}`,
+					posting,
+				};
 			return {
 				text: `${job.held ?? `${job.who} has the job`}: ${job.title}\nIn ${job.where}.`,
 				job: job.id,
+				posting,
 			};
 		}
 		const asked = request.who?.toLowerCase();
@@ -65,6 +87,9 @@ async function handoffAnswer(
 			return job ? handoffNews(job) : { text: CHANGED };
 		}
 		const open = mine.filter(isOpen);
+		// The newest job may or may not exist: never stop an older one for it.
+		if (mine[0]?.state === "unsure" && (!asked || !open.length))
+			return handoffNews(mine[0]);
 		if (!open.length) return { text: `${none} to stop.` };
 		// A name means all of that agent's jobs; "the job" is only the newest.
 		await Promise.all(
@@ -88,6 +113,8 @@ const NEWS: Record<HandedJob["state"], string> = {
 	done: "is done",
 	failed: "could not finish",
 	stopped: "was stopped",
+	unsure: "may or may not have the job",
+	refused: "did not get the job",
 };
 
 /** "Codex is done: Fix the title. The title is fixed." */
@@ -96,10 +123,14 @@ export const handoffNews = ({
 	who,
 	title,
 	state,
+	held,
 	answer,
 }: HandedJob): HandoffAnswer => ({
-	text: `${who} ${NEWS[state]}: ${title}${answer ? `\n${answer.slice(0, 300)}` : ""}`,
-	job: id,
+	text: [`${who} ${NEWS[state]}: ${title}`, held, answer?.slice(0, 300)]
+		.filter(Boolean)
+		.join("\n"),
+	// There is nothing to open for a job Tedix did not confirm.
+	...(state !== "unsure" && state !== "refused" && { job: id }),
 });
 
 /** The folder whose tasks run on this Mac now, and who can do them. */
@@ -130,7 +161,17 @@ export type HandedJob = {
 	/** Who does it, for example "Codex". */
 	who: string;
 	where: string;
-	state: "waiting" | "running" | "needs_you" | "done" | "failed" | "stopped";
+	state:
+		| "waiting"
+		| "running"
+		| "needs_you"
+		| "done"
+		| "failed"
+		| "stopped"
+		/** Posting did not say whether Tedix has the job, or is still going on. */
+		| "unsure"
+		/** Tedix did not take the job. */
+		| "refused";
 	/** Why nobody starts it yet. */
 	held?: string;
 	/** What the agent answered, once the job has ended. */
@@ -322,10 +363,12 @@ export function macHandoff(
 	pollMs = POLL_MS,
 ) {
 	type Entry = { job: HandedJob; place: JobPlace; owner: JobOwner };
-	const jobs = new Map<string, Entry>();
+	/** Oldest first. A job is listed from the moment it is posted. */
+	const jobs: Entry[] = [];
+	const find = (id: string) => jobs.findLast(({ job }) => job.id === id);
 	const here = (entry: Entry) => sameOwner(entry.owner, owner());
 	const mine = (id: string) => {
-		const entry = jobs.get(id);
+		const entry = find(id);
 		return entry && here(entry) ? entry : undefined;
 	};
 
@@ -344,7 +387,7 @@ export function macHandoff(
 	};
 
 	const refresh = async (id: string) => {
-		const entry = jobs.get(id)!;
+		const entry = find(id)!;
 		const { job, place } = entry;
 		if (!isOpen(job)) return;
 		const run = await lastRun(place, id);
@@ -370,7 +413,7 @@ export function macHandoff(
 	};
 
 	const watch = async (id: string) => {
-		const { job, place } = jobs.get(id)!;
+		const { job, place } = find(id)!;
 		const since = Date.now();
 		const often = place.pollMs ?? pollMs;
 		while (isOpen(job) && Date.now() - since < DAY_MS) {
@@ -405,20 +448,38 @@ export function macHandoff(
 						.split("\n", 1)[0]!
 						.trim()
 						.slice(0, TITLE_LIMIT - 1)}…`;
-			const created = await place.call<WorkItem>("workItems/create", {
-				title,
-				...(short ? {} : { description: text.slice(0, 10_000) }),
-				executorReference: place.agent.reference,
-				...place.filing,
-			});
 			const job: HandedJob = {
-				id: created.id,
+				// Stands in until Tedix names the job.
+				id: `posting-${crypto.randomUUID()}`,
 				title,
 				who: place.agent.label,
 				where: place.where,
-				state: "waiting",
+				state: "unsure",
+				answer: UNSURE,
 			};
-			jobs.set(job.id, { job, place, owner: asked });
+			const entry = { job, place, owner: asked };
+			jobs.push(entry);
+			let created: WorkItem;
+			try {
+				created = await place.call<WorkItem>("workItems/create", {
+					title,
+					...(short ? {} : { description: text.slice(0, 10_000) }),
+					executorReference: place.agent.reference,
+					...place.filing,
+				});
+			} catch (error) {
+				const why = refusal(error);
+				if (why !== undefined) {
+					job.state = "refused";
+					job.answer = why;
+					// Kept only for an owner who left before hearing it.
+					if (here(entry)) jobs.splice(jobs.indexOf(entry), 1);
+				}
+				return { job: { ...job } };
+			}
+			job.id = created.id;
+			job.state = "waiting";
+			delete job.answer;
 			try {
 				await place.call("workItems/accept", {
 					id: created.id,
@@ -437,7 +498,7 @@ export function macHandoff(
 		},
 		/** The owner's jobs handed over since Tedix opened, newest first. */
 		jobs: (): HandedJob[] =>
-			[...jobs.values()]
+			jobs
 				.filter(here)
 				.reverse()
 				.map(({ job }) => ({ ...job })),
@@ -450,7 +511,7 @@ export function macHandoff(
 		},
 		/** Opens the job where it was posted, whatever is open now. */
 		show(id: string): void {
-			const entry = jobs.get(id);
+			const entry = find(id);
 			if (entry && entry.owner.account === owner()?.account)
 				entry.place.show(id);
 		},
