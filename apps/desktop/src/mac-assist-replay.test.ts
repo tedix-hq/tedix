@@ -1006,6 +1006,8 @@ async function replay(
 		| "splitHandoff"
 		| "pendingAllow"
 		| "pendingAutomatic"
+		| "callOffCard"
+		| "callOffPlanning"
 		| "splitSoundWithOnset"
 		| "splitSoundWithStop"
 		| "splitSoundSlow"
@@ -4611,6 +4613,112 @@ async function replay(
 					return;
 				}
 				request("pear");
+				if (spokenStop === "callOffCard" || spokenStop === "callOffPlanning") {
+					const planning = spokenStop === "callOffPlanning";
+					const cancellation = "Cancelled. Wait for a new request.";
+					const cancelled = () =>
+						element("label").textContent === "Cancelled · Listening";
+					const onset = () => {
+						voice(8);
+						voice(4, 0.1);
+					};
+					const card = () =>
+						until(() => !element("review").hidden, "card", 3000);
+					/** Nothing of the called-off request is left to act on. */
+					const gone = async (id: string, planned: number) => {
+						expect(element("review").hidden).toBe(true);
+						element("allow").click();
+						request(id);
+						await until(() => receipts(id).length > 0, `late ${id}`);
+						expect(receipts(id)).toEqual([cancellation]);
+						await Bun.sleep(300);
+						expect(plans).toHaveLength(planned);
+					};
+					if (planning) {
+						await until(() => plans.length === 1, "plan held");
+						transcript(" Nevermind.");
+						// The live model asks for it too, with no onset for a new turn.
+						request("itself");
+						await until(cancelled, "cancelled while planning", 3000);
+						oldPlan.resolve();
+						await Bun.sleep(300);
+						expect(receipts("itself")).toEqual([]);
+						expect(receipts("pear")).toEqual([cancellation]);
+						await gone("late", 1);
+						expect(calls("approve")).toBe(0);
+						expect(inputs).toHaveLength(0);
+						onset();
+						transcript(" " + apple);
+						request("fresh");
+						await card();
+						element("allow").click();
+						await until(() => inputs.length === 1, "fresh approval");
+						expect(inputs.map(({ x }) => x)).toEqual([750]);
+						element("stop").click();
+						return;
+					}
+					await until(() => plans.length === 1, "pear plan");
+					oldPlan.resolve();
+					await card();
+					// Words that mention a call-off, negate it or only begin like one.
+					for (const kept of [
+						["Type “", "never mind", "” into the filter."],
+						["Please don't", " never mind."],
+						["Never mind", " the music."],
+						["Did they say never mind?"],
+					]) {
+						for (const part of kept) transcript(part);
+						await sentenceOver();
+						expect(element("review").hidden).toBe(false);
+					}
+					let sent = 0;
+					for (const [index, off] of [
+						["Nevermind."],
+						["never mind"],
+						["Never", " mind."],
+						["Okay, never mind."],
+						["Hey Tedi, wait."],
+						["Vergiss es."],
+						["Nicht jetzt."],
+					].entries()) {
+						if (index) {
+							onset();
+							transcript(" " + pear);
+							request(`pear${index}`);
+							await card();
+						}
+						const planned = plans.length;
+						const approved = calls("approve");
+						// Quiet words give the microphone no onset of their own.
+						if (index % 2) onset();
+						for (const part of off) transcript(" " + part);
+						// Allow right after the words, before the sentence is over.
+						await Bun.sleep(40);
+						element("allow").click();
+						await Bun.sleep(100);
+						expect(calls("approve")).toBe(approved);
+						await until(cancelled, `cancelled by ${off}`, 3000);
+						await gone(`late${index}`, planned);
+						expect(calls("approve")).toBe(approved);
+						expect(inputs).toHaveLength(sent);
+						expect(calls("end")).toBe(0);
+						onset();
+						transcript(" " + apple);
+						request(`apple${index}`);
+						await card();
+						expect(element("intent").textContent).toBe(apple);
+						element("allow").click();
+						sent++;
+						await until(() => inputs.length === sent, "fresh approval");
+						expect(inputs.at(-1)?.x).toBe(750);
+						await until(
+							() => receipts(`apple${index}`).length > 0,
+							"fresh reply",
+						);
+					}
+					element("stop").click();
+					return;
+				}
 				if (spokenStop === "pendingAutomatic") {
 					await until(
 						() => plans.length === 1,
@@ -4686,7 +4794,6 @@ async function replay(
 						["Please don't ", "stop."],
 						["“", "Stop.", "”"],
 						["Did you see the game last night?"],
-						["Never mind."],
 						["Stop", " watching"],
 					]) {
 						for (const part of other) transcript(part);
@@ -7858,6 +7965,24 @@ for (const [name, when] of [
 			undefined,
 			when,
 		));
+for (const [name, when] of [
+	["while a card waits", "callOffCard"],
+	["while the first plan is still out", "callOffPlanning"],
+] as const)
+	test(
+		`live call-off without a request ${name}`,
+		() =>
+			replay(
+				"liveVoice",
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				when,
+			),
+		30000,
+	);
 for (const [name, when] of [
 	["before the utterance ends", "beforeEnd"],
 	["after the utterance ends", "afterEnd"],

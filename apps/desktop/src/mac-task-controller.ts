@@ -19,6 +19,8 @@ export type MacMissingDelegation = "replyWithoutDelegation" | "noDelegation";
 
 export type MacTaskEvent =
 	| { type: "spokenStop" }
+	/** The person called the task off; live voice may send no request for it. */
+	| { type: "spokenCancel"; revision: number }
 	| { type: "stopInDoubt"; revision: number }
 	| { type: "abandonedNote"; revision: number }
 	| {
@@ -224,7 +226,11 @@ export function macTaskController({
 	 * sentence, as in "Stop (watching": read it as words before judging.
 	 */
 	const takeOpenWords = () => {
-		if (!pendingStop() || sentenceClosed(sentence) || !words(openNote))
+		if (
+			!(pendingStop() || pendingCancel()) ||
+			sentenceClosed(sentence) ||
+			!words(openNote)
+		)
 			return false;
 		sentence += openNote;
 		openNote = "";
@@ -263,7 +269,9 @@ export function macTaskController({
 		request?.resolve(finished && listening() ? handoff(request.id) : late);
 	};
 	const pendingStop = () => !!sentence && macHeard(sentence) === "stop";
-	const mayStop = () => pendingStop() || startsStop(sentence);
+	const pendingCancel = () => !!sentence && macHeard(sentence) === "cancel";
+	const mayStop = () =>
+		pendingStop() || pendingCancel() || startsStop(sentence);
 	/** The words so far cannot be judged: more of the sentence may follow. */
 	const unfinished = () => mayStop() && !sentenceClosed(sentence);
 	const untilSentenceEnds = () =>
@@ -283,6 +291,9 @@ export function macTaskController({
 			sentenceTimer = setTimer(() => forgetSentence(), DELEGATION_WAIT_MS);
 			return;
 		}
+		// A lone "Don't" may still lead on to what it negates.
+		if (!stopped && !muted && pendingCancel() && !leadsOn(sentence))
+			return cancelSpeech("spokenCancel");
 		forgetSentence(finished && !stop);
 		if (stop) emit({ type: "spokenStop" });
 	};
@@ -296,7 +307,7 @@ export function macTaskController({
 		cancelSpeech("stopInDoubt", () => endSentence(finished));
 	};
 	const cancelSpeech = (
-		type: "stopInDoubt" | "abandonedNote",
+		type: "spokenCancel" | "stopInDoubt" | "abandonedNote",
 		finish = forgetSentence,
 	) => {
 		const request = waiting;
