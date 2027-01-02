@@ -288,6 +288,8 @@ let activation:
 	| "stopActivation"
 	| undefined;
 let heldActivation: { signal: AbortSignal; finish: () => void } | undefined;
+/** How long the next look at the front window for a plan takes. */
+let slowCapture = 0;
 function readActivation() {
 	if (!heldActivation) throw Error("No activation pending");
 	return heldActivation;
@@ -466,6 +468,12 @@ mock.module("node:child_process", () => ({
 			stdin: {
 				on: noop,
 				end(data: string) {
+					if (slowCapture && mode?.startsWith("plan-")) {
+						const ms = slowCapture;
+						slowCapture = 0;
+						void Bun.sleep(ms).then(() => this.end(data));
+						return;
+					}
 					if (mode === "window-text" && textReads.push(args))
 						return reply(null, JSON.stringify(windowTexts));
 					if (mode === "wait-screen-alert") {
@@ -730,6 +738,13 @@ async function replay(
 		| "lessonDeclared"
 		| "lessonWatch"
 		| "lessonJob"
+		| "lessonFailed"
+		| "lessonCapture"
+		| "lessonCorrectedFailure"
+		| "lessonCorrectedCapture"
+		| "lessonTyped"
+		| "lessonBlocked"
+		| "lessonGone"
 		| "note"
 		| "desktop",
 	delayed?: {
@@ -805,6 +820,7 @@ async function replay(
 	if (readOnly || mode === "questionAction" || mode === "obscured")
 		activation = "obscured";
 	heldActivation = undefined;
+	slowCapture = 0;
 	ipc.mockClear();
 	log.mockClear();
 	agentFinished.mockClear();
@@ -1182,6 +1198,8 @@ async function replay(
 	/** What the lesson request is answered with, instead of a step. */
 	let declares: "blocked" | "wait" | undefined;
 	let lessonDone = false;
+	/** The held plan is then rejected. */
+	let rejectHeld = false;
 	/** What the person watches for has happened. */
 	let appeared = false;
 	const plans: {
@@ -1241,6 +1259,13 @@ async function replay(
 					: answer({ action: said, text: "Looked" });
 			}
 			plans.push({ task: request, steps: previousSteps });
+			// Without a first reply, only the planner can still tell from the
+			// request it gets that the person wants to be shown.
+			const unanswered =
+				(mode === "lessonFailed" || mode === "lessonCapture") &&
+				request.startsWith("How do I choose the apple?");
+			if (request === "Open the vault")
+				return answer({ action: "blocked", text: "Locked", showOnly: false });
 			if (planFails) {
 				planFails = false;
 				return new Response("", { status: 500 });
@@ -1250,8 +1275,12 @@ async function replay(
 				return answer({ action: "done", text: "That was all." });
 			}
 			// Only the lesson request declares it. Every other reply would click.
-			const showOnly = request === "How do I choose the apple?";
+			const showOnly = request === "How do I choose the apple?" || unanswered;
 			if (showOnly) await holdLesson?.promise;
+			if (rejectHeld) {
+				rejectHeld = false;
+				return new Response("", { status: 500 });
+			}
 			if (showOnly && declares)
 				return answer({
 					action: declares,
@@ -3024,6 +3053,189 @@ async function replay(
 				element("stop").click();
 				return;
 			}
+			/** A later request, on its own or with what got no answer before it. */
+			const heard = (words: string, before?: string) => {
+				const task = plans.at(-1)!.task;
+				if (!before) return expect(task).toBe(words);
+				expect(task).toStartWith(before);
+				expect(task).toContain(words);
+			};
+			const ran = async (words: string, before?: string) => {
+				const at = performance.now();
+				await until(
+					() => (acts ? inputs.length === 1 : !element("review").hidden),
+					"ordinary request carried out",
+					6000,
+				);
+				heard(words, before);
+				return performance.now() - at;
+			};
+			const pear = "Click the pear";
+			if (mode === "lessonFailed") {
+				const failed = async () => {
+					const before = calls("done");
+					planFails = true;
+					await speak(lesson);
+					await until(() => calls("done") > before, "first plan failed");
+				};
+				// After the failure was reported.
+				for (const said of [
+					["next"],
+					["næsta, takk"],
+					["no, the other one"],
+					["open downloads"],
+					["次へ", "a noise, then siguiente"],
+				]) {
+					await failed();
+					await quiet(100);
+					for (const words of said) await speak(words);
+					await shown();
+					await quiet();
+					heard(said.at(-1)!, lesson);
+					await neverMind();
+				}
+				// While the reply that then fails is still out.
+				for (const said of ["next", "weiter"]) {
+					const held = (holdLesson = Promise.withResolvers<void>());
+					const before = plans.length;
+					await speak(lesson);
+					await until(() => plans.length === before + 1, "first plan held");
+					await speak(said);
+					await quiet(100);
+					holdLesson = undefined;
+					rejectHeld = true;
+					held.resolve();
+					await shown();
+					await quiet();
+					heard(said, lesson);
+					await neverMind();
+				}
+				// Muted while it fails.
+				await failed();
+				element("mute").click();
+				await quiet(100);
+				element("mute").click();
+				// Muting reset the recognizer; a quiet frame starts its successor.
+				const muted = recognizer;
+				audio();
+				await until(() => recognizer !== muted, "speech starts again");
+				utterance = 0;
+				await speak("next");
+				await shown();
+				await quiet();
+				heard("next", lesson);
+				await neverMind();
+				// Their way out ends it: the next request stands alone.
+				await failed();
+				await neverMind();
+				await speak(apple);
+				await ran(apple);
+				element("stop").click();
+				return;
+			}
+			const failedFirst = async (words: string) => {
+				const before = calls("done");
+				planFails = true;
+				await speak(words);
+				await until(() => calls("done") > before, "first plan failed");
+			};
+			// An ordinary correction is still carried out, with what it corrects.
+			if (
+				mode === "lessonCorrectedFailure" ||
+				mode === "lessonCorrectedCapture"
+			) {
+				if (mode === "lessonCorrectedFailure") await failedFirst(pear);
+				else {
+					slowCapture = 1500;
+					await speak(pear);
+					await Bun.sleep(100);
+				}
+				await speak("no, click the apple");
+				await ran("no, click the apple", pear);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonTyped") {
+				await failedFirst(lesson);
+				const field =
+					browser.document.querySelector<
+						InstanceType<typeof browser.HTMLInputElement>
+					>("#correction")!;
+				const key = (type: "keydown" | "keyup") =>
+					field.dispatchEvent(
+						new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+					);
+				element("revise").click();
+				await until(() => !field.hidden, "correction opens");
+				field.value = apple;
+				key("keydown");
+				key("keyup");
+				// Typed words replace the request: nothing of it comes along.
+				await ran(apple);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonBlocked") {
+				// A reply that arrives after "never mind" changes nothing.
+				const held = (holdLesson = Promise.withResolvers<void>());
+				await speak(lesson);
+				await until(() => plans.length === 1, "first plan held");
+				await neverMind();
+				holdLesson = undefined;
+				held.resolve();
+				await quiet();
+				// A blocked control was answered, so later words stand alone.
+				const before = calls("done");
+				await speak("Open the vault");
+				await until(() => calls("done") > before, "blocked");
+				untouched();
+				await speak(apple);
+				await ran(apple);
+				element("stop").click();
+				return;
+			}
+			if (mode === "lessonGone") {
+				await failedFirst(lesson);
+				slowCapture = 1500;
+				await speak("next");
+				await Bun.sleep(100);
+				const before = plans.length;
+				microphone.dispatchEvent(new Event("ended"));
+				await Bun.sleep(1700);
+				expect(plans).toHaveLength(before);
+				untouched();
+				return;
+			}
+			if (mode === "lessonCapture") {
+				for (const said of [
+					["next"],
+					["weiter"],
+					["次へ"],
+					["a", "siguiente"],
+				]) {
+					const before = plans.length;
+					slowCapture = 1500;
+					await speak(lesson);
+					await Bun.sleep(100);
+					for (const words of said) await speak(words);
+					await shown();
+					await quiet();
+					for (const { task } of plans.slice(before))
+						expect(task).toStartWith(lesson);
+					heard(said.at(-1)!, lesson);
+					await neverMind();
+				}
+				// Stop before the model was asked: nothing is planned or sent.
+				const before = plans.length;
+				slowCapture = 1500;
+				await speak(lesson);
+				await Bun.sleep(100);
+				element("stop").click();
+				await Bun.sleep(1700);
+				expect(plans).toHaveLength(before);
+				untouched();
+				return;
+			}
 			if (mode === "lessonDeclared") {
 				for (const reply of ["blocked", "wait"] as const)
 					for (const said of ["next", "weiter"]) {
@@ -3389,6 +3601,13 @@ for (const acts of [undefined, "runs"] as const)
 		["a first reply without a step still makes a lesson", "lessonDeclared"],
 		["a watched task waits for the lesson to end", "lessonWatch"],
 		["no job is handed over during a lesson", "lessonJob"],
+		["a lesson whose first plan failed is still shown", "lessonFailed"],
+		["a lesson corrected during capture is still shown", "lessonCapture"],
+		["a failed request can be corrected", "lessonCorrectedFailure"],
+		["a request can be corrected during capture", "lessonCorrectedCapture"],
+		["typed words replace a failed lesson", "lessonTyped"],
+		["a late or blocked reply leaves later words alone", "lessonBlocked"],
+		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)
 		test(
 			`${name}, ${acts ? "without" : "with"} cards`,

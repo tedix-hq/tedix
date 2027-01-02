@@ -1412,8 +1412,8 @@ export function screenPlanner(
 				if (!proposed || typeof proposed !== "object")
 					throw Error("No next action");
 				declared ||= !!context.declaresShow && proposed.showOnly === true;
-				if (abandoned?.())
-					return { message: "", ...(declared && { show: true }) };
+				// A step did come, so this also says whether it is a lesson.
+				if (abandoned?.()) return { message: "", show: declared };
 				if (!memory || !context.timeline || show || declared || look) break;
 				if (proposed.action === "recall") {
 					if (recallUsed || !context.timeline.recallRange)

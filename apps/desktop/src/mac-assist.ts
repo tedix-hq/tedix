@@ -633,7 +633,9 @@ export function createMacAssist(
 		/** The task whose planner declared that the person wants to be shown. */
 		let shownTask: string | undefined;
 		/** The first plan of the latest task, and whether it declares a lesson. */
-		let declaring: { task: unknown; shows: Promise<boolean> } | undefined;
+		let declaring:
+			| { task: unknown; shows: Promise<boolean | undefined> }
+			| undefined;
 		/** Ends a first plan that speech left running for its declaration. */
 		let asking = new AbortController();
 		let routineWindow = false;
@@ -1837,7 +1839,7 @@ export function createMacAssist(
 			Boolean(await waitFront(taskId, actionController.signal)),
 		);
 		handle("declared", (task) =>
-			declaring && declaring.task === task ? declaring.shows : false,
+			declaring && declaring.task === task ? declaring.shows : undefined,
 		);
 		handle("planStep", async (value) => {
 			const timing: MacPlanTiming = { freshnessMs: 0, completionMs: 0 };
@@ -1851,19 +1853,25 @@ export function createMacAssist(
 			};
 			const first =
 				input.turn === 0 && input.partial !== true
-					? Promise.withResolvers<boolean>()
+					? Promise.withResolvers<boolean | undefined>()
 					: undefined;
 			if (first) declaring = { task: input.taskId, shows: first.promise };
 			ledger.plan(input.taskId, input.capturedAt);
 			const signal = actionController.signal;
 			const decided: { step?: MacTurnStep } = {};
-			const request = await planStep(value, timing, decided, first?.resolve)
-				.catch((error) => {
-					ledger.step("planFailed", signal);
-					throw error;
-				})
-				// Ignored once the model was asked: its reply then settles it.
-				.finally(() => first?.resolve(false));
+			const request = await planStep(
+				value,
+				timing,
+				decided,
+				first?.resolve,
+			).catch((error) => {
+				first?.resolve(undefined);
+				ledger.step("planFailed", signal);
+				throw error;
+			});
+			// Ignored once the model was asked: its reply then settles it. A step
+			// found without the model is no lesson; no step at all says nothing.
+			first?.resolve(request ? false : undefined);
 			const step =
 				decided.step ??
 				(!request
@@ -1892,7 +1900,7 @@ export function createMacAssist(
 			value: unknown,
 			timing: MacPlanTiming,
 			decided: { step?: MacTurnStep },
-			declare?: (shows: Promise<boolean>) => void,
+			declare?: (shows: Promise<boolean | undefined>) => void,
 		) {
 			// Names why this call ends without an action to send.
 			const ends = <T>(step: MacTurnStep, response: T) => {
@@ -2533,7 +2541,18 @@ export function createMacAssist(
 					};
 				});
 				if (!first) return planned;
-				first(planned.then((next) => "show" in next && !!next.show));
+				// A failed or unreadable reply declares nothing either way.
+				first(
+					planned.then((next) =>
+						"show" in next
+							? !!next.show
+							: next.action ||
+								  ("region" in next && next.region) ||
+								  /^(?:done|blocked|wait):/.test(next.message)
+								? false
+								: undefined,
+					),
+				);
 				// The task that asked does not wait for a reply it no longer wants.
 				return Promise.race([
 					planned,

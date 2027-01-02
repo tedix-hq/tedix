@@ -252,8 +252,8 @@ declare const macVoice: {
 	sound: (cb: (part?: Uint8Array) => void) => void;
 	/** After speech, the first reply of a task may still arrive. */
 	cancelActions: (speech: boolean) => Promise<number>;
-	/** Whether the first reply for this task declared a lesson. */
-	declared: (taskId: string) => Promise<boolean>;
+	/** Whether the first reply for this task declared a lesson, if one came. */
+	declared: (taskId: string) => Promise<boolean | undefined>;
 	finder: (action: string, revision: number) => Promise<string>;
 	end: (message: string, recap?: string, report?: MacReport) => Promise<void>;
 	stop: () => void;
@@ -1033,7 +1033,7 @@ function send(event: object) {
 
 function finish(message?: string, ready = false) {
 	if (!session.stop()) return;
-	running = teaching = undefined;
+	running = teaching = unanswered = undefined;
 	forgetCorrection();
 	correction.hidden = true;
 	correction.value = "";
@@ -1108,8 +1108,10 @@ let running:
 			step?: string;
 			/** A lesson that stopped before its end. Only new words go on with it. */
 			ended?: boolean;
-			/** What the first reply declares, while it is not known here yet. */
-			declaring?: Promise<boolean>;
+			/** What the first reply declares. Undefined: none came. */
+			declaring?: Promise<boolean | undefined>;
+			/** No reply said what this asks for, so later words come with it. */
+			unanswered?: boolean;
 	  }
 	| undefined;
 /**
@@ -1118,6 +1120,11 @@ let running:
  * cancel, a typed request or its own end leaves it.
  */
 let teaching: typeof running;
+/**
+ * The last request, if it ended without a first reply. It may have asked to be
+ * shown, so the next words are planned with it.
+ */
+let unanswered: typeof running;
 let tasksRun = 0;
 /** The record of the latest task, and steps taken while it was still spoken. */
 let currentRun: MacRun | undefined;
@@ -1148,7 +1155,7 @@ function interrupt(source: string, bySpeech = false) {
 	// Invalidates queued work immediately, before the IPC round trip.
 	session.interrupt(source);
 	continueButton.hidden = true;
-	if (source === "typed-correction") teaching = undefined;
+	if (source === "typed-correction") teaching = unanswered = undefined;
 	else if (
 		running &&
 		(teach.checked ||
@@ -1392,17 +1399,25 @@ async function drive(
 	}
 	return runTask(
 		// The lesson's request stays, whatever these words turn out to mean.
-		taught ? lessonTask(paused.task, task) : task,
+		taught
+			? lessonTask(paused.task, task)
+			: paused?.unanswered
+				? unansweredTask(paused.task, task)
+				: task,
 		version,
 		timing,
 		{ speechHistory, spoken: conversing, paused, show: taught },
 	);
 }
 /** Room for the new words is kept, however long the request already is. */
-function lessonTask(task: string, words: string) {
-	const said = `\nWhile being shown the way, they then said: ${words.slice(0, 600)}`;
+function followedBy(task: string, lead: string, words: string) {
+	const said = `\n${lead}: ${words.slice(0, 600)}`;
 	return task.slice(0, 3000 - said.length) + said;
 }
+const lessonTask = (task: string, words: string) =>
+	followedBy(task, "While being shown the way, they then said", words);
+const unansweredTask = (task: string, words: string) =>
+	followedBy(task, "That got no reply yet. They then said", words);
 function runTask(
 	task: string,
 	version: number,
@@ -1443,12 +1458,20 @@ function runTask(
 				...(paused?.sent ?? []),
 				...(speechHistory ? [speechHistory] : []),
 			].slice(-8);
+		const first = Promise.withResolvers<boolean | undefined>();
+		// The same task going on may already have had its reply.
+		if (paused?.task === task)
+			void paused.declaring?.then((shows) => {
+				if (shows !== undefined) first.resolve(shows);
+			});
+		unanswered = undefined;
 		// A continued task keeps what it had typed into private fields.
 		const own: NonNullable<typeof running> & { secrets: string[] } = {
 			task,
 			sent,
 			secrets: paused?.secrets ?? [],
 			show,
+			declaring: first.promise,
 		};
 		running = own;
 		const prior =
@@ -1487,9 +1510,12 @@ function runTask(
 			typingAdjustments: new Set<string>(),
 			sent,
 			fromKeyboard,
+			declare: first.resolve,
 		};
 		const firstVersion = version;
 		let result = await execute(task, version, timing, progress, false, context);
+		// Ended before the planner was asked. Otherwise its answer stands.
+		first.resolve(undefined);
 		while (
 			!session.stopped &&
 			(!session.muted || fromKeyboard) &&
@@ -1540,9 +1566,15 @@ function runTask(
 				run.secrets,
 			)
 			.catch(() => {});
+		const noReply =
+			version === session.revision &&
+			!own.show &&
+			!result.startsWith("done:") &&
+			(await own.declaring) === undefined;
 		if (version === session.revision) {
 			forgetCorrection();
 			answer = result;
+			if (noReply) unanswered = { ...own, ended: true, unanswered: true };
 			// A lesson that failed or was blocked is not over.
 			teaching =
 				own.show && !result.startsWith("done:")
@@ -1709,6 +1741,7 @@ function partialSpeech(text: string, apps: readonly string[] = []) {
 		// A correction is planned with what the task already did.
 		running ||
 		teaching ||
+		unanswered ||
 		(pendingMacCommand(text) &&
 			!earlyMacCommand(text, {
 				apps,
@@ -1885,8 +1918,9 @@ async function execute(
 		lesson: {
 			show?: boolean;
 			step?: string;
-			declaring?: Promise<boolean>;
 		};
+		/** Takes what the first reply of this run declares. */
+		declare?: (shows: Promise<boolean | undefined>) => void;
 	},
 	resuming = false,
 	speechHistory?: string,
@@ -1995,10 +2029,8 @@ async function execute(
 					throw error;
 				});
 			// Words can come before the first reply says whether this is a lesson.
-			if (progress.turns === 1 && !partial && !progress.lesson.show)
-				progress.lesson.declaring = macVoice
-					.declared(taskId)
-					.catch(() => false);
+			if (progress.turns === 1 && !partial)
+				progress.declare?.(macVoice.declared(taskId).catch(() => undefined));
 			const { request, timing: planTiming, show } = await planning;
 			// Also when the first reply is no step, such as blocked or wait.
 			if (show) progress.lesson.show = true;
@@ -3079,7 +3111,7 @@ async function share(task?: string) {
 					clearCaption();
 					const meant = macHeard(words);
 					if (meant === "cancel") {
-						running = teaching = undefined;
+						running = teaching = unanswered = undefined;
 						forgetCorrection();
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
@@ -3090,7 +3122,7 @@ async function share(task?: string) {
 						stopRequest();
 						return;
 					}
-					let paused = running ?? teaching;
+					let paused = running ?? teaching ?? unanswered;
 					// Nothing is planned from these words until the first reply has
 					// said whether the task they follow is a lesson.
 					if (paused && !paused.show && paused.declaring) {
@@ -3098,6 +3130,14 @@ async function share(task?: string) {
 						if (session.stopped || session.muted || session.revision !== v)
 							return;
 						if (shows) paused.show = true;
+						else if (shows === undefined) {
+							paused.unanswered = true;
+							// Kept through a mute, and it stays until it is answered.
+							if (paused === teaching) {
+								unanswered = paused;
+								teaching = undefined;
+							}
+						}
 						// Kept through a mute in case it was one. It was not.
 						else if (paused === teaching) paused = teaching = undefined;
 					}
@@ -3124,7 +3164,13 @@ async function share(task?: string) {
 					}
 					if (words && meant !== "noise") {
 						forgetCorrection();
-						if (direct && !teach.checked && !taught && !sharedWindow()) {
+						if (
+							direct &&
+							!teach.checked &&
+							!taught &&
+							!paused?.unanswered &&
+							!sharedWindow()
+						) {
 							const request = spokenWords(words);
 							const action =
 								/^(?:please )?open (?:my |the )?downloads(?: folder)?$/.test(
@@ -3180,7 +3226,7 @@ async function share(task?: string) {
 									timing,
 									undefined,
 									progress,
-									redirect || taught ? paused : undefined,
+									redirect || taught || paused?.unanswered ? paused : undefined,
 								));
 						if (session.stopped || session.muted || session.revision !== v) {
 							// Newer words came before this answer. The task still waits.
