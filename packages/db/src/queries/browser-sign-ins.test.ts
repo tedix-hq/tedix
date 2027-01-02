@@ -104,9 +104,10 @@ describe("kept browser sign-ins", () => {
 
 	it("stops at once when the owner removes it, stops the tedi or leaves", async () => {
 		const db = await fixture();
-		const keep = () =>
+		const keep = (keptAt = now) =>
 			keepBrowserSignIn(db, {
 				...base,
+				now: keptAt,
 				tedi: { id: "tedi-a", allowed: true },
 			});
 		await keep();
@@ -116,19 +117,25 @@ describe("kept browser sign-ins", () => {
 			tedis: [{ id: "tedi-a", name: "tedi-a" }],
 		});
 		expect(row).not.toHaveProperty("encryptedState");
-		const id = row!.id;
+		const { id, keptAt } = row!;
 		const colleague = { organizationId: "org", userId: "colleague", id };
 		expect(await removeBrowserSignIn(db, colleague)).toBe(false);
 		expect(
 			await stopBrowserSignInTedi(db, { ...colleague, tediId: "tedi-a" }),
 		).toBe(false);
 
-		const use = { id, tediId: "tedi-a", now };
+		const use = { id, keptAt, tediId: "tedi-a", now };
 		expect(await recordBrowserSignInUse(db, use)).toBe(true);
-		expect(await stopBrowserSignInTedi(db, { ...mine, ...use })).toBe(true);
+		expect(
+			await stopBrowserSignInTedi(db, { ...mine, id, tediId: use.tediId }),
+		).toBe(true);
 		expect(await recordBrowserSignInUse(db, use)).toBe(false);
 
-		await keep();
+		const keptAgainAt = "2026-12-27T11:00:00.000Z";
+		await keep(keptAgainAt);
+		expect(await recordBrowserSignInUse(db, { ...use, now: keptAgainAt })).toBe(
+			false,
+		);
 		expect(await removeBrowserSignIn(db, { ...mine, id })).toBe(true);
 		// A tedi still holding the old browser cannot write it back.
 		expect(
