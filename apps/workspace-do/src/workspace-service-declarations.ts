@@ -419,7 +419,9 @@ interface Web {
  *   Pass the id as workspace, or pass a folder name approved in the machine owner's settings as folder.
  *   Use that location for read_file, write_file, edit_file and run_command. File paths are relative
  *   to the location. apply_patch and close_workspace take only a separate checkout id.
- * - When the person asks to open a site, call browser_tab open on their own computer, then snapshot.
+ * - For a signed-in site or existing tab, call browser_tab list on each online connection until the
+ *   site matches, starting with Shared browser connections. Snapshot it on that same machine.
+ *   To open a new site, call browser_tab open on their own computer, then snapshot.
  *   In Tedix Desktop Nightly, a tab you open beside their workspace chat uses their Default profile
  *   and existing sign-ins without a share question, even with computer access off. Use navigate to
  *   load another public HTTPS URL in that tab. Private network addresses, Tedix pages and popups

@@ -48,6 +48,7 @@ import { localWorkspaceModel } from "./model";
 import {
 	buildSystemPrompt,
 	currentTime,
+	DESKTOP_BROWSER_GUIDANCE,
 	type ReferencedSkill,
 	RUN_CODE_TOOL,
 } from "./prompt";
@@ -606,7 +607,9 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						machineUnavailable:
 							policy.personSent && !policy.machineAccess
 								? COMPUTER_ACCESS_OFF +
-									" Desktop browsing works separately. When the person asks to open a site, use env.machine.list({tool: 'browser_tab'}) to find their own computer, then call browser_tab with {action: 'open', url} and snapshot the tab. Desktop Nightly uses the person's Default profile without a share question. Use list when they ask for an existing tab. Never ask for computer access for browsing. Draft before sending and use confirm for any submission."
+									" Desktop browsing works separately. " +
+									DESKTOP_BROWSER_GUIDANCE +
+									" Never ask for computer access for browsing. Draft before sending and use confirm for any submission."
 								: null,
 						localFolder,
 						smallModel: chatOnly ? "chat_only" : abilities !== null,
