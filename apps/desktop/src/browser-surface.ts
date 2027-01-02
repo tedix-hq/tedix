@@ -92,7 +92,12 @@ export function createBrowserSurface(
 			: { webPreferences: { ...pagePreferences(devTools), partition } },
 	);
 	const page = view.webContents;
-	if (renderInBackground) page.setBackgroundThrottling(false);
+	if (renderInBackground) {
+		page.setBackgroundThrottling(false);
+		// A never-shown macOS view can report visible while its new renderer
+		// still has no animation frames. Apply the setting to each document.
+		page.on("dom-ready", () => page.setBackgroundThrottling(false));
+	}
 	guests.add(page);
 	const session = page.session;
 	if (!restrictedSessions.has(session)) {
