@@ -1789,3 +1789,26 @@ test("calling something off after a name posts and stops nothing", async () => {
 		"start",
 	);
 });
+
+test("commas can mark the edges of a job cancellation's object", () => {
+	const parse = (text: string) =>
+		handoffRequest(text, ["Codex", "Claude Code"]);
+	for (const [text, who] of [
+		["Stopp was Codex gerade macht", "Codex"],
+		["Stopp, was Codex gerade macht", "Codex"],
+		["Brich ab, was Claude Code macht.", "Claude Code"],
+		["Was Codex gerade macht, abbrechen!", "Codex"],
+		["Stop what Codex is doing", "Codex"],
+		["Could you cancel, whatever Claude Code is doing?", "Claude Code"],
+	] as const)
+		expect([text, parse(text)]).toEqual([text, { do: "stop", who }]);
+
+	for (const text of [
+		"Nein, stopp nicht, was Codex gerade macht.",
+		"Don't cancel, what Codex is doing.",
+		'Write "Stopp, was Codex gerade macht".',
+		"Stop, edit what Codex is doing.",
+	])
+		expect([text, parse(text)]).toEqual([text, undefined]);
+	expect(parse("Stop. What Codex is doing.")?.do).not.toBe("stop");
+});

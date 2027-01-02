@@ -137,8 +137,11 @@ export function ending(
 	const request = polite.replace(POLITE_QUESTION, "");
 	const asked = question || request !== polite;
 	const said = unsoftened(request.replace(TOLD, ""));
+	// A comma can separate the relative clause from the verb ("Stopp, was …").
+	// Keep it as a token so it still counts everywhere except that boundary.
+	const words = names.length ? said.replace(/ *, */g, " , ") : said;
 	for (const verb of VERBS) {
-		let object = rest(said, verb);
+		let object = rest(words, verb);
 		if (object === undefined) continue;
 		// "Stop what Codex is doing" ends what Codex has.
 		const doing = DOING.exec(object)?.slice(1).find(Boolean);
@@ -166,7 +169,7 @@ export function ending(
 
 /** "What Codex is doing", "was Codex gerade macht": it names the one doing it. */
 const DOING =
-	/^(?:what(?:ever)? (.+?)(?: is|'s) doing|was (.+?)(?: gerade)? macht)$/;
+	/^(?:, )?(?:what(?:ever)? (.+?)(?: is|'s) doing|was (.+?)(?: gerade)? macht)(?: ,)?$/;
 
 const NEGATOR =
 	/^not |(?<![\p{L}\p{N}])(?:don't|do not|never(?! mind)|no need to|nicht(?! mehr)|niemals|keinesfalls)(?![\p{L}\p{N}])/u;

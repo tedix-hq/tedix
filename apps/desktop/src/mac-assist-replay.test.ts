@@ -6156,24 +6156,39 @@ async function replay(
 					agentJobs = undefined;
 					const next = "And then click the pear";
 					const tasks = [apple, `${apple}\nWhen that is finished: ${next}`];
-					let release = await begin();
-					await typed("Ask Codex to sort the invoices");
-					await speak(next);
-					expect(server.created).toEqual([]);
-					release();
-					await complete(tasks, [750, 250]);
-					expect(server.created).toEqual(["sort the invoices"]);
-					expect(server.asked).toEqual([]);
+					const stopped: string[] = [];
+					for (const [title, stop] of [
+						["sort the invoices", "Stopp, was Codex gerade macht"],
+						["file the receipts", "Brich ab, was Codex macht."],
+					] as const) {
+						const prior = [...stopped];
+						let release = await begin();
+						await typed(`Ask Codex to ${title}`);
+						await speak(next);
+						expect(server.created).toEqual(prior);
+						release();
+						await complete(tasks, [750, 250]);
+						expect(server.created).toEqual([...prior, title]);
 
-					release = await begin();
-					await speak("Stop Codex");
-					await typed(next);
-					expect(server.asked).toEqual([]);
-					release();
-					await complete(tasks, [750, 250]);
-					expect(server.created).toEqual(["sort the invoices"]);
-					expect(server.asked).toEqual(["sort the invoices"]);
-					expect(server.stopped).toEqual(["sort the invoices"]);
+						release = await begin();
+						await typed(next);
+						await typed("Nein, stopp nicht, was Codex gerade macht.");
+						await speak(stop);
+						expect(server.asked).toEqual(prior);
+						release();
+						await complete(tasks, [750, 250]);
+						stopped.push(title);
+						expect(server.asked).toEqual(stopped);
+						expect(server.stopped).toEqual(stopped);
+
+						release = await begin();
+						await typed(next);
+						await speak(stop);
+						release();
+						await complete(tasks, [750, 250]);
+						expect(server.asked).toEqual(stopped);
+						expect(server.stopped).toEqual(stopped);
+					}
 					element("stop").click();
 					return;
 				}

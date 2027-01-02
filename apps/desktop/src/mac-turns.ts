@@ -139,6 +139,8 @@ const AGENTS = Object.values(WORK_EXECUTOR_LABELS).flatMap((label) => [
 
 /** Every clause says that something is to go on: "No, don't stop." */
 function keptOn(said: string) {
+	// A comma before the object can be part of a single negated request.
+	if (keepsOn(withoutAddress(said), AGENTS)) return true;
 	const clauses = clausesOf(said);
 	return (
 		clauses.some((clause) => keepsOn(clause, AGENTS)) &&
