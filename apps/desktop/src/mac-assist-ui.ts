@@ -1913,12 +1913,17 @@ async function heldTask(
 	let replacement = false;
 	let notice: string | undefined;
 	if (paused && earlier.length) {
-		const commands = await Promise.all(
-			earlier.map(([, turn]) =>
-				macVoice.isHandoff(turn.words).catch(() => undefined),
+		// Newer words that are no command replace the task themselves.
+		const latest = paused.pendingWords?.get(version);
+		const [latestKind, ...commands] = await Promise.all(
+			[latest, ...earlier.map(([, turn]) => turn)].map(
+				async (turn) =>
+					!turn ||
+					(await macVoice.isHandoff(turn.words).catch(() => undefined)),
 			),
 		);
-		const shows = commands.some(Boolean) ? await paused.declaring : undefined;
+		const shows =
+			latestKind || commands.some(Boolean) ? await paused.declaring : undefined;
 		if (
 			(!current() && !session.sameRequest(version)) ||
 			paused !== (running ?? parked ?? teaching ?? unanswered)
@@ -1928,7 +1933,8 @@ async function heldTask(
 		const replies = earlier.flatMap(([revision, turn], index) => {
 			if (!task.pendingWords?.delete(revision)) return [];
 			if (!commands[index]) {
-				replacement = true;
+				// A lesson only shows what is said after it: nothing was replaced.
+				if (latestKind && !task.show && !shows) replacement = true;
 				return [];
 			}
 			if (turn.dispatching) return [];

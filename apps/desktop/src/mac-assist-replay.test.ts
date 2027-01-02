@@ -3255,7 +3255,11 @@ async function replay(
 					holdLesson = second;
 					held.resolve();
 					await typed("Choose the pear");
-					await until(() => plans.length === 2, "newer request planned", 6000);
+					await until(
+						() => plans.some(({ task }) => task === "Choose the pear"),
+						"newer request planned",
+						6000,
+					);
 					return () => {
 						holdLesson = undefined;
 						second.resolve();
@@ -3516,9 +3520,9 @@ async function replay(
 						await Bun.sleep(300);
 						expect(noted()).toBe("");
 					} else {
-						// The task goes on behind a newer question; the retry stays out.
-						await typed("What is Claude Code doing?");
-						goOn();
+						// A newer request takes the task's place and ends the session;
+						// the retry stays out.
+						(await replacing())();
 						await finished();
 						const page = await endedPage();
 						expect(page.note()).toBe(failed[0]!);
@@ -3640,7 +3644,9 @@ async function replay(
 					releaseOther(true);
 					const second = `Claude Code may not have been stopped: ${other}\nTedix did not do that: No.`;
 					await until(() => noted() === second, "told at once");
-					goOn();
+					// The task waits for the older answer, so a newer request takes
+					// its place and ends the session.
+					(await replacing())();
 					await finished();
 					release(true);
 					expect(inputs).toHaveLength(1);
@@ -5729,6 +5735,22 @@ async function replay(
 					expect(plans.at(-1)?.task).toContain(words.at(-1)!);
 					await neverMind();
 				}
+				// A command behind more words takes nothing from an undeclared lesson.
+				const reply = (holdLesson = Promise.withResolvers<void>());
+				const asked = plans.length;
+				await speak(lesson);
+				await until(() => plans.length === asked + 1, "first plan held");
+				await speak("next");
+				await speak("What is Codex doing?");
+				await quiet(100);
+				holdLesson = undefined;
+				reply.resolve();
+				await shown();
+				await quiet();
+				expect(element("caption").textContent).not.toContain("didn't run");
+				for (const { task } of plans.slice(asked))
+					expect(task).toStartWith(lesson);
+				await neverMind();
 				// Their own way out does not wait for the reply.
 				holdLesson = Promise.withResolvers<void>();
 				await speak(lesson);
