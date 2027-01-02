@@ -577,6 +577,23 @@ async function followed(failure?: Parameters<typeof handoffRace>[1]) {
 	};
 }
 
+test.each([
+	{ reply: "a refusal", failure: { at: "stopAttempt", error: denied } },
+	{
+		reply: "a lost reply",
+		failure: { at: "stopAttempt", error: lost, afterWrite: true },
+	},
+	{ reply: "a confirmation", failure: undefined },
+])("a stop is marked unconfirmed after $reply only", async ({ failure }) => {
+	const { handoff, run } = await followed(failure);
+	await run(live("one"));
+	const ask = (ask: "stop" | "status") =>
+		answerHandoff(handoff, { do: ask, who: "Tedi" });
+	expect((await ask("stop")).unstopped).toBe(failure && true);
+	// Asking after the job is no stop, even while the stop is unconfirmed.
+	expect((await ask("status")).unstopped).toBeUndefined();
+});
+
 test("a failed run keeps the job followed, so a stop reaches the retry", async () => {
 	const { said, sent, run, told, failing } = await followed({
 		at: "cancel",

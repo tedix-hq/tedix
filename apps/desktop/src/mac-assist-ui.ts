@@ -75,7 +75,7 @@ import {
 	SENTENCE_END_MS,
 } from "./mac-task-controller";
 /** What happened to a job, and the job to open. */
-type JobNews = { text: string; job?: string };
+type JobNews = { text: string; job?: string; unstopped?: true };
 declare const macVoice: {
 	remember: (text: string, keep: boolean, secrets: string[]) => Promise<void>;
 	clearRecent: () => Promise<void>;
@@ -1078,6 +1078,7 @@ function finish(message?: string, ready = false) {
 	dropWatch();
 	stopScreenWait?.();
 	nextStep?.();
+	stopNote.hidden = true;
 	settings.hidden = home.hidden = true;
 	statusMessage.hidden = false;
 	let report: MacReport | undefined;
@@ -1257,6 +1258,23 @@ function tell(news: string) {
 	delete caption.dataset.finished;
 	caption.textContent = withoutMark(news);
 	sayAloud(caption.textContent);
+}
+const stopNote = document.getElementById("stop-note")!;
+const stopNoteText = stopNote.querySelector("span")!;
+stopNote.querySelector("button")!.onclick = () => {
+	stopNote.hidden = true;
+};
+/**
+ * A stop that did not go through, answered after newer words. It has its own
+ * line and is not read aloud, so the newer request keeps its answer.
+ */
+function warnUnstopped(answer: string) {
+	const said = onScreen(answer);
+	stopNoteText.textContent =
+		stopNote.hidden || stopNoteText.textContent === said
+			? said
+			: `${stopNoteText.textContent}\n${said}`;
+	stopNote.hidden = false;
 }
 macVoice.told((news) => {
 	if (session.stopped) return;
@@ -1438,8 +1456,10 @@ async function drive(
 	const handed = refuseAction
 		? undefined
 		: await macVoice.handoff(task, taught || pending).catch(() => undefined);
-	if (version !== session.revision || session.stopped)
+	if (version !== session.revision || session.stopped) {
+		if (handed?.unstopped && !session.stopped) warnUnstopped(handed.text);
 		return handed?.text ?? "Task cancelled.";
+	}
 	offerJob(handed?.job);
 	if (handed) return answered(timing, handed.text);
 	if (replace) {

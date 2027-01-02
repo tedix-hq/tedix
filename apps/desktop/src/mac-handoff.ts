@@ -13,7 +13,12 @@ import type { TaskSource } from "./local-task-sources";
 import { OsCallError } from "./os-call";
 
 /** What Control Mac says, and the job it is about when there is one to open. */
-export type HandoffAnswer = { text: string; job?: string };
+export type HandoffAnswer = {
+	text: string;
+	job?: string;
+	/** A stop did not go through. Said even if newer words came first. */
+	unstopped?: true;
+};
 
 /**
  * Whose job it is: the account that handed it over and the organization it was
@@ -76,7 +81,11 @@ export async function answerHandoff(
 	const { posting, ...answer } = await handoffAnswer(handoff, request);
 	// Someone else, or another organization, may be here by now.
 	if (sameOwner(asked, handoff.owner())) return answer;
-	if (request.do === "stop") return { text: CHANGED_STOPPING };
+	if (request.do === "stop")
+		return {
+			text: CHANGED_STOPPING,
+			...(answer.unstopped && { unstopped: true }),
+		};
 	return { text: posting ? CHANGED_POSTING : CHANGED };
 }
 
@@ -134,18 +143,25 @@ async function handoffAnswer(
 		// Every job that was not stopped is named, whatever happened to the others.
 		const left = results.flatMap((result, index) => {
 			if (result.status === "fulfilled")
-				return result.value ? [handoffNews(result.value)] : [];
+				return result.value ? [result.value] : [];
 			return [
-				handoffNews({
+				{
 					...stoppable[index]!,
-					state: "stop_unconfirmed",
+					state: "stop_unconfirmed" as const,
 					answer: notStopped(result.reason),
-				}),
+				},
 			];
 		});
-		if (left.length === 1) return left[0]!;
-		if (left.length) return { text: joinAnswers(left.map(({ text }) => text)) };
-		return { text: `Stopping ${stoppable[0]!.who}.` };
+		if (!left.length) return { text: `Stopping ${stoppable[0]!.who}.` };
+		const said = left.map(handoffNews);
+		return {
+			...(said.length === 1
+				? said[0]!
+				: { text: joinAnswers(said.map(({ text }) => text)) }),
+			...(left.some(({ state }) => state === "stop_unconfirmed") && {
+				unstopped: true,
+			}),
+		};
 	} catch (error) {
 		return {
 			text:

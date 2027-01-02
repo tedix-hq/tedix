@@ -504,7 +504,7 @@
 				-webkit-app-region: drag;
 			}
 			body:has(#correction:not([hidden]))
-				:is(section, #caption, #watch, #open-job, #continue) {
+				:is(section, #caption, #watch, #stop-note, #open-job, #continue) {
 				display: none;
 			}
 			#correction {
@@ -558,6 +558,7 @@
 				#lesson,
 				#review,
 				#watch,
+				#stop-note,
 				#caption:not(:empty):not([data-finished="true"]) {
 					animation: reveal 150ms ease-out;
 				}
@@ -585,18 +586,23 @@
 				animation: dismissCaption 180ms 6s forwards;
 			}
 			/* Keep review actions reachable in the fixed-height approval window. */
-			body:has(section:not([hidden])) :is(#caption, #watch, #open-job) {
+			body:has(section:not([hidden]))
+				:is(#caption, #watch, #stop-note, #open-job) {
 				display: none;
 			}
 			/* The native window sizes to the body plus 16px, capped at 264px
 			   during a session. Give remaining space to scrollable content. */
 			body:has(#setup:not([hidden])),
-			body:has(#watch:not([hidden])):not(:has(section:not([hidden]))) {
+			body:has(:is(#watch, #stop-note):not([hidden])):not(
+					:has(section:not([hidden]))
+				) {
 				display: flex;
 				flex-direction: column;
 				max-height: calc(100vh - 16px);
 			}
-			body:has(#watch:not([hidden])):not(:has(section:not([hidden]))) {
+			body:has(:is(#watch, #stop-note):not([hidden])):not(
+					:has(section:not([hidden]))
+				) {
 				max-height: 248px;
 			}
 			#setup {
@@ -617,6 +623,7 @@
 				-webkit-app-region: no-drag;
 			}
 			#watch,
+			#stop-note,
 			#caption:not(:empty) {
 				width: 100%;
 				margin: 8px auto 0;
@@ -636,7 +643,8 @@
 				margin: 8px auto 0;
 				box-shadow: 0 3px 8px #0002;
 			}
-			#watch {
+			#watch,
+			#stop-note {
 				flex: none;
 				display: flex;
 				align-items: center;
@@ -644,13 +652,14 @@
 				padding: 6px 6px 6px 15px;
 				font-size: 13px;
 			}
-			#watch span {
+			:is(#watch, #stop-note) span {
+				white-space: pre-wrap;
 				flex: 1;
 				overflow-wrap: anywhere;
 				max-height: 4lh;
 				overflow: auto;
 			}
-			#watch button {
+			:is(#watch, #stop-note) button {
 				max-width: 48%;
 				overflow-wrap: anywhere;
 				border-radius: 12px;
@@ -1187,6 +1196,10 @@
 		<div id="watch" hidden>
 			<span role="status" dir="auto"></span>
 			<button data-de="Nicht mehr beobachten">Stop watching</button>
+		</div>
+		<div id="stop-note" hidden>
+			<span role="alert" dir="auto"></span>
+			<button data-de="Schließen">Dismiss</button>
 		</div>
 		<div id="hiddenLine" hidden></div>
 		<button id="continue" data-de="Fortsetzen" hidden>Continue</button>

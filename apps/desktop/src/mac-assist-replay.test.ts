@@ -268,6 +268,8 @@ mock.module("./mac-cloud", () => ({
 let agentJobs: string[] | undefined;
 /** What a counted job request is answered with. */
 let agentAnswer = "Codex has the job.";
+/** A stop whose answer the replay holds back. */
+let agentStop: Promise<{ text: string; unstopped?: true }> | undefined;
 let jobsSeen: { caption: string; told: string } | undefined;
 const { inGerman, joinAnswers } = await import("./mac-german");
 /** Set while a replay says a job was handed over from here. */
@@ -289,6 +291,7 @@ mock.module("./mac-handoff", () => ({
 	answerHandoff: async (...args: Parameters<typeof answerHandoff>) => {
 		if (!agentJobs) return answerHandoff(...args);
 		agentJobs.push(args[1].do);
+		if (args[1].do === "stop" && agentStop) return agentStop;
 		return { text: agentAnswer };
 	},
 }));
@@ -762,6 +765,7 @@ async function replay(
 		| "lessonPriorWatch"
 		| "lessonPriorWatchStop"
 		| "lessonControls"
+		| "lessonLateStop"
 		| "lessonFailed"
 		| "lessonCapture"
 		| "lessonCorrectedFailure"
@@ -4254,6 +4258,93 @@ async function replay(
 				untouched();
 				return;
 			}
+			if (mode === "lessonLateStop") {
+				const posted = (agentJobs = []) as string[];
+				const note = () => element("stop-note");
+				const noted = () => note().querySelector("span")!.textContent;
+				const caption = () => element("caption").textContent;
+				const failed = (why: string) =>
+					`Codex may not have been stopped: delete the apple file\n${why}`;
+				/** Says "Stop Codex" and holds its answer back. */
+				const stopOut = async () => {
+					const held = Promise.withResolvers<{
+						text: string;
+						unstopped?: true;
+					}>();
+					agentStop = held.promise;
+					const before = posted.length;
+					await speak("Stop Codex");
+					await until(() => posted.length === before + 1, "stop sent");
+					agentStop = undefined;
+					return async (text: string, unstopped?: true) => {
+						held.resolve({ text, unstopped });
+						await Bun.sleep(100);
+					};
+				};
+				// A newer question keeps its answer, and the stop has its own line.
+				let answer = await stopOut();
+				agentAnswer = "Codex is working on it: delete the apple file";
+				await speak("What is Codex doing?");
+				await until(() => caption() === agentAnswer, "answered at once");
+				await answer(failed("The request was refused."), true);
+				expect(note().hidden).toBe(false);
+				expect(noted()).toBe(failed("The request was refused."));
+				expect(caption()).toBe(agentAnswer);
+				note().querySelector("button")!.click();
+				expect(note().hidden).toBe(true);
+				// A confirmed stop says nothing late.
+				answer = await stopOut();
+				await speak("What is Codex doing?");
+				await answer("Stopping Codex.");
+				expect(note().hidden).toBe(true);
+				expect(caption()).toBe(agentAnswer);
+				// An answer nobody spoke over stays in the caption, and only there.
+				answer = await stopOut();
+				await answer(failed("Tedix did not answer."), true);
+				await until(
+					() => caption() === failed("Tedix did not answer."),
+					"on-time stop answer",
+				);
+				expect(note().hidden).toBe(true);
+				// A newer action is planned at once and carried out once.
+				answer = await stopOut();
+				const before = plans.length;
+				await speak(apple);
+				await until(() => plans.length === before + 1, "planned at once");
+				await answer(failed("Tedix did not answer."), true);
+				expect(noted()).toBe(failed("Tedix did not answer."));
+				await carriedOut(apple);
+				expect(plans).toHaveLength(before + 1);
+				expect(note().hidden).toBe(false);
+				expect(posted).toEqual([
+					"stop",
+					"status",
+					"stop",
+					"status",
+					"stop",
+					"stop",
+				]);
+				note().querySelector("button")!.click();
+				await neverMind();
+				// Muted, it is still shown.
+				answer = await stopOut();
+				element("mute").click();
+				await answer(failed("Tedix did not answer."), true);
+				expect(noted()).toBe(failed("Tedix did not answer."));
+				note().querySelector("button")!.click();
+				element("mute").click();
+				// Muting reset the recognizer; a quiet frame starts its successor.
+				const muted = recognizer;
+				audio();
+				await until(() => recognizer !== muted, "speech starts again");
+				utterance = 0;
+				// After the session ends nothing more is shown.
+				answer = await stopOut();
+				element("stop").click();
+				await answer(failed("Tedix did not answer."), true);
+				expect(note().hidden).toBe(true);
+				return;
+			}
 			if (mode === "lessonDeclared") {
 				for (const reply of ["blocked", "wait"] as const)
 					for (const said of ["next", "weiter"]) {
@@ -4588,7 +4679,7 @@ async function replay(
 		);
 	} finally {
 		if (mode.startsWith("lesson") || mode === "backgroundJob") {
-			agentJobs = undefined;
+			agentJobs = agentStop = undefined;
 			agentAnswer = "Codex has the job.";
 			handedJobs = undefined;
 		}
@@ -4624,6 +4715,7 @@ for (const acts of [undefined, "runs"] as const)
 		["a first reply without a step still makes a lesson", "lessonDeclared"],
 		["a watched task waits for the lesson to end", "lessonWatch"],
 		["no job is handed over during a lesson", "lessonJob"],
+		["a late stop that failed is shown beside newer words", "lessonLateStop"],
 		["an unanswered lesson does not hand off a job", "lessonUnansweredJob"],
 		["an unanswered lesson does not arm a watch", "lessonUnansweredWatch"],
 		[
