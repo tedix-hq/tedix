@@ -5,10 +5,12 @@ import {
 import type { BrowserWindow, Rectangle } from "electron";
 
 /**
- * What the model draws, on one click-through panel for each display. It only
- * shows: nothing here can send input, so no command needs approval. The one
- * thing that takes the mouse is the small control that erases the drawing under
- * the pointer.
+ * Everything Control Mac draws, on one click-through panel for each display:
+ * what the model draws, the marker or callout of the next step, and the
+ * person's own ink. It only shows: nothing here can send input, so no command
+ * needs approval. A panel takes the mouse only while the person's ink is on;
+ * besides that, only the small control that erases the drawing under the
+ * pointer does.
  *
  * A reply is drawn only while the picture it was planned from is still the
  * latest one: not after a newer picture, another task, input by the person, an
@@ -54,8 +56,39 @@ const PAGE =
 	"data:text/html;charset=utf-8," +
 	encodeURIComponent(
 		`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">` +
-			`<style>*{pointer-events:none;user-select:none}html,body{margin:0;overflow:hidden;background:transparent}svg{display:block;width:100vw;height:100vh;filter:drop-shadow(0 0 1px #000a);font:14px/18px system-ui}</style><body></body>`,
+			`<style>*{pointer-events:none;user-select:none}html,body{margin:0;overflow:hidden;background:transparent}.drawings{display:block;width:100vw;height:100vh;filter:drop-shadow(0 0 1px #000a);font:14px/18px system-ui}` +
+			`.ring{display:block;filter:drop-shadow(0 1px 1px #20133788)}@media(prefers-reduced-motion:no-preference){.ring circle{transform-origin:18px 18px;animation:land 240ms ease-out}@keyframes land{from{transform:scale(.6);opacity:.3}}}</style><body></body>`,
 	);
+/** Where an action goes, in a 36 by 36 box around that point. */
+export function ring(colour: string) {
+	return `<svg class="ring" width="36" height="36" viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="11" stroke="white" stroke-width="5"/><circle cx="18" cy="18" r="11" stroke="${colour}" stroke-width="2.5"/><path d="M18 18 33 24 27 26 24 33Z" fill="${colour}" stroke="white" stroke-linejoin="round" stroke-width="2"/></svg>`;
+}
+
+/**
+ * Puts the drawings and markers in the page, and adds or takes away the
+ * surface for the person's ink. Redrawing keeps the strokes on it.
+ */
+function script(drawings: string, marks: string, ink: Rectangle | undefined) {
+	return `{
+const layer = (id) => document.getElementById(id) ?? document.body.appendChild(Object.assign(document.createElement("div"), { id }));
+layer("art").innerHTML = ${JSON.stringify(drawings)};
+const marks = layer("marks");
+// A stroke being played redraws every frame. Putting an unchanged marker in
+// again would start its landing over each time.
+if (marks.was !== ${JSON.stringify(marks)}) marks.innerHTML = marks.was = ${JSON.stringify(marks)};
+let pad = document.getElementById("ink");
+if (${!ink}) pad?.remove();
+else if (!pad) {
+	pad = document.body.appendChild(Object.assign(document.createElement("canvas"), { id: "ink", width: ${ink?.width}, height: ${ink?.height} }));
+	// A fully transparent surface would let the pointer through.
+	pad.style.cssText = "position:fixed;left:0;top:0;pointer-events:auto;cursor:crosshair;background:rgba(0,0,0,.01)";
+	const stroke = () => Object.assign(pad.getContext("2d"), { strokeStyle: "#087fff", lineWidth: 4, lineCap: "round" });
+	pad.onpointerdown = (e) => { pad.setPointerCapture(e.pointerId); const c = stroke(); c.beginPath(); c.moveTo(e.clientX, e.clientY); };
+	pad.onpointermove = (e) => { if (pad.hasPointerCapture(e.pointerId)) { const c = stroke(); c.lineTo(e.clientX, e.clientY); c.stroke(); } };
+}
+}; undefined`;
+}
+
 const ERASE =
 	"data:text/html;charset=utf-8," +
 	encodeURIComponent(
@@ -271,6 +304,10 @@ export function macOverlay(
 			loaded: Promise<unknown>;
 			size: Rectangle;
 			shapes: Map<string, Placed>;
+			/** In screen coordinates. */
+			marks: Map<string, { bounds: Rectangle; html: string }>;
+			origin: Rectangle;
+			inking: boolean;
 		}
 	>();
 	let closed = false;
@@ -340,6 +377,15 @@ export function macOverlay(
 		if (panel && !panel.window.isDestroyed()) panel.window.destroy();
 		counted();
 	}
+	/** Shows a changed panel, or takes away one with nothing left on it. */
+	function update(display: number) {
+		const panel = panels.get(display);
+		if (!panel) return;
+		if (!panel.shapes.size && !panel.marks.size && !panel.inking)
+			return drop(display);
+		paint(display);
+		counted();
+	}
 	/**
 	 * For an interruption: strokes stay as far as they have been shown, and no
 	 * further frame follows.
@@ -360,7 +406,12 @@ export function macOverlay(
 	function wipe() {
 		halt();
 		erasures = [];
-		for (const display of panels.keys()) drop(display);
+		for (const [display, panel] of panels) {
+			if (!panel.shapes.size) continue;
+			panel.shapes.clear();
+			update(display);
+		}
+		counted();
 	}
 	function clear() {
 		epoch++;
@@ -478,11 +529,7 @@ export function macOverlay(
 		erasures.push(
 			`The person erased your drawing, the ${name}. It is no longer on the screen.`,
 		);
-		if (!panel.shapes.size) drop(display);
-		else {
-			paint(display);
-			counted();
-		}
+		update(display);
 	}
 	/** A changed work area, such as a Dock that hides, moves nothing drawn. */
 	const displays = (_event: unknown, _display: unknown, what?: string[]) => {
@@ -495,7 +542,8 @@ export function macOverlay(
 	];
 	for (const event of displayEvents) screens.on(event, displays);
 	function open({ id, bounds }: Display) {
-		const window = float(bounds);
+		// So that the first stroke of the person's ink is not lost.
+		const window = float(bounds, { acceptFirstMouse: true });
 		window.setIgnoreMouseEvents(true);
 		const loaded = window.loadURL(PAGE).then(() => {
 			if (window.isDestroyed()) return;
@@ -507,6 +555,9 @@ export function macOverlay(
 			loaded,
 			size: bounds,
 			shapes: new Map<string, Placed>(),
+			marks: new Map<string, { bounds: Rectangle; html: string }>(),
+			origin: bounds,
+			inking: false,
 		};
 		panels.set(id, panel);
 		// A panel that can't load is made again by the next drawing.
@@ -522,13 +573,17 @@ export function macOverlay(
 			.then(() => {
 				if (panel.window.isDestroyed()) return;
 				const { width, height } = panel.size;
-				const markup = `<svg viewBox="0 0 ${width} ${height}">${[
-					...panel.shapes.values(),
-				]
-					.map((shape) => element(frame(shape), panel.size))
-					.join("")}</svg>`;
+				const drawings = panel.shapes.size
+					? `<svg class="drawings" viewBox="0 0 ${width} ${height}">${[...panel.shapes.values()].map((shape) => element(frame(shape), panel.size)).join("")}</svg>`
+					: "";
+				const marks = [...panel.marks.values()]
+					.map(
+						({ bounds, html }) =>
+							`<div class="mark" style="position:fixed;left:${n(bounds.x - panel.origin.x)}px;top:${n(bounds.y - panel.origin.y)}px;width:${n(bounds.width)}px;height:${n(bounds.height)}px">${html}</div>`,
+					)
+					.join("");
 				return panel.window.webContents.executeJavaScript(
-					`document.body.innerHTML = ${JSON.stringify(markup)}; undefined`,
+					script(drawings, marks, panel.inking ? panel.size : undefined),
 				);
 			})
 			.catch(() => {});
@@ -621,13 +676,9 @@ export function macOverlay(
 				changed = true;
 			}
 			if (!changed) return;
-			if (panels.get(display.id)?.shapes.size === 0) drop(display.id);
-			else {
-				paint(display.id);
-				counted();
-				const shapes = panels.get(display.id)?.shapes;
-				if (shapes && playing(shapes)) frames ??= setInterval(tick, FRAME_MS);
-			}
+			update(display.id);
+			const shapes = panels.get(display.id)?.shapes;
+			if (shapes && playing(shapes)) frames ??= setInterval(tick, FRAME_MS);
 		},
 		/**
 		 * A picture is about to be planned for this task. Another task's
@@ -668,10 +719,50 @@ export function macOverlay(
 		/** The point is on the erase control, so a click there is for it alone. */
 		owns: (point: { x: number; y: number }) =>
 			!!aimed && within(point, aimed.at),
+		/** Shows or moves a marker. `bounds` are in screen coordinates. */
+		mark(display: Display, key: string, bounds: Rectangle, html: string) {
+			if (closed) return;
+			const panel = panels.get(display.id) ?? open(display);
+			panel.marks.set(key, { bounds, html });
+			paint(display.id);
+		},
+		unmark() {
+			for (const [id, panel] of panels) {
+				if (!panel.marks.size) continue;
+				panel.marks.clear();
+				update(id);
+			}
+		},
+		/** Where the markers are, in screen coordinates. */
+		marked: () =>
+			[...panels.values()].flatMap((panel) =>
+				[...panel.marks.values()].map((mark) => mark.bounds),
+			),
+		/**
+		 * The person's own ink on one display, or none. While it is on, that
+		 * panel takes the mouse, one level under the floating panels, so that
+		 * the window with the button to end it stays usable.
+		 */
+		ink(display: Display | undefined) {
+			for (const [id, panel] of panels) {
+				if (!panel.inking) continue;
+				panel.inking = false;
+				panel.window.setIgnoreMouseEvents(true);
+				panel.window.setAlwaysOnTop(true, "screen-saver");
+				update(id);
+			}
+			if (!display || closed) return;
+			const panel = panels.get(display.id) ?? open(display);
+			panel.inking = true;
+			panel.window.setIgnoreMouseEvents(false);
+			panel.window.setAlwaysOnTop(true, "floating", -1);
+			paint(display.id);
+		},
 		/** Nothing is drawn after this, also by a reply that arrives late. */
 		close() {
 			closed = true;
 			clear();
+			for (const display of panels.keys()) drop(display);
 			for (const event of displayEvents) screens.off(event, displays);
 			if (control && !control.isDestroyed()) control.destroy();
 			control = undefined;

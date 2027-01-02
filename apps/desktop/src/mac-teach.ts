@@ -21,6 +21,11 @@ export async function keepPointing(input: {
 	/** Called once. Nothing is moved after it. */
 	gone: () => void;
 	signal: AbortSignal;
+	/**
+	 * While true a target that can't be seen does not count as gone, and it
+	 * has to be seen again before it can.
+	 */
+	stays?: () => boolean;
 	/** Replaced by tests. */
 	now?: () => number;
 	wait?: (ms: number) => Promise<void>;
@@ -41,6 +46,9 @@ export async function keepPointing(input: {
 				shown = here;
 				await input.move(here);
 			}
+		} else if (input.stays?.()) {
+			found = false;
+			missingSince = undefined;
 		} else if (found) {
 			missingSince ??= now();
 			if (now() - missingSince >= GONE_MS) return input.gone();

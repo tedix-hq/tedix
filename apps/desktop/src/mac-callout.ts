@@ -5,7 +5,7 @@ const LINE = 28;
 const MOST = 56;
 
 // All rectangles use global display coordinates in DIP, including negative origins.
-// The host marker window must also call setIgnoreMouseEvents(true).
+// The returned markup fills `bounds`. The overlay that shows it takes no input.
 export function macCallout(
 	target: Rectangle,
 	text: string,
@@ -82,13 +82,8 @@ export function macCallout(
 			.replaceAll("&", "&amp;")
 			.replaceAll("<", "&lt;")
 			.replaceAll(">", "&gt;");
-		const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
-<style>*{pointer-events:none}body{margin:0;overflow:hidden}div{position:absolute;left:${dx}px;top:${dy}px;width:${w - 4}px;height:${h - 4}px;margin:2px;box-sizing:border-box;padding:6.5px 10px;border-radius:16px;background:#244ad1;color:white;border:1.5px solid white;font:600 13px/16px system-ui;text-align:center;overflow:hidden;${lines > 1 ? "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2" : "white-space:nowrap;text-overflow:ellipsis"}}</style>
-<svg width="${width}" height="${height}"><path transform="translate(${tipX} ${tipY}) rotate(${angle})" d="M0 0 L-9 -5 V-2 H-32 V2 H-9 V5 Z" fill="#244ad1" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg><div dir="auto">${safe}</div>`;
-		return {
-			bounds: { x, y, width, height },
-			url: "data:text/html;charset=utf-8," + encodeURIComponent(html),
-		};
+		const html = `<svg style="display:block" width="${width}" height="${height}"><path transform="translate(${tipX} ${tipY}) rotate(${angle})" d="M0 0 L-9 -5 V-2 H-32 V2 H-9 V5 Z" fill="#244ad1" stroke="white" stroke-width="1.5" stroke-linejoin="round"/></svg><div dir="auto" style="position:absolute;left:${dx}px;top:${dy}px;width:${w - 4}px;height:${h - 4}px;margin:2px;box-sizing:border-box;padding:6.5px 10px;border-radius:16px;background:#244ad1;color:white;border:1.5px solid white;font:600 13px/16px system-ui;text-align:center;overflow:hidden;${lines > 1 ? "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2" : "white-space:nowrap;text-overflow:ellipsis"}">${safe}</div>`;
+		return { bounds: { x, y, width, height }, html };
 	}
 	return null;
 }

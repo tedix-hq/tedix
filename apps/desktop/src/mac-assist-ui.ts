@@ -2821,6 +2821,9 @@ async function execute(
 								Math.max(0, began + atLeast - performance.now()),
 							);
 						},
+						// A drawing is for the person. Drawing it brings Tedix to
+						// the front, which must not look like the target closing.
+						stays: () => inking,
 						signal: watch.signal,
 					}).catch(() => {});
 				}

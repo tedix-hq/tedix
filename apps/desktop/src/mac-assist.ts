@@ -58,7 +58,7 @@ import {
 } from "./mac-commands";
 import { installedMacApps } from "./mac-installed-apps";
 import { macCallout } from "./mac-callout";
-import { macOverlay } from "./mac-overlay";
+import { macOverlay, ring } from "./mac-overlay";
 import { macCloud, type MacAccount, screenPlanError } from "./mac-cloud";
 import { recognizeSpeech } from "./mac-speech";
 import { listenForMacTasks, type MacJob } from "./mac-agent";
@@ -640,7 +640,7 @@ export function createMacAssist(
 		let hiding: Hidden = new Map();
 		let hideableNow: Hidden = new Map();
 		const pictures = macScreen(root);
-		/** What the model draws. Shown only: it never reaches the input helper. */
+		/** Drawings, markers and ink. Shown only: none reaches the input helper. */
 		const overlay = macOverlay(BrowserWindow, !showOwnWindows(), screen, {
 			still: () =>
 				systemPreferences.getAnimationSettings().prefersReducedMotion,
@@ -1079,56 +1079,13 @@ export function createMacAssist(
 			);
 			return [...hiding.values()];
 		});
-		let ink: BrowserWindow | undefined;
-		function clearInk() {
-			if (ink && !ink.isDestroyed()) ink.destroy();
-			ink = undefined;
-		}
+		const clearInk = () => overlay.ink(undefined);
 		controller.signal.addEventListener("abort", clearInk, { once: true });
 		handle("erase-drawings", () => overlay.eraseAll());
 		handle("ink", (enabled) => {
 			clearInk();
 			if (!(teach || guiding) || !connected || enabled !== true) return;
-			const layer = (ink = new BrowserWindow({
-				type: "panel",
-				...display.bounds,
-				transparent: true,
-				frame: false,
-				focusable: false,
-				show: false,
-				skipTaskbar: true,
-				webPreferences: {
-					sandbox: true,
-					contextIsolation: true,
-					nodeIntegration: false,
-				},
-			}));
-			layer.setContentProtection(!showOwnWindows());
-			layer.setAlwaysOnTop(true, "floating");
-			layer.setVisibleOnAllWorkspaces(true, {
-				visibleOnFullScreen: true,
-				skipTransformProcessType: true,
-			});
-			layer.once("ready-to-show", () => {
-				if (!layer.isDestroyed()) {
-					layer.showInactive();
-					window.moveTop();
-				}
-			});
-			void layer
-				.loadURL(
-					"data:text/html," +
-						encodeURIComponent(`<body style="margin:0;cursor:crosshair;overflow:hidden;background:rgba(0,0,0,.01)"><canvas></canvas><script>
- const canvas=document.querySelector("canvas");canvas.width=innerWidth;canvas.height=innerHeight;
- const ctx=canvas.getContext("2d");ctx.strokeStyle="#087fff";ctx.lineWidth=4;ctx.lineCap="round";
- canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(e.clientX,e.clientY)};
- canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){ctx.lineTo(e.clientX,e.clientY);ctx.stroke()}};
- </script>`),
-				)
-				.catch(() => {
-					// A replaced layer's load also rejects; leave the newer one.
-					if (ink === layer) clearInk();
-				});
+			overlay.ink(display);
 		});
 		let compacted = false;
 		// As tall as what it shows. The rest would be invisible and take clicks.
@@ -1405,16 +1362,17 @@ export function createMacAssist(
 		let plan: ReturnType<typeof screenPlanner> | undefined;
 		/** The planner can note text it reads. A local model can't. */
 		let takesNotes = false;
-		const markers: BrowserWindow[] = [];
+		let markers = 0;
 		/** Moves the callout of a shown step to where its target went. */
 		let aimCallout: ((place: { x: number; y: number }) => void) | undefined;
 		function clearMarkers() {
 			aimCallout = undefined;
-			for (const marker of markers.splice(0)) marker.destroy();
+			overlay.unmark();
 		}
 		/** Returns how to move it. Places are thousandths of the display. */
 		function mark(x: number, y: number, color: string, label = "") {
-			const at = (x: number, y: number) => {
+			const key = String(++markers);
+			const show = (x: number, y: number) => {
 				const dot = {
 					x:
 						display.bounds.x +
@@ -1427,57 +1385,17 @@ export function createMacAssist(
 					width: 36,
 					height: 36,
 				};
-				const callout = macCallout(dot, label, area, window.getBounds());
-				return { bounds: callout?.bounds ?? dot, url: callout?.url ?? ring };
-			};
-			const ring =
-				"data:text/html," +
-				encodeURIComponent(
-					`<style>body{margin:0;overflow:hidden}svg{filter:drop-shadow(0 1px 1px #20133788)}
-@media(prefers-reduced-motion:no-preference){circle{transform-origin:18px 18px;animation:land 240ms ease-out}@keyframes land{from{transform:scale(.6);opacity:.3}}}</style>
-<svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-<circle cx="18" cy="18" r="11" stroke="white" stroke-width="5"/>
-<circle cx="18" cy="18" r="11" stroke="${color}" stroke-width="2.5"/>
-<path d="M18 18 33 24 27 26 24 33Z" fill="${color}" stroke="white" stroke-linejoin="round" stroke-width="2"/>
-</svg>`,
-				);
-			let shown = at(x, y);
-			const marker = new BrowserWindow({
-				type: "panel",
-				...shown.bounds,
-				frame: false,
-				transparent: true,
-				show: false,
-				focusable: false,
-				hasShadow: false,
-				alwaysOnTop: true,
-				enableLargerThanScreen: true,
-				webPreferences: {
-					sandbox: true,
-					contextIsolation: true,
-					nodeIntegration: false,
-				},
-			});
-			markers.push(marker);
-			marker.setContentProtection(!showOwnWindows());
-			marker.setIgnoreMouseEvents(true);
-			marker.setVisibleOnAllWorkspaces(true, {
-				visibleOnFullScreen: true,
-				skipTransformProcessType: true,
-			});
-			marker.once("ready-to-show", () => {
-				if (!marker.isDestroyed()) marker.showInactive();
-			});
-			void marker.loadURL(shown.url).catch(() => {});
-			return (x: number, y: number) => {
-				if (marker.isDestroyed()) return;
-				const next = at(x, y);
-				marker.setBounds(next.bounds);
 				// Near an edge the callout changes sides.
-				if (next.url !== shown.url)
-					void marker.loadURL(next.url).catch(() => {});
-				shown = next;
+				const callout = macCallout(dot, label, area, window.getBounds());
+				overlay.mark(
+					display,
+					key,
+					callout?.bounds ?? dot,
+					callout?.html ?? ring(color),
+				);
 			};
+			show(x, y);
+			return show;
 		}
 		// A shown step's target went elsewhere on the screen, or is gone. This
 		// only moves or removes our own callout.
@@ -1502,7 +1420,7 @@ export function createMacAssist(
 			return [
 				{ x, y, width, height: display.workArea.y - y },
 				window.getBounds(),
-				...markers.map((marker) => marker.getBounds()),
+				...overlay.marked(),
 			].map(inPicture);
 		}
 		/** A screen area in thousandths of the shared display's picture. */

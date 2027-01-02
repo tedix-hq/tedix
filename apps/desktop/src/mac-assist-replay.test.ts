@@ -47,6 +47,8 @@ function toolbarCovers(x: number, y: number) {
 
 class FakeWindow extends EventEmitter {
 	static getFocusedWindow = () => null;
+	static made: FakeWindow[] = [];
+	takesMouse = true;
 	private url = "";
 	private destroyed = false;
 	private focused = false;
@@ -63,6 +65,7 @@ class FakeWindow extends EventEmitter {
 
 	constructor(private area: typeof bounds) {
 		super();
+		FakeWindow.made.push(this);
 	}
 
 	setVisibleOnAllWorkspaces = noop;
@@ -79,7 +82,9 @@ class FakeWindow extends EventEmitter {
 	};
 	isFocused = () => this.focused;
 	setFocusable = noop;
-	setIgnoreMouseEvents = noop;
+	setIgnoreMouseEvents = (ignore: boolean) => {
+		this.takesMouse = !ignore;
+	};
 	getBounds = () => this.area;
 	setBounds = (area: typeof bounds) => (this.area = area);
 	async loadFile(file: string, options?: { query?: Record<string, string> }) {
@@ -947,6 +952,7 @@ async function replay(
 		| "wordEffect"
 		| "twoWindows"
 		| "lesson"
+		| "overlayMouse"
 		| "lessonPending"
 		| "lessonDeclared"
 		| "lessonWatch"
@@ -1858,6 +1864,27 @@ async function replay(
 				],
 			});
 		}
+		if (mode === "overlayMouse") {
+			const step =
+				plans.length < 3
+					? { action: "click", text: `Click step ${plans.length}` }
+					: { action: "done", text: "done: That was the last step." };
+			return Response.json({
+				choices: [
+					{
+						message: {
+							content: JSON.stringify({
+								...step,
+								x: 500,
+								y: 600,
+								x2: 0,
+								y2: 0,
+							}),
+						},
+					},
+				],
+			});
+		}
 		if (mode === "wordEffect")
 			return Response.json({
 				choices: [
@@ -2567,6 +2594,43 @@ async function replay(
 			if (mode === "stop") pressReturn(); // The field is still empty.
 			Object.assign(prompt, { value: typedTask });
 			prompt.dispatchEvent(new browser.Event("input"));
+			if (mode === "overlayMouse") {
+				FakeWindow.made.length = 0;
+				// The overlay's panels. One that takes the mouse has Draw on.
+				const overlays = () =>
+					FakeWindow.made.filter(
+						(w) =>
+							!w.isDestroyed() && w.webContents.getURL().startsWith("data:"),
+					);
+				const takingMouse = () => overlays().filter((w) => w.takesMouse).length;
+				const guide = (text: string) =>
+					until(
+						() =>
+							!element("lesson").hidden &&
+							element("guide").textContent === text,
+						text,
+					);
+				Object.assign(element("teach"), { checked: true });
+				element("run").click();
+				for (const text of ["Click step 1", "Click step 2"]) {
+					await guide(text);
+					expect(overlays()).toHaveLength(1);
+					expect(takingMouse()).toBe(0);
+					element("draw").click();
+					await until(() => takingMouse() === 1, "drawing on");
+					element("draw").click();
+					await until(() => takingMouse() === 0, "drawing off", 200);
+					element("draw").click();
+					await until(() => takingMouse() === 1, "drawing on again");
+					element("next").click();
+					// At once, not only when the next step or the answer is there.
+					await until(() => !overlays().length, `${text} cleared`, 200);
+				}
+				await until(() => calls("end") === 1, "lesson ended");
+				expect(overlays()).toEqual([]);
+				expect(inputs).toHaveLength(0);
+				return;
+			}
 			if (mode === "stop") {
 				// A new line, and a confirmed Japanese, Chinese or Korean word.
 				expect(pressReturn({ shiftKey: true })).toBe(true);
@@ -9928,6 +9992,8 @@ for (const [name, task, step, sent] of [
 	});
 test("Nightly pastes two values with one separator and no trailing space after a keyboard handoff", () =>
 	replay("crossAppCopy", undefined, "runs"));
+test("a shown step's overlay takes no mouse once Draw is off or the step ends", () =>
+	replay("overlayMouse"));
 test("a plan made while the screen alert was up is dropped and nothing is sent until it is gone", () =>
 	replay("screenAlert"));
 test("without a screen alert the first action goes out once the watch has answered", () =>

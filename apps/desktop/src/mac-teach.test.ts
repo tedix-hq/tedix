@@ -4,7 +4,10 @@ import type { Place } from "./mac-picture";
 import { keepPointing } from "./mac-teach";
 
 /** Runs it over where the target is at each 100 ms, until that list ends. */
-async function point(places: (Place | undefined)[]) {
+async function point(
+	places: (Place | undefined)[],
+	stays?: (step: number) => boolean,
+) {
 	const moves: (Place | "gone")[] = [];
 	const controller = new AbortController();
 	let time = 0;
@@ -14,6 +17,7 @@ async function point(places: (Place | undefined)[]) {
 		move: (to) => void moves.push(to),
 		gone: () => void moves.push("gone"),
 		signal: controller.signal,
+		stays: stays && (() => stays(time / 100)),
 		now: () => time,
 		wait: async (ms) => {
 			time += ms;
@@ -47,15 +51,21 @@ test("a target that closed takes its callout away once, and nothing moves after"
 	expect(await point([menu, ...gone, menu, menu])).toEqual([menu, "gone"]);
 	// It could never be followed, such as on a plain area: the callout stays.
 	expect(await point(gone)).toEqual([]);
+	// Not while the person draws on it, nor after they cleared that until it
+	// has been seen again.
+	const drawing = (step: number) => step > 0 && step < 13;
+	expect(await point([menu, ...gone, ...gone], drawing)).toEqual([menu]);
+	expect(await point([menu, ...gone, menu, ...gone], drawing)).toEqual([
+		menu,
+		"gone",
+	]);
 });
 
 test("a callout keeps a whole step readable and stays on the screen", () => {
 	const area = { x: 0, y: 0, width: 800, height: 600 };
 	const panel = { x: 0, y: 500, width: 200, height: 100 };
 	const html = (text: string, x = 400) =>
-		decodeURIComponent(
-			macCallout({ x, y: 300, width: 36, height: 36 }, text, area, panel)!.url,
-		);
+		macCallout({ x, y: 300, width: 36, height: 36 }, text, area, panel)!.html;
 	const step = "Open the File menu, then choose Export as PDF";
 	expect(html(step)).toContain(`>${step}</div>`);
 	expect(

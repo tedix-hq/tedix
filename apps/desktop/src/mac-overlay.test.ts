@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/utils/mac-control";
 import { expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
-import { macOverlay } from "./mac-overlay";
+import { macOverlay, ring } from "./mac-overlay";
 import { macTaskContext } from "./mac-task-context";
 
 const display = {
@@ -408,5 +408,50 @@ test("outdated replies draw nothing, and drawings end with their task", async ()
 	screens.listeners.get("display-metrics-changed")!({}, display, ["bounds"]);
 	expect([count, draw("two", before)]).toEqual([0, 0]);
 
+	overlay.close();
+});
+
+test("markers stay through a model's clear, and ink takes the mouse only while on", async () => {
+	windows.length = 0;
+	const overlay = macOverlay(Fake as never, true, fakeScreens());
+	const dot = { x: -900, y: 50, width: 36, height: 36 };
+	overlay.mark(display, "1", dot, ring("#7951d6"));
+	overlay.draw(
+		display,
+		[{ kind: "circle", id: "c", x: 10, y: 10, radius: 4 }],
+		picture,
+	);
+	overlay.ink(display);
+	await settle();
+	const [panel] = windows as [Fake];
+	const pad = () => panel.page.document.getElementById("ink");
+	const mark = () => panel.page.document.querySelector(".mark");
+	expect(panel.ignoresMouse).toBe(false);
+	// Under the floating panels, which have the button to end it.
+	expect(panel.calls.at(-1)).toEqual(["top", true, "floating", -1]);
+	expect(mark()?.getAttribute("style")).toContain("left:100px;top:50px");
+	const drawn = pad();
+	expect(drawn).not.toBeNull();
+
+	// A repaint keeps the strokes, and the model can't erase the marker.
+	overlay.draw(display, [{ kind: "clear" }], picture);
+	await settle();
+	expect(pad()).toBe(drawn);
+	expect(panel.find("c")).toBeNull();
+	expect(mark()).not.toBeNull();
+	expect(overlay.marked()).toEqual([dot]);
+
+	overlay.ink(undefined);
+	expect(panel.ignoresMouse).toBe(true);
+	expect(panel.calls.at(-1)).toEqual(["top", true, "screen-saver"]);
+	await settle();
+	expect(pad()).toBeNull();
+	overlay.unmark();
+	expect(panel.destroyed).toBe(true);
+
+	// Ink alone leaves no panel behind.
+	overlay.ink(display);
+	overlay.ink(undefined);
+	expect(windows.at(-1)!.destroyed).toBe(true);
 	overlay.close();
 });
