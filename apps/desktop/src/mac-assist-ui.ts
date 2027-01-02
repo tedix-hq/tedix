@@ -669,9 +669,9 @@ function setInk(enabled: boolean) {
 	inking = enabled;
 	guideInterruptedAt = performance.now();
 	draw.textContent = onScreen(inking ? "Clear drawing" : "Draw");
-	void macVoice.ink(inking);
+	return macVoice.ink(inking);
 }
-draw.onclick = () => setInk(!inking);
+draw.onclick = () => void setInk(!inking);
 document.getElementById("next")!.onclick = () => requestNextStep?.();
 const erase = document.getElementById("erase-drawings")!;
 erase.onclick = () => void macVoice.eraseDrawings();
@@ -2853,8 +2853,8 @@ async function execute(
 				}
 				await new Promise<void>((resolve) => {
 					const waiting = new AbortController();
-					requestNextStep = () => {
-						if (inking) setInk(false);
+					requestNextStep = async () => {
+						await setInk(false);
 						requested = true;
 					};
 					nextStep = () => {

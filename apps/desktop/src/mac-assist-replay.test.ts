@@ -2697,8 +2697,9 @@ async function replay(
 					element("draw").click();
 					await until(() => takingMouse() === 1, "drawing on again");
 					element("next").click();
-					// At once, not only when the next step or the answer is there.
-					await until(() => !overlays().length, `${text} cleared`, 200);
+					// Release the mouse before waiting for a fresh frame to advance.
+					await until(() => takingMouse() === 0, "drawing off at Next", 200);
+					await until(() => !overlays().length, `${text} cleared`);
 				}
 				await until(() => calls("end") === 1, "lesson ended");
 				expect(overlays()).toEqual([]);
@@ -5956,25 +5957,27 @@ async function replay(
 				await speak(lesson);
 				await pointedAt(1);
 				const beforeInk = [...restored];
-				const draw = element("draw");
-				activateFixture(process.pid);
-				draw.click();
-				await until(() => calls("ink") === 1, "ink enabled");
+				const clickLesson = (id: "draw" | "next") => {
+					const prior = `${frontPid} ${frontWindow}`;
+					frontPid = process.pid;
+					frontMonitor.write(`${frontPid} ${prior}\n`);
+					panel.focus();
+					element(id).click();
+				};
+				const handedBack = async (count: number, label: string) => {
+					await until(() => frontPid === 42 && !panel.isFocused(), label);
+					expect(restored).toEqual([...beforeInk, ...Array(count).fill(30)]);
+				};
+				clickLesson("draw");
+				await handedBack(1, "Draw returned focus");
 				inputMonitor.write("click 800 500\ninput\n");
 				replaced = true;
 				await quiet(1200);
 				expect(element("lesson").hidden).toBe(false);
-				draw.click();
-				await until(() => calls("ink") === 2, "ink cleared");
-				inputMonitor.write("input\n");
-				await quiet(1800);
-				expect(element("lesson").hidden).toBe(false);
-				expect(plans).toHaveLength(1);
-				expect(restored).toEqual(beforeInk);
-				expect(frontPid).toBe(process.pid);
 				// The front-app event can precede delivery of the last obscured frames.
 				frameLag = 3000;
-				activateFixture(42);
+				clickLesson("draw");
+				await handedBack(2, "Clear drawing returned focus");
 				await quiet(1000);
 				expect(element("lesson").hidden).toBe(false);
 				expect(plans).toHaveLength(1);
@@ -5986,20 +5989,11 @@ async function replay(
 				inputMonitor.write("click 800 500\n");
 				await pointedAt(2);
 				untouched();
-				expect(restored).toEqual(beforeInk);
 				// A panel click can activate Tedix even with the ink already clear.
-				activateFixture(process.pid);
-				replaced = true;
-				element("next").click();
-				await quiet(1200);
-				expect(element("lesson").hidden).toBe(false);
-				expect(plans).toHaveLength(2);
-				activateFixture(43);
-				replaced = false;
+				clickLesson("next");
+				await handedBack(3, "Next step returned focus");
 				await pointedAt(3);
 				untouched();
-				expect(restored).toEqual(beforeInk);
-				expect(frontPid).toBe(43);
 				element("stop").click();
 				return;
 			}
@@ -9826,7 +9820,7 @@ test("a plan's drawings show on its display, clear on a new picture or cancel, a
 
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, mode] of [
-		["ink and panel focus leave the lesson waiting", "lessonInkFocus"],
+		["lesson buttons return focus without sending input", "lessonInkFocus"],
 		["no follow-up in a lesson becomes input", "lesson"],
 		["words before a lesson's first reply are only shown", "lessonPending"],
 		["a first reply without a step still makes a lesson", "lessonDeclared"],

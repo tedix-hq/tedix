@@ -1091,11 +1091,33 @@ export function createMacAssist(
 		};
 		controller.signal.addEventListener("abort", clearInk, { once: true });
 		handle("erase-drawings", () => overlay.eraseAll());
-		handle("ink", (enabled) => {
+		handle("ink", async (enabled) => {
 			clearInk();
-			if (!(teach || guiding) || !connected || enabled !== true) return;
-			inking = true;
-			overlay.ink(display);
+			if (!(teach || guiding) || !connected) return;
+			if (enabled === true) {
+				inking = true;
+				overlay.ink(display);
+			}
+			// Skydive's drawing panel never becomes key or main (Work c444e0d5,
+			// §G). If a lesson button made our panel key, give up the keyboard.
+			if (correctionFocus || !noOtherTedixWindowFocused()) return;
+			if (window.isFocused()) {
+				window.blur();
+				window.showInactive();
+			}
+			const signal = controller.signal;
+			const front = await input
+				.snapshot(signal, 0, false)
+				.catch(() => undefined);
+			const prior = previousWindow;
+			if (front?.pid !== process.pid || observedPid !== process.pid || !prior)
+				return;
+			const stillOurs = () =>
+				active() &&
+				!correctionFocus &&
+				previousWindow === prior &&
+				noOtherTedixWindowFocused();
+			await input.restore(prior, signal, stillOurs, true);
 		});
 		let compacted = false;
 		// As tall as what it shows. The rest would be invisible and take clicks.

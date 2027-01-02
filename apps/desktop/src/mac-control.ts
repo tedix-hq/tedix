@@ -824,15 +824,11 @@ export function macInput(root: string) {
 			target: Front,
 			signal: AbortSignal,
 			stillReviewed: () => boolean,
-			/** Between two requests the window may have moved or changed size. */
+			/** Restore the exact window even if its bounds are unknown or changed. */
 			anyPlace = false,
 		) {
-			if (
-				!target.window ||
-				!target.bounds ||
-				signal.aborted ||
-				!stillReviewed()
-			)
+			const bounds = anyPlace ? "any" : target.bounds;
+			if (!target.window || !bounds || signal.aborted || !stillReviewed())
 				return;
 			try {
 				await run(
@@ -842,7 +838,7 @@ export function macInput(root: string) {
 						String(process.pid),
 						String(target.pid),
 						String(target.window),
-						anyPlace ? "any" : target.bounds,
+						bounds,
 					],
 					signal,
 				);
