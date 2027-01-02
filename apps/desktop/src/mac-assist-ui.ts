@@ -1891,7 +1891,7 @@ function giveUpPendingJobs() {
 	return waiting.length > 0;
 }
 
-/** Record the new turn before waiting for the first reply or an earlier command. */
+/** Record the new turn before waiting for the first reply or earlier words. */
 function queuePendingTurn(words: string, version: number, typed = false) {
 	const intent = watchIntent(words);
 	if (intent === "clarify") {
@@ -1913,7 +1913,7 @@ function queuePendingTurn(words: string, version: number, typed = false) {
 		return { followOn: true };
 	}
 	if (
-		!paused.firstReplyPending ||
+		(!paused.firstReplyPending && !(typed && paused.pendingWords?.size)) ||
 		paused.show ||
 		teach.checked ||
 		stopsWatching(words) ||
@@ -1956,6 +1956,9 @@ async function heldTask(
 		);
 		const shows =
 			latestKind || commands.some(Boolean) ? await paused.declaring : undefined;
+		// Enter records its words before releasing the editor. Until then an
+		// earlier turn must leave queued words for Enter to adopt or replace.
+		while (correctionEdit) await correctionEdit.promise;
 		if (
 			(!current() && !session.sameRequest(version)) ||
 			paused !== (running ?? parked ?? teaching ?? unanswered)
@@ -2048,6 +2051,7 @@ async function heldTask(
 	if (!current()) return;
 	if (paused && !paused.show && paused.declaring) {
 		const shows = await paused.declaring;
+		while (correctionEdit) await correctionEdit.promise;
 		if (!current()) return;
 		if (shows) paused.show = true;
 		else if (shows === undefined) {

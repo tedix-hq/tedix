@@ -975,6 +975,7 @@ async function replay(
 		| "lessonReplacement"
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
+		| `lessonQueuedEditing${"W1" | "W6" | "W12" | "L1" | "Controls"}`
 		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
@@ -1712,7 +1713,8 @@ async function replay(
 					: request === "click the pear"
 						? [undefined, 250]
 						: [
-								mode.startsWith("lessonQueuedReplacement") &&
+								(mode.startsWith("lessonQueuedReplacement") ||
+									mode.startsWith("lessonQueuedEditing")) &&
 								!request.startsWith(apple)
 									? 500
 									: 750,
@@ -6392,6 +6394,104 @@ async function replay(
 					}
 					return;
 				}
+				if (mode.startsWith("lessonQueuedEditing")) {
+					const scenario = mode.slice("lessonQueuedEditing".length);
+					const finish = "The requested steps are done.";
+					const noInput = () => {
+						expect(inputs).toHaveLength(0);
+						expect(element("review").hidden).toBe(true);
+						expect(element("caption").textContent).not.toContain(finish);
+					};
+					const escape = () => {
+						for (const type of ["keydown", "keyup"])
+							field.dispatchEvent(
+								new browser.KeyboardEvent(type, {
+									key: "Escape",
+									bubbles: true,
+								}),
+							);
+					};
+					if (scenario === "Controls") {
+						for (const [deliver, words, enter] of [
+							[speak, "Leave the apple alone; pick the fig.", ""],
+							[typed, "Gemeint war die Pflaume.", ""],
+							[
+								speak,
+								"Eigentlich meinte ich die Aprikose.",
+								"Markiere die Kirsche.",
+							],
+							[typed, "Use the grape in its place.", "Make it the peach."],
+						] as const) {
+							const release = await begin();
+							await deliver(words);
+							await openBox();
+							release();
+							await Bun.sleep(300);
+							noInput();
+							if (enter) await send(enter);
+							else escape();
+							await complete([apple, enter || words], [500]);
+						}
+						const release = await begin();
+						const end = await beginSpeech();
+						release();
+						await Bun.sleep(300);
+						await end("Eigentlich die Mandarine.");
+						await complete([apple, "Eigentlich die Mandarine."], [500]);
+						return;
+					}
+					const release = await begin();
+					const replace = scenario === "W6" ? typed : speak;
+					const words =
+						scenario === "W6"
+							? "Instead, select the orange"
+							: "No, the lime instead";
+					await replace(words);
+					await openBox();
+					const firstPlan = ipc.mock.calls.findLastIndex(
+						([channel]) => channel === "mac-assist:planStep",
+					);
+					release();
+					await ipc.mock.results[firstPlan]!.value;
+					// L1 submits on the next tick after the first plan's IPC reply.
+					await Bun.sleep(scenario === "L1" ? 0 : 300);
+					noInput();
+					if (scenario === "W12") {
+						jobHolds = [];
+						await send("What is Codex doing?");
+						await until(() => jobHolds?.length === 1, "status sent");
+						noInput();
+						const [reply] = jobHolds!;
+						jobHolds = undefined;
+						reply!.resolve();
+						await until(
+							() =>
+								plans.length > 1 ||
+								element("caption").textContent?.includes(
+									"Please ask again.",
+								) === true,
+							"replacement resumed or reported dropped",
+						);
+						if (element("caption").textContent?.includes("Please ask again.")) {
+							await says(
+								`I didn't run your new request or continue the previous task. Please ask again. ${agentAnswer}`,
+							);
+							await Bun.sleep(300);
+							noInput();
+							expect(plans.map(({ task }) => task)).toEqual([apple]);
+						} else await complete([apple, words], [500]);
+						expect(posted).toEqual(["status"]);
+					} else {
+						const next = "and then click the pear";
+						await send(next);
+						await complete(
+							[apple, `${words}\nWhen that is finished: ${next}`],
+							[500, 250],
+						);
+						expect(posted).toEqual([]);
+					}
+					return;
+				}
 				if (mode.startsWith("lessonQueuedReplacement")) {
 					const isTyped = mode === "lessonQueuedReplacementTyped";
 					const replace = isTyped ? typed : speak;
@@ -8951,6 +9051,13 @@ for (const acts of [undefined, "runs"] as const)
 		test(
 			`late stop: Dismiss at handoff ${name}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonSessionStopHandoff${name}`, undefined, acts),
+			40_000,
+		);
+for (const acts of [undefined, "runs"] as const)
+	for (const scenario of ["W1", "W6", "W12", "L1", "Controls"] as const)
+		test(
+			`correction box at first plan return: ${scenario}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonQueuedEditing${scenario}`, undefined, acts),
 			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
