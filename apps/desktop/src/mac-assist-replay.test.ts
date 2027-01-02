@@ -851,6 +851,15 @@ type VoiceEnd =
 	| "Dismissed"
 	| "Retried";
 
+/** How a session ends after a stop refusal that only the caption showed. */
+type CaptionEnd =
+	| "Track"
+	| "Picture"
+	| "Microphone"
+	| "Stopped"
+	| "Typed"
+	| "Jobs";
+
 async function replay(
 	scenario:
 		| WatchIntent
@@ -911,6 +920,7 @@ async function replay(
 		| "lessonSessionStopUnordered"
 		| "lessonSessionStopArrived"
 		| `lessonVoiceEnd${VoiceEnd}${"" | "Muted"}`
+		| `lessonCaptionStop${CaptionEnd}`
 		| `lessonSessionStopRetry${"" | "Mixed" | "Overtaken" | "Dismissed" | "AfterEnd" | "ScreenLost"}`
 		| "lessonFailed"
 		| "lessonCapture"
@@ -1925,6 +1935,7 @@ async function replay(
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`) +
 			(agentJobs && mode === "liveVoice" ? "-jobs" : "") +
+			(agentStop && mode === "liveVoice" ? "-refused" : "") +
 			(watchIntent ? `-${++twoRuns}` : "") +
 			(mode === "lessonSessionPairs" ? `-${typedPair}` : "");
 		focused = agent?.space;
@@ -4227,7 +4238,29 @@ async function replay(
 					caption: element("caption").textContent ?? "",
 					told: told().content,
 				};
-				element("stop").click();
+				if (!agentStop) {
+					element("stop").click();
+					return;
+				}
+				// Live voice drops after a refusal that only the caption showed.
+				const note = () =>
+					element("stop-note").hidden
+						? ""
+						: element("stop-note").querySelector("span")!.textContent;
+				const line = (await agentStop).text;
+				expect(jobsSeen.caption).toBe(line);
+				expect(note()).toBe("");
+				channel.dispatchEvent(new Event("close"));
+				await until(() => calls("end") === 1, "session ended");
+				await Bun.sleep(600);
+				expect(element("status").textContent).toBe(
+					"Live voice disconnected. Sharing stopped.",
+				);
+				expect(note()).toBe(line);
+				expect(agentJobs).toEqual(["stop"]);
+				expect(calls("end")).toBe(1);
+				expect(plans).toHaveLength(0);
+				expect(inputs).toHaveLength(0);
 				return;
 			}
 			if (spokenStop) {
@@ -4795,6 +4828,120 @@ async function replay(
 				);
 				expect(plans.at(-1)?.task).toBe(task);
 			};
+			if (mode.startsWith("lessonCaptionStop")) {
+				const posted = (agentJobs = []) as string[];
+				const how = mode.slice("lessonCaptionStop".length) as CaptionEnd;
+				const note = () =>
+					element("stop-note").hidden
+						? ""
+						: element("stop-note").querySelector("span")!.textContent;
+				const failed = (job: string) =>
+					`Codex may not have been stopped: ${job}\nThe request was refused.`;
+				const answer = (job: string, confirmed?: true) =>
+					confirmed
+						? {
+								text: "Stopping Codex.",
+								stops: { failed: [], stopped: [job] },
+							}
+						: {
+								text: failed(job),
+								stops: {
+									failed: [{ job, text: failed(job) }],
+									stopped: [],
+								},
+							};
+				const typed = async (text: string) => {
+					const field =
+						browser.document.querySelector<
+							InstanceType<typeof browser.HTMLInputElement>
+						>("#correction")!;
+					element("revise").click();
+					await until(() => !field.hidden, "correction opens");
+					field.value = text;
+					for (const type of ["keydown", "keyup"])
+						field.dispatchEvent(
+							new browser.KeyboardEvent(type, { key: "Enter", bubbles: true }),
+						);
+					await until(() => field.hidden, "correction sent");
+					await Bun.sleep(50);
+				};
+				/** A stop answered at once, with no task or watch: the caption tells. */
+				const stop = async (job: string, confirmed?: true, say = speak) => {
+					const answered = answer(job, confirmed);
+					agentStop = Promise.resolve(answered);
+					await say("Stop Codex");
+					await until(
+						() => element("caption").textContent === answered.text,
+						`${job}: told in the caption`,
+					);
+					agentStop = undefined;
+				};
+				/** A stop whose answer comes when the replay gives it. */
+				const stopOut = async () => {
+					const held = Promise.withResolvers<ReturnType<typeof answer>>();
+					agentStop = held.promise;
+					const before = posted.length;
+					await speak("Stop Codex");
+					await until(() => posted.length === before + 1, "stop sent");
+					agentStop = undefined;
+					await speak("What is Codex doing?");
+					await until(
+						() => element("caption").textContent === agentAnswer,
+						"status answered",
+					);
+					return async (job: string, confirmed?: true) => {
+						held.resolve(answer(job, confirmed));
+						await Bun.sleep(100);
+					};
+				};
+				const end = async () => {
+					if (how === "Stopped") element("stop").click();
+					else if (how === "Picture")
+						rendererEvents.emit("mac-assist:picture", {}, undefined);
+					else if (how === "Microphone") {
+						Object.assign(Reflect.get(globalThis, "macVoice"), {
+							pcm: () => Promise.reject(Error("gone")),
+						});
+						audio();
+					} else microphone.dispatchEvent(new Event("ended"));
+					await until(() => calls("end") === 1, "session ended");
+					await Bun.sleep(100);
+				};
+				let shown: string;
+				let asked: number;
+				if (how === "Jobs") {
+					// Three refused on time, one of them then stopped by a retry.
+					await stop("one");
+					await stop("two");
+					await stop("three");
+					await stop("one", true);
+					expect(note()).toBe("");
+					const retried = await stopOut();
+					const other = await stopOut();
+					await end();
+					expect(note()).toBe(`${failed("two")}\n${failed("three")}`);
+					asked = posted.length;
+					await retried("two", true);
+					expect(note()).toBe(failed("three"));
+					await other("four");
+					shown = `${failed("three")}\n${failed("four")}`;
+				} else {
+					await stop("one", undefined, how === "Typed" ? typed : speak);
+					expect(note()).toBe("");
+					asked = posted.length;
+					await end();
+					shown = how === "Stopped" ? "" : failed("one");
+				}
+				expect(note()).toBe(shown);
+				await Bun.sleep(600);
+				expect(note()).toBe(shown);
+				expect(posted).toHaveLength(asked);
+				expect(calls("share")).toBe(1);
+				expect(calls("end")).toBe(1);
+				expect(plans).toHaveLength(0);
+				untouched();
+				return;
+			}
 			if (mode.startsWith("lessonVoiceEnd")) {
 				const posted = (agentJobs = []) as string[];
 				const muted = mode.endsWith("Muted");
@@ -8282,6 +8429,35 @@ test.skipIf(process.platform !== "darwin")(
 	},
 	120_000,
 );
+for (const acts of [undefined, "runs"] as const)
+	test(`caption stop warning: Disconnected, ${acts ? "without" : "with"} cards`, async () => {
+		const text =
+			"Codex may not have been stopped: one\nThe request was refused.";
+		agentJobs = [];
+		agentStop = Promise.resolve({
+			text,
+			stops: { failed: [{ job: "one", text }], stopped: [] },
+		});
+		try {
+			await replay("liveVoice", undefined, acts);
+		} finally {
+			agentJobs = agentStop = undefined;
+		}
+	}, 40_000);
+for (const acts of [undefined, "runs"] as const)
+	for (const end of [
+		"Track",
+		"Picture",
+		"Microphone",
+		"Stopped",
+		"Typed",
+		"Jobs",
+	] as const)
+		test(
+			`caption stop warning: ${end}, ${acts ? "without" : "with"} cards`,
+			() => replay(`lessonCaptionStop${end}`, undefined, acts),
+			40_000,
+		);
 for (const acts of [undefined, "runs"] as const)
 	for (const end of [
 		"Track",

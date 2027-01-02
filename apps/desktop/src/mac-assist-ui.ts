@@ -1104,6 +1104,8 @@ function finish(message?: string, ready = false, asked = false) {
 	// A session can end by itself, perhaps before a stop has answered. The
 	// ended panel, which may be a fresh page, still tells a failed one.
 	const owed = !asked;
+	// Ending takes the caption, which may be all that told a refusal.
+	if (owed) warnCaptionStops();
 	if (owed) void macVoice.keepStops(knownStops(), [...unheard]).catch(() => {});
 	running = parked = teaching = unanswered = undefined;
 	forgetCorrection();
@@ -1355,6 +1357,8 @@ const stopJobs = new Map<
 		dismissed: number;
 		/** What the warning says of the job. */
 		line?: StopOutcome["failed"][number];
+		/** A refusal that only the caption told. */
+		captionOnly?: StopOutcome["failed"][number];
 	}
 >();
 /** Handoff questions still out, by number. */
@@ -1363,7 +1367,8 @@ let handoffs = 0;
 /**
  * A confirmed stop takes back the job's warning. A refusal is added to it if
  * `warn`: it then has its own line and is not read aloud, so the newer request
- * keeps its answer. Otherwise it only updates a warning already there.
+ * keeps its answer. Otherwise it only updates a warning already there, or is
+ * held in case the session ends by itself.
  */
 function noteStops({ asked, failed, stopped }: NumberedStops, warn = true) {
 	const about = (id: string) => {
@@ -1374,7 +1379,10 @@ function noteStops({ asked, failed, stopped }: NumberedStops, warn = true) {
 	for (const id of stopped) {
 		const job = about(id);
 		job.stopped = Math.max(job.stopped, asked);
-		if (job.stopped > job.refused) delete job.line;
+		if (job.stopped > job.refused) {
+			delete job.line;
+			delete job.captionOnly;
+		}
 	}
 	for (const line of failed) {
 		const job = about(line.job);
@@ -1386,9 +1394,20 @@ function noteStops({ asked, failed, stopped }: NumberedStops, warn = true) {
 				stopJobs.set(line.job, job);
 			}
 			job.line = line;
-		}
+			delete job.captionOnly;
+		} else if (!job.line && asked > job.refused) job.captionOnly = line;
 		job.refused = Math.max(job.refused, asked);
 	}
+	showStops();
+}
+function warnCaptionStops() {
+	for (const job of stopJobs.values()) {
+		job.line ??= job.captionOnly;
+		delete job.captionOnly;
+	}
+	showStops();
+}
+function showStops() {
 	const lines = [...stopJobs.values()].flatMap(({ line }) => line ?? []);
 	stopNoteText.textContent = lines
 		.filter(
