@@ -268,10 +268,10 @@ export function operatePage(
 		const textStart = Math.min(textFrom ?? shown, all.length);
 		let text = all.slice(
 			textStart,
-			textStart + (readsControls ? 5000 : 15_000),
+			textStart + (readsControls ? 9000 : 15_000),
 		);
 		const firstControl = Math.min(controlsFrom ?? 0, counted.length);
-		let nextControl = Math.min(firstControl + 60, counted.length);
+		let nextControl = Math.min(firstControl + 120, counted.length);
 		const listed: { at: number; control: object }[] = [];
 		for (let at = firstControl; readsControls && at < nextControl; at++) {
 			const node = counted[at]!;

@@ -33,6 +33,8 @@ export const MACHINE_UNAVAILABLE =
 /** How long a call waits for the machine before it hands back a call id. */
 const WAIT_MS = 20_000;
 const POLL_MS = 1_500;
+/** A browser step ends within a second or two, and the next one waits for it. */
+const BROWSER_POLL_MS = 400;
 /** How long starting a run waits for a runner to take the wake. */
 const WAKE_WAIT_MS = 5_000;
 
@@ -461,7 +463,13 @@ export function workspaceMachine(deps: {
 						MACHINE_FILE_ANSWER_WINDOW_MS
 					: undefined;
 			for (;;) {
-				await wait(fileDeadline ? 5_000 : POLL_MS);
+				await wait(
+					fileDeadline
+						? 5_000
+						: tool === "browser_tab"
+							? BROWSER_POLL_MS
+							: POLL_MS,
+				);
 				signal?.throwIfAborted();
 				fileSignal?.throwIfAborted();
 				const current = await readCall(queued.callId).catch(

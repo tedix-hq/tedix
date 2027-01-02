@@ -171,12 +171,12 @@ test("a scrolled page starts at what is on screen and names what is above", () =
 });
 
 test("reading on leaves out a control that became a password field", () => {
-	const page = inbox(80);
+	const page = inbox(160);
 	const from = next(page.read(), "controlsFrom")!;
 	const field = page.document.createElement("input");
 	field.type = "password";
 	page.document.querySelectorAll("button")[from]!.replaceWith(field);
 	const { controls } = page.read({ controlsFrom: from });
 	expect(controls!.map(({ label }) => label)).not.toContain(`Open ${from}`);
-	expect(controls).toHaveLength(80 - from - 1);
+	expect(controls).toHaveLength(160 - from - 1);
 });

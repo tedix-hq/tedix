@@ -115,6 +115,7 @@ export async function serveSharedBrowser(scope: string[]) {
 			lastAdmissionAt: null,
 			topReason: null,
 		});
+	let stepEnded = new AbortController();
 	const loop = createMachineToolsLoop({
 		machineName,
 		reporterId,
@@ -133,6 +134,12 @@ export async function serveSharedBrowser(scope: string[]) {
 			),
 		},
 		paused,
+		// No connection pushes to this loop, so it polls. A step's answer
+		// goes back when the step ends, not with the next poll.
+		pollMs: { active: 500, idle: 3_000 },
+		onRunningChange: (newest) => {
+			if (newest === undefined) stepEnded.abort();
+		},
 
 		log: () => {},
 		audit: (record) =>
@@ -153,9 +160,10 @@ export async function serveSharedBrowser(scope: string[]) {
 				refresh = Date.now() + 60_000;
 			}
 			if (paused()) break;
+			stepEnded = new AbortController();
 			const ms = await loop.cycle();
 			await delay(Math.min(ms, 60000), undefined, {
-				signal: stop.signal,
+				signal: AbortSignal.any([stop.signal, stepEnded.signal]),
 			}).catch(() => {});
 		}
 		return 0;

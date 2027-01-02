@@ -294,6 +294,8 @@ export function createMachineToolsLoop(options: {
 	onCommandStarted?: () => void;
 	/** When the newest call still running started; undefined once none runs. */
 	onRunningChange?: (newestStartedAt: number | undefined) => void;
+	/** Waits between polls after a call and when quiet, for a loop without a connection. */
+	pollMs?: { active: number; idle: number };
 }) {
 	const running = new Set<Promise<void>>();
 	/** When each running call started. */
@@ -758,8 +760,8 @@ export function createMachineToolsLoop(options: {
 		if (commands.size) return MACHINE_TOOL_ACTIVE_MS;
 		if (connected) return MACHINE_TOOL_CONNECTED_MS;
 		return Date.now() - lastCallAt < ACTIVE_WINDOW_MS
-			? MACHINE_TOOL_ACTIVE_MS
-			: MACHINE_TOOL_IDLE_MS;
+			? (options.pollMs?.active ?? MACHINE_TOOL_ACTIVE_MS)
+			: (options.pollMs?.idle ?? MACHINE_TOOL_IDLE_MS);
 	}
 
 	/** True when no call is being answered and no answer waits to be sent. */
