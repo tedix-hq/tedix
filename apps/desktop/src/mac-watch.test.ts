@@ -5,6 +5,7 @@ import { type Glance, macGuard } from "./mac-picture";
 import {
 	macWatch,
 	startsWatchRequest,
+	waitsForTaskCompletion,
 	waitForRegion,
 	watchIntent,
 	watchRequest,
@@ -391,6 +392,82 @@ test("leaves ambiguous labels for clarification and never takes a question tail 
 	expect(watchIntent("Open the export folder")).toBeUndefined();
 	expect(startsWatchRequest("Please tell me when")).toBe(true);
 	expect(startsWatchRequest("As soon as the export")).toBe(true);
+});
+
+test("keeps whole labels and fails closed when single-quote boundaries disagree", () => {
+	for (const label of [
+		"‘L’équipe n’a pas répondu, réessayez’",
+		"'L'équipe n'a pas répondu, réessayez'",
+		"„Álvaro’s Prüfung, noch nicht fertig“",
+		"«L'écran charge, patientez»",
+		"「読み込み中, しばらくお待ちください」",
+	]) {
+		const until = `${label} appears`;
+		expect(watchRequest(`When ${until}, click the pear`)).toEqual({
+			until,
+			then: { task: "click the pear" },
+		});
+	}
+	for (const text of [
+		"When ‘Don’t worry, we saved it appears, click the pear",
+		"When 'The dogs' bowls, now full' are visible, click the pear",
+		"When «L’écran charge, patientez” appears, click the pear",
+	])
+		expect(watchIntent(text)).toBe("clarify");
+	expect(
+		watchRequest("When the dogs' bowls are full, click the pear")?.until,
+	).toBe("the dogs' bowls are full");
+});
+
+test("reads polite conditional requests without guessing where undelimited speech splits", () => {
+	for (const task of [
+		"could you click the pear?",
+		"will you click the pear please",
+		"click the pear, would you?",
+		"click the pear, okay?",
+	]) {
+		expect(watchRequest(`When the spinner is gone, ${task}`)).toEqual({
+			until: "the spinner is gone",
+			then: { task },
+		});
+	}
+	expect(
+		watchRequest(
+			"Wait until the spinner is gone then could you click the pear",
+		),
+	).toEqual({
+		until: "the spinner is gone",
+		then: { task: "could you click the pear" },
+	});
+	expect(
+		watchRequest("When the spinner is gone, tell me, will you?")?.then,
+	).toBe("tell");
+	for (const question of [
+		"When the spinner is gone, can you see the pear?",
+		"When the spinner is gone, can you tell me the time?",
+		"When the spinner is gone, will you be able to see it?",
+		"When the spinner is gone, could you click it or is it disabled?",
+		"Wenn der Ladebalken weg ist, kannst du die Birne sehen",
+		"When exactly does the show open",
+	])
+		expect(watchIntent(question)).toBe("question");
+	for (const text of [
+		"When the upload finishes click the pear",
+		"Once the upload finishes click the pear",
+		"When the spinner is gone, could you?",
+		"When the spinner is gone, could you actually read it?",
+	])
+		expect(watchIntent(text)).toBe("clarify");
+	expect(
+		waitsForTaskCompletion(
+			watchRequest("When you're done, would you click the pear?")!,
+		),
+	).toBe(true);
+	expect(
+		waitsForTaskCompletion(
+			watchRequest("When the download is done, would you click the pear?")!,
+		),
+	).toBe(false);
 });
 
 test("drops a click when its place changed, and asks when it keeps changing", () => {

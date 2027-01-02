@@ -12,6 +12,7 @@ import { controlMacKeys } from "./channel";
 import type { MacJob } from "./mac-agent";
 import type { NumberedStops, StopOutcome } from "./mac-handoff";
 import type { SpeechEvent } from "./mac-listener";
+import { watchQuestion } from "./mac-watch";
 import { OsStreamInterrupted } from "./os-call";
 import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
 
@@ -832,6 +833,8 @@ let desktopCase: {
 type WatchIntent = {
 	words: string;
 	source: "typed" | "spoken";
+	until?: string;
+	decoy?: string;
 	result:
 		| "question"
 		| "clarify"
@@ -1196,6 +1199,8 @@ async function replay(
 				getImageData: () => {
 					if (appeared)
 						return { data: pixels(this.width, this.height).fill(32) };
+					if (decoyVisible)
+						return { data: pixels(this.width, this.height).fill(64) };
 					const data =
 						noteCase === "unverified" || two?.navigates
 							? pixels(this.width, this.height).fill(shade)
@@ -1464,7 +1469,9 @@ async function replay(
 	let rejectHeld = false;
 	/** What the person watches for has happened. */
 	let appeared = false;
+	let decoyVisible = false;
 	let watchChecks = 0;
+	const watchLooks: string[] = [];
 	const plans: {
 		task: string;
 		steps: string[];
@@ -1536,12 +1543,17 @@ async function replay(
 				)
 			) {
 				watchChecks++;
+				if (watchIntent) watchLooks.push(request);
 				if (appeared && watchIntent?.result === "cancel")
 					await lateLook.promise;
 				if (watchIntent?.result === "cannot")
 					return answer({ action: "blocked", text: "Not visible here." });
+				const decoyMatches =
+					decoyVisible &&
+					watchIntent?.decoy &&
+					request.includes(JSON.stringify(watchIntent.decoy));
 				return answer({
-					action: appeared ? "done" : "wait",
+					action: appeared || decoyMatches ? "done" : "wait",
 					text: "The pear is there.",
 				});
 			}
@@ -2197,20 +2209,32 @@ async function replay(
 			return;
 		}
 		if (watchIntent) {
-			const { words: said, source, result } = watchIntent;
+			const {
+				words: said,
+				source,
+				result,
+				until: condition,
+				decoy,
+			} = watchIntent;
 			const spoken = source === "spoken";
 			const clarification = () =>
 				visibleText(element("status"))
 					.concat(visibleText(element("caption")))
 					.join(" ")
-					.includes("put it in quotes");
+					.includes("I’m not watching yet");
 			if (spoken) {
 				element("start").click();
 				await until(() => processor.onaudioprocess !== null, "speech listener");
 				audio();
 				await say(started(1));
 				await Bun.sleep(40);
-				await say(words("partial", 1, said));
+				await say(
+					words(
+						"partial",
+						1,
+						decoy ? said.slice(0, said.indexOf(",") + 1) : said,
+					),
+				);
 				await Bun.sleep(400);
 				expect(element("review").hidden).toBe(true);
 				expect(inputs).toHaveLength(0);
@@ -2235,6 +2259,15 @@ async function replay(
 			if (watchChecks && waits) await Bun.sleep(1100);
 			if (result === "cannot")
 				await until(() => element("watch").hidden, "blocked watch ended");
+			if (decoy) {
+				decoyVisible = true;
+				await until(() => watchChecks > 1, "partial label checked", 6000);
+				await Bun.sleep(300);
+				expect(element("watch").hidden).toBe(false);
+				expect(element("review").hidden).toBe(true);
+				expect(plans).toHaveLength(0);
+				expect(inputs).toHaveLength(0);
+			}
 			const before = {
 				watching: !element("watch").hidden,
 				plans: plans.length,
@@ -2268,9 +2301,14 @@ async function replay(
 				inputs: 0,
 			});
 			expect(element("review").hidden).toBe(true);
+			if (condition)
+				expect(watchLooks).toEqual(
+					Array(watchLooks.length).fill(watchQuestion(condition)),
+				);
 			if (typeof result === "object") {
 				expect(whileCard).toBe(!acts);
 				expect(plans[0]?.task).toBe(result.task);
+				expect(inputs).toHaveLength(1);
 				expect(inputs).toMatchObject([{ action: "click", x: 250 }]);
 			} else {
 				expect(whileCard).toBe(false);
@@ -7967,7 +8005,33 @@ test("a typed question reads the selected window while a sibling has focus", () 
 	replay("readQuestion"));
 test("a typed watch reads the selected window while a sibling has focus", () =>
 	replay("readWatch"));
-for (const [words, result] of [
+for (const [words, result, until, decoy] of [
+	[
+		"Once the spinner is gone, can you click the pear?",
+		{ task: "can you click the pear?" },
+		"the spinner is gone",
+	],
+	[
+		"When ‘Don’t worry, we saved it’ appears, click the pear.",
+		{ task: "click the pear" },
+		"‘Don’t worry, we saved it’ appears",
+		"‘Don’t worry",
+	],
+	[
+		"When 'Don't worry, we saved it' appears, click the pear.",
+		{ task: "click the pear" },
+		"'Don't worry, we saved it' appears",
+		"'Don't worry",
+	],
+	[
+		"Wenn «L’écran charge, patientez» verschwindet, kannst du auf die Birne klicken?",
+		{ task: "kannst du auf die Birne klicken?" },
+		"«L’écran charge, patientez» verschwindet",
+	],
+	["When the upload finishes click the pear", "clarify"],
+	["When the spinner is gone, can you see the pear?", "question"],
+	["When the spinner is gone, can you tell me?", "tell"],
+	["When the spinner is gone, could you click the pear?", "cancel"],
 	[
 		"When “Are you sure, really?” is visible, click the pear, please",
 		{ task: "click the pear, please" },
@@ -8008,7 +8072,7 @@ for (const [words, result] of [
 		for (const acts of [undefined, "runs"] as const)
 			test(
 				`watch intent: ${words} (${source}, ${acts ? "automatic" : "cards"})`,
-				() => replay({ words, source, result }, undefined, acts),
+				() => replay({ words, source, result, until, decoy }, undefined, acts),
 				12_000,
 			);
 test("an action proposed while reading an obscured window cannot reach action planning", () =>

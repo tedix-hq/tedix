@@ -1636,8 +1636,8 @@ async function drive(
 		return answered(
 			timing,
 			wording(
-				"Is that a question or a screen label to wait for? If it’s a label, put it in quotes or start with “Once”.",
-				"Ist das eine Frage oder ein Text, auf den ich warten soll? Setze den Text in Anführungszeichen oder beginne mit „Sobald“.",
+				"I’m not watching yet. If you mean text on the screen, put it in quotes. For an action, say “Once [condition], then [action]”.",
+				"Ich warte noch nicht. Wenn du Text auf dem Bildschirm meinst, setze ihn in Anführungszeichen. Für eine Aktion sag „Sobald [Bedingung], dann [Aktion]“.",
 			),
 		);
 	if (intent === "question") {

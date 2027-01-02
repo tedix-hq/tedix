@@ -112,9 +112,9 @@ const STOP = [
 	`(?:stopp?|hör auf|höre auf|beende(?: das)?),? ${WENN}`,
 ];
 const NEXT = [
-	["wait until", "(?:, and then|, then| and then|,)"],
+	["wait until", "(?:,? (?:and )?then|,)"],
 	[WHEN, "(?:, then| then|,)"],
-	["warte,? bis", "(?:, und dann|, dann| und dann|,)"],
+	["warte,? bis", "(?:,? (?:und )?dann|,)"],
 	[WENN, "(?:, dann| dann|,)"],
 ];
 /** "Tell me when the meeting is" asks for a time and waits for nothing. */
@@ -123,12 +123,33 @@ const ENGLISH_AUX =
 	"(?:(?:am|is|are|was|were|do|does|did|has|have|had|will|would|shall|should|can|could|may|might|must|ought)(?:n['’]t)?|(?:can|won|shan)['’]t)";
 const GERMAN_AUX =
 	"(?:bin|bist|ist|sind|seid|war|warst|waren|wart|habe|hast|hat|haben|habt|hatte|hattest|hatten|hattet|werde|wirst|wird|werden|werdet|wurde|wurdest|wurden|wurdet)";
-const ENGLISH_INVERSION = new RegExp(`^${ENGLISH_AUX}(?: |$)`, "i");
-const GERMAN_INVERSION = new RegExp(`^${GERMAN_AUX}(?: |$)`, "i");
-const QUESTION_HEAD = new RegExp(
-	`^(?:${ENGLISH_AUX}|${GERMAN_AUX}|who|what|when|where|why|which|how|wer|was|wann|wo|warum|wieso|wie)(?: |$)`,
+const ENGLISH_INVERSION = new RegExp(
+	`^(?:(?:exactly|on earth) )?${ENGLISH_AUX}(?: |$)`,
 	"i",
 );
+const REQUEST_MODAL = "(?:can|could|will|would)";
+const DE_MODAL = "(?:kann(?:st)?|könn(?:en|t|te|test)|würde(?:st|n|t)?)";
+const GERMAN_INVERSION = new RegExp(
+	`^(?:${GERMAN_AUX}|${DE_MODAL})(?: |$)`,
+	"i",
+);
+const QUESTION_START = `(?:${ENGLISH_AUX}|${GERMAN_AUX}|${DE_MODAL}|who|what|when|where|why|which|how|wer|was|wann|wo|warum|wieso|wie)(?: |$)`;
+const QUESTION_HEAD = new RegExp(`^${QUESTION_START}`, "i");
+const EN_REQUEST = new RegExp(`^${REQUEST_MODAL} you(?= |$) ?(.*)$`, "i");
+const DE_REQUEST = new RegExp(`^${DE_MODAL} (?:du|ihr)(?= |$) ?(.*)$`, "i");
+const REQUEST_TAG = new RegExp(`, (?:${REQUEST_MODAL} you|okay|ok)$`, "i");
+// A modal can ask about a state, knowledge, or ability to see. It can also
+// introduce an embedded question. Neither authorizes a follow-up action.
+const EN_READ =
+	/^(?:be|have|know|see|remember|understand|tell me|let me know)(?: |$)/i;
+const DE_READ = /(?:^| )(?:sein|haben|wissen|sehen|erkennen)$/i;
+// A modal alone is not an instruction. Require a direct UI operation in the
+// position of the main verb (English verb-first, German infinitive-last).
+const EN_ACTION =
+	/^(?:click|tap|press|scroll|select|open|close|dismiss|type|enter|copy|paste|drag|move|save|switch|zoom)(?: |$)/i;
+const DE_ACTION =
+	/(?:^| )(?:klicken|tippen|drücken|scrollen|auswählen|öffnen|schließen|eingeben|kopieren|einfügen|ziehen|verschieben|speichern|wechseln|zoomen)$/i;
+const QUESTION_ALTERNATIVE = new RegExp(` (?:or|oder) ${QUESTION_START}`, "i");
 /** Bare "do" and "have" can also start commands. */
 const IMPERATIVE_OR_AUX = /^(?:do|have)(?: |$)/i;
 const AUX_WITH_SUBJECT = /^(?:do|have) (?:i|you|he|she|we|they) /i;
@@ -182,23 +203,87 @@ const watchWords = (text: string) =>
 export const startsWatchRequest = (text: string) =>
 	watchPrefixes.some((prefix) => prefix.test(watchWords(text)));
 
-/** Don't split on punctuation within a label or mistake its words for syntax. */
-const maskQuotes = (text: string) =>
-	text.replace(
-		/"[^"]*"|“[^”]*”|„[^“]*“|«[^»]*»|‘[^’]*’|(?<!\S)'[^']*'/gu,
-		(quote) => "_".repeat(quote.length),
-	);
+const QUOTE_END = new Map([
+	['"', '"'],
+	["“", "”"],
+	["„", "“"],
+	["«", "»"],
+	["‹", "›"],
+	["‘", "’"],
+	["‚", "‘"],
+	["'", "'"],
+	["「", "」"],
+	["『", "』"],
+]);
+// Ignore apostrophes inside words (including decomposed letters), not the
+// delimiters around them. All offsets still refer to the original sentence.
+const QUOTE_MARK =
+	/["“”„«»‹›‘‚「」『』]|(?<![\p{L}\p{M}\p{N}])['’]|['’](?![\p{L}\p{M}\p{N}])/gu;
+const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
 
-function isQuestionTail(tail: string) {
-	const asked = unpolite(tail);
-	// Punctuation within quoted text was masked. Bare tell/stop requests
-	// still work with the question mark that often ends a polite command.
-	if (/\?$/.test(tail) && !ONLY_TELL.test(asked) && !ONLY_STOP.test(asked))
-		return true;
-	return (
-		QUESTION_HEAD.test(asked) &&
-		(!IMPERATIVE_OR_AUX.test(asked) || AUX_WITH_SUBJECT.test(asked))
-	);
+/** An incomplete or ambiguous quote must never let its comma split a watch. */
+function maskQuotes(text: string) {
+	let masked = "";
+	let from = 0;
+	let start = 0;
+	let end: string | undefined;
+	const closed = new Set<string>();
+	for (const { 0: mark, index } of text.matchAll(QUOTE_MARK)) {
+		if (end) {
+			if (mark === end) {
+				masked += text.slice(from, start) + "_".repeat(index + 1 - start);
+				from = index + 1;
+				closed.add(mark);
+				end = undefined;
+			}
+		} else if (
+			(mark === "'" || mark === "’") &&
+			WORD_END.test(text[index - 1] ?? "")
+		) {
+			// A possessive outside a quote is fine unless it could be the
+			// actual closing mark of a single-quoted label we just split.
+			if (closed.has(mark)) return undefined;
+		} else {
+			end = QUOTE_END.get(mark);
+			if (!end) return undefined;
+			start = index;
+		}
+	}
+	return end ? undefined : masked + text.slice(from);
+}
+
+function taskKind(tail: string) {
+	const asked = withoutOpeners(unpolite(tail));
+	const command = asked.replace(REQUEST_TAG, "");
+	const english = EN_REQUEST.exec(command)?.[1];
+	const german = DE_REQUEST.exec(command)?.[1];
+	const verbPhrase = withoutOpeners(english ?? german ?? command);
+	if (
+		(english !== undefined || german !== undefined || command !== asked) &&
+		QUESTION_ALTERNATIVE.test(verbPhrase)
+	)
+		return "question";
+	if (ONLY_TELL.test(verbPhrase)) return "tell";
+	if (ONLY_STOP.test(verbPhrase)) return "stop";
+	if (english !== undefined || command !== asked) {
+		if (EN_READ.test(verbPhrase)) return "question";
+		if (EN_ACTION.test(verbPhrase)) return "task";
+		if (english !== undefined) return "clarify";
+	}
+	if (german !== undefined) {
+		if (DE_READ.test(verbPhrase)) return "question";
+		return DE_ACTION.test(verbPhrase) &&
+			!/(?:^| )nicht(?: |$)/i.test(verbPhrase)
+			? "task"
+			: "clarify";
+	}
+	if (
+		(QUESTION_HEAD.test(command) &&
+			(!IMPERATIVE_OR_AUX.test(command) || AUX_WITH_SUBJECT.test(command))) ||
+		/\?$/.test(tail)
+	)
+		return "question";
+	return "task";
 }
 
 /** An ambiguous label needs clarification; an inquiry needs a read-only answer. */
@@ -206,7 +291,9 @@ export function watchIntent(
 	text: string,
 ): WatchRequest | "clarify" | "question" | undefined {
 	const said = watchWords(text);
+	if (!watchPrefixes.some((prefix) => prefix.test(said))) return;
 	const syntax = maskQuotes(said);
+	if (syntax === undefined) return "clarify";
 	const find = (patterns: RegExp[], then?: "tell" | "stop") => {
 		for (const pattern of patterns) {
 			const match = pattern.exec(syntax);
@@ -217,7 +304,9 @@ export function watchIntent(
 			const task = found.task;
 			// A second question is part of an inquiry, not a task to run later.
 			const tail = task ?? found.until!.split(", ").slice(1).at(-1);
-			if (tail && isQuestionTail(tail)) return "question" as const;
+			const kind = tail && taskKind(tail);
+			if (kind === "question") return kind;
+			if (kind === "clarify" || /\?/.test(clause)) return "clarify" as const;
 			if (found.when && then === "tell" && ASKS_FOR_A_TIME.test(clause))
 				return "question" as const;
 			// Inversion could be a question or part of an unquoted screen label.
@@ -233,13 +322,11 @@ export function watchIntent(
 			const range = match.indices!.groups!;
 			const until = said.slice(...range.until!);
 			if (then) return { until, then };
-			const asked = unpolite(task!);
 			return {
 				until,
-				then: ONLY_TELL.test(asked)
-					? "tell"
-					: ONLY_STOP.test(asked)
-						? "stop"
+				then:
+					kind === "tell" || kind === "stop"
+						? kind
 						: { task: said.slice(...range.task!) },
 			} satisfies WatchRequest;
 		}
@@ -247,8 +334,10 @@ export function watchIntent(
 	};
 	const intent = find(tells, "tell") ?? find(stops, "stop") ?? find(nexts);
 	if (intent) return intent;
-	if (/^when(?: |$)/i.test(said)) return "question";
-	if (watchPrefixes.some((prefix) => prefix.test(said))) return "clarify";
+	if (/^when /i.test(syntax) && ENGLISH_INVERSION.test(syntax.slice(5)))
+		return "question";
+	// Without a delimiter, the end of a spoken condition is not known.
+	return "clarify";
 }
 
 /** The wait that this whole sentence asks for, if it can be armed. */
