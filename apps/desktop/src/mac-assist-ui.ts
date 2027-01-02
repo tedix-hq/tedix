@@ -1252,7 +1252,7 @@ let running:
 			/** What the first reply declares. Undefined: none came. */
 			declaring?: Promise<boolean | undefined>;
 			firstReplyPending?: boolean;
-			/** Words received while the first plan was out, until routed. */
+			/** Words held by the first plan or the correction box, until routed. */
 			pendingWords?: Map<number, PendingTurn>;
 			/** Follow-ons whose preceding words have not been routed yet. */
 			deferredNext?: { version: number; words: string }[];
@@ -1922,8 +1922,13 @@ function queuePendingTurn(words: string, version: number, typed = false) {
 			paused.next = followedBy(taskOf(paused), "When that is finished", words);
 		return { followOn: true };
 	}
+	// Speech still waits for the box to close after the plan has answered.
+	// Record it now so a later turn can't extend or resume the old request.
+	const heldSpeech = !typed && !!correctionEdit;
 	if (
-		(!paused.firstReplyPending && !(typed && paused.pendingWords?.size)) ||
+		(!paused.firstReplyPending &&
+			!heldSpeech &&
+			!(typed && paused.pendingWords?.size)) ||
 		paused.show ||
 		teach.checked ||
 		stopsWatching(words) ||

@@ -882,6 +882,21 @@ type CaptionEnd =
 	| "Typed"
 	| "Jobs";
 
+const correctionScenarios = [
+	"W1",
+	"W6",
+	"W12",
+	"L1",
+	"Controls",
+	"LateTypedStep",
+	"LateSpokenStep",
+	"LateStatus",
+	"LateOverlap",
+	"LateTwoSteps",
+	"LateEscape",
+	"LateTypedReplacement",
+] as const;
+
 async function replay(
 	scenario:
 		| WatchIntent
@@ -976,7 +991,7 @@ async function replay(
 		| `lessonQueuedAfterMute${"Plain" | "ClosedBox" | "OpenBox" | "PendingSpeech" | "LatePlan"}`
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
-		| `lessonQueuedEditing${"W1" | "W6" | "W12" | "L1" | "Controls"}`
+		| `lessonQueuedEditing${(typeof correctionScenarios)[number]}`
 		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
@@ -1728,7 +1743,7 @@ async function replay(
 										? 500
 										: 750,
 									250,
-									500,
+									mode === "lessonQueuedEditingLateTwoSteps" ? 625 : 500,
 								].slice(0, request.split("\n").length);
 				const x = targets[inputs.length];
 				return answer(
@@ -6519,12 +6534,15 @@ async function replay(
 						return;
 					}
 					const release = await begin();
-					const replace = scenario === "W6" ? typed : speak;
-					const words =
-						scenario === "W6"
-							? "Instead, select the orange"
-							: "No, the lime instead";
-					await replace(words);
+					const late = scenario.startsWith("Late");
+					const twoSteps = scenario === "LateTwoSteps";
+					const finishSpeech =
+						scenario === "LateOverlap" ? await beginSpeech() : speak;
+					let words = "No, the lime instead";
+					if (scenario === "W6") words = "Instead, select the orange";
+					else if (twoSteps) words = "Nein, lieber die Mango.";
+					else if (late) words = "No, the mango instead";
+					if (!late) await (scenario === "W6" ? typed : speak)(words);
 					await openBox();
 					const firstPlan = ipc.mock.calls.findLastIndex(
 						([channel]) => channel === "mac-assist:planStep",
@@ -6534,7 +6552,13 @@ async function replay(
 					// L1 submits on the next tick after the first plan's IPC reply.
 					await Bun.sleep(scenario === "L1" ? 0 : 300);
 					noInput();
-					if (scenario === "W12") {
+					if (late) {
+						// The follow-on to the apple must be dropped with the apple.
+						if (twoSteps) await speak("Danach klick auf die Pflaume.");
+						await finishSpeech(words);
+						noInput();
+					}
+					if (scenario === "W12" || scenario === "LateStatus") {
 						jobHolds = [];
 						await send("What is Codex doing?");
 						await until(() => jobHolds?.length === 1, "status sent");
@@ -6559,9 +6583,37 @@ async function replay(
 							expect(plans.map(({ task }) => task)).toEqual([apple]);
 						} else await complete([apple, words], [500]);
 						expect(posted).toEqual(["status"]);
+					} else if (scenario === "LateEscape") {
+						escape();
+						await complete([apple, words], [500]);
+					} else if (scenario === "LateTypedReplacement") {
+						const newer = "Select the fig instead.";
+						await send(newer);
+						await complete([apple, newer], [500]);
+					} else if (twoSteps) {
+						const next = "Danach klick auf die Birne.";
+						const last = "Und dann klick auf die Traube.";
+						await speak(next);
+						noInput();
+						await send(last);
+						await complete(
+							[
+								apple,
+								`${words}\nWhen that is finished: ${next}\nWhen that is finished: ${last}`,
+							],
+							[500, 250, 625],
+						);
+						expect(posted).toEqual([]);
 					} else {
-						const next = "and then click the pear";
-						await send(next);
+						const next =
+							scenario === "LateSpokenStep"
+								? "After that, tap the pear"
+								: "and then click the pear";
+						if (scenario === "LateSpokenStep") {
+							await speak(next);
+							noInput();
+							escape();
+						} else await send(next);
 						await complete(
 							[apple, `${words}\nWhen that is finished: ${next}`],
 							[500, 250],
@@ -9248,7 +9300,7 @@ for (const acts of [undefined, "runs"] as const)
 			40_000,
 		);
 for (const acts of [undefined, "runs"] as const)
-	for (const scenario of ["W1", "W6", "W12", "L1", "Controls"] as const)
+	for (const scenario of correctionScenarios)
 		test(
 			`correction box at first plan return: ${scenario}, ${acts ? "without" : "with"} cards`,
 			() => replay(`lessonQueuedEditing${scenario}`, undefined, acts),
