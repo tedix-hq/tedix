@@ -110,6 +110,68 @@ test("a missing delegation is reported once with its reason", () => {
 	expect(delegated.events).toEqual([]);
 });
 
+test("the reply after a sound note is shown, the rest of an earlier one is not", () => {
+	for (const note of [
+		[" [door slams]"],
+		["(wind", " blowing)"],
+		[" *cough*", " ♪"],
+		["[keyboard clat"],
+	]) {
+		const idle = () => {
+			const { session, events, elapse } = controller(false);
+			const noise = () => {
+				session.newTurn(true);
+				session.interrupt("speech-onset");
+				session.followSpeech();
+				for (const piece of note) session.overhear(piece, () => false);
+			};
+			return { session, events, elapse, noise };
+		};
+		const fresh = idle();
+		fresh.noise();
+		expect(fresh.session.say("Was that")).toMatchObject({ text: "Was that" });
+		fresh.elapse();
+		expect(fresh.session.say(" the door?")).toMatchObject({
+			text: "Was that the door?",
+			missed: false,
+		});
+		expect(fresh.events).toEqual([]);
+
+		const earlier = idle();
+		earlier.session.say("Your notes are", { start: 0, end: 900 });
+		earlier.noise();
+		expect(
+			earlier.session.say(" open now,", { start: 1000, end: 1900 }),
+		).toBeUndefined();
+		// Timed by the part that stayed hidden, not by the onset.
+		expect(
+			earlier.session.say(" as asked.", { start: 2400, end: 2800 }),
+		).toBeUndefined();
+		// Nothing shows that an untimed fragment is not that same reply.
+		expect(earlier.session.say(" Anything else?")).toBeUndefined();
+		expect(
+			earlier.session.say("Was that the door?", { start: 4500, end: 5200 }),
+		).toMatchObject({ text: "Was that the door?" });
+	}
+
+	// With no note there may be words still to be written down.
+	const unwritten = controller(false).session;
+	unwritten.newTurn(true);
+	expect(unwritten.say("Sure.")).toBeUndefined();
+	// A note of an earlier turn says nothing about this one.
+	unwritten.overhear(" [noise]", () => false);
+	unwritten.hear("Open Notes");
+	unwritten.delegate("notes");
+	unwritten.newTurn(true);
+	expect(unwritten.say("Sure.")).toBeUndefined();
+
+	// A card or task that words could still call off keeps the reply hidden.
+	const waiting = controller(() => true).session;
+	waiting.newTurn(true);
+	waiting.overhear(" [noise]", () => false);
+	expect(waiting.say("Sure.")).toBeUndefined();
+});
+
 test("continuing sound holds a possible Stop for at most three seconds", async () => {
 	const { session, events, elapse } = controller();
 	const speaking = () => true;

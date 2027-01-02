@@ -163,6 +163,11 @@ export function macTaskController({
 	let earlierUntil: number | undefined;
 	/** A new turn whose words have not been written down yet. */
 	let awaitingWords = false;
+	/** That turn's transcript has held sound notes and no words. */
+	let onlySound = false;
+	let replied = false;
+	/** A reply came before that turn, so a fragment may be the rest of it. */
+	let mayResume = false;
 	const seen = new Set<string>();
 	let gapTimer: Timer | undefined;
 	let gapReported = false;
@@ -627,7 +632,10 @@ export function macTaskController({
 			)
 				forgetWords();
 			delegated = false;
+			// A second onset with still no words keeps the note already heard.
+			if (!awaitingWords) onlySound = false;
 			awaitingWords = live;
+			mayResume = replied;
 			earlierUntil = saidUntil;
 		},
 		/** Forgets the speech being heard; only a new onset opens a live turn. */
@@ -649,7 +657,7 @@ export function macTaskController({
 			forgetWords();
 			delegated = false;
 			liveRevision = undefined;
-			awaitingWords = false;
+			awaitingWords = replied = false;
 			// The next session counts its own time.
 			saidUntil = earlierUntil = undefined;
 		},
@@ -671,10 +679,11 @@ export function macTaskController({
 			noted = piece.note || !!piece.open;
 			// A sound note neither extends a pending Stop nor opens its sentence again.
 			if (piece.note) {
-				noteOnly = true;
+				noteOnly = onlySound = true;
 				if (doubted) clearDoubt();
 				return;
 			}
+			if (words(piece.said)) onlySound = false;
 			if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 			if (!sentence) {
 				// A call-off that had nothing to cancel is no part of what follows.
@@ -732,10 +741,10 @@ export function macTaskController({
 		 */
 		say(delta: string, { start, end }: MacSpokenAt = {}) {
 			saidUntil = end ?? saidUntil;
+			replied = true;
 			if (
 				revision === cancelledRevision ||
 				liveRevision === revision ||
-				awaitingWords ||
 				mayStop() ||
 				inDoubt() ||
 				possibleSpeech ||
@@ -753,6 +762,15 @@ export function macTaskController({
 				earlierUntil = undefined;
 				// Said while the person was still talking.
 				if (heard && heardUntil !== undefined && start < heardUntil) return;
+			}
+			if (awaitingWords) {
+				// A sound may never get words, so its answer need not wait for them.
+				// Without a time, an earlier reply cannot be told from this one.
+				if (!onlySound || !nothingPending()) return;
+				if (mayResume && start === undefined) return;
+				awaitingWords = false;
+				said = "";
+				missed = false;
 			}
 			if (heard) {
 				reportGap("replyWithoutDelegation");
