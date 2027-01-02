@@ -1047,7 +1047,7 @@ async function replay(
 		| `lessonQueuedAdditiveMarkers${"Spoken" | "Typed"}`
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueuedEditing${(typeof correctionScenarios)[number]}`
-		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
+		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "JobSelection" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "lessonDrawn"
@@ -2163,6 +2163,7 @@ async function replay(
 		if (
 			mode.startsWith("lessonSessionStop") ||
 			mode === "lessonQueuedJobEffects" ||
+			mode === "lessonQueuedJobSelection" ||
 			mode === "lessonQueuedNegatedJobs"
 		)
 			jobServer = simulatedJobs();
@@ -7378,7 +7379,10 @@ async function replay(
 					return;
 				}
 				const conditional = mode === "lessonQueuedConditional";
-				if (mode === "lessonQueuedNegatedJobs") {
+				if (
+					mode === "lessonQueuedNegatedJobs" ||
+					mode === "lessonQueuedJobSelection"
+				) {
 					const server = jobServer!;
 					agentJobs = undefined;
 					const start = (job: string) =>
@@ -7443,6 +7447,60 @@ async function replay(
 							0,
 						]);
 					};
+					if (mode === "lessonQueuedJobSelection") {
+						const second = "organize the receipts";
+						await start(second);
+						for (const [how, deliver] of [
+							["typed", typed],
+							["speech", speak],
+						] as const) {
+							for (const said of [
+								"Cancel neither the older nor the newer Codex job",
+								"Keep both Codex jobs running in the background",
+								"Leave the later job for Codex going until I get back",
+								"Brich weder den älteren noch den jüngeren Codex-Auftrag ab",
+								"Lass den neueren Codex-Auftrag im Hintergrund weiterlaufen",
+								"Cancel either the earlier or the later Codex task",
+								"Pausiere den jüngeren Codex-Auftrag bis morgen",
+							])
+								await check(said, how, deliver, 4000);
+							for (const said of [
+								'Type "Keep the newer Codex job running in the background"',
+								"Schreib „Brich weder den älteren noch den jüngeren Codex-Auftrag ab“",
+								"Click the newer Codex job tab",
+								"Close the older Codex job window",
+							]) {
+								const before = effects().length;
+								plans.length = inputs.length = 0;
+								await deliver(said);
+								await settle();
+								expect([...new Set(plans.map(({ task }) => task))]).toEqual([
+									said,
+								]);
+								expect(inputs).toHaveLength(1);
+								expect(effects()).toHaveLength(before);
+							}
+						}
+						expect(record).toEqual(wanted);
+						expect(server.created).toEqual([first, second]);
+						expect(server.asked).toEqual([]);
+						plans.length = inputs.length = 0;
+						const before = effects().length;
+						await typed("Stop Codex");
+						await settle(4000);
+						await speak("Stop Codex");
+						await settle(4000);
+						expect(server.asked).toEqual([second, first]);
+						expect(server.stopped).toEqual([second, first]);
+						expect(effects().slice(before)).toEqual([
+							"workItems/stopAttempt",
+							"workItems/stopAttempt",
+						]);
+						expect(plans).toEqual([]);
+						expect(inputs).toEqual([]);
+						element("stop").click();
+						return;
+					}
 					for (const [index, said] of [
 						"Don't cancel the Codex job",
 						"Never terminate Codex's job",
@@ -12139,4 +12197,10 @@ for (const acts of [undefined, "runs"] as const)
 		`a negated command on a named job leaves job and task alone, ${acts ? "without" : "with"} cards`,
 		() => replay("lessonQueuedNegatedJobs", undefined, acts),
 		240_000,
+	);
+for (const acts of [undefined, "runs"] as const)
+	test(
+		`job selection and continuation stay off the screen, ${acts ? "without" : "with"} cards`,
+		() => replay("lessonQueuedJobSelection", undefined, acts),
+		180_000,
 	);

@@ -1935,13 +1935,35 @@ test("negative job selections and continuation describe jobs to leave alone", ()
 		"Let Codex jobs run",
 		"Keep all the jobs for Codex going",
 		"Du sollst beide Codex-Aufträge weiterlaufen lassen.",
+		"Cancel neither the older nor the newer Codex job",
+		"Call neither the earliest nor the latest task for Codex off tonight",
+		"Bitte weder den älteren noch den jüngeren Codex-Auftrag beenden vor morgen",
+		"Brich weder den früheren, noch den späteren Auftrag von Codex ab",
+		"Keep both Codex jobs running in the background",
+		"Let the earlier Codex run finish before lunch",
+		"Leave the later job for Codex going indefinitely",
+		"Keep the older and the newer Codex task quietly running overnight",
+		"Lass den älteren Codex-Auftrag im Hintergrund weiterlaufen bis morgen",
+		"Den jüngeren Codex-Auftrag ruhig weiterlaufen lassen, solange ich weg bin",
 	])
 		expect([text, parse(text)]).toEqual([text, { do: "nothing" }]);
+	for (const text of [
+		"Pause the newer Codex job for now",
+		"Cancel either the earlier or the later Codex task",
+		"Cancel the older and the newer Codex job",
+		"Pausiere den jüngeren Codex-Auftrag bis morgen",
+	])
+		expect([text, parse(text)]).toEqual([text, { do: "which", who: "Codex" }]);
 	for (const text of [
 		'Type "Leave both Codex jobs running"',
 		"Schreib „Beende weder den ersten noch den zweiten Codex-Auftrag“",
 		"Leave both Codex job windows running",
 		"Close neither the first nor the third Codex job window",
+		"Close neither the older nor the newer Codex job window",
+		"Keep the newest Codex job running status window open",
+		"Scroll to the later Codex task",
+		"Den jüngeren Codex-Auftrag ansehen",
+		"Open the newer Codex job tab in the background",
 		"Keep both Claude jobs running",
 	])
 		expect([text, parse(text)]).toEqual([text, undefined]);

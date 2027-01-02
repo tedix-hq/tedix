@@ -420,26 +420,34 @@ const whose = (who: string) => [
 /** What may come before the word that ends a job: manners, wishes, "can you". */
 const LEAD =
 	"(?:please|kindly|just|maybe|perhaps|possibly|actually|now|also|then|so|okay|ok|hey|simply|really|quickly|immediately|instead|go ahead|help|try|make sure|and|let['’]?s|let|us|me|i(?:['’]d)?|we(?:['’]d)?|you(?:['’]d)?|would|could|can|will|shall|should|may|might|must|needs|mind|be|kind|enough|as|to|like|want|need|love|prefer|rather|better|have|got|wanna|do|did|is|it|possible|if|for|bitte|mal|doch|einfach|vielleicht|jetzt|sofort|schon|noch|und|dann|du|kannst|könntest|würdest|sie|können|könnten|würden|ich|wir|will|möchten?|hätten?|gerne?|dass|lass|uns|sollst|sollte|soll|musst|make|get|wieder)";
+/** Age adjectives in their English degrees and German inflected forms. */
+const JOB_AGE =
+	"(?:(?:old|new)(?:er|est)?|earl(?:y|ier|iest)|lat(?:e|er|est)|(?:alt|ält(?:er|est)|neu(?:er|est)?|jung|jüng(?:er|st)|früh(?:er|est)?|spät(?:er|est)?)(?:e|en|em|er|es)?)";
 /** What may stand between that word and the job: which one of them. */
-const WHICH =
-	"(?:the|that|this|these|those|a|an|my|our|your|all|every|each|both|either|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|latest|previous|next|current|running|new|newest|old|older|oldest|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|(?:mein|unser|dein|euer|eur|ihr)(?:e|en|em|er|es)?|alle|allen|beide|beiden|jeden|jede|anderen|andere|(?:erst|zweit|dritt|viert|letzt)(?:e|en|em|er|es)|laufenden|laufende|aktuellen|aktuelle|neuen|neuesten|alten|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)";
-const JOB_SELECTION = `(?:${WHICH} )*?`;
+const WHICH = `(?:${JOB_AGE}|the|that|this|these|those|a|an|my|our|your|all|every|each|both|either|any|other|another|one|two|three|\\d+(?:st|nd|rd|th)?|first|second|third|fourth|last|previous|next|current|running|pending|remaining|whole|entire|single|same|of|den|die|das|der|diesen|diese|dieses|(?:mein|unser|dein|euer|eur|ihr)(?:e|en|em|er|es)?|alle|allen|beide|beiden|jeden|jede|anderen|andere|(?:erst|zweit|dritt|viert|letzt)(?:e|en|em|er|es)|laufenden|laufende|aktuellen|aktuelle|einen|damn|please|just|bitte|mal|doch|einfach|jetzt|wieder)`;
+const JOB_CHOICE = `(?:${WHICH} )*?`;
+const JOB_SELECTION = `(?:(?:${WHICH} )+?(?:and|or|und|oder) )?${JOB_CHOICE}`;
 /** A negative determiner in the job object, rather than a negated verb. */
 const NO_JOB =
 	/(?<![\p{L}\p{N}])(?:no|none|neither|kein(?:e|en|em|er|es)?|weder) /iu;
 /** Two selectors can share the job noun: "neither the first nor the second job". */
-const NO_SELECTION = `(?:neither ${JOB_SELECTION}nor |weder ${JOB_SELECTION}noch |${NO_JOB.source}(?:von )?)${JOB_SELECTION}`;
+const NO_SELECTION = `(?:neither ${JOB_CHOICE}nor |weder ${JOB_CHOICE}noch |${NO_JOB.source}(?:von )?)${JOB_CHOICE}`;
 /** A word between an agent's name and "job": "coding", not a printer's queue. */
 const KIND =
 	"(?!(?:print|printer|druck|from|to|the|a|in|on|of|and|or|with|for|is|has)(?![\\p{L}]))\\p{L}+";
 const JOB_NOUN =
 	"(?:jobs?|agents?|tasks?|runs?|auftrag|aufträgen?|agenten|aufgaben?|lauf)";
+/** Phrases about when, where, how or under what condition a command applies. */
+const JOB_ADVERB =
+	"(?:\\p{L}+ly|already|now|today|tonight|overnight|again|still|instead|right (?:now|away)|bitte|bloß|doch|einfach|erstmal|gerade|jetzt|noch|parallel|ruhig|schon|sofort|ungestört|vorerst|weiterhin|wieder|zunächst)";
+const JOB_MODIFIER =
+	"(?:after|as|at|before|by|during|for|from|if|in|on|over|through|till|until|when|while|without|ab|bei|bis|für|im|mit|nach|neben|ohne|seit|solange|vor|während|wenn|zu|zum|zur)";
+const JOB_TAIL = `(?:,? ${JOB_ADVERB})*(?:,? ${JOB_MODIFIER} .+)?[.!?…]*`;
 /** "The Codex job window" is a thing on the screen, not the job. */
 const PART_OF_IT =
 	/^[ -](?:window|tab|title|name|button|log|page|list|description|card|row|panel|file|output|dialog|notification|link|entry|icon|menu|view|history|summary|comment|label|column|timer)s?(?![\p{L}])/iu;
 /** Whose it is has been said: nothing follows that the name could describe. */
-const NAME_ENDS =
-	"(?=$| (?:on|before|after|if|when|while|already|now|today|tonight|right|again|immediately|for|please|bitte|jetzt|sofort|schon|off|down|out|up|ab|an|auf|weg|gegeben|to|stopped|cancell?ed|abbrechen|stoppen|beenden)(?![\\p{L}]))";
+const NAME_ENDS = `(?=$|[,.!?…]| (?:${JOB_ADVERB}|${JOB_MODIFIER}|right|off|down|out|up|an|auf|weg|gegeben|to|stopped|cancell?ed|abbrechen|stoppen|beenden)(?![\\p{L}]))`;
 function jobObjects(who: string, ownerEnds = "") {
 	return [
 		`${who}(?:['’]s|['’])?(?:[ -]${KIND}){0,2}?[ -]${JOB_NOUN}`,
@@ -463,8 +471,9 @@ const ENDS_JOB: ReadonlyArray<readonly [verbs: string, part?: string]> = [
 	["wipe|wiping", "out"],
 ];
 /** "I want it cancelled", "den Auftrag bitte abbrechen": the verb comes last. */
-const ENDED_LAST =
-	"(?:(?:to be )?(?:stopped|cancell?ed|aborted|halted|killed|terminated|ended|abgebrochen|gestoppt|beendet)|to (?:stop|end)|stop|abbrechen|abzubrechen|abbricht|abbrichst|stoppen|stoppst|stoppt|beenden|beendest|anhalten)";
+const GERMAN_STOP =
+	"abbrechen|abzubrechen|abbricht|abbrichst|stoppen|stoppst|stoppt|beenden|beendest|anhalten";
+const ENDED_LAST = `(?:(?:to be )?(?:stopped|cancell?ed|aborted|halted|killed|terminated|ended|abgebrochen|gestoppt|beendet)|to (?:stop|end)|stop|(?<german>${GERMAN_STOP}))`;
 
 /**
  * Whether a part of the sentence says to end an agent's job: a word that ends
@@ -498,11 +507,16 @@ function endsNamedJob(
 			),
 		words,
 	);
-	const clauses = turned
+	const unquoted = turned
 		.replace(QUOTED, ' "" ')
-		.split(
+		.replace(/,\s+(?=(?:nor|noch) )/giu, " ");
+	const clauses = [
+		// Try the full object before splitting: "the older and the newer job".
+		unquoted,
+		...unquoted.split(
 			/[,;.!?…—–]+| - |(?<![\p{L}\p{N}])(?:and|und|then|dann)(?![\p{L}\p{N}])/iu,
-		);
+		),
+	];
 	for (const clause of clauses.map((part) =>
 		part.replace(/\s+/g, " ").trim().replace(ASKED_NOT_TO, ""),
 	)) {
@@ -525,15 +539,13 @@ function endsNamedJob(
 				return { who: found.who! };
 			}
 			const last = new RegExp(
-				`^${lead}${selection}${job} (?:(?:${LEAD}|${WHICH}) )*?${ENDED_LAST}(?![\\p{L}])`,
+				`^${lead}${selection}${job} (?:(?:${LEAD}|${WHICH}) )*?${ENDED_LAST}${JOB_TAIL}$`,
 				"iu",
 			).exec(clause)?.groups;
 			// "The Codex job stopped" tells; a wish or a German verb asks for it.
 			if (
 				last &&
-				(/(?:abbrechen|abzubrechen|abbricht|abbrichst|stoppen|stoppst|stoppt|beenden|beendest|anhalten)$/iu.test(
-					clause,
-				) ||
+				(last.german ||
 					/(?<![\p{L}])(?:want|needs?|like|have|get|make|should|must|möchten?|will|dass)(?![\p{L}])/iu.test(
 						clause,
 					))
@@ -561,34 +573,30 @@ function namedJobCommand(
 	if (ends) return { ...ends, ends: true };
 	const said = words
 		.replace(
-			/(?<![\p{L}\p{N}])(?:please|bitte|just|mal|einfach|doch|for (?:me|us)|für (?:mich|uns)|right (?:now|away)|now|jetzt|sofort|immediately)(?![\p{L}\p{N}])/giu,
+			/^(?:(?:please|bitte|just|mal|einfach|doch|right (?:now|away)|now|jetzt|sofort|immediately) )+/iu,
 			"",
 		)
-		.replace(/\s+/g, " ")
 		.replace(/[ .!?…]+$/u, "")
 		.trim();
-	const det =
-		"(?:(?:all(?: the)?|alle|the|that|this|my|den|die|das|diesen|diese|dieses) )?(?:(?:current|running|last|latest|new|laufenden|aktuellen|letzten) )?";
-	const noun =
-		"(?:jobs?|agent|tasks?|runs?|auftrag|aufträge|agenten|aufgabe|lauf)";
 	const lead =
 		"(?:go ahead and |(?:i|we) (?:want|need|would like) (?:you )?to |(?:i|we)['’]d like (?:you )?to |(?:you (?:can|should|may)|du (?:kannst|sollst)) )?";
 	// Not a command: negations and words of grammar. Nor one for the screen.
 	const verb =
-		"(?!(?:not|no|never|nicht|nie|kein\\p{L}*|a|an|the|in|on|at|to|into|for|of|from|with|and|or|is|are|was|were|what|where|which|who|how|why|when|der|die|das|den|im|am|zu|und|oder|wie|wo|wer|ist|scroll|scrolle|zoom|move|drag|swipe|show|zeig|zeige|read|lies|copy|kopiere|find|such|suche|save|rename|verschiebe)(?![\\p{L}'’]))\\p{L}+";
+		"(?!(?:not|no|never|nicht|nie|kein\\p{L}*|a|an|the|in|on|at|to|into|for|of|from|with|and|or|is|are|was|were|what|where|which|who|how|why|when|der|die|das|den|im|am|zu|und|oder|wie|wo|wer|ist|scroll|scrolle|zoom|move|drag|swipe|show|view|inspect|zeig|zeige|read|lies|copy|kopiere|find|such|suche|save|rename|verschiebe)(?![\\p{L}'’]))\\p{L}+";
 	const infinitive =
-		"(?!\\p{L}*(?:zeigen|öffnen|lesen|kopieren|suchen|scrollen|schieben|speichern|klicken|benennen)$)\\p{L}+n";
-	for (const job of [
-		`${det}${who}(?:['’]s|['’])?[ -]${noun}`,
-		...whose(who).map((owner) => `${det}${noun}${owner}`),
-	]) {
+		"(?!\\p{L}*(?:zeigen|sehen|öffnen|lesen|kopieren|suchen|scrollen|schieben|speichern|klicken|benennen)$)\\p{L}+n";
+	for (const object of jobObjects(who)) {
+		const job = `${JOB_SELECTION}${object}`;
 		const found =
 			new RegExp(
-				`^${lead}${verb}(?: (?:off|down|out|up))? ${job}(?:,? (?:off|down|out|up|ab|an|auf|weg))?$`,
+				`^${lead}${verb}(?: (?:off|down|out|up))? ${job}(?:,? (?:off|down|out|up|ab|an|auf|weg))?${JOB_TAIL}$`,
 				"iu",
 			).exec(said) ??
 			// German puts the infinitive last: "den Codex-Auftrag abbrechen".
-			new RegExp(`^${lead}${job},? ${infinitive}$`, "iu").exec(said);
+			new RegExp(
+				`^${lead}${job},?(?: ${JOB_ADVERB})* ${infinitive}$`,
+				"iu",
+			).exec(said);
 		if (found) return { who: found.groups!.who! };
 	}
 	return undefined;
@@ -618,17 +626,20 @@ function negatedJobCommand(words: string, who: string) {
 /** A job that should keep going, with an explicit continuation after its name. */
 function continuedJob(words: string, who: string) {
 	const lead = `(?:${LEAD} )*?`;
+	const manner = `(?: ${JOB_ADVERB})*`;
+	// German can put a modifier before the verb as well as after it.
+	const middle = `${manner}(?: ${JOB_MODIFIER} [^,;.!?…]+?)?`;
 	const running = "weiter(?: ?laufen| ?arbeiten| ?machen)|laufen";
 	const frames = [
-		["(?:keep|leave) ", " (?:running|going|alone)"],
-		["let ", " (?:run|continue(?: running)?|finish)"],
-		["lass(?:e|t|en)? ", ` (?:${running})`],
-		["", ` (?:${running}) lassen`],
+		["(?:keep|leave) ", `${manner} (?:running|going|alone)`],
+		["let ", `${manner} (?:run|continue(?: running)?|finish)`],
+		["lass(?:e|t|en)? ", `${middle} (?:${running})`],
+		["", `${middle} (?:${running}) lassen`],
 	] as const;
 	for (const job of jobObjects(who)) {
 		for (const [before, after] of frames) {
 			const kept = new RegExp(
-				`^${lead}${before}${JOB_SELECTION}${job}${after}[.!?…]*$`,
+				`^${lead}${before}${JOB_SELECTION}${job}${after}${JOB_TAIL}$`,
 				"iu",
 			).exec(words)?.groups;
 			if (kept) return { who: kept.who! };
