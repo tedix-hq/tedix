@@ -162,10 +162,11 @@ export const handoffNews = ({
 	state,
 	held,
 	answer,
+	paused,
 	stopAsked,
 }: HandedJob): HandoffAnswer => ({
 	text: [
-		`${who} ${stopAsked ? "was asked to stop" : NEWS[state]}: ${title}`,
+		`${who} ${stopAsked ? "was asked to stop" : paused && state === "running" ? "is paused" : NEWS[state]}: ${title}`,
 		state === "waiting" && held,
 		stopAsked ? UNCONFIRMED_STOP : answer?.slice(0, 300),
 	]
@@ -223,6 +224,8 @@ export type HandedJob = {
 	held?: string;
 	/** What the agent answered, once the job has ended. */
 	answer?: string;
+	/** The run that is still going is on hold. */
+	paused?: boolean;
 	/** Tedix took a stop for the run that is still going. */
 	stopAsked?: boolean;
 };
@@ -406,11 +409,11 @@ const isConflict = (error: unknown) =>
 
 /**
  * A run that looks like one the server no longer stops, though it takes the
- * task back. By this Mac's clock, so the server has the last word.
+ * task back. By this Mac's clock, so the server has the last word. A paused run
+ * is stopped like any other while its hold lasts.
  */
-const isIdle = ({ runtimeState, expiresAt }: Run) =>
-	runtimeState === "paused" ||
-	(!!expiresAt && Date.parse(expiresAt) <= Date.now());
+const isIdle = ({ expiresAt }: Run) =>
+	!!expiresAt && Date.parse(expiresAt) <= Date.now();
 
 /**
  * Hands a longer job to a coding app or a tedi while Control Mac goes on
@@ -477,6 +480,7 @@ export function macHandoff(
 		if (!isLive(entry) || job.state === state) return;
 		job.state = state;
 		delete job.held;
+		delete job.paused;
 		delete job.stopAsked;
 		job.answer = answer || undefined;
 		if (["waiting", "running", "retrying"].includes(state) || !here(entry))
@@ -535,8 +539,7 @@ export function macHandoff(
 				job.state === "running" &&
 				run &&
 				// A newer run is left for the person to ask about again.
-				(!decided || run.id === decided) &&
-				run.runtimeState !== "paused"
+				(!decided || run.id === decided)
 			)
 				return stopInstead(run);
 			if (isLive(entry) && job.state !== "running") {
@@ -631,8 +634,10 @@ export function macHandoff(
 		if (!run) return;
 		if (!ended) {
 			change(entry, "running");
-			if (job.state === "running")
+			if (job.state === "running") {
+				job.paused = run.runtimeState === "paused";
 				job.stopAsked = !!entry.stop?.taken && entry.stop.run === run.id;
+			}
 			return;
 		}
 		// A run that lost its computer goes back in line.
