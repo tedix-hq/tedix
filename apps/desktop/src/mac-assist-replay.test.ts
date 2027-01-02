@@ -6615,9 +6615,22 @@ async function replay(
 					const next = "And then click the pear";
 					const tasks = [apple, `${apple}\nWhen that is finished: ${next}`];
 					const stopped: string[] = [];
-					for (const [title, stop] of [
-						["sort the invoices", "Stopp, was Codex gerade macht"],
-						["file the receipts", "Brich ab, was Codex macht."],
+					for (const [title, stop, goOn] of [
+						[
+							"sort the invoices",
+							"Stopp: was Codex gerade macht",
+							"Nein, stopp nicht, was Codex gerade macht.",
+						],
+						[
+							"file the receipts",
+							"Brich bitte ab, was Codex gerade tut.",
+							"Auf keinen Fall abbrechen – was Codex gerade tut!",
+						],
+						[
+							"label the photos",
+							"Was Codex, gerade macht; bitte stoppen",
+							"Stopp bloß nicht, was Codex gerade macht",
+						],
 					] as const) {
 						const prior = [...stopped];
 						let release = await begin();
@@ -6630,7 +6643,7 @@ async function replay(
 
 						release = await begin();
 						await typed(next);
-						await typed("Nein, stopp nicht, was Codex gerade macht.");
+						await typed(goOn);
 						await speak(stop);
 						expect(server.asked).toEqual(prior);
 						release();
@@ -6647,6 +6660,27 @@ async function replay(
 						expect(server.asked).toEqual(stopped);
 						expect(server.stopped).toEqual(stopped);
 					}
+					// A full stop and an unknown verb leave open what is meant: a
+					// question, no stop and no screen request, and the task goes on.
+					await server.handoff!.start({
+						do: "start",
+						who: "Codex",
+						job: "scan the receipts",
+					});
+					const release = await begin();
+					await typed(next);
+					await speak("Halt. Was Codex da so treibt");
+					release();
+					await until(
+						() =>
+							element("caption").textContent?.startsWith(
+								"Do you mean the job Codex has?",
+							) === true,
+						"job question",
+						6000,
+					);
+					await complete(tasks, [750, 250]);
+					expect(server.asked).toEqual(stopped);
 					element("stop").click();
 					return;
 				}

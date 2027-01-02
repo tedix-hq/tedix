@@ -1816,6 +1816,10 @@ test("commas can mark the edges of a job cancellation's object", () => {
 		["Brich ab, was Claude Code macht.", "Claude Code"],
 		["Was Codex gerade macht, abbrechen!", "Codex"],
 		["Stop what Codex is doing", "Codex"],
+		// Any joining mark, another verb of doing, a pointer before the clause.
+		["Stopp: was Codex, da, gerade tut", "Codex"],
+		["Hör auf mit dem, was Claude Code grade macht", "Claude Code"],
+		["Kannst du das abbrechen, was Codex macht?", "Codex"],
 		["Could you cancel, whatever Claude Code is doing?", "Claude Code"],
 	] as const)
 		expect([text, parse(text)]).toEqual([text, { do: "stop", who }]);
@@ -1827,7 +1831,13 @@ test("commas can mark the edges of a job cancellation's object", () => {
 		"Stop, edit what Codex is doing.",
 	])
 		expect([text, parse(text)]).toEqual([text, undefined]);
-	expect(parse("Stop. What Codex is doing.")?.do).not.toBe("stop");
+	// Its own sentence, an unknown verb or more words: ask which was meant.
+	for (const text of [
+		"Stop. What Codex is doing.",
+		"Halt – was Codex so treibt",
+		"Stop what Codex is doing, not the task",
+	])
+		expect([text, parse(text)]).toEqual([text, { do: "which", who: "Codex" }]);
 });
 
 test("a command whose object is an agent's job asks which is meant", () => {

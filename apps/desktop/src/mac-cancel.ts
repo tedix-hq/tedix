@@ -137,15 +137,15 @@ export function ending(
 	const request = polite.replace(POLITE_QUESTION, "");
 	const asked = question || request !== polite;
 	const said = unsoftened(request.replace(TOLD, ""));
-	// A comma can separate the relative clause from the verb ("Stopp, was …").
-	// Keep it as a token so it still counts everywhere except that boundary.
-	const words = names.length ? said.replace(/ *, */g, " , ") : said;
+	// "Stop what Codex is doing" ends what Codex has.
+	const doing = doingClause(said, names);
+	if (doing?.clear && doing.whole) {
+		const end = endingIt(doing.command, asked);
+		if (end) return { ...end, what: "agent", who: doing.who };
+	}
 	for (const verb of VERBS) {
-		let object = rest(words, verb);
+		const object = rest(said, verb);
 		if (object === undefined) continue;
-		// "Stop what Codex is doing" ends what Codex has.
-		const doing = DOING.exec(object)?.slice(1).find(Boolean);
-		if (doing && names.some((name) => simple(name) === doing)) object = doing;
 		const who = names.find((name) => simple(name) === object);
 		const what = who
 			? "agent"
@@ -167,9 +167,74 @@ export function ending(
 	return undefined;
 }
 
-/** "What Codex is doing", "was Codex gerade macht": it names the one doing it. */
+/** The clause is the object: "stop it", or in German "das abbrechen". */
+function endingIt(command: string, asked?: boolean): Ending | undefined {
+	const end =
+		// "das stoppen, was …" has its pointer already.
+		ending(command, [], asked) ??
+		ending(`${command} das`, [], asked) ??
+		ending(`das ${command}`, [], asked);
+	return end?.what === "this" ? end : undefined;
+}
+
+/** After the name: "is doing", "gerade macht". Marks show as "|". */
 const DOING =
-	/^(?:, )?(?:what(?:ever)? (.+?)(?: is|'s) doing|was (.+?)(?: gerade)? macht)(?: ,)?$/;
+	/^(?: \|)*(?: is doing|'s doing|(?: (?:\||gerade|grade|da|dort|so|eben|noch|aktuell|momentan))* (?:macht|tut))(?![\p{L}\p{N}])(?<after>.*)$/u;
+/** Points ahead to the clause: "mit dem, was …", "everything what …". */
+const CORRELATIVE =
+	/(?:^| )(?:(?:mit )?(?:dem|das|allem|alles)|everything|all)$/;
+
+/**
+ * "What Codex is doing", "was Codex gerade macht", with what is said before or
+ * after it. A recognizer may set any mark around and inside such a clause, so
+ * no mark splits it from its verb; a full stop only leaves open whether the
+ * clause is what is to stop. `clear` says the clause only names the work
+ * in hand; any other verb ("was Codex gerade treibt") leaves that open.
+ */
+function doingClause(said: string, names: readonly string[]) {
+	if (!names.length || said.search(QUOTED) >= 0) return;
+	const flat = said
+		.replace(/(?:[,;:!?…—–]|\.(?=[\s.]|$)| - )+/gu, " | ")
+		.replace(/\s+/g, " ")
+		.trim();
+	const bare = (part: string) =>
+		part.replaceAll("|", " ").replace(/\s+/g, " ").trim();
+	for (const who of names) {
+		const found = new RegExp(
+			`^(?<before>(?:.*? )??)(?:what(?:ever)?|was)(?: \\|)* ${simple(who)}(?![\\p{L}\\p{N}-])(?<tail>.*)$`,
+			"u",
+		).exec(flat)?.groups;
+		if (!found) continue;
+		// More to do after it makes this a longer request.
+		if (/ (?:and|und|then|dann|or|oder) /u.test(found.tail!)) return;
+		const before = bare(found.before!).replace(CORRELATIVE, "");
+		const after = DOING.exec(found.tail!)?.groups!.after;
+		if (after !== undefined) {
+			const behind = bare(after);
+			// Words on both sides say more than one thing; the first leads. So
+			// does a sentence of its own: "Stop. What Codex is doing."
+			const whole = !(before && behind) && !/[.!?…]\s+\S/u.test(said);
+			return { who, command: before || behind, whole, clear: true };
+		}
+		const parts = found.tail!.split("|");
+		const command = before || (parts.length > 1 ? bare(parts.at(-1)!) : "");
+		return { who, command, whole: true, clear: false };
+	}
+}
+
+/**
+ * The stop verb opens or closes the words, so a negation with it is about the
+ * stop: "auf keinen Fall stoppen", not "don't stop until you've read …".
+ */
+const keepsFromStop = (words: string) =>
+	NEGATED_STOP.test(words) &&
+	VERBS.some(
+		({ how, verb, off }) =>
+			how === "stop" &&
+			(`${words} `.startsWith(`${verb} `) ||
+				` ${words}`.endsWith(` ${verb}`)) &&
+			(!off || ` ${words} `.includes(` ${off} `)),
+	);
 
 const NEGATOR =
 	/^not |(?<![\p{L}\p{N}])(?:don't|do not|never(?! mind)|no need to|nicht(?! mehr)|niemals|keinesfalls)(?![\p{L}\p{N}])/u;
@@ -179,6 +244,10 @@ export function keepsOn(clause: string, names: readonly string[]): boolean {
 	const said = simple(clause)
 		.replace(/^(?:please|bitte) /, "")
 		.replace(POLITE_QUESTION, "");
+	// Around a clause about an agent's work, the negation need not stand
+	// next to the verb: "stopp ja nicht", "auf keinen Fall stoppen".
+	const doing = doingClause(unsoftened(said), names);
+	if (doing && keepsFromStop(doing.command)) return true;
 	if (!NEGATOR.test(said)) return false;
 	const meant = unsoftened(said.replace(NEGATOR, " "))
 		// "Nicht aufhören zu beobachten" puts the verb first.
@@ -257,6 +326,11 @@ const ASKS_FOR =
 	/(?<![\p{L}\p{N}])(?:need|want|like|love|prefer|should|must|have to|can|could|will|would|let|brauchen?|möchten?|will|wollen|hätten?|soll(?:en|te|ten)?|muss|müssen|kann|können|würden?)(?![\p{L}\p{N}])/u;
 const NEGATED =
 	/(?<![\p{L}\p{N}])(?:not|\p{L}+n't|cannot|never(?! mind)|no need|nicht(?! mehr)|nie|niemals|keinesfalls)(?![\p{L}\p{N}])/u;
+/** "Auf keinen Fall" keeps a job going as well as "nicht". */
+const NEGATED_STOP = new RegExp(
+	`${NEGATED.source}|(?<![\\p{L}])kein(?:e|en|em|er|es)?(?![\\p{L}])`,
+	"u",
+);
 
 /** Quoted words are text to write, not a word about the task. */
 export const QUOTED =
@@ -295,6 +369,10 @@ export function jobActivityQuestion(
 	names: readonly string[],
 ): { who?: string } | undefined {
 	const said = unsoftened(simple(words));
+	// "Stopp, was Codex gerade treibt" is no clear Stop. Ask which was meant.
+	const doing = doingClause(said, names);
+	if (doing && endingIt(doing.command)?.how === "stop")
+		return { who: doing.who };
 	if (
 		!ACTIVITY_QUESTION.test(said) ||
 		NEGATED.test(said) ||
