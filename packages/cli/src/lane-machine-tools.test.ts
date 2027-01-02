@@ -398,7 +398,11 @@ test.skipIf(process.platform === "win32")(
 	async () => {
 		const root = mkdtempSync("/tmp/td-");
 		roots.push(root);
-		const received: { channel: string; browserMessageAt?: number }[] = [];
+		const received: {
+			channel: string;
+			browserMessageAt?: number;
+			browserAccess?: unknown;
+		}[] = [];
 		const servers: ReturnType<typeof createServer>[] = [];
 		try {
 			for (const [channel, name] of Object.entries(browserSocketNames)) {
@@ -410,14 +414,19 @@ test.skipIf(process.platform === "win32")(
 							received.push({
 								channel,
 								browserMessageAt: input.browserMessageAt,
+								browserAccess: input.browserAccess,
 							});
 						socket.end(
 							JSON.stringify({
 								result: input.request
 									? "ok"
-									: channel === "local"
-										? "owner"
-										: "focused",
+									: input.account
+										? channel === "nightly"
+											? "signed-in"
+											: "background"
+										: channel === "local"
+											? "owner"
+											: "focused",
 							}),
 						);
 					});
@@ -443,8 +452,27 @@ test.skipIf(process.platform === "win32")(
 				},
 			);
 			expect(received).toEqual([
-				{ channel: "local", browserMessageAt: 1_800_000_000_000 },
+				{
+					channel: "local",
+					browserMessageAt: 1_800_000_000_000,
+					browserAccess: undefined,
+				},
 			]);
+			const browserAccess = { personId: "person", tediName: "Iris" };
+			await desktopBrowser("org", root)(
+				{ action: "open", url: "https://example.org" },
+				{
+					callId: "open",
+					requestedBy: { type: "tedi", id: "iris" },
+					commandSession: "b".repeat(64),
+					browserAccess,
+				},
+			);
+			expect(received.at(-1)).toEqual({
+				channel: "nightly",
+				browserMessageAt: undefined,
+				browserAccess,
+			});
 		} finally {
 			for (const server of servers) server.close();
 		}

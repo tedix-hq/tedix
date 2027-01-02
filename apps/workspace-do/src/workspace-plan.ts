@@ -604,8 +604,10 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						linkedAccounts,
 						otherReplyAuthors,
 						// Said up front, so the agent does not first claim it has no computer.
-						machineUnavailable:
-							policy.personSent && !policy.machineAccess
+						machineUnavailable: input.scheduledTask?.personCreated
+							? "This automation can open and read a Desktop browser tab on the computer of the person who set it up. " +
+								DESKTOP_BROWSER_GUIDANCE
+							: policy.personSent && !policy.machineAccess
 								? COMPUTER_ACCESS_OFF +
 									" Desktop browsing works separately. " +
 									DESKTOP_BROWSER_GUIDANCE +

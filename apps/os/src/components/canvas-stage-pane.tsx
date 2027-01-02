@@ -569,6 +569,9 @@ export function CanvasStagePane({
 					<PersonBrowserSlot
 						selected={personShown}
 						cramped={personBrowser.cramped}
+						canFloat={
+							!personBrowser.tabs.find((tab) => tab.key === personShown)?.tedi
+						}
 					/>
 				) : null}
 				{rail &&

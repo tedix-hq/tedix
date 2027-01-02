@@ -2,7 +2,10 @@ import type {
 	MachineChatFileLink,
 	MachineToolCallOutcomeSchema,
 } from "@tedix/api-contract/schemas/machine-tool-calls";
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import type {
+	BrowserAccess,
+	MachineToolInput,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { StoredMachineToolName } from "@tedix/api-contract/schemas/machine-tool-names";
 import type * as z from "zod";
 
@@ -24,6 +27,7 @@ export interface PushedMachineToolCall {
 	input: MachineToolInput;
 	commandSession?: string;
 	browserMessageAt?: number;
+	browserAccess?: BrowserAccess;
 	requestedBy?: { type: "user" | "tedi"; id: string };
 	largePicture?: true;
 	/** Where the machine reads the files of a chat reply. */

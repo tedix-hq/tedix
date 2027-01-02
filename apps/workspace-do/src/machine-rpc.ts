@@ -30,6 +30,7 @@ export function machineRpc(
 		conversationId?: string;
 		sourceTurnId?: string;
 		browserMessageAt?: () => number | undefined;
+		browserAutomation?: boolean;
 	},
 	acting: Pick<
 		WorkspaceMachineInput,
@@ -85,9 +86,12 @@ export function machineRpc(
 				...(underGrant ? { underGrant: true as const } : {}),
 				...(input.investigate === true ? { discovery: true as const } : {}),
 				...(browserMessageAt ? { browserMessageAt } : {}),
+				...(tool === "browser_tab" && deps.browserAutomation
+					? { browserAutomation: true as const }
+					: {}),
 				...((tool === "run_command" ||
 					tool === "open_workspace" ||
-					// A visible tab belongs to the chat that asked for it.
+					// A browser tab belongs to the chat that asked for it.
 					tool === "browser_tab") &&
 				deps.conversationId
 					? { conversationId: deps.conversationId }

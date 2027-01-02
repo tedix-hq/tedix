@@ -35,7 +35,7 @@ export async function readMachineToolCallFor(
 		const scope = params.workspaceBrowser;
 		if (
 			stored.approvedMachineOwner &&
-			stored.browserMessageAt &&
+			(stored.browserAccess || stored.browserMessageAt) &&
 			(!own ||
 				scope?.personId !== stored.approvedMachineOwner ||
 				stored.commandSession !==

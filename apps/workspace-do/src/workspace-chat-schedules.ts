@@ -299,6 +299,9 @@ export function createWorkspaceChatSchedules(host: Host) {
 				...(row.tedi_id ? { tediId: row.tedi_id } : {}),
 				scheduledTask: {
 					personId: row.actor_id,
+					...(row.created_by === "person"
+						? { personCreated: true as const }
+						: {}),
 					schedule: {
 						id: row.id,
 						dueAt: row.due_at,

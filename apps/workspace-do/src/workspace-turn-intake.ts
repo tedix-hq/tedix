@@ -620,6 +620,9 @@ export function createWorkspaceTurnIntake(host: Host) {
 				...(input.scheduledTask
 					? { scheduledFor: input.scheduledTask.personId }
 					: {}),
+				...(input.scheduledTask?.personCreated
+					? { personCreatedSchedule: true as const }
+					: {}),
 				...(input.runReport ? { runReport: input.runReport } : {}),
 				...(input.commandReport ? { commandReport: input.commandReport } : {}),
 				...(input.checkoutContinuation

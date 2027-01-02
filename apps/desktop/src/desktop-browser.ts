@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { app, type BrowserWindow, Notification } from "electron";
+import { app, type BrowserWindow } from "electron";
 import {
 	BROWSER_REQUEST_UNKNOWN,
 	BrowserCallSchema,
@@ -16,6 +16,7 @@ import type { AskAnswer, AskFile } from "@tedix/api-contract/utils/browser-ask";
 import { matchesAgentBrowserChat } from "./browser-chat-binding";
 import {
 	offerToChat,
+	readBrowserAccount,
 	readBrowserChat,
 	readBrowserDock,
 	readBrowserWorkspace,
@@ -34,15 +35,14 @@ import {
 	openPersonBrowser,
 } from "./person-browser-window";
 import { openBrowserWindow } from "./browser-window";
-import { browserChatDestination, isOsPage } from "./navigation";
+import { isOsPage } from "./navigation";
 import { sharedBrowserConnection } from "./shared-browser-connection";
-import { desktopChannel, desktopName, isolatedDesktop } from "./channel";
-import { canNotify } from "./mac-notifications";
-import { browserNotice, setBrowserNotice } from "./browser-notice";
+import { desktopChannel, isolatedDesktop } from "./channel";
 import type { WorkspaceFiles } from "./workspace-files";
 
-const OPEN_CHAT = `No tab opened in ${desktopName}. Open the chat that requested the tab in Chat, then retry there. If that chat is missing, start a chat with the same agent in ${desktopName} and ask it to open the site.`;
 const TAB_LIMIT = 4;
+const SIGN_IN =
+	"Use Tedix Desktop signed in to the same Tedix account and organization.";
 
 export function startDesktopBrowser(
 	state: {
@@ -54,14 +54,9 @@ export function startDesktopBrowser(
 	{
 		enableAgentSocket = true,
 		allowsPage = isOsPage,
-		openOsPage,
-		onNotice,
 	}: {
 		enableAgentSocket?: boolean;
 		allowsPage?: typeof isOsPage;
-		openOsPage?: (path: string) => Promise<void>;
-		/** The window's notice about a refused tab changed. */
-		onNotice?: () => void;
 	} = {},
 ) {
 	const path = join(homedir(), browserSocketNames[desktopChannel]);
@@ -71,6 +66,8 @@ export function startDesktopBrowser(
 			organization: string;
 			chat: string;
 			tedi: string;
+			account: string | null;
+			name: string;
 			/** Counts up, so the tab a tedi used last is the one on show. */
 			used: number;
 			number: number;
@@ -83,20 +80,19 @@ export function startDesktopBrowser(
 	let nextKey = 0;
 	let uses = 0;
 	let pendingTabs = 0;
-	function showNotice(next: Parameters<typeof setBrowserNotice>[0]) {
-		setBrowserNotice(next);
-		onNotice?.();
-	}
 	/** The chat on screen, as the last look at the OS page found it. */
 	let openChat: string | null = null;
-	/** The tab a tedi opened that belongs on screen now. */
+	/** Older foreground-only tabs use the chat's Browser panel. */
 	function frontTab() {
 		return [...tabs.values()]
-			.filter((tab) => tab.chat === openChat)
+			.filter((tab) => !tab.account && tab.chat === openChat)
 			.toSorted((a, b) => a.used - b.used)
 			.at(-1);
 	}
 	let selected: number | null = null;
+	function agentTab(key: number) {
+		return [...tabs.values()].find((tab) => tab.account && tab.number === key);
+	}
 	function updateSelection(preferred?: number) {
 		const docked = [...personTabs].filter(([, tab]) => !tab.floating);
 		selected = preferred ?? docked.at(-1)?.[0] ?? null;
@@ -206,6 +202,13 @@ export function startDesktopBrowser(
 		}
 		const [command, keyText] = action.split(":");
 		const key = Number(keyText);
+		const agent = agentTab(key);
+		if (agent) {
+			if (agent.account !== (await readOsValue(readBrowserAccount))) return;
+			if (command === "select") updateSelection(key);
+			if (command === "close") agent.browser.close();
+			return;
+		}
 		const tab = personTabs.get(key);
 		if (!tab || tab.floating) return;
 		if (command === "select") updateSelection(key);
@@ -228,22 +231,16 @@ export function startDesktopBrowser(
 			return null;
 		}
 	}
-	// Keep only destinations observed in this signed-in view. Socket callers
-	// cannot supply a destination for a notification click.
-	const destinations = new Map<string, URL>();
-	function offerChat(marker: string | null, url?: string) {
+	function offerChat(marker: string | null) {
 		const chat = parseChat(marker);
 		for (const tab of personTabs.values()) {
 			if (marker === "none") tab.leaveChat();
 			tab.setChat(chat, server?.listening ? "ready" : "unavailable");
 		}
 		openChat = chat?.chat ?? null;
-		if (openChat && url && !destinations.has(openChat)) {
-			const destination = browserChatDestination(url);
-			if (destination) destinations.set(openChat, destination);
-		}
-		for (const tab of tabs.values())
+		for (const tab of tabs.values()) {
 			if (
+				!tab.account &&
 				!matchesAgentBrowserChat(
 					chat,
 					tab.organization,
@@ -253,6 +250,7 @@ export function startDesktopBrowser(
 				)
 			)
 				tab.browser.close();
+		}
 	}
 	/** The workspace of each chat that was open here, by the chat's key. */
 	const workspaces = new Map<string, string>();
@@ -272,15 +270,14 @@ export function startDesktopBrowser(
 		const files = filesIn(id);
 		for (const tab of personTabs.values()) tab.setWorkspace(files);
 	}
-	/** The chat on screen right now; the offer in a tab can be a moment old. */
-	async function readOpenChat() {
+	async function readOsValue(read: () => string | null) {
 		const contents = state.os?.webContents;
 		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL()))
 			return null;
 		const url = contents.getURL();
 		const marker = (await Promise.race([
 			contents.executeJavaScriptInIsolatedWorld(102, [
-				{ code: `(${readBrowserChat.toString()})()` },
+				{ code: `(${read.toString()})()` },
 			]),
 			// A page too busy to answer names no chat.
 			new Promise((resolve) => setTimeout(resolve, 2000, null)),
@@ -288,9 +285,12 @@ export function startDesktopBrowser(
 		return state.os?.webContents === contents &&
 			!contents.isDestroyed() &&
 			contents.getURL() === url
-			? parseChat(marker)
+			? marker
 			: null;
 	}
+	/** The chat on screen right now; the offer in a tab can be a moment old. */
+	const readOpenChat = async () =>
+		parseChat(await readOsValue(readBrowserChat));
 	/** The person takes something from their tab into the message beside it. */
 	async function addToChat(files: AskFile[]): Promise<AskAnswer> {
 		const contents = state.os?.webContents;
@@ -319,8 +319,6 @@ export function startDesktopBrowser(
 		if (origin === osOrigin) return;
 		osOrigin = origin;
 		workspaces.clear();
-		destinations.clear();
-		if (browserNotice()) showNotice(undefined);
 		for (const tab of personTabs.values()) tab.leaveChat();
 		for (const tab of tabs.values()) tab.browser.close();
 	}
@@ -351,6 +349,7 @@ export function startDesktopBrowser(
 		let agentMini = false;
 		let personMini = false;
 		let cramped = false;
+		let account: string | null = null;
 		followOsPage(contents);
 		if (!contents || contents.isDestroyed() || !allowsPage(contents.getURL())) {
 			offerChat(null);
@@ -378,7 +377,25 @@ export function startDesktopBrowser(
 				inChat: front !== undefined && front.chat === openChat,
 				recording: front?.browser.recording ?? false,
 				selected,
-				tabs: snapshot,
+				tabs: [
+					...snapshot,
+					...[...tabs.values()].flatMap(({ account, number, name, browser }) =>
+						account
+							? [
+									{
+										account,
+										tedi: true as const,
+										key: number,
+										title: name,
+										origin: browser.origin,
+										loading: browser.loading,
+										recording: browser.recording,
+										icon: null,
+									},
+								]
+							: [],
+					),
+				],
 				cramped: crampedChecks > 2,
 				// The page names its chat only while a tab needs it.
 				floating: snapshot.length < personTabs.size,
@@ -389,7 +406,10 @@ export function startDesktopBrowser(
 				contents
 					.executeJavaScriptInIsolatedWorld(102, [
 						{
-							code: `({chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})(${JSON.stringify(dock)})})`,
+							code: `(() => {
+								const account = (${readBrowserAccount.toString()})();
+								return {account, chat: (${readBrowserChat.toString()})(), workspace: (${readBrowserWorkspace.toString()})(), ...(${readBrowserDock.toString()})({...${JSON.stringify(dock)}, account})};
+							})()`,
 						},
 					])
 					.catch(() => null),
@@ -398,6 +418,7 @@ export function startDesktopBrowser(
 				| (ReturnType<typeof readBrowserDock> & {
 						chat: ReturnType<typeof readBrowserChat>;
 						workspace: ReturnType<typeof readBrowserWorkspace>;
+						account: ReturnType<typeof readBrowserAccount>;
 				  })
 				| null;
 			// Unreadable for now, such as during a reload: the tabs stay where they were.
@@ -421,7 +442,16 @@ export function startDesktopBrowser(
 					void personAction(parent, action).catch(() =>
 						log("Could not open browser tab"),
 					);
-				offerChat(data.chat, url);
+				account = data.account;
+				for (const tab of tabs.values()) {
+					if (
+						tab.account &&
+						tab.account !== account &&
+						(account || !contents.isLoadingMainFrame())
+					)
+						tab.browser.close();
+				}
+				offerChat(data.chat);
 				offerWorkspace(data.workspace, data.chat);
 				// A docked tab is a view of this window, placed inside its content.
 				const area = view.getBounds();
@@ -498,7 +528,14 @@ export function startDesktopBrowser(
 		placed = { agentSlot, agentMini, personSlot, personMini };
 		const latest = frontTab();
 		for (const tab of tabs.values()) {
-			tab.browser.place(tab === latest ? agentSlot : null, agentMini);
+			if (tab.account) {
+				tab.browser.place(
+					tab.account === account && tab.number === selected
+						? personSlot
+						: null,
+					personMini,
+				);
+			} else tab.browser.place(tab === latest ? agentSlot : null, agentMini);
 		}
 		for (const [key, tab] of personTabs)
 			tab.place(key === selected ? personSlot : null, personMini);
@@ -551,13 +588,22 @@ export function startDesktopBrowser(
 		abort: AbortController,
 	) {
 		const { signal } = abort;
+		followOsPage(state.os?.webContents);
 		const {
 			organization,
 			chat,
 			requestedBy: { id: tedi },
 			request,
 			browserMessageAt,
+			browserAccess,
 		} = call;
+		const account = browserAccess
+			? JSON.stringify([organization, browserAccess.personId])
+			: null;
+		const accountMatches = async () =>
+			account === (await readOsValue(readBrowserAccount));
+		if (account && !(await accountMatches())) return { error: SIGN_IN };
+		if (signal.aborted) return { error: "Browser request cancelled." };
 		const sameChat = (open: BrowserChat | null) =>
 			matchesAgentBrowserChat(open, organization, chat, tedi, isolatedDesktop);
 		const chatIsOpen = async () => sameChat(await readOpenChat());
@@ -566,6 +612,7 @@ export function startDesktopBrowser(
 			// a browser-only chat. No tab details leave Desktop without permission.
 			if (
 				request.action === "list" &&
+				(!browserAccess || browserMessageAt) &&
 				selected !== null &&
 				openChat === chat &&
 				![...tabs.values()].some((tab) => tab.chat === chat) &&
@@ -575,25 +622,37 @@ export function startDesktopBrowser(
 					.get(selected)
 					?.requestShare(chat, organization, tedi, signal, browserMessageAt);
 			}
-			const mayUseAgentTab =
-				(request.action === "list"
-					? [...tabs.values()].some((tab) => tab.chat === chat)
-					: tabs.has(request.tab)) && (await chatIsOpen());
+			const candidates = [...tabs].filter(
+				([id, tab]) =>
+					tab.organization === organization &&
+					tab.chat === chat &&
+					tab.tedi === tedi &&
+					(request.action === "list" || id === request.tab),
+			);
+			const foreground =
+				candidates.some(([, tab]) => !tab.account) && (await chatIsOpen());
 			const reachable = [
-				...(mayUseAgentTab ? [...tabs] : [])
-					.filter(([, { browser }]) => !browser.signedIn || browserMessageAt)
+				...candidates
+					.filter(([, tab]) =>
+						tab.account
+							? tab.account === account
+							: foreground && (!tab.browser.signedIn || browserMessageAt),
+					)
 					.map(([id, { browser, organization, chat, tedi }]) => ({
 						organization,
 						chat,
 						tedi,
 						id,
 						origin: browser.origin,
+						visible: browser.visible,
 						paused: browser.paused,
 						run: browser.run,
 						sharedByPerson: false,
 					})),
 				...[...personTabs.values()].flatMap(({ share }) =>
-					share ? [{ ...share, sharedByPerson: true }] : [],
+					share && (!browserAccess || browserMessageAt)
+						? [{ ...share, sharedByPerson: true, visible: undefined }]
+						: [],
 				),
 			].filter(
 				(tab) =>
@@ -603,16 +662,19 @@ export function startDesktopBrowser(
 			);
 			if (request.action === "list")
 				return JSON.stringify({
-					tabs: reachable.map(({ id, origin, sharedByPerson, paused }) => ({
-						tab: id,
-						origin,
-						sharedByPerson,
-						paused,
-					})),
+					tabs: reachable.map(
+						({ id, origin, sharedByPerson, paused, visible }) => ({
+							tab: id,
+							origin,
+							sharedByPerson,
+							paused,
+							visible,
+						}),
+					),
 				});
 			const tab = reachable.find(({ id }) => id === request.tab);
 			if (!tab)
-				return "This tab is unavailable. Use list in the open chat to find a tab, or ask the Tedi to open the site again.";
+				return "This tab is unavailable. Use list to find a tab or open the site again.";
 			const opened = tabs.get(tab.id);
 			if (opened) opened.used = ++uses;
 			return tab.run(request, call.largePicture, browserMessageAt);
@@ -620,59 +682,26 @@ export function startDesktopBrowser(
 		const refusal = browserNetworkRefusal(request.url);
 		if (refusal) return { error: refusal };
 		const parent = state.mainWindow;
-		const binding = await readOpenChat();
+		const binding = browserAccess ? null : await readOpenChat();
 		const signedIn = Boolean(
-			isolatedDesktop && binding?.workspaceId && browserMessageAt,
+			isolatedDesktop &&
+			(browserAccess || (binding?.workspaceId && browserMessageAt)),
 		);
+		const name = (browserAccess?.tediName ?? binding?.tedi.name)
+			?.replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\s]+/gu, " ")
+			.trim()
+			.slice(0, 80);
 		if (signal.aborted) return { error: "Browser request cancelled." };
+		if (!parent || parent.isDestroyed()) return { error: SIGN_IN };
 		if (
-			!parent ||
-			parent.isDestroyed() ||
-			!parent.isVisible() ||
-			parent.isMinimized() ||
-			state.settingsView?.getVisible() ||
-			!binding ||
-			!sameChat(binding) ||
-			(binding.sharedOnly && !signedIn)
-		) {
-			// The socket carries an opaque key. Never navigate to an unverified
-			// chat or reveal its site, identity or contents on the lock screen.
-			const destination = destinations.get(chat);
-			const returnToChat = () => {
-				if (!parent || parent.isDestroyed()) return;
-				const contents = state.os?.webContents;
-				if (
-					destination &&
-					destinations.get(chat) === destination &&
-					openOsPage &&
-					contents &&
-					!contents.isDestroyed() &&
-					URL.parse(contents.getURL())?.origin === destination.origin &&
-					(openChat !== chat || state.settingsView?.getVisible())
-				) {
-					void openOsPage(destination.pathname + destination.search);
-					return;
-				}
-				if (parent.isMinimized()) parent.restore();
-				parent.show();
+			!name ||
+			(!browserAccess &&
+				(!sameChat(binding) || (binding?.sharedOnly && !signedIn)))
+		)
+			return {
+				error:
+					"No verified request to open a Desktop browser tab. Ask from your own Tedix workspace chat.",
 			};
-			// The window says it whatever the notification choice is.
-			showNotice({
-				chat,
-				...(destination && openOsPage ? { openChat: returnToChat } : {}),
-			});
-			if (parent && !parent.isDestroyed() && canNotify()) {
-				const notice = new Notification({
-					title: `${desktopName} couldn’t open a browser tab`,
-					body: destination
-						? "Click to return to the requesting chat. Retry there to open the tab."
-						: "Click to show Desktop. Ask the agent to open the site from a visible chat.",
-				});
-				notice.once("click", returnToChat);
-				notice.show();
-			}
-			return { error: OPEN_CHAT };
-		}
 		if (tabs.size + pendingTabs >= TAB_LIMIT)
 			return {
 				error:
@@ -680,6 +709,8 @@ export function startDesktopBrowser(
 			};
 		pendingTabs++;
 		const tab = randomUUID();
+		const number = ++nextKey;
+		const authorized = browserAccess ? accountMatches : chatIsOpen;
 		let browser: Awaited<ReturnType<typeof openBrowserWindow>>;
 		try {
 			if (signedIn) await prepareDefaultProfile();
@@ -688,28 +719,46 @@ export function startDesktopBrowser(
 			browser = await openBrowserWindow(
 				parent,
 				request.url,
-				() => tabs.delete(tab),
-				binding.tedi.name,
-				chatIsOpen,
-				() => (binding.sharedOnly ? null : filesIn(binding.workspaceId)),
+				() => {
+					tabs.delete(tab);
+					if (selected === number) updateSelection();
+				},
+				name,
+				authorized,
+				() =>
+					filesIn(
+						browserAccess
+							? browserAccess.workspaceId
+							: binding?.sharedOnly
+								? null
+								: binding?.workspaceId,
+					),
 				signedIn,
+				Boolean(browserAccess),
 			);
-			if (!(await chatIsOpen()) || signal.aborted || parent.isDestroyed()) {
+			if (
+				!(await authorized()) ||
+				signal.aborted ||
+				parent.isDestroyed() ||
+				stopped
+			) {
 				browser.close();
 				return {
-					error:
-						"The tab closed while opening. Check the requesting chat before retrying.",
+					error: "The tab closed while opening. Retry the browser request.",
 				};
 			}
 			tabs.set(tab, {
 				organization,
 				chat,
 				tedi,
+				account,
+				name,
 				used: ++uses,
-				number: uses,
+				number,
 				browser,
 			});
-			if (browserNotice()?.chat === chat) showNotice(undefined);
+			if (account && openChat === chat && selected === null)
+				updateSelection(number);
 		} catch {
 			return {
 				error:
@@ -721,14 +770,16 @@ export function startDesktopBrowser(
 		signal.addEventListener("abort", browser.close, { once: true });
 		try {
 			const notice = await browser.load();
-			if (!tabs.has(tab))
+			if (!tabs.has(tab) || (account && !(await accountMatches()))) {
+				browser.close();
 				return {
-					error:
-						"The tab closed while opening. Check the requesting chat before retrying.",
+					error: "The tab closed while opening. Retry the browser request.",
 				};
+			}
 			return JSON.stringify({
 				tab,
 				origin: browser.origin,
+				visible: browser.visible,
 				...(notice ? { notice } : {}),
 			});
 		} finally {
@@ -754,7 +805,13 @@ export function startDesktopBrowser(
 				.then(async () => {
 					const input = JSON.parse(buffer);
 					if (input?.route !== undefined) {
-						const { route, tab } = BrowserRouteSchema.parse(input);
+						const { route, tab, account } = BrowserRouteSchema.parse(input);
+						if (
+							account &&
+							JSON.stringify(account) !==
+								(await readOsValue(readBrowserAccount))
+						)
+							return { result: "wrong-account" };
 						const owns =
 							[...tabs].some(
 								([id, t]) => t.chat === route && (!tab || id === tab),
@@ -763,16 +820,15 @@ export function startDesktopBrowser(
 								(t) => t.share?.chat === route && (!tab || t.share.id === tab),
 							);
 						const focused = openChat === route && state.mainWindow?.isFocused();
+						if (owns) return { result: focused ? "active-owner" : "owner" };
+						if (account)
+							return { result: isolatedDesktop ? "signed-in" : "background" };
 						return {
-							result: owns
-								? focused
-									? "active-owner"
-									: "owner"
-								: focused
-									? "focused"
-									: openChat === route
-										? "chat"
-										: "none",
+							result: focused
+								? "focused"
+								: openChat === route
+									? "chat"
+									: "none",
 						};
 					}
 					const call = BrowserCallSchema.safeParse(input);

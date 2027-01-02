@@ -672,6 +672,11 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 	]);
 	const stored = readStoredMachineToolInput(row?.input as string);
 	expect(stored.browserMessageAt).toBe(1_800_000_000_000);
+	expect(stored.browserAccess).toEqual({
+		personId: "robin",
+		tediName: "Research Tedi",
+		workspaceId,
+	});
 	expect(stored.input).toEqual({ action: "list" });
 	const { commandSession } = stored;
 
@@ -828,6 +833,30 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 	).toMatchObject({ status: "refused" });
 	const opened = await use({ ...scope, ...open });
 	if (opened.status !== "queued") throw Error(JSON.stringify(opened));
+	const automation = {
+		...scope,
+		...open,
+		browserMessageAt: undefined,
+		browserAutomation: true as const,
+	};
+	expect(
+		await use({
+			...automation,
+			call: {
+				...open.call,
+				input: {
+					action: "click",
+					tab: crypto.randomUUID(),
+					target: crypto.randomUUID(),
+				},
+			},
+		}),
+	).toMatchObject({
+		status: "refused",
+		message: expect.stringContaining("only open and read"),
+	});
+	const automated = await use(automation);
+	if (automated.status !== "queued") throw Error(JSON.stringify(automated));
 	const claim = (reporterAccount: string) =>
 		withCoreStore(env, () =>
 			runMachineClaimRound(
@@ -847,12 +876,24 @@ it("gives a person the key only their chat's browser tab calls carry", async () 
 			expect.objectContaining({ callId: opened.callId }),
 		]),
 	);
+	expect(await claim("user:kai")).not.toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ callId: automated.callId }),
+		]),
+	);
 	expect(await claim("user:robin")).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
 				callId: opened.callId,
 				commandSession: isolated?.chat,
 				browserMessageAt: open.browserMessageAt,
+				browserAccess: { personId: "robin", tediName: "Research Tedi" },
+				input: open.call.input,
+			}),
+			expect.objectContaining({
+				callId: automated.callId,
+				commandSession: isolated?.chat,
+				browserAccess: { personId: "robin", tediName: "Research Tedi" },
 				input: open.call.input,
 			}),
 		]),

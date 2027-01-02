@@ -5,7 +5,6 @@ import {
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-	browserChatDestination,
 	isDesktopOauthHandoff,
 	isOsPage,
 	mainPageAllowed,
@@ -21,30 +20,6 @@ import {
 	TaskNotifier,
 	type TaskReceipt,
 } from "./task-notifications";
-
-test("browser notices return only to a Tedix conversation without replaying actions", () => {
-	const origin = "https://example.os.tedix.dev";
-	assert.equal(
-		browserChatDestination(
-			origin + "/workspace/w?conversation=c&chatFile=private#token",
-		)?.href,
-		origin + "/workspace/w?conversation=c",
-	);
-	assert.equal(
-		browserChatDestination(
-			origin + "/chat?workspace=w&conversation=c&popout=back",
-		)?.href,
-		origin + "/chat?conversation=c&workspace=w",
-	);
-	assert.equal(
-		browserChatDestination("https://example.com/chat?conversation=c"),
-		undefined,
-	);
-	assert.equal(
-		browserChatDestination(origin + "/oauth?conversation=c"),
-		undefined,
-	);
-});
 
 test("recovery restores the organization and task without replaying sign-in data", () => {
 	const org = "https://example.os.tedix.dev";

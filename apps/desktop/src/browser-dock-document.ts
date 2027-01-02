@@ -6,6 +6,9 @@ type PersonTab = {
 	recording: boolean;
 	/** The site's icon as a small PNG. */
 	icon: string | null;
+	/** For a tedi's tab, only publish its label to the matching signed-in page. */
+	account?: string;
+	tedi?: true;
 };
 type DockRectangle = {
 	x: number;
@@ -30,6 +33,7 @@ export function readBrowserDock({
 	tabs,
 	cramped,
 	floating,
+	account,
 }: {
 	live: boolean;
 	/** Changes when a different Tedi tab comes to the front. */
@@ -43,6 +47,7 @@ export function readBrowserDock({
 	cramped: boolean;
 	/** Tabs outside the panel; the open chat matters to them too. */
 	floating: boolean;
+	account?: string | null;
 }) {
 	const world = globalThis as typeof globalThis & {
 		browserDockActions?: string[];
@@ -88,9 +93,15 @@ export function readBrowserDock({
 		if (tabValue === null) root.removeAttribute(tabAttribute);
 		else root.setAttribute(tabAttribute, tabValue);
 	}
+	const available = tabs
+		.filter((tab) => !tab.account || tab.account === account)
+		.map(({ account: _account, ...tab }) => tab);
+	const selectedTab = available.some((tab) => tab.key === selected)
+		? selected
+		: null;
 	const snapshot = JSON.stringify({
-		selected,
-		tabs,
+		selected: selectedTab,
+		tabs: available,
 		cramped,
 		floating,
 		pullRequests: true,
@@ -144,17 +155,30 @@ export function readBrowserDock({
 	}
 	return {
 		agentMini: live && inChat ? mini("agent") : null,
-		personMini: selected === null ? null : mini("person"),
+		personMini: selectedTab === null ? null : mini("person"),
 		agentSlot: live ? rectangle("[data-tedix-desktop-browser-slot]") : null,
 		personSlot:
-			selected === null ||
+			selectedTab === null ||
 			document.querySelector(
 				'[role="menu"] [data-tedix-person-browser-action="default"]',
 			)
 				? null
-				: rectangle(`[data-tedix-person-browser-slot="${selected}"]`),
+				: rectangle(`[data-tedix-person-browser-slot="${selectedTab}"]`),
 		actions: world.browserDockActions.splice(0),
 	};
+}
+
+/** The account in the signed-in OS shell, independent of the chat on screen. */
+export function readBrowserAccount() {
+	const markers = document.querySelectorAll(
+		"[data-tedix-browser-person][data-tedix-browser-organization]",
+	);
+	if (markers.length !== 1) return null;
+	const person = markers[0]!.getAttribute("data-tedix-browser-person");
+	const organization = markers[0]!.getAttribute(
+		"data-tedix-browser-organization",
+	);
+	return person && organization ? JSON.stringify([organization, person]) : null;
 }
 
 /** The workspace on screen, which a tab's downloads can be saved to. */

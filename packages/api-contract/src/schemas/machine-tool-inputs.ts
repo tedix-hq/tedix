@@ -293,12 +293,21 @@ export const ReadBrowserChatInputSchema = z.strictObject({
 	/** Null when the chat names no tedi, so the workspace's default answers. */
 	tediId: z.string().min(1).max(200).nullable(),
 });
+/** Stamped by the API for a workspace browser call fenced to its sender. */
+export const BrowserAccessSchema = z.strictObject({
+	personId: identity,
+	tediName: z.string().trim().min(1).max(200),
+	workspaceId: z.uuid().optional(),
+});
+export type BrowserAccess = z.infer<typeof BrowserAccessSchema>;
+
 export const BrowserCallSchema = z.strictObject({
 	organization: identity,
 	chat: browserChat,
 	requestedBy: z.strictObject({ type: z.literal("tedi"), id: identity }),
 	request: BrowserActionSchema,
 	browserMessageAt: z.number().int().positive().optional(),
+	browserAccess: BrowserAccessSchema.optional(),
 	largePicture: z.literal(true).optional(),
 });
 export const browserSocketNames = {
@@ -310,6 +319,7 @@ export const browserSocketNames = {
 export const BrowserRouteSchema = z.strictObject({
 	route: browserChat,
 	tab: z.string().max(128).optional(),
+	account: z.tuple([identity, identity]).optional(),
 });
 export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	control_mac: z.strictObject({ task: z.string().trim().min(1).max(2000) }),

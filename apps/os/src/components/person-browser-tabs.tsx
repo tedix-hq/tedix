@@ -1,4 +1,4 @@
-import { CircleNotch, Monitor, Record, X } from "@phosphor-icons/react";
+import { CircleNotch, Monitor, Record, Robot, X } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/kumo/button";
@@ -19,6 +19,7 @@ type BrowserTab = {
 	recording?: boolean;
 	/** The site's icon as a small PNG. Older desktop apps send none. */
 	icon?: string | null;
+	tedi?: true;
 };
 
 const attribute = "data-tedix-person-browser";
@@ -119,6 +120,7 @@ export function PersonBrowserIcon({ tab }: { tab: BrowserTab }) {
 	if (tab.recording) return <RecordingIcon />;
 	if (tab.loading)
 		return <CircleNotch aria-label="Loading" className="animate-spin" />;
+	if (tab.tedi) return <Robot aria-hidden className="shrink-0" />;
 	// Only an image made on this Mac, never an address the site chose.
 	return tab.icon?.startsWith("data:image/png;base64,") ? (
 		<img alt="" className="size-4 shrink-0 rounded-sm" src={tab.icon} />
@@ -227,9 +229,11 @@ export function NoPersonBrowserChat() {
 export function PersonBrowserSlot({
 	selected,
 	cramped,
+	canFloat = true,
 }: {
 	selected: number;
 	cramped: boolean;
+	canFloat?: boolean;
 }) {
 	return (
 		<div
@@ -244,16 +248,20 @@ export function PersonBrowserSlot({
 			{cramped ? (
 				<div className="absolute inset-0 grid content-center justify-items-center gap-3 overflow-auto p-4 text-center">
 					<Text role="caption" tone="secondary">
-						There is not enough room to show this page here. Make the window
-						larger, or open the page in its own window.
+						There is not enough room to show this page here.{" "}
+						{canFloat
+							? "Make the window larger, or open the page in its own window."
+							: "Make the window larger to see the Tedi’s tab."}
 					</Text>
-					<Button
-						size="sm"
-						variant="secondary"
-						data-tedix-person-browser-action={`float:${selected}`}
-					>
-						Open in separate window
-					</Button>
+					{canFloat ? (
+						<Button
+							size="sm"
+							variant="secondary"
+							data-tedix-person-browser-action={`float:${selected}`}
+						>
+							Open in separate window
+						</Button>
+					) : null}
 				</div>
 			) : null}
 		</div>

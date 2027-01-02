@@ -130,6 +130,7 @@ export function workspaceMachine(deps: {
 	userId: string;
 	conversationId?: string;
 	browserOnly?: boolean;
+	browserAutomation?: boolean;
 	sourceTurnId?: string;
 	browserMessageAt?: () => number | undefined;
 	/** The tedi the person addressed; its calls are queued under the tedi. */
@@ -219,12 +220,14 @@ export function workspaceMachine(deps: {
 		},
 		/** Opening and reading a local tab use the same direct request as handback. */
 		browserReadRequested(input: MachineCallInput) {
+			const action = String(
+				(input?.input as { action?: unknown } | undefined)?.action,
+			);
 			return (
 				input?.tool === "browser_tab" &&
-				Boolean(deps.browserMessageAt?.()) &&
-				["open", "navigate", "list", "snapshot"].includes(
-					String((input.input as { action?: unknown } | undefined)?.action),
-				)
+				(Boolean(deps.browserMessageAt?.()) || deps.browserAutomation) &&
+				(["open", "navigate", "list", "snapshot"].includes(action) ||
+					(deps.browserAutomation && action === "close"))
 			);
 		},
 		/** True when the sender's own runner reports from this machine. */

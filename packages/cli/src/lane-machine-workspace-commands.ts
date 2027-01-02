@@ -3,7 +3,10 @@ import { mkdirSync, openSync } from "node:fs";
 import { readdir, realpath, rm, stat } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { MACHINE_COMMAND_DEFAULT_TIMEOUT_SECONDS } from "@tedix/api-contract/schemas/machine-constants";
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import type {
+	BrowserAccess,
+	MachineToolInput,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { MACHINE_ASK_OWNER_MARK } from "@tedix/api-contract/schemas/machine-grants";
 import type { attemptCheckouts } from "./attempt-checkout";
 import {
@@ -27,6 +30,7 @@ export type MachineCommandContext = {
 	onChatText?: (text: string) => void;
 	commandSession?: string;
 	browserMessageAt?: number;
+	browserAccess?: BrowserAccess;
 	largePicture?: true;
 	/** The files of a chat reply, read when the reply starts. */
 	chatFiles?: () => Promise<ChatTurnFile[]>;

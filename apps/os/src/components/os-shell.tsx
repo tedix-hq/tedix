@@ -276,13 +276,10 @@ export function OsShell({
 	useOsOrganizationTheme();
 	const tenant = resolveOsTenant(window.location.hostname);
 	// A local installation has no organization directory to read the name from.
-	const localContext = useQuery({
-		...operationalContextQueryOptions(),
-		enabled: tenant.kind === "local",
-	});
+	const context = useQuery(operationalContextQueryOptions());
 	const tenantLabel =
 		tenant.kind === "local"
-			? localContext.data?.organization.name || tenant.slug || "Local workspace"
+			? context.data?.organization.name || tenant.slug || "Local workspace"
 			: tenant.kind === "tenant"
 				? tenant.slug
 				: "Tedix";
@@ -369,7 +366,11 @@ export function OsShell({
 							resizable
 							peekable
 						>
-							<span hidden data-tedix-browser-person={profile.data?.id} />
+							<span
+								hidden
+								data-tedix-browser-person={profile.data?.id}
+								data-tedix-browser-organization={context.data?.organization.id}
+							/>
 							<a
 								href="#os-main-content"
 								className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-kumo-base focus:px-4 focus:py-3 focus:text-kumo-default focus:shadow-tedix-floating focus:outline-2 focus:outline-kumo-focus"

@@ -5,6 +5,7 @@ import {
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "./machine-constants";
+import { BrowserAccessSchema } from "./machine-tool-inputs";
 import {
 	MachineToolNameSchema,
 	StoredMachineToolNameSchema,
@@ -187,6 +188,7 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 					.regex(/^[a-f0-9]{64}$/)
 					.optional(),
 				browserMessageAt: z.number().int().positive().optional(),
+				browserAccess: BrowserAccessSchema.optional(),
 				input: z.record(
 					z.string(),
 					z.union([z.string(), z.number(), z.boolean()]),

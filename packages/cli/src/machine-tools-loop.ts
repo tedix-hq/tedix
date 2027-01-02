@@ -15,7 +15,10 @@ import {
 	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 } from "@tedix/api-contract/schemas/machine-constants";
-import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	BrowserAccessSchema,
+	parseMachineToolInput,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_ATTEMPT_CHECKOUT_TOOLS,
 	MACHINE_ATTEMPT_ISOLATION,
@@ -477,6 +480,7 @@ export function createMachineToolsLoop(options: {
 					typeof call.browserMessageAt === "number"
 						? call.browserMessageAt
 						: undefined,
+				browserAccess: BrowserAccessSchema.safeParse(call.browserAccess).data,
 			});
 		};
 		const work = run()

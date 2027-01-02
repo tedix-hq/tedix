@@ -10,7 +10,11 @@ import {
 	MACHINE_ATTEMPT_ISOLATION_ENDED,
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 } from "@tedix/api-contract/schemas/machine-grants";
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	BrowserAccessSchema,
+	type BrowserAccess,
+	type MachineToolInput,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import type { OrganizationMachineClaimInput } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
 import type { BaseContext } from "../rpc/orpc";
@@ -90,8 +94,13 @@ export async function runMachineClaimRoundChecked(
 	const calls = await Promise.all(
 		rows.map(async (call) => {
 			const stored = readStoredMachineToolInput(call.input);
-			const { commandSession, browserMessageAt, approvedOnCard, chatFiles } =
-				stored;
+			const {
+				commandSession,
+				browserMessageAt,
+				browserAccess,
+				approvedOnCard,
+				chatFiles,
+			} = stored;
 			const input = await recheckAttemptCheckoutCall(
 				db,
 				params.orgId,
@@ -105,6 +114,7 @@ export async function runMachineClaimRoundChecked(
 				input,
 				...(commandSession === undefined ? {} : { commandSession }),
 				...(browserMessageAt === undefined ? {} : { browserMessageAt }),
+				...(browserAccess === undefined ? {} : { browserAccess }),
 				requestedBy: { type: call.requestedByType, id: call.requestedById },
 				...(chatFiles
 					? {
@@ -176,6 +186,7 @@ export function readStoredMachineToolInput(stored: string): {
 	input: MachineToolInput;
 	commandSession?: string;
 	browserMessageAt?: number;
+	browserAccess?: BrowserAccess;
 	replyConversationId?: string;
 	workspaceCommandOrigin?: string;
 	workspaceCommandRetryDevice?: string;
@@ -189,6 +200,7 @@ export function readStoredMachineToolInput(stored: string): {
 	const {
 		commandSession,
 		browserMessageAt,
+		browserAccess,
 		replyConversationId,
 		workspaceCommandOrigin,
 		workspaceCommandRetryDevice,
@@ -204,6 +216,7 @@ export function readStoredMachineToolInput(stored: string): {
 		input,
 		...(typeof commandSession === "string" ? { commandSession } : {}),
 		...(typeof browserMessageAt === "number" ? { browserMessageAt } : {}),
+		browserAccess: BrowserAccessSchema.safeParse(browserAccess).data,
 		...(typeof replyConversationId === "string" ? { replyConversationId } : {}),
 		...(typeof workspaceCommandOrigin === "string"
 			? { workspaceCommandOrigin }

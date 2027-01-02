@@ -22,7 +22,6 @@ import {
 	macNotifications,
 	wantNotifications,
 } from "./mac-notifications";
-import { browserNotice } from "./browser-notice";
 import { isOsPage } from "./navigation";
 import { runnerReadiness } from "./runner-readiness";
 import {
@@ -174,9 +173,6 @@ export function createDesktopPanel({
 						: "all",
 			macNotifications: macNotifications(),
 			askingNotifications: askingNotifications(),
-			browserNotice: browserNotice() && {
-				canOpenChat: Boolean(browserNotice()?.openChat),
-			},
 			app: {
 				version: app.getVersion(),
 				installAdvice: installAdvice(),

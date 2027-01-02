@@ -107,10 +107,17 @@ export async function useWorkspaceMachine(
 		if (!workspace || workspace.status !== "active")
 			return refused("This workspace is unavailable.");
 		const browser = request.browserConversation;
+		const browserAutomation =
+			request.op === "call" && request.browserAutomation;
+		if (browserAutomation && !browser) return refused(COMPUTER_ACCESS_OFF);
 		if (!browser && !workspaceMachineAccess(workspace))
 			return refused(COMPUTER_ACCESS_OFF);
 		if (browser) {
 			if (request.op === "call") {
+				if (browserAutomation && request.browserMessageAt)
+					return refused(
+						"An automation cannot resume a tab after human control.",
+					);
 				if (
 					request.call.tool !== "browser_tab" ||
 					request.conversationId !== browser ||
@@ -146,9 +153,18 @@ export async function useWorkspaceMachine(
 					return refused(
 						"Only browser steps without file access are available in this chat.",
 					);
+				const action = String(checked.input.action);
 				if (
-					["open", "navigate"].includes(String(checked.input.action)) &&
-					!request.browserMessageAt
+					browserAutomation &&
+					!["open", "navigate", "list", "snapshot", "close"].includes(action)
+				)
+					return refused(
+						"This automation can only open and read Desktop browser tabs.",
+					);
+				if (
+					["open", "navigate"].includes(action) &&
+					!request.browserMessageAt &&
+					!browserAutomation
 				)
 					return refused("Wait for the person to ask in this chat.");
 			} else if (request.op !== "list" && request.op !== "read")
@@ -173,6 +189,7 @@ export async function useWorkspaceMachine(
 		};
 		const tediId =
 			request.tediId ?? (browser ? workspace.defaultTediId : undefined);
+		let tediName: string | undefined;
 		if (browser && !tediId)
 			return refused("Choose a tedi in this chat to share a browser tab.");
 		if (tediId) {
@@ -189,6 +206,7 @@ export async function useWorkspaceMachine(
 			)
 				return refused("This tedi cannot act for you in this workspace.");
 			requester = { type: "tedi", id: tediId, admin: false };
+			tediName = tedi.displayName ?? tedi.name;
 		}
 		// Where other people can open the chat, only the sender's own computer
 		// is ever used: the one their runner reports from under their sign-in.
@@ -283,6 +301,17 @@ export async function useWorkspaceMachine(
 					browserMessageAt:
 						request.call.tool === "browser_tab"
 							? request.browserMessageAt
+							: undefined,
+					browserAccess:
+						senderBrowser &&
+						tediName &&
+						request.conversationId &&
+						(request.browserMessageAt || browserAutomation)
+							? {
+									personId: member.userId,
+									tediName,
+									...(!browser ? { workspaceId: request.workspaceId } : {}),
+								}
 							: undefined,
 					underGrant: request.underGrant,
 					workspaceCommandRetryOwner: request.retryOnReconnect

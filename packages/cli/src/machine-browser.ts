@@ -6,6 +6,8 @@ import { MACHINE_BROWSER_PICTURE_MAX_CHARS } from "@tedix/api-contract/schemas/m
 import {
 	BROWSER_REQUEST_UNKNOWN,
 	BrowserCallSchema,
+	type BrowserAccess,
+	type BrowserRouteSchema,
 	browserSocketNames,
 } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { computer } from "./computer";
@@ -47,9 +49,38 @@ export function desktopBrowser(
 			requestedBy: context.requestedBy,
 			request,
 		});
-		const path = await selectBrowser(paths, call, context.signal);
+		const path = await selectBrowser(
+			paths,
+			call,
+			context.browserAccess,
+			context.signal,
+		);
 		const largePicture =
 			call.request.action === "take_picture" && context.largePicture;
+		if (context.browserAccess) {
+			try {
+				return await requestBrowser(
+					path,
+					{
+						...call,
+						browserAccess: context.browserAccess,
+						browserMessageAt: context.browserMessageAt,
+						...(largePicture ? { largePicture: true } : {}),
+					},
+					context.signal,
+				);
+			} catch (error) {
+				if (
+					!(error instanceof Error) ||
+					error.message !== BROWSER_REQUEST_UNKNOWN
+				)
+					throw error;
+				if (context.browserMessageAt === undefined)
+					throw Error(
+						"Update Tedix Desktop to use browser tabs from an automation.",
+					);
+			}
+		}
 		if (largePicture || context.browserMessageAt !== undefined) {
 			try {
 				return await requestBrowser(
@@ -78,15 +109,31 @@ type Call = ReturnType<typeof BrowserCallSchema.parse>;
 async function selectBrowser(
 	paths: string[],
 	call: Call,
+	access?: BrowserAccess,
 	signal?: AbortSignal,
 ) {
 	if (paths.length === 1 && !("tab" in call.request)) return paths[0]!;
-	const probe = {
+	const probe: Route = {
 		route: call.chat,
 		...("tab" in call.request ? { tab: call.request.tab } : {}),
 	};
 	const matches = await Promise.all(
 		paths.map(async (path) => {
+			if (access && !probe.tab) {
+				try {
+					return await requestBrowser(
+						path,
+						{
+							...probe,
+							account: [call.organization, access.personId],
+						},
+						signal,
+					);
+				} catch {
+					// Older Desktop builds may reject the account field.
+					signal?.throwIfAborted();
+				}
+			}
 			try {
 				return await requestBrowser(path, probe, signal);
 			} catch (error) {
@@ -100,15 +147,26 @@ async function selectBrowser(
 	);
 	for (const choice of "tab" in call.request
 		? ["active-owner", "owner", "legacy"]
-		: ["active-owner", "owner", "focused", "chat", "legacy", "none"]) {
+		: [
+				"active-owner",
+				"owner",
+				"signed-in",
+				"background",
+				"focused",
+				"chat",
+				"legacy",
+				"none",
+			]) {
 		const index = matches.indexOf(choice);
 		if (index >= 0) return paths[index]!;
 	}
 	throw Error("No running Tedix Desktop browser");
 }
+type Route = ReturnType<typeof BrowserRouteSchema.parse>;
+
 function requestBrowser(
 	path: string,
-	call: Call | { route: string; tab?: string },
+	call: Call | Route,
 	signal?: AbortSignal,
 ) {
 	const maxChars =

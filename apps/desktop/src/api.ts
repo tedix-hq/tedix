@@ -30,8 +30,6 @@ export interface PanelState {
 	macNotifications: MacNotifications;
 	/** The banner in the main window asks about notifications now. */
 	askingNotifications: boolean;
-	/** A requested browser tab did not open, and the banner says so. */
-	browserNotice?: { canOpenChat: boolean };
 	app: {
 		version: string;
 		installAdvice?: string;
@@ -136,8 +134,6 @@ export interface PanelApi {
 	taskNotifications(on: boolean | "attention"): Promise<void>;
 	/** Turn on makes macOS ask for permission; false is Not now. */
 	macNotifications(on: boolean): Promise<void>;
-	/** Closes the banner's browser tab notice; true also returns to the chat. */
-	closeBrowserNotice(openChat: boolean): Promise<void>;
 	/** Stops this Mac answering machine tool calls until called with false. */
 	pauseMachineTools(paused: boolean): Promise<void>;
 	browserPermissions(

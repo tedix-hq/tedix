@@ -20,7 +20,6 @@ import { scanLocalModels } from "./local-model-scan";
 import { openSignInWindow } from "./sign-in-window";
 import { bundledLocalAvailable } from "./local-service";
 import { log } from "./log";
-import { browserNotice, setBrowserNotice } from "./browser-notice";
 import { answerNotifications } from "./mac-notifications";
 import { setRunnerField } from "./runners-file";
 import { saveSettings } from "./setup-runtime";
@@ -323,14 +322,6 @@ export function registerDesktopIpc({
 			fromLocalPage(event);
 		if (typeof on !== "boolean") return;
 		answerNotifications(on);
-		return publish();
-	});
-	ipcMain.handle("browser-notice-close", (event, open: unknown) => {
-		if (event.sender !== windowState.loginBanner?.webContents)
-			fromLocalPage(event);
-		const notice = browserNotice();
-		setBrowserNotice(undefined);
-		if (open === true) notice?.openChat?.();
 		return publish();
 	});
 

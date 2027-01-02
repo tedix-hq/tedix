@@ -596,7 +596,7 @@ export function buildMachineBinding(deps: BindingDeps, common: BindingCommon) {
 			if (deps.machineUnavailable && input?.tool !== "browser_tab")
 				throw new CallNotApplied(deps.machineUnavailable);
 			const port = machinePort();
-			// The API rechecks machine ownership and Desktop checks the chat.
+			// The API rechecks machine ownership and Desktop checks the sender.
 			// The tab still asks before consequential site actions.
 			if (port.browserReadRequested(input)) return port.call(input);
 			const retry = input?.retryOnReconnect === true;

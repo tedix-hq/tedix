@@ -17,7 +17,10 @@ import {
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
-import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
+import {
+	type BrowserAccess,
+	parseMachineToolInput,
+} from "@tedix/api-contract/schemas/machine-tool-inputs";
 import {
 	MACHINE_CHECKOUT_ISOLATION_KEY,
 	machineWorkspaceAttempt,
@@ -85,6 +88,7 @@ export async function queueMachineToolCall(
 		workspaceCommandChat?: string;
 		workspaceCommandOrigin?: string;
 		browserMessageAt?: number;
+		browserAccess?: BrowserAccess;
 		workspaceCommandRetryOwner?: string;
 		/** Set only by the workspace chat approval path. */
 		workspaceChat?: boolean;
@@ -478,16 +482,21 @@ export async function queueMachineToolCall(
 			[MACHINE_CHECKOUT_ISOLATION_KEY]: grantApproval?.commandIsolation,
 			commandSession,
 			browserMessageAt: params.browserMessageAt,
+			browserAccess: params.browserAccess,
 			replyConversationId,
 			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			workspaceCommandRetryDevice: retryOwner ? device?.id : undefined,
 			// Fence sender-bound browser calls again when a runner claims them.
 			approvedMachineOwner:
-				input.tool === "browser_tab" && params.browserMessageAt
+				input.tool === "browser_tab" &&
+				(params.browserAccess || params.browserMessageAt)
 					? params.workspacePerson
 					: approval?.approverId,
 			sharedBrowserOwner:
-				input.tool === "browser_tab" ? params.workspacePerson : undefined,
+				input.tool === "browser_tab" &&
+				(!params.browserAccess || params.browserMessageAt)
+					? params.workspacePerson
+					: undefined,
 			approvedOnCard:
 				approval &&
 				!grantApproval &&

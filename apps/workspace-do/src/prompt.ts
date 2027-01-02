@@ -41,7 +41,7 @@ export const RUN_CODE_TOOL = "run_code";
 export const DESCRIBE_BINDING_TOOL = "describe_binding";
 export const CONTINUE_AFTER_REVIEW_TOOL = "continue_after_review";
 export const DESKTOP_BROWSER_GUIDANCE =
-	"Browser work starts in Tedix Desktop. Call env.machine.list({ tool: 'browser_tab' }). For a shared tab or signed-in site, call browser_tab with { action: 'list' } on each online connection until you find the requested site. Check Shared browser connections first. An empty list applies only to that connection. Snapshot the matching tab on the same machine. If asked to open a site and no tab matches, use { action: 'open', url } on the person's general computer and snapshot the new tab. Desktop Nightly uses their Default profile even in shared workspaces. Do not ask them to open or share a tab first.";
+	"Browser work starts in Tedix Desktop. Call env.machine.list({ tool: 'browser_tab' }). For a shared tab or signed-in site, call browser_tab with { action: 'list' } on each online connection until you find the requested site. Check Shared browser connections first. An empty list applies only to that connection. Snapshot the matching tab on the same machine. If asked to open a site and no tab matches, use { action: 'open', url } on the person's own computer and snapshot the new tab. Desktop Nightly uses their Default profile even in shared workspaces. The chat need not be open in Desktop. If visible is false, the tab is available in Desktop but is not on screen. Password, code and card fields stay with the person.";
 export const ACCOUNTS_UNAVAILABLE =
 	"Connected accounts are not available to this turn.";
 

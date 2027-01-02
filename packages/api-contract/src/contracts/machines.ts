@@ -101,7 +101,7 @@ export const machinesContract = oc
 				path: "/browser-chat",
 				summary: "Read the key of a chat for a shared browser tab",
 				description:
-					"Names the open chat's tedi and tab key for a signed-in person. Returns null when unavailable. A shared-only key cannot reach agent-opened tabs. Refused for agents.",
+					"Names the open chat's tedi and tab key for a signed-in person. Returns null when unavailable. Refused for agents.",
 			})
 			.input(ReadBrowserChatInputSchema)
 			.output(ReadBrowserChatResultSchema),

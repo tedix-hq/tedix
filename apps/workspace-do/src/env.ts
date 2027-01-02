@@ -74,6 +74,7 @@ export interface TurnRequest {
 	scheduledTask?: {
 		personId: string;
 		schedule?: ScheduledChatTask;
+		personCreated?: true;
 	};
 	/** Must name a deployment supported by this runtime. */
 	modelId?: string;

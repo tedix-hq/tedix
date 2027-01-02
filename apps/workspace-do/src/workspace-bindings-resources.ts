@@ -17,21 +17,24 @@ export function workspaceMachineBinding(
 	onCommandPreflight?: (ownedBySender: boolean) => void,
 ): BindingDeps["machine"] {
 	const { scope, turn, policy, started, accountActor, codeRun } = context;
-	return accountActor && policy.personSent
+	const [opening] = host.events.ofTurn(turn.turnId, "turn.started");
+	const automationOwner =
+		opening?.type === "turn.started" && opening.personCreatedSchedule
+			? opening.scheduledFor
+			: undefined;
+	const userId = policy.personSent ? accountActor?.id : automationOwner;
+	return userId
 		? workspaceMachine({
 				scope,
-				userId: accountActor.id,
-				browserOnly: !policy.machineAccess,
+				userId,
+				browserOnly: !policy.machineAccess || Boolean(automationOwner),
+				browserAutomation: Boolean(automationOwner),
 				conversationId: turn.conversationId,
 				sourceTurnId: turn.turnId,
 				browserMessageAt: () => {
-					const queued = queuedPersonMessageAt(
-						host.store,
-						turn.turnId,
-						accountActor.id,
-					);
+					if (automationOwner) return;
+					const queued = queuedPersonMessageAt(host.store, turn.turnId, userId);
 					if (queued !== undefined) return queued;
-					const [opening] = host.events.ofTurn(turn.turnId, "turn.started");
 					if (
 						started?.actor_kind === "user" &&
 						opening?.type === "turn.started" &&
@@ -79,7 +82,7 @@ export function workspaceMachineBinding(
 					host.blockInvestigation(
 						scope,
 						turn,
-						{ userId: accountActor.id, tediId: started?.tedi_id ?? null },
+						{ userId, tediId: started?.tedi_id ?? null },
 						block,
 						// Offered only where its computer reads run without asking.
 						!policy.shared && policy.mode !== "ask_every_time",
@@ -235,7 +238,7 @@ export function workspaceResourceBindingDeps(
 				}
 			: {}),
 		machine,
-		...(policy.personSent && !policy.machineAccess
+		...(machine && (!policy.personSent || !policy.machineAccess)
 			? { machineUnavailable: COMPUTER_ACCESS_OFF }
 			: {}),
 		computerReadsAsk: policy.shared,
