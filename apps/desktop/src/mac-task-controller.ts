@@ -25,6 +25,7 @@ export type MacTaskEvent =
 	| { type: "unsureCancel"; revision: number }
 	| { type: "stopInDoubt"; revision: number }
 	| { type: "abandonedNote"; revision: number }
+	| { type: "voiceReply"; text: string }
 	| {
 			type: "missingDelegation";
 			reason: MacMissingDelegation;
@@ -177,6 +178,8 @@ export function macTaskController({
 	let earlier = "";
 	/** This sentence began while a handed-off request could still act. */
 	let checkingFollowUp = false;
+	/** Live voice answered before the follow-up was judged. */
+	let heldReply = "";
 	let sentenceTimer: Timer | undefined;
 	let sentenceEnd:
 		| ReturnType<typeof Promise.withResolvers<boolean>>
@@ -288,11 +291,18 @@ export function macTaskController({
 		gapReported = true;
 		emit({ type: "missingDelegation", reason, heard: heard.trim() });
 	};
+	const beginUndelegatedReply = () => {
+		reportGap("replyWithoutDelegation");
+		said = "";
+		missed = true;
+		heard = "";
+	};
 	const forgetSentence = (finished = false) => {
 		if (sentenceTimer !== undefined) clearTimer(sentenceTimer);
 		sentenceTimer = undefined;
 		sentence = "";
 		checkingFollowUp = false;
+		heldReply = "";
 		sentenceEnd?.resolve(finished);
 		sentenceEnd = undefined;
 		const request = waiting;
@@ -363,8 +373,18 @@ export function macTaskController({
 		// Not planned and not taken for a call-off: the person is asked again.
 		if (!stopped && !muted && pendingDoubt() && !leadsOn(sentence))
 			return cancelSpeech("unsureCancel");
+		// A delegation received during the hold owns these words.
+		const reply =
+			finished && !stop && listening() && !waiting && !unreadNote() && heard
+				? heldReply
+				: "";
 		forgetSentence(finished && !stop);
 		if (stop) emit({ type: "spokenStop" });
+		if (reply) {
+			beginUndelegatedReply();
+			said = reply;
+			emit({ type: "voiceReply", text: said });
+		}
 	};
 	/**
 	 * Judges the sentence. A Stop still in doubt does not end the session, but
@@ -427,6 +447,7 @@ export function macTaskController({
 			clearGapTimer();
 			gapReported = false;
 		} else if (source !== "draft-revision") clearGapTimer();
+		if (source !== "draft-revision") heldReply = "";
 		dismissPause();
 		interrupted = ++revision;
 	};
@@ -775,6 +796,7 @@ export function macTaskController({
 				heardUntil = undefined;
 				awaitingWords = false;
 			}
+			if (words(delta)) heldReply = "";
 			heard += delta;
 			heardUntil = end ?? heardUntil;
 			return first ? ("first" as const) : ("more" as const);
@@ -790,7 +812,6 @@ export function macTaskController({
 			if (
 				revision === cancelledRevision ||
 				liveRevision === revision ||
-				followUpOpen() ||
 				mayStop() ||
 				inDoubt() ||
 				possibleSpeech ||
@@ -818,12 +839,11 @@ export function macTaskController({
 				said = "";
 				missed = false;
 			}
-			if (heard) {
-				reportGap("replyWithoutDelegation");
-				said = "";
-				missed = true;
-				heard = "";
+			if (followUpOpen()) {
+				if (heard) heldReply = (heldReply + delta).slice(-MAX_WORDS);
+				return;
 			}
+			if (heard) beginUndelegatedReply();
 			said = (said + delta).slice(-2000);
 			return { text: said, missed };
 		},

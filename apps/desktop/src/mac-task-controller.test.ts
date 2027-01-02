@@ -127,6 +127,75 @@ test("a renewed onset cannot release an earlier follow-up into a new revision", 
 	}
 });
 
+test("a reply to a handed-off follow-up releases only after the sentence is judged", async () => {
+	for (const outcome of ["handoff", "call-off", "aside"] as const) {
+		const { session, events, until } = controller();
+		const onset = () => {
+			session.newTurn(true);
+			session.interrupt("speech-onset");
+			session.followSpeech();
+		};
+		const hear = (text: string, end: number) =>
+			session.livePiece(
+				text,
+				() => false,
+				(delta) => session.hear(delta, { end }),
+			);
+
+		hear("Open the map.", 300);
+		expect(session.delegate("map")).toMatchObject({ words: "Open the map." });
+		session.running();
+		session.say("Opening", { start: 400, end: 600 });
+		onset();
+		const followUp =
+			outcome === "handoff"
+				? "Continue with the map."
+				: outcome === "call-off"
+					? "Never"
+					: "How far away is Mars?";
+		hear(followUp, 1500);
+		expect(
+			session.say(" the map.", { start: 1400, end: 1700 }),
+		).toBeUndefined();
+		expect(session.say("About ", { start: 3000, end: 3200 })).toBeUndefined();
+		expect(session.say("that far.")).toBeUndefined();
+		expect(events).toEqual([]);
+		const request =
+			outcome === "handoff" ? session.delegate("resume") : undefined;
+		if (outcome === "call-off") hear(" mind.", 3500);
+		until(1200);
+
+		if (outcome === "handoff") {
+			expect(await request).toEqual({
+				type: "turn",
+				id: "resume",
+				words: followUp,
+			});
+			expect(events).toEqual([]);
+		} else if (outcome === "call-off") {
+			expect(events).toMatchObject([{ type: "spokenCancel" }]);
+		} else {
+			expect(events).toEqual([
+				{
+					type: "missingDelegation",
+					reason: "replyWithoutDelegation",
+					heard: followUp,
+				},
+				{ type: "voiceReply", text: "About that far." },
+			]);
+			expect(session.heard).toBe("");
+			onset();
+			hear("Zoom in a little.", 5000);
+			until(2400);
+			expect(await session.delegate("zoom")).toEqual({
+				type: "turn",
+				id: "zoom",
+				words: "Zoom in a little.",
+			});
+		}
+	}
+});
+
 test("a missing delegation is reported once with its reason", () => {
 	const silent = controller();
 	silent.session.hear("Open Notes");

@@ -1290,7 +1290,14 @@ function traceEvent(source: string) {
 	void macVoice.timing(source).catch(() => {});
 }
 
+function showLiveVoiceReply(text: string, missed: boolean) {
+	pauseDraft();
+	if (speechDraft) speechDraft.text = "";
+	showCaption((missed ? onScreen(voiceDidNotDelegate) : "") + text);
+}
+
 function onTaskEvent(event: MacTaskEvent) {
+	if (event.type === "voiceReply") return showLiveVoiceReply(event.text, true);
 	if (event.type === "spokenStop") return stopRequest();
 	if (
 		event.type === "spokenCancel" ||
@@ -3773,12 +3780,7 @@ async function share(task?: string) {
 					return finish("Live voice stopped. Please try again.");
 				if (signal.type === "said") {
 					const reply = session.say(signal.delta, signal);
-					if (!reply) return;
-					pauseDraft();
-					if (speechDraft) speechDraft.text = "";
-					showCaption(
-						(reply.missed ? onScreen(voiceDidNotDelegate) : "") + reply.text,
-					);
+					if (reply) showLiveVoiceReply(reply.text, reply.missed);
 					return;
 				}
 				const channel = events;
