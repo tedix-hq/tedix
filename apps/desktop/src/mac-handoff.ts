@@ -15,6 +15,7 @@ import {
 } from "./mac-cancel";
 import { withoutAddress, withoutOpeners, worksScreen } from "./mac-commands";
 import { joinAnswers } from "./mac-german";
+import { withoutAdditiveOpener } from "./mac-turns";
 import type { WorkItem } from "./local-task-discovery";
 import type { TaskSource } from "./local-task-sources";
 import { OsCallError } from "./os-call";
@@ -660,6 +661,7 @@ export function handoffRequest(
 	const said = withoutOpeners(
 		text.normalize("NFC").replace(/\s+/g, " ").trim(),
 	);
+	const request = withoutOpeners(withoutAdditiveOpener(said));
 	// "Claude" is enough for "Claude Code".
 	const agentNames = agents.flatMap((name) => [name, name.split(" ", 1)[0]!]);
 	const names = agentNames
@@ -667,7 +669,7 @@ export function handoffRequest(
 		.map((name) => name.replace(/[^\p{L}\p{N} ]/gu, "\\$&"));
 	if (!names.length) return undefined;
 	const who = `(?<who>${names.join("|")})`;
-	const control = asControl(said);
+	const control = asControl(request);
 	const findIn = (
 		words: string,
 		...patterns: string[]
@@ -678,7 +680,7 @@ export function handoffRequest(
 		}
 		return undefined;
 	};
-	const find = (...patterns: string[]) => findIn(said, ...patterns);
+	const find = (...patterns: string[]) => findIn(request, ...patterns);
 	// "Tedi, open Mail" is said to Control Mac itself.
 	const called = names.filter((name) => name.toLowerCase() !== "tedi");
 	const status = findIn(
@@ -714,8 +716,9 @@ export function handoffRequest(
 	const pause = "[,.:;!?…—–-]";
 	const other = `(?<who>${called.join("|")})`;
 	const words = "(?:to )?(?<words>.+)";
+	const germanAsk = "(?:sag|sage|bitte|frag|frage)";
 	const forms: [pattern: string, addressed: boolean][] = [
-		[`(?:ask|tell|sag|sage|bitte) ${who}(?:${pause}| )+${words}`, true],
+		[`(?:ask|tell|${germanAsk}) ${who}(?:${pause}| )+${words}`, true],
 		// "Get Codex running" may be about the app.
 		[`(?:get|have|let|lass) ${who}(?:${pause}| )+${words}`, false],
 	];
@@ -735,8 +738,9 @@ export function handoffRequest(
 		`(?:ask|tell|get) ${who} to (?<job>.+)`,
 		`(?:have|let) ${who} (?<job>.+)`,
 		`(?:hand|give) (?:this|it) to ${who}[:,] (?<job>.+)`,
+		`(?:über)?gib (?:das|es) an ${who}[:,] (?<job>.+)`,
 		`lass ${who} (?<job>.+)`,
-		`(?:sag|sage|bitte) ${who},? (?:dass (?:er|sie|es) |er soll |sie soll )?(?<job>.+)`,
+		`${germanAsk} ${who}(?: noch,|,)? (?:dass (?:er|sie|es) |er soll |sie soll )?(?<job>.+)`,
 		`${who} soll (?<job>.+)`,
 		...(called.length ? [`(?<who>${called.join("|")})[,:] (?<job>.+)`] : []),
 	);

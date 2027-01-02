@@ -48,13 +48,23 @@ const TURN_PREAMBLE =
 	/^(?:(?:ok(?:ay)?|alright|now|jetzt|gut|bitte|please|oh|ah|ach)[,.;:!…—–-]* )+/u;
 const ADDITIVE_ADVERB =
 	"(?:also|additionally|in addition|auch|außerdem|ebenfalls|obendrein|zusätzlich)";
+const ADDITIVE_OPENER = `${ADDITIVE_ADVERB}|further(?:more)?|moreover|plus|(?:besides|on top of) (?:that|this)`;
+const JOINED_REQUEST = new RegExp(
+	`^(?:(?:and(?! then\\b)|und(?! dann\\b)|${ADDITIVE_OPENER})[,.;:!…—–-]* )+`,
+	"iu",
+);
+
+/** An addition can introduce a separate request without saying when it runs. */
+export const withoutAdditiveOpener = (text: string) =>
+	text.replace(JOINED_REQUEST, "");
+
 // A sequencing adjunct can introduce the request or follow its verb.
 // "Im Anschluss an ..." supplies its own reference, rather than the prior turn.
 const ORDER_ADJUNCT = String.raw`(?:finally|zuletzt|im anschluss(?! an\b))`;
 const STEP_ADJUNCT =
 	"(?:as|for) (?:an (?:extra|additional)|a final|the (?:next|last|final)) step";
 const ADDITIVE_LEAD = new RegExp(
-	`^(?:${ADDITIVE_ADVERB}|${ORDER_ADJUNCT}|${STEP_ADJUNCT}|further(?:more)?|moreover|plus|(?:besides|on top of) (?:that|this)|(?:right |immediately )?after(?: this)?)[,.;:!…—–-]* `,
+	`^(?:${ADDITIVE_OPENER}|${ORDER_ADJUNCT}|${STEP_ADJUNCT}|(?:right |immediately )?after(?: this)?)[,.;:!…—–-]* `,
 	"u",
 );
 // German "noch" can mean "still" or "again" rather than adding an object.

@@ -1085,7 +1085,7 @@ async function replay(
 		| `lessonQueuedReplacement${"Typed" | "Spoken"}`
 		| `lessonQueuedCallOff:${"typed" | "spoken"}:${keyof typeof localCallOffCases}`
 		| `lessonQueuedEditing${(typeof correctionScenarios)[number]}`
-		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "JobSelection" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
+		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "JobStarts" | "NegatedJobs" | "JobSelection" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
 		| "lessonDrawn"
@@ -2231,6 +2231,7 @@ async function replay(
 		if (
 			mode.startsWith("lessonSessionStop") ||
 			mode === "lessonQueuedJobEffects" ||
+			mode === "lessonQueuedJobStarts" ||
 			mode === "lessonQueuedJobSelection" ||
 			mode === "lessonQueuedNegatedJobs" ||
 			mode.startsWith("lessonStopReceipt")
@@ -7035,6 +7036,73 @@ async function replay(
 						planned: expected === "plan" ? [apple, text] : [apple],
 						clicks: expected === "drop" ? 0 : 1,
 					});
+					return;
+				}
+				if (mode === "lessonQueuedJobStarts") {
+					const server = jobServer!;
+					agentJobs = undefined;
+					const next = "And then click the pear";
+					for (const [deliver, text, title, who, alsoClick] of [
+						[
+							typed,
+							"Tell Codex to review the appendix",
+							"review the appendix",
+							"Codex",
+							false,
+						],
+						[
+							speak,
+							"And ask Claude Code to check the README",
+							"check the README",
+							"Claude Code",
+							false,
+						],
+						[
+							typed,
+							"Und frag Claude Code noch, die Einleitung zu kürzen",
+							"die Einleitung zu kürzen",
+							"Claude Code",
+							true,
+						],
+						[
+							speak,
+							"Frage Codex, die Fußnote zu prüfen",
+							"die Fußnote zu prüfen",
+							"Codex",
+							false,
+						],
+						[
+							typed,
+							"Gib es an Codex: prüfe die Überschrift",
+							"prüfe die Überschrift",
+							"Codex",
+							false,
+						],
+						[
+							speak,
+							"Übergib das an Claude Code: prüfe den Absatz",
+							"prüfe den Absatz",
+							"Claude Code",
+							false,
+						],
+					] as const) {
+						const before = server.created.length;
+						const release = await begin();
+						await deliver(text);
+						if (alsoClick) await speak(next);
+						release();
+						await complete(
+							alsoClick
+								? [apple, `${apple}\nWhen that is finished: ${next}`]
+								: [apple, apple],
+							alsoClick ? [750, 250] : [750],
+						);
+						expect(server.created.slice(before)).toEqual([title]);
+						expect(server.handoff!.jobs()).toContainEqual(
+							expect.objectContaining({ title, who }),
+						);
+					}
+					element("stop").click();
 					return;
 				}
 				if (mode.startsWith("lessonQueuedAdditiveMarkers")) {
@@ -13221,3 +13289,8 @@ for (const acts of [undefined, "runs"] as const)
 		() => replay("lessonQueuedJobSelection", undefined, acts),
 		180_000,
 	);
+test(
+	"job handoffs preserve the pending screen task across typing and speech",
+	() => replay("lessonQueuedJobStarts", undefined, "runs"),
+	45_000,
+);
