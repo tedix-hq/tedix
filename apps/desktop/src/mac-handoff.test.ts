@@ -145,6 +145,8 @@ function handoffRace(
 	let currentOwner: JobOwner | undefined = owner;
 	const dispositions = new Map<string, string>();
 	const calls: string[] = [];
+	/** Jobs for which Tedix starts no more runs. */
+	const limited = new Set<string>();
 	const entered = Promise.withResolvers<void>();
 	const reply = Promise.withResolvers<void>();
 	const handoff = macHandoff(
@@ -166,7 +168,10 @@ function handoffRace(
 						return { data: run ? [run] : [] } as T;
 					}
 					if (action === "getById")
-						return { workItem: { disposition: dispositions.get(id) } } as T;
+						return {
+							workItem: { disposition: dispositions.get(id) },
+							readiness: limited.has(id) ? { attemptLimitReached: true } : {},
+						} as T;
 					calls.push(`${action}:${id}`);
 					if (id === "delayed" && action === heldPath) {
 						entered.resolve();
@@ -198,6 +203,7 @@ function handoffRace(
 			answerHandoff(handoff, handoffRequest(text, ["Tedi", "Claude Code"])!),
 		calls,
 		dispositions,
+		limited,
 		entered: entered.promise,
 		release: () => reply.resolve(),
 		switchTo: (next?: JobOwner) => {
@@ -485,10 +491,11 @@ test.each([
 		runs.runs.set("delayed", running);
 		expect(await runs.said("Stop Tedi")).toBe("Stopping Tedi.");
 		expect(runs.calls.slice(3)).toEqual(["stopAttempt:delayed"]);
-		// It ended by itself first: the refused stop says so, once.
+		// A retry ended by itself first: the refused stop says so, once.
+		runs.runs.set("delayed", { ...running, id: "retry" });
 		runs.failing.now = { at: "stopAttempt", error: denied };
 		const stop = runs.said("Stop Tedi");
-		runs.runs.set("delayed", finished);
+		runs.runs.set("delayed", { ...finished, id: "retry" });
 		expect(await stop).toBe(done);
 		await Bun.sleep(30);
 		expect(runs.told).toEqual([]);
@@ -502,6 +509,154 @@ test.each([
 		expect(ends.calls).toHaveLength(3);
 	},
 );
+
+const live = (id: string, runtimeState = "running", more?: object) => ({
+	id,
+	runtimeState,
+	outcome: null,
+	summary: null,
+	...more,
+});
+const ended = (id: string, outcome: string, summary: string) => ({
+	id,
+	runtimeState: "finished",
+	outcome,
+	summary,
+});
+
+/** One accepted job, with the watch reading it every few milliseconds. */
+async function followed(failure?: Parameters<typeof handoffRace>[1]) {
+	const race = handoffRace("accept", failure, 5);
+	race.release();
+	await race.say("Ask Tedi to delayed");
+	return {
+		...race,
+		said: async (text: string) => (await race.say(text)).text,
+		/** What was sent after posting and accepting. */
+		sent: () => race.calls.slice(2),
+		run: async (next: object) => {
+			race.runs.set("delayed", next);
+			await Bun.sleep(40);
+		},
+	};
+}
+
+test("a failed run keeps the job followed, so a stop reaches the retry", async () => {
+	const { said, sent, run, told, failing } = await followed({
+		at: "cancel",
+		error: denied,
+	});
+	// A refused stop first: the job is still followed afterwards.
+	await said("Stop Tedi");
+	failing.now = undefined;
+	await run(ended("one", "failed", "Crashed."));
+	// The refusal still stands between the runs, and nothing is announced.
+	expect(await said("What is Tedi doing?")).toBe(
+		`Tedi may not have been stopped: delayed\n${DENIED}`,
+	);
+	expect(told).toEqual([]);
+	await run(live("two"));
+	expect(await said("What is Tedi doing?")).toBe(
+		"Tedi is working on it: delayed",
+	);
+	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+	expect(sent()).toEqual(["cancel:delayed", "stopAttempt:delayed"]);
+	await run(ended("two", "cancelled", "Stopped."));
+	expect(told).toEqual(["stopped:delayed"]);
+});
+
+test("a stop between a failed run and its retry takes the task back", async () => {
+	const { said, sent, run, told, dispositions } = await followed();
+	await run(ended("one", "failed", "Crashed."));
+	const between = "Tedi had a failed run: delayed\nTedix may try again.";
+	expect(await said("What is Tedi doing?")).toBe(between);
+	expect(inGerman(between)).toBe(
+		"Tedi hatte einen fehlgeschlagenen Lauf: delayed\nTedix versucht es vielleicht noch einmal.",
+	);
+	expect(told).toEqual([]);
+	expect(await said("Stop the job")).toBe("Stopping Tedi.");
+	expect(sent()).toEqual(["cancel:delayed"]);
+	expect(dispositions.get("delayed")).toBe("cancelled");
+	expect(told).toEqual(["stopped:delayed"]);
+});
+
+test("the last failure is told once, and the open task can still be stopped", async () => {
+	const { said, sent, run, told, limited } = await followed();
+	await run(ended("one", "failed", "Crashed."));
+	limited.add("delayed");
+	await Bun.sleep(40);
+	const failed = "Tedi could not finish: delayed\nCrashed.";
+	expect(await said("What is Tedi doing?")).toBe(failed);
+	// A limit that cannot be read for a moment changes nothing.
+	limited.clear();
+	await Bun.sleep(80);
+	limited.add("delayed");
+	await Bun.sleep(80);
+	expect(await said("What is Tedi doing?")).toBe(failed);
+	expect(told).toEqual(["failed:delayed"]);
+	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+	expect(sent()).toEqual(["cancel:delayed"]);
+	expect(await said("Stop Tedi")).toBe("Tedi has no job to stop.");
+});
+
+test.each([
+	{ first: "Stopping Tedi.", writes: 1, failure: undefined },
+	{
+		first: `Tedi may not have been stopped: delayed\n${UNSURE}`,
+		writes: 2,
+		failure: { at: "stopAttempt", error: lost, afterWrite: true },
+	},
+])(
+	"a repeated stop says it is not confirmed, after: $first",
+	async ({ failure, first, writes }) => {
+		const { said, sent, run, told, failing } = await followed(failure);
+		await run(live("one"));
+		expect(await said("Stop Tedi")).toBe(first);
+		// Tedix takes one stop for each run.
+		failing.now = {
+			at: "stopAttempt",
+			error: new OsCallError("CONFLICT", "No run is in progress"),
+		};
+		const pending =
+			"Tedi was asked to stop: delayed\nTedix has not confirmed that yet.";
+		expect(await said("Stop Tedi")).toBe(pending);
+		expect(await said("Stop the job")).toBe(pending);
+		expect(await said("What is Tedi doing?")).toBe(pending);
+		expect(inGerman(pending)).toBe(
+			"Tedi wurde zum Anhalten aufgefordert: delayed\nTedix hat das noch nicht bestätigt.",
+		);
+		expect(sent()).toEqual(Array(writes).fill("stopAttempt:delayed"));
+		await run(ended("one", "cancelled", "Stopped."));
+		expect(told).toEqual(["stopped:delayed"]);
+		expect(await said("Stop Tedi")).toBe("Tedi has no job to stop.");
+	},
+);
+
+test.each([
+	["paused", live("one", "paused")],
+	["lapsed", live("one", "running", { expiresAt: "2020-01-01T00:00:00Z" })],
+])("a stop takes the task back from a %s run", async (_, idle) => {
+	const { said, sent, run, dispositions } = await followed();
+	await run(idle);
+	expect(await said("Stop Tedi")).toBe("Stopping Tedi.");
+	expect(sent()).toEqual(["cancel:delayed"]);
+	expect(dispositions.get("delayed")).toBe("cancelled");
+});
+
+test("nothing is sent, told or left unhandled for another account", async () => {
+	const unhandled: unknown[] = [];
+	const catchIt = (error: unknown) => unhandled.push(error);
+	process.on("unhandledRejection", catchIt);
+	const race = await followed({ at: "cancel", error: lost });
+	await race.said("Stop Tedi");
+	race.switchTo({ account: "bob@example.com", organization: "acme" });
+	await race.run(ended("one", "failed", "Secret."));
+	expect(await race.said("Stop Tedi")).toBe("Tedi has no job to stop.");
+	expect(race.sent()).toEqual(["cancel:delayed"]);
+	expect(race.told).toEqual([]);
+	process.off("unhandledRejection", catchIt);
+	expect(unhandled).toEqual([]);
+});
 
 test("a named stop reports every job it did not stop", async () => {
 	const { say, calls, entered, release } = handoffRace("create", {
@@ -635,16 +790,21 @@ test("each job in a combined stop answer is German, agent words as written", asy
 				`Tedi may not have been stopped: lost\nLook on the Work page before you ask again.`,
 				"Tedi wurde möglicherweise nicht angehalten: lost\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.",
 			],
+			// A failed run leaves the task open, so a stop takes it back too.
 			broken: [
-				`Tedi could not finish: broken\n${said}`,
-				`Tedi konnte nicht fertig werden: broken\n${said}`,
+				"Tedi may not have been stopped: broken\nTedix did not do that: No.",
+				"Tedi wurde möglicherweise nicht angehalten: broken\nTedix hat das nicht getan: No.",
 			],
 		};
 		const newest = order.toReversed().map((job) => answers[job]!);
 		expect(text).toBe(joinAnswers(newest.map(([english]) => english)));
 		expect(inGerman(text)).toBe(newest.map(([, de]) => de).join("\n"));
 		// One cancellation for each job still open, none for an ended one.
-		expect(calls.sort()).toEqual(["cancel:lost", "cancel:old"]);
+		expect(calls.sort()).toEqual([
+			"cancel:broken",
+			"cancel:lost",
+			"cancel:old",
+		]);
 	}
 });
 

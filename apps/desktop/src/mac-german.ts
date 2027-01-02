@@ -501,6 +501,8 @@ const MESSAGES: Record<string, string> = {
 		"Auf diesem Mac ist noch keine Coding-App und kein Tedi bereit.",
 	"Sign in to Tedix first. Then an agent can take this.":
 		"Melde dich zuerst bei Tedix an. Dann kann ein Agent das übernehmen.",
+	"Tedix may try again.": "Tedix versucht es vielleicht noch einmal.",
+	"Tedix has not confirmed that yet.": "Tedix hat das noch nicht bestätigt.",
 	"Another account is signed in.": "Ein anderes Konto ist angemeldet.",
 	"Open the workspace this belongs to in Tedix, or name a project.":
 		"Öffne in Tedix den Workspace, zu dem das gehört, oder nenne ein Projekt.",
@@ -516,6 +518,8 @@ const KIND: Record<string, string> = {
 const JOB: Record<string, string> = {
 	"has not started yet": "hat noch nicht angefangen",
 	"is working on it": "arbeitet daran",
+	"had a failed run": "hatte einen fehlgeschlagenen Lauf",
+	"was asked to stop": "wurde zum Anhalten aufgefordert",
 	"needs an answer from you": "braucht eine Antwort von dir",
 	"is done": "ist fertig",
 	"could not finish": "konnte nicht fertig werden",
@@ -549,12 +553,14 @@ const RULES: Rule[] = [
 	// Next: a job's title and an agent's answer may read like any message below.
 	// Who does it has no colon, so the same words inside a title do not match.
 	[
-		/^([^:\n]+?) (has not started yet|is working on it|needs an answer from you|is done|could not finish|was stopped|may not have been stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
+		/^([^:\n]+?) (has not started yet|is working on it|had a failed run|was asked to stop|needs an answer from you|is done|could not finish|was stopped|may not have been stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
 		([who, state, rest]) => {
 			const [title, ...more] = rest!.split("\n");
 			// Only what Control Mac itself adds: an agent's answer stays as written.
 			const own =
 				state === "has not started yet" ||
+				state === "had a failed run" ||
+				state === "was asked to stop" ||
 				state?.startsWith("may") ||
 				state?.startsWith("did not");
 			return `${who} ${JOB[state!]}: ${[title, ...(own ? more.map(inGerman) : more)].join("\n")}`;

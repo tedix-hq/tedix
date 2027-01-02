@@ -28,6 +28,8 @@ const CHANGED_POSTING =
 const CHANGED_STOPPING =
 	"The account or organization changed, so I left the stop result out. Check the Work page where you asked to stop.";
 const UNSURE = "Look on the Work page before you ask again.";
+const RETRY = "Tedix may try again.";
+const UNCONFIRMED_STOP = "Tedix has not confirmed that yet.";
 
 /** Codes that say Tedix took nothing. Any other failure may have posted the job. */
 const REFUSED =
@@ -103,9 +105,13 @@ async function handoffAnswer(
 		// A name means all of that agent's jobs; "the job" is only the newest that
 		// may be going. Never stop an older one because it is unclear whether that
 		// one exists or was stopped.
-		const stoppable = mine
-			.filter((job) => isOpen(job) || isUncertain(job))
-			.slice(0, asked ? undefined : 1);
+		// A job whose runs failed can still be taken back, but is not "the job"
+		// while another one may be going.
+		const going = (job: HandedJob) => isOpen(job) || isUncertain(job);
+		const open = mine.filter((job) => going(job) || job.state === "failed");
+		const stoppable = asked
+			? open
+			: [open.find(going) ?? open[0]].filter((job) => !!job);
 		if (!stoppable.length) return { text: `${none} to stop.` };
 		const results = await Promise.allSettled(
 			stoppable.map(({ id }) => handoff.stop(id)),
@@ -138,6 +144,7 @@ async function handoffAnswer(
 const NEWS: Record<HandedJob["state"], string> = {
 	waiting: "has not started yet",
 	running: "is working on it",
+	retrying: "had a failed run",
 	needs_you: "needs an answer from you",
 	done: "is done",
 	failed: "could not finish",
@@ -155,11 +162,12 @@ export const handoffNews = ({
 	state,
 	held,
 	answer,
+	stopAsked,
 }: HandedJob): HandoffAnswer => ({
 	text: [
-		`${who} ${NEWS[state]}: ${title}`,
+		`${who} ${stopAsked ? "was asked to stop" : NEWS[state]}: ${title}`,
 		state === "waiting" && held,
-		answer?.slice(0, 300),
+		stopAsked ? UNCONFIRMED_STOP : answer?.slice(0, 300),
 	]
 		.filter(Boolean)
 		.join("\n"),
@@ -200,6 +208,8 @@ export type HandedJob = {
 	state:
 		| "waiting"
 		| "running"
+		/** A run failed and the task is open for another one. */
+		| "retrying"
 		| "needs_you"
 		| "done"
 		| "failed"
@@ -213,6 +223,8 @@ export type HandedJob = {
 	held?: string;
 	/** What the agent answered, once the job has ended. */
 	answer?: string;
+	/** Tedix took a stop for the run that is still going. */
+	stopAsked?: boolean;
 };
 
 const POLL_MS = 3_000;
@@ -221,7 +233,10 @@ const TITLE_LIMIT = 200;
 const ENDED = ["failed", "expired", "finished", "cancelled"];
 const DONE = ["succeeded", "landed_unverified"];
 const isOpen = ({ state }: HandedJob) =>
-	state === "waiting" || state === "running" || state === "needs_you";
+	state === "waiting" ||
+	state === "running" ||
+	state === "retrying" ||
+	state === "needs_you";
 const isUncertain = ({ state }: HandedJob) =>
 	state === "unsure" || state === "stop_unconfirmed";
 
@@ -383,6 +398,13 @@ async function lastRun(
 	return data[0];
 }
 
+type Run = ListWorkItemAttemptsResult["data"][number];
+
+/** A run the server no longer stops, though it takes the task back. */
+const isIdle = ({ runtimeState, expiresAt }: Run) =>
+	runtimeState === "paused" ||
+	(!!expiresAt && Date.parse(expiresAt) <= Date.now());
+
 /**
  * Hands a longer job to a coding app or a tedi while Control Mac goes on
  * listening. Each job is a normal task, so it stays on the Work page and goes
@@ -411,8 +433,14 @@ export function macHandoff(
 		stopRequested?: boolean;
 		/** Once cancellation was sent, the job is never offered to be started. */
 		cancelSent?: boolean;
+		/** The newest run last read. */
+		run?: Run;
 		/** The run whose question the person was already told. */
 		asked?: string;
+		/** The run whose failure the person was already told. */
+		failed?: string;
+		/** A stop for this run: taken by Tedix, or sent with the reply lost. */
+		stop?: { run: string; taken: boolean };
 		/** The stop in progress, shared by a repeated one. */
 		stopping?: Promise<HandedJob | void>;
 	};
@@ -425,9 +453,13 @@ export function macHandoff(
 		return entry && here(entry) ? entry : undefined;
 	};
 
-	/** Tedix may still change it, also after a stop that it did not confirm. */
+	/**
+	 * Tedix may still change it: also after a stop that it did not confirm, and
+	 * after failed runs while the task stays open.
+	 */
 	const isLive = ({ job, posted }: Entry) =>
-		isOpen(job) || (!!posted && job.state === "stop_unconfirmed");
+		isOpen(job) ||
+		(!!posted && (job.state === "stop_unconfirmed" || job.state === "failed"));
 
 	const change = (
 		entry: Entry,
@@ -438,8 +470,14 @@ export function macHandoff(
 		if (!isLive(entry) || job.state === state) return;
 		job.state = state;
 		delete job.held;
+		delete job.stopAsked;
 		job.answer = answer || undefined;
-		if (state === "waiting" || state === "running" || !here(entry)) return;
+		if (["waiting", "running", "retrying"].includes(state) || !here(entry))
+			return;
+		if (state === "failed") {
+			if (entry.failed === entry.run?.id) return;
+			entry.failed = entry.run?.id;
+		}
 		// The answer to a stop in progress already says how the job ended instead.
 		if (entry.stopping && state !== "stopped" && state !== "needs_you") return;
 		news({ ...job });
@@ -451,8 +489,8 @@ export function macHandoff(
 		answer = UNSURE,
 	): HandedJob | undefined => {
 		if (job.state === "stopped") return;
-		return isOpen(job)
-			? { ...job, state: "stop_unconfirmed", answer }
+		return isOpen(job) || job.state === "failed"
+			? { ...job, state: "stop_unconfirmed", stopAsked: false, answer }
 			: { ...job };
 	};
 
@@ -535,22 +573,37 @@ export function macHandoff(
 	const refresh = async (entry: Entry) => {
 		const { job, place } = entry;
 		if (!isLive(entry)) return;
-		// Runs do not show a cancellation, so after one was sent the job is read too.
-		const [run, item] = await Promise.all([
-			lastRun(place, job.id),
-			entry.cancelSent || job.state === "stop_unconfirmed"
-				? place.call<Pick<GetWorkItemResult, "workItem">>("workItems/getById", {
-						id: job.id,
-						view: "item",
-					})
-				: undefined,
-		]);
+		const run = await lastRun(place, job.id);
+		entry.run = run;
+		const ended = !!run && ENDED.includes(run.runtimeState);
+		// A run that lost its computer goes back in line, a question is not an end,
+		// and a run that succeeded or was stopped speaks for itself.
+		const failed =
+			ended &&
+			run.runtimeState !== "expired" &&
+			![...DONE, "expired", "waiting_on_user", "cancelled"].includes(
+				run.outcome ?? "",
+			);
+		// A run is one try. The task says whether the job is over, and runs do not
+		// show a cancellation.
+		const item =
+			entry.cancelSent ||
+			job.state === "stop_unconfirmed" ||
+			job.state === "failed" ||
+			failed
+				? await place.call<Pick<GetWorkItemResult, "workItem" | "readiness">>(
+						"workItems/getById",
+						{ id: job.id, includeRunState: true },
+					)
+				: undefined;
 		const disposition = item?.workItem.disposition;
 		if (disposition === "cancelled") return change(entry, "stopped");
 		if (disposition === "completed") return change(entry, "done", run?.summary);
 		if (!run) return;
-		if (!ENDED.includes(run.runtimeState)) {
+		if (!ended) {
 			change(entry, "running");
+			if (job.state === "running")
+				job.stopAsked = !!entry.stop?.taken && entry.stop.run === run.id;
 			return;
 		}
 		// A run that lost its computer goes back in line.
@@ -563,15 +616,20 @@ export function macHandoff(
 			entry.asked = run.id;
 			return change(entry, "needs_you", run.summary);
 		}
-		change(
-			entry,
-			run.outcome && DONE.includes(run.outcome)
-				? "done"
-				: run.outcome === "cancelled"
-					? "stopped"
-					: "failed",
-			run.summary,
-		);
+		if (run.outcome && DONE.includes(run.outcome))
+			return change(entry, "done", run.summary);
+		if (run.outcome === "cancelled")
+			return change(entry, "stopped", run.summary);
+		// No more runs start at the failure limit, or on a task that is held.
+		if (
+			item?.readiness?.attemptLimitReached ||
+			item?.workItem.dispatchState === "held"
+		)
+			return change(entry, "failed", run.summary);
+		// An unreadable limit does not undo a failure already known to be the last.
+		if (unconfirmed || (job.state === "failed" && entry.failed === run.id))
+			return;
+		change(entry, "retrying", RETRY);
 	};
 
 	const watch = async (entry: Entry) => {
@@ -582,9 +640,9 @@ export function macHandoff(
 			// Tedix may be restarting: a read that fails is tried again.
 			await refresh(entry).catch(() => {});
 			await delay(
-				place.pollMs && Date.now() - since > 10 * 60_000
+				(place.pollMs && Date.now() - since > 10 * 60_000
 					? Math.max(often, 60_000)
-					: often,
+					: often) * (entry.job.state === "failed" ? 10 : 1),
 				undefined,
 				{ ref: false },
 			);
@@ -606,16 +664,35 @@ export function macHandoff(
 		}
 		await refresh(entry);
 		if (!isLive(entry) || !here(entry)) return unstopped(entry);
-		if (job.state !== "running") return cancel(entry);
+		const { run } = entry;
+		if (job.state !== "running" || !run || isIdle(run)) return cancel(entry);
+		// Tedix takes one stop for each run.
+		if (job.stopAsked) return { ...job };
+		const sent = entry.stop?.run === run.id;
 		try {
 			// The runner ends the agent; the watch above then reports it.
 			await place.call("workItems/stopAttempt", { id: job.id });
 		} catch (error) {
+			if (refusal(error) === undefined)
+				entry.stop = { run: run.id, taken: false };
 			// The run may have ended by itself meanwhile.
 			await refresh(entry).catch(() => {});
+			// Refusing a second stop for this run means the first one arrived.
+			if (
+				sent &&
+				(error as { code?: unknown }).code === "CONFLICT" &&
+				job.state === "running" &&
+				entry.run?.id === run.id
+			) {
+				entry.stop = { run: run.id, taken: true };
+				job.stopAsked = true;
+				return { ...job };
+			}
 			return unstopped(entry, notStopped(error));
 		}
-		return isOpen(job) ? undefined : unstopped(entry);
+		entry.stop = { run: run.id, taken: true };
+		if (!isOpen(job)) return unstopped(entry);
+		if (job.state === "running") job.stopAsked = true;
 	};
 
 	return {
@@ -666,8 +743,9 @@ export function macHandoff(
 			const entry = mine(id);
 			if (!entry) return;
 			await refresh(entry).catch((error) => {
-				// That the stop is unconfirmed stays true without an answer.
-				if (entry.job.state !== "stop_unconfirmed") throw error;
+				// An unconfirmed stop, or a failure, stays true without an answer.
+				if (!["stop_unconfirmed", "failed"].includes(entry.job.state))
+					throw error;
 			});
 			return here(entry) ? { ...entry.job } : undefined;
 		},
