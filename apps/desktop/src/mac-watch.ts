@@ -10,6 +10,39 @@ import type { Area } from "./mac-show";
 
 export const SCREEN_WAIT_MS = 30_000;
 const REGION_SAMPLE_MS = 250;
+const REGION_QUIET_MS = 1_250;
+const REGION_LOOK_AFTER_MS = 2_000;
+/** Tile size in thousandths of the shared picture. */
+const REGION_TILE = 40;
+
+/** Locate repeated motion; a separate change should wake the planner now. */
+function quietTiles(
+	baseline: Glance,
+	before: Glance,
+	now: Glance,
+	region: Area,
+) {
+	const quiet: Area[] = [];
+	const right = Math.min(1000, region.x + region.width);
+	const bottom = Math.min(1000, region.y + region.height);
+	for (let y = Math.max(0, region.y); y < bottom; y += REGION_TILE) {
+		for (let x = Math.max(0, region.x); x < right; x += REGION_TILE) {
+			const tile = {
+				x,
+				y,
+				width: Math.min(REGION_TILE, right - x),
+				height: Math.min(REGION_TILE, bottom - y),
+			};
+			const earlier = changedPoints(baseline, before, tile) > 0;
+			const latest = changedPoints(before, now, tile) > 0;
+			// A newly changed tile or a separate, already settled edit.
+			if (earlier !== latest && changedPoints(baseline, now, tile) > 0)
+				return undefined;
+			if (!latest) quiet.push(tile);
+		}
+	}
+	return quiet;
+}
 
 /**
  * Bounded, interruptible wait inspired by MiG-NJU/MiniSkydive's
@@ -43,6 +76,11 @@ export async function waitForRegion<Frame>(
 	const stopped = new Promise<void>((resolve) =>
 		signal.addEventListener("abort", () => resolve(), { once: true }),
 	);
+	let before = baseline;
+	let lastChange = 0;
+	let firstChange: number | undefined;
+	let firstSample = true;
+	let quietAreas: Area[] | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		for (;;) {
@@ -59,7 +97,35 @@ export async function waitForRegion<Frame>(
 				sample.glance.height !== baseline.height
 			)
 				return { type: "screen" };
-			if (changedPoints(baseline, sample.glance, region) > 0)
+			const at = Date.now();
+			if (changedPoints(before, sample.glance, region) > 0) {
+				// If the region still matched when this wait began, a new
+				// change might only be visible in this sample. Wake right away.
+				if (!firstSample && firstChange === undefined)
+					return { type: "changed", frame: sample.frame };
+				if (quietAreas) {
+					if (
+						quietAreas.some((tile) =>
+							changedPoints(before, sample.glance, tile),
+						)
+					)
+						return { type: "changed", frame: sample.frame };
+				} else if (firstChange !== undefined) {
+					quietAreas = quietTiles(baseline, before, sample.glance, region);
+					if (!quietAreas) return { type: "changed", frame: sample.frame };
+				}
+				firstChange ??= at;
+				lastChange = at;
+				before = sample.glance;
+			}
+			firstSample = false;
+			// Motion stopping matters even if the picture returns to its baseline.
+			// Periodic looks still let the planner see changes amid ongoing motion.
+			if (
+				firstChange !== undefined &&
+				(at - lastChange >= REGION_QUIET_MS ||
+					at - firstChange >= REGION_LOOK_AFTER_MS)
+			)
 				return { type: "changed", frame: sample.frame };
 			await Promise.race([
 				new Promise<void>((resolve) => {

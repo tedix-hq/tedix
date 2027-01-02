@@ -113,6 +113,54 @@ test("a regional wait expires without waking on idle or unrelated frames", async
 	expect(reads).toBeGreaterThan(1);
 });
 
+test("a regional wait coalesces motion and wakes when the spinner stops on the original picture", async () => {
+	const phases = [picture(1000, 1), picture(1001, 1)];
+	let reads = 0;
+	const end = await waitForRegion(blank, statusRegion, {
+		sample: () => {
+			const glance = phases[reads++] ?? blank;
+			return { frame: glance, glance };
+		},
+		focused: async () => true,
+		signal: new AbortController().signal,
+		deadline: Date.now() + 3_000,
+	});
+	expect(end).toEqual({ type: "changed", frame: blank });
+	expect(reads).toBeGreaterThan(phases.length + 1);
+});
+
+test("a one-sample status change wakes through nearby motion", async () => {
+	const status = picture(1002, 1);
+	status.light[1010] = 255;
+	const phases = [picture(1000, 1), picture(1001, 1), status];
+	let reads = 0;
+	const end = await waitForRegion(blank, statusRegion, {
+		sample: () => {
+			const glance = phases[reads++] ?? blank;
+			return { frame: glance, glance };
+		},
+		focused: async () => true,
+		signal: new AbortController().signal,
+		deadline: Date.now() + 3_000,
+	});
+	expect(end).toEqual({ type: "changed", frame: status });
+	expect(reads).toBe(phases.length);
+});
+
+test("Stop interrupts a regional wait while it is checking a change", async () => {
+	const stop = new AbortController();
+	const end = await waitForRegion(blank, statusRegion, {
+		sample: () => {
+			queueMicrotask(() => stop.abort());
+			return { frame: dialog, glance: dialog };
+		},
+		focused: async () => true,
+		signal: stop.signal,
+		deadline: Date.now() + 3_000,
+	});
+	expect(end).toEqual({ type: "stopped" });
+});
+
 test("a regional wait cannot wake after focus changes or speech or Stop interrupts a focus check", async () => {
 	const stop = new AbortController();
 	const sample = () => {
