@@ -274,6 +274,17 @@ mock.module("./mac-cloud", () => ({
 }));
 /** Set while a replay counts the jobs an agent would get, without posting. */
 let agentJobs: string[] | undefined;
+let jobHolds: ReturnType<typeof Promise.withResolvers<void>>[] | undefined;
+/** Which pair of quick words a typed session replays. */
+let typedPair:
+	| "ordered"
+	| "reversed"
+	| "refused"
+	| "card"
+	| "watched"
+	| "stop"
+	| "replaced"
+	| "replacedThenStop" = "ordered";
 /** What a counted job request is answered with. */
 let agentAnswer = "Codex has the job.";
 /** A stop whose answer the replay holds back. */
@@ -356,6 +367,12 @@ mock.module("./mac-handoff", () => ({
 	answerHandoff: async (...args: Parameters<typeof answerHandoff>) => {
 		if (!agentJobs) return answerHandoff(...args);
 		agentJobs.push(args[1].do);
+		if (jobHolds) {
+			// A slow lookup: answered when the replay lets it.
+			const held = Promise.withResolvers<void>();
+			jobHolds.push(held);
+			await held.promise;
+		}
 		if (args[1].do === "stop" && agentStop) return agentStop;
 		return { text: agentAnswer };
 	},
@@ -863,6 +880,8 @@ async function replay(
 		| "lessonOffTask"
 		| "lessonOffWatch"
 		| "lessonOffLesson"
+		| "lessonPairs"
+		| "lessonSessionPairs"
 		| "lessonBlocked"
 		| "lessonGone"
 		| "note"
@@ -1446,7 +1465,9 @@ async function replay(
 				mode === "lessonTypedRunning" ||
 				mode === "lessonSessionTask" ||
 				mode === "lessonSessionOff" ||
-				mode === "lessonOffTask"
+				mode === "lessonOffTask" ||
+				mode === "lessonPairs" ||
+				mode === "lessonSessionPairs"
 			)
 				await holdLesson?.promise;
 			if (rejectHeld) {
@@ -1826,7 +1847,8 @@ async function replay(
 			(empty ? `-${desktopCase.step[0]}-${desktopCase.sent.length}` : "") +
 			// The same import twice would not run the panel again.
 			(language === "en-US" ? "" : `-${language}`) +
-			(agentJobs && mode === "liveVoice" ? "-jobs" : "");
+			(agentJobs && mode === "liveVoice" ? "-jobs" : "") +
+			(mode === "lessonSessionPairs" ? `-${typedPair}` : "");
 		focused = agent?.space;
 		await import(`./mac-assist-preload.ts?${run}`);
 		if (
@@ -3055,6 +3077,130 @@ async function replay(
 				expect(plans).toHaveLength(1);
 				expect(inputs).toHaveLength(0);
 				expect(element("review").hidden).toBe(true);
+				return;
+			}
+			if (mode === "lessonSessionPairs") {
+				const other = "Open the Codex settings";
+				// The ended panel holds the result the task reached.
+				const done = async () => {
+					await until(() => calls("end") === 1, "task done", 6000);
+					expect(element("status").textContent).toBe(
+						"done: The apple is selected.",
+					);
+				};
+				const allow = async () => {
+					if (acts) return;
+					await until(() => !element("review").hidden, "card", 6000);
+					expect(inputs).toHaveLength(0);
+					element("allow").click();
+				};
+				let held = (holdLesson = Promise.withResolvers<void>());
+				/** Lets every plan held so far answer, and holds no more. */
+				const planOn = () => {
+					holdLesson = undefined;
+					held.resolve();
+				};
+				run(apple);
+				await until(() => plans.length === 1, "typed request planned");
+				if (typedPair === "card") {
+					planOn();
+					if (!acts) await until(() => !element("review").hidden, "card", 6000);
+					else await until(() => inputs.length === 1, "input", 6000);
+				}
+				if (typedPair === "watched") {
+					await typed(watchWords);
+					planOn();
+					await until(() => !element("watch").hidden, "watching");
+					held = holdLesson = Promise.withResolvers<void>();
+					// The task went on after the watch command, and is held again.
+					await until(() => plans.length === 2, "task goes on", 6000);
+				}
+				jobHolds = [];
+				const replacing =
+					typedPair === "replaced" || typedPair === "replacedThenStop";
+				await typed("What is Codex doing?");
+				// The first reply says what the task is, then the command goes out.
+				if (typedPair !== "card") {
+					planOn();
+					if (typedPair === "replacedThenStop")
+						held = holdLesson = Promise.withResolvers<void>();
+				}
+				await until(() => jobHolds?.length === 1, "status out");
+				if (typedPair === "refused")
+					agentStop = Promise.resolve({
+						text: "Codex may not have been stopped: x",
+						unstopped: true,
+					});
+				if (replacing) {
+					await typed(other);
+					await until(
+						() => plans.at(-1)?.task === other,
+						"replacement planned",
+						6000,
+					);
+				}
+				if (typedPair !== "replaced") {
+					await typed("Stop Codex");
+					// The replacement's first reply comes before this goes out.
+					if (typedPair === "replacedThenStop") planOn();
+					await until(() => jobHolds?.length === 2, "stop out");
+				}
+				const planned = plans.length;
+				if (typedPair === "watched") {
+					// Seen while the task waits: it must not take the task's place.
+					appeared = true;
+					await until(() => element("watch").hidden, "pear seen", 6000);
+					await Bun.sleep(300);
+					expect(plans).toHaveLength(planned);
+					for (const job of jobHolds) job.resolve();
+					await allow();
+					await until(
+						() => plans.at(-1)?.task === "click the pear",
+						"watched task",
+						6000,
+					);
+					await until(() => calls("end") === 1, "session ended", 6000);
+					// The task acted first, then the watched one was planned.
+					expect(inputs).toHaveLength(1);
+					expect(
+						plans.findIndex(({ task }) => task === "click the pear"),
+					).toBeGreaterThanOrEqual(planned + 1);
+					expect(posted).toEqual(["status", "stop"]);
+					return;
+				}
+				if (typedPair === "stop") element("stop").click();
+				const order = [...jobHolds];
+				if (typedPair === "reversed") order.reverse();
+				for (const answer of order) {
+					answer.resolve();
+					await Bun.sleep(100);
+				}
+				if (typedPair === "stop") {
+					await Bun.sleep(600);
+					expect(plans).toHaveLength(planned);
+					expect(inputs).toHaveLength(0);
+				} else if (typedPair === "card" && acts) {
+					await done();
+				} else if (typedPair !== "replaced") {
+					await allow();
+					await done();
+				} else {
+					await allow();
+					await until(() => calls("end") === 1, "replacement ended", 6000);
+				}
+				await until(() => calls("end") === 1, "session ended", 6000);
+				await Bun.sleep(400);
+				expect(calls("end")).toBe(1);
+				if (typedPair !== "stop") expect(inputs).toHaveLength(1);
+				expect(posted).toEqual(
+					typedPair === "replaced" ? ["status"] : ["status", "stop"],
+				);
+				if (replacing) {
+					const from = plans.findIndex(({ task }) => task === other);
+					expect(plans.slice(from).every(({ task }) => task === other)).toBe(
+						true,
+					);
+				} else expect(plans.every(({ task }) => task === apple)).toBe(true);
 				return;
 			}
 			if (mode === "lessonSessionTask") {
@@ -4572,6 +4718,119 @@ async function replay(
 				for (const { task } of plans.slice(before))
 					expect([status, stop, start]).not.toContain(task);
 			};
+			if (mode === "lessonPairs") {
+				const posted = (agentJobs = []) as string[];
+				const status = "What is Codex doing?";
+				const stop = "Stop Codex";
+				const reset = () => {
+					inputs.length = plans.length = posted.length = 0;
+					jobHolds = [];
+				};
+				const finished = async (task: string) => {
+					await ran(task);
+					expect(plans.every((plan) => plan.task === task)).toBe(true);
+					if (!acts) {
+						expect(inputs).toHaveLength(0);
+						element("allow").click();
+					}
+					await says("The apple is selected.");
+					await Bun.sleep(200);
+					expect(inputs).toHaveLength(1);
+				};
+				/** Both commands out while the task is still at its first plan. */
+				const pair = async (
+					first: (words: string) => Promise<unknown>,
+					second: (words: string) => Promise<unknown>,
+				) => {
+					reset();
+					const held = (holdLesson = Promise.withResolvers<void>());
+					await speak(apple);
+					await until(() => plans.length === 1, "plan held");
+					await first(status);
+					// The first reply says what the task is.
+					holdLesson = undefined;
+					held.resolve();
+					await until(() => jobHolds?.length === 1, "status out", 6000);
+					await second(stop);
+					await until(() => jobHolds?.length === 2, "stop out", 6000);
+				};
+				const answer = async (reversed: boolean) => {
+					const order = [...(jobHolds ?? [])];
+					jobHolds = undefined;
+					if (reversed) order.reverse();
+					for (const job of order) {
+						job.resolve();
+						await Bun.sleep(150);
+					}
+				};
+				for (const [first, second] of [
+					[speak, speak],
+					[typed, typed],
+					[speak, typed],
+					[typed, speak],
+				])
+					for (const reversed of [false, true]) {
+						await pair(first!, second!);
+						await answer(reversed);
+						await finished(apple);
+						expect(posted).toEqual(["status", "stop"]);
+					}
+				// A refused stop is still told, and the task still goes on.
+				for (const reversed of [false, true]) {
+					agentStop = Promise.resolve({
+						text: "Codex may not have been stopped: x",
+						unstopped: true,
+					});
+					await pair(speak, speak);
+					await answer(reversed);
+					await finished(apple);
+					agentStop = undefined;
+				}
+				// Calling it off while both are out drops the task for good.
+				for (const reversed of [false, true]) {
+					await pair(speak, speak);
+					await speak("never mind");
+					await until(
+						() => element("label").textContent === "Cancelled · Listening",
+						"cancelled",
+					);
+					const planned = plans.length;
+					await answer(reversed);
+					await speak("stop watching");
+					await Bun.sleep(600);
+					expect(plans).toHaveLength(planned);
+					expect(inputs).toHaveLength(0);
+					expect(element("review").hidden).toBe(true);
+				}
+				// So do muting, and other words, which run instead.
+				await pair(speak, speak);
+				element("mute").click();
+				let planned = plans.length;
+				await answer(false);
+				await Bun.sleep(600);
+				expect(plans).toHaveLength(planned);
+				expect(inputs).toHaveLength(0);
+				element("mute").click();
+				const muted = recognizer;
+				audio();
+				await until(() => recognizer !== muted, "speech starts again");
+				utterance = 0;
+				for (const reversed of [false, true]) {
+					await pair(speak, speak);
+					planned = plans.length;
+					await typed("Open the Codex settings");
+					await answer(reversed);
+					await ran("Open the Codex settings");
+					if (!acts) element("allow").click();
+					await says("The apple is selected.");
+					await Bun.sleep(300);
+					expect(inputs).toHaveLength(1);
+					for (const { task } of plans.slice(planned))
+						expect(task).toBe("Open the Codex settings");
+				}
+				element("stop").click();
+				return;
+			}
 			// An ordinary correction is still carried out, with what it corrects.
 			if (
 				mode === "lessonCorrectedFailure" ||
@@ -5627,7 +5886,8 @@ async function replay(
 		);
 	} finally {
 		if (mode.startsWith("lesson") || mode.endsWith("Job")) {
-			agentJobs = agentStop = jobServer = undefined;
+			for (const job of jobHolds ?? []) job.resolve();
+			agentJobs = agentStop = jobServer = jobHolds = undefined;
 			agentAnswer = "Codex has the job.";
 			handedJobs = undefined;
 		}
@@ -5721,6 +5981,7 @@ for (const acts of [undefined, "runs"] as const)
 		).map(
 			(name) => [`late stop: ${name}`, `lessonSessionStop${name}`] as const,
 		),
+		["two quick commands keep the running task", "lessonPairs"],
 		["a late or blocked reply leaves later words alone", "lessonBlocked"],
 		["a disconnect drops what follows a failed lesson", "lessonGone"],
 	] as const)
@@ -5729,6 +5990,21 @@ for (const acts of [undefined, "runs"] as const)
 			() => replay(mode, undefined, acts),
 			40_000,
 		);
+for (const acts of [undefined, "runs"] as const)
+	for (const [name, pair] of [
+		["two slow typed commands keep a Run text task", "ordered"],
+		["typed commands answered in reverse keep a Run text task", "reversed"],
+		["a refused stop after a status keeps a Run text task", "refused"],
+		["two commands over a card ask for it again", "card"],
+		["a watch seen during two commands waits for the task", "watched"],
+		["Stop ends a task with two commands out", "stop"],
+		["new typed words replace a task with a command out", "replaced"],
+		["a command after a replacement keeps only that", "replacedThenStop"],
+	] as const)
+		test(`${name}, ${acts ? "without" : "with"} cards`, () => {
+			typedPair = pair;
+			return replay("lessonSessionPairs", undefined, acts);
+		}, 40_000);
 for (const acts of ["runs", undefined] as const)
 	test(
 		`job status and stop with the pointer kept in place, ${acts ? "without" : "with"} cards`,
