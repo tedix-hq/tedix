@@ -487,6 +487,8 @@ const MESSAGES: Record<string, string> = {
 		"Das Konto oder die Organisation hat gewechselt, deshalb habe ich die Antwort weggelassen. Frag noch einmal.",
 	"The account or organization changed while I was handing the job over, so I left the answer out. Do not ask for the job again. Go back to where you were and ask “What is it doing?”, or look on the Work page there.":
 		"Das Konto oder die Organisation hat gewechselt, während ich den Auftrag übergeben habe, deshalb habe ich die Antwort weggelassen. Gib den Auftrag nicht noch einmal. Geh dorthin zurück, wo du warst, und frag „Was macht der Agent?“, oder sieh dort auf der Work-Seite nach.",
+	"The account or organization changed, so I left the stop result out. Check the Work page where you asked to stop.":
+		"Das Konto oder die Organisation hat gewechselt. Sieh auf der Work-Seite nach, auf der du den Auftrag anhalten wolltest.",
 	"Posted. An owner or admin has to accept it before it starts":
 		"Erstellt. Ein Inhaber oder Admin muss es annehmen, bevor es startet",
 	"Posted, but not started. Open it to start it":
@@ -518,6 +520,7 @@ const JOB: Record<string, string> = {
 	"is done": "ist fertig",
 	"could not finish": "konnte nicht fertig werden",
 	"was stopped": "wurde angehalten",
+	"may not have been stopped": "wurde möglicherweise nicht angehalten",
 	"may or may not have the job": "hat den Auftrag vielleicht bekommen",
 	"did not get the job": "hat den Auftrag nicht bekommen",
 };
@@ -614,7 +617,7 @@ const RULES: Rule[] = [
 			`${who} hat den Auftrag: ${title}\nIn: ${KIND[kind!]} ${name}.`,
 	],
 	[
-		/^(.+?) (has not started yet|is working on it|needs an answer from you|is done|could not finish|was stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
+		/^(.+?) (has not started yet|is working on it|needs an answer from you|is done|could not finish|was stopped|may not have been stopped|may or may not have the job|did not get the job): ([\s\S]+)$/,
 		([who, state, rest]) => {
 			const [title, ...more] = rest!.split("\n");
 			// Only what Control Mac itself adds: an agent's answer stays as written.

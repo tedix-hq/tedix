@@ -1,11 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import type { MacAccount } from "./mac-cloud";
 import { cloudPlace, jobOwner } from "./mac-cloud-jobs";
+import { inGerman } from "./mac-german";
 import {
 	answerHandoff,
 	folderPlace,
 	type HandedJob,
 	handoffRequest,
+	type JobOwner,
 	macHandoff,
 	type OpenFolder,
 } from "./mac-handoff";
@@ -129,6 +131,216 @@ test("stop the job leaves the older job alone", async () => {
 	await answerHandoff(handoff, { do: "stop" });
 	expect(stopped).toEqual(["job-2"]);
 });
+
+function handoffRace(
+	heldPath: "create" | "accept",
+	failure?: { at: string; error: Error; afterWrite?: boolean },
+) {
+	const owner = { account: "alice@example.com", organization: "acme" };
+	let currentOwner: JobOwner | undefined = owner;
+	const dispositions = new Map<string, string>();
+	const calls: string[] = [];
+	const entered = Promise.withResolvers<void>();
+	const reply = Promise.withResolvers<void>();
+	const handoff = macHandoff(
+		(request) => {
+			const place = folderPlace(folder, request, () => {});
+			if ("missing" in place) return place;
+			return {
+				...place,
+				call: async <T>(
+					path: string,
+					input: { id?: string; title?: string },
+				) => {
+					if (path === "workItems/listAttempts") return { data: [] } as T;
+					const action = path.replace("workItems/", "");
+					const id = (input.id ?? input.title)!;
+					calls.push(`${action}:${id}`);
+					if (id === "delayed" && action === heldPath) {
+						entered.resolve();
+						await reply.promise;
+					}
+					const rejection =
+						id === "delayed" && failure?.at === action ? failure : undefined;
+					if (rejection && !rejection.afterWrite) throw rejection.error;
+					if (action === "create") dispositions.set(id, "proposed");
+					if (action === "accept") dispositions.set(id, "accepted");
+					if (action === "cancel") dispositions.set(id, "cancelled");
+					if (rejection) throw rejection.error;
+					return { id, version: 1 } as T;
+				},
+			};
+		},
+		() => {},
+		() => currentOwner,
+		60_000,
+	);
+	return {
+		handoff,
+		say: (text: string) =>
+			answerHandoff(handoff, handoffRequest(text, ["Tedi", "Claude Code"])!),
+		calls,
+		dispositions,
+		entered: entered.promise,
+		release: () => reply.resolve(),
+		switchTo: (next?: JobOwner) => {
+			currentOwner = next;
+		},
+		owner,
+	};
+}
+
+test("named stop cancels both older jobs and the delayed create, leaving another agent alone", async () => {
+	const { handoff, say, calls, dispositions, entered, release } =
+		handoffRace("create");
+	await say("Ask Tedi to do one");
+	await say("Ask Tedi to do two");
+	await say("Ask Claude to do other");
+	const start = say("Ask Tedi to delayed");
+	await entered;
+	expect((await say("Stop the job")).text).toStartWith(
+		"Tedi may or may not have the job: delayed",
+	);
+	expect(calls.slice(-1)).toEqual(["create:delayed"]);
+	const stop = say("Stop Tedi");
+	release();
+	expect((await stop).text).toBe("Stopping Tedi.");
+	expect((await start).text).toBe("Tedi was stopped: delayed");
+	expect(calls.filter((call) => call.startsWith("create:"))).toEqual([
+		"create:do one",
+		"create:do two",
+		"create:do other",
+		"create:delayed",
+	]);
+	expect(calls.filter((call) => call.startsWith("accept:"))).toEqual([
+		"accept:do one",
+		"accept:do two",
+		"accept:do other",
+	]);
+	expect(calls.filter((call) => call.startsWith("cancel:")).sort()).toEqual([
+		"cancel:delayed",
+		"cancel:do one",
+		"cancel:do two",
+	]);
+	expect(calls).toHaveLength(10);
+	expect(Object.fromEntries(dispositions)).toEqual({
+		"do one": "cancelled",
+		"do two": "cancelled",
+		"do other": "accepted",
+		delayed: "cancelled",
+	});
+	expect(handoff.jobs().map(({ state }) => state)).toEqual([
+		"stopped",
+		"waiting",
+		"stopped",
+		"stopped",
+	]);
+});
+
+test.each([
+	{
+		reason: "lost create reply",
+		failure: {
+			at: "create",
+			error: new TypeError("Connection lost"),
+			afterWrite: true,
+		},
+		disposition: "proposed",
+	},
+	{
+		reason: "cancel denied",
+		failure: { at: "cancel", error: new OsCallError("FORBIDDEN", "No.") },
+		disposition: "proposed",
+	},
+	{
+		reason: "lost cancel reply",
+		failure: {
+			at: "cancel",
+			error: new TypeError("Connection lost"),
+			afterWrite: true,
+		},
+		disposition: "cancelled",
+	},
+	{
+		reason: "account switch",
+		next: { account: "bob@example.com", organization: "acme" },
+		disposition: "proposed",
+	},
+	{
+		reason: "organization switch",
+		next: { account: "alice@example.com", organization: "other" },
+		disposition: "proposed",
+	},
+	{ reason: "sign-out", next: undefined, disposition: "proposed" },
+])(
+	"named stop reports uncertainty without acceptance or retry after $reason",
+	async (scenario) => {
+		const { say, calls, dispositions, entered, release, switchTo, owner } =
+			handoffRace(
+				"create",
+				"failure" in scenario ? scenario.failure : undefined,
+			);
+		const start = say("Ask Tedi to delayed");
+		await entered;
+		const stop = say("Stop Tedi");
+		const repeated = say("Stop Tedi");
+		if ("next" in scenario) {
+			switchTo(scenario.next);
+			expect((await say("Stop Tedi")).text).toBe("Tedi has no job to stop.");
+		}
+		release();
+		const status =
+			"Tedi may not have been stopped: delayed\nLook on the Work page before you ask again.";
+		if ("next" in scenario) {
+			expect((await stop).text).not.toContain("delayed");
+			expect((await start).text).toContain("Do not ask for the job again.");
+			switchTo(owner);
+		} else {
+			expect((await stop).text).toBe(status);
+			expect((await start).text).toBe(status);
+			expect((await repeated).text).toBe(status);
+		}
+		await repeated;
+		expect((await say("What is Tedi doing?")).text).toBe(status);
+		expect((await say("Stop Tedi")).text).toBe(status);
+		expect(inGerman(status)).toBe(
+			"Tedi wurde möglicherweise nicht angehalten: delayed\nSieh auf der Work-Seite nach, bevor du noch einmal fragst.",
+		);
+		expect(calls).toEqual(
+			"failure" in scenario && scenario.failure?.at === "cancel"
+				? ["create:delayed", "cancel:delayed"]
+				: ["create:delayed"],
+		);
+		expect(dispositions.get("delayed")).toBe(scenario.disposition);
+	},
+);
+
+test.each(["CONFLICT", "FORBIDDEN"])(
+	"a late %s accept cannot tell the person to start a stopped job",
+	async (code) => {
+		const { handoff, say, calls, dispositions, entered, release } = handoffRace(
+			"accept",
+			{ at: "accept", error: new OsCallError(code, "No.") },
+		);
+		const start = say("Ask Tedi to delayed");
+		await entered;
+		await say("Stop the job");
+		release();
+		const stopped = "Tedi was stopped: delayed";
+		expect((await start).text).toBe(stopped);
+		const { text } = await say("Was macht Tedi?");
+		expect(text).toBe(stopped);
+		expect(inGerman(text)).toBe("Tedi wurde angehalten: delayed");
+		expect(handoff.jobs()[0]!.state).toBe("stopped");
+		expect(handoff.jobs()[0]!.held).toBeUndefined();
+		expect(calls).toEqual([
+			"create:delayed",
+			"accept:delayed",
+			"cancel:delayed",
+		]);
+		expect(dispositions.get("delayed")).toBe("cancelled");
+	},
+);
 
 test("a sentence that names an agent of this Mac is a job for it", () => {
 	const agents = ["Tedi", "Claude Code", "Codex"];
