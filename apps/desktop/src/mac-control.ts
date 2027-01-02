@@ -12,6 +12,7 @@ import {
 	screenSequenceFormat,
 	screenStepFormat,
 	type ScreenContext,
+	type ScreenDrawing,
 	type StepTiming,
 } from "@tedix/api-contract/utils/mac-control";
 import { macStepRecords } from "@tedix/api-contract/utils/mac-step-stream";
@@ -24,6 +25,7 @@ import { createInterface } from "node:readline";
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import type { LocalModelProvider } from "./local-model-client";
+import { localDrawings, stepBeforeDrawings } from "./mac-local-drawings";
 import type { Area } from "./mac-show";
 import type { MacTaskContext } from "./mac-task-context";
 
@@ -1011,6 +1013,8 @@ type ScreenPlan = (
 ) & {
 	/** The planner declared that the person wants to be shown. No input runs. */
 	show?: boolean;
+	/** To show, never to run. In pixels of the picture of the display. */
+	drawings?: ScreenDrawing[];
 };
 
 function azureRetryAt(headers: Headers, now: number) {
@@ -1088,7 +1092,10 @@ export function screenPlanner(
 			height,
 			capturedAt,
 			untyped,
+			drawings: canDraw,
 		} = value as {
+			/** The caller can show drawings, so a local model may answer with them. */
+			drawings?: boolean;
 			/** A text was held back, and no text has been sent since. */
 			untyped?: boolean;
 			task: string;
@@ -1128,6 +1135,7 @@ export function screenPlanner(
 		const typed = results?.map((entry) => memory!.typed(entry));
 		const unsent = results?.map((entry) => memory!.unsent(entry));
 		const local = "local" in backend ? backend.local : undefined;
+		if (local && canDraw) context.drawings = true;
 		if (sequence && !show && !look && (!local || verifiedCompletion)) {
 			context.steps = true;
 			if (!local && Number.isFinite(capturedAt)) context.timedSteps = true;
@@ -1148,7 +1156,11 @@ export function screenPlanner(
 				else steps.push({ step, count: 1 });
 			}
 		}
-		type Reply = { step: unknown; then: Promise<unknown[]> };
+		type Reply = {
+			step: unknown;
+			then: Promise<unknown[]>;
+			drawings?: ScreenDrawing[];
+		};
 		type ModelStep = {
 			action: string;
 			text: string;
@@ -1231,11 +1243,22 @@ export function screenPlanner(
 				const { local } = backend;
 				const instructions = screenInstructions(context, true);
 				const ollama = local.provider === "ollama";
-				const schema = look
-					? answerSchema
-					: context.steps
-						? screenSequenceFormat(context).flat
-						: screenStepFormat(context);
+				const full = context.steps
+					? screenSequenceFormat(context, true).flat
+					: screenStepFormat(context, false, true);
+				// An answer may point at things too, and still runs no action.
+				const schema = !look
+					? full
+					: context.drawings
+						? {
+								...full,
+								properties: {
+									...answerSchema.properties,
+									drawings: (full.properties as { drawings?: object }).drawings,
+								},
+								required: [...answerSchema.required, "drawings"],
+							}
+						: answerSchema;
 				// Small local models sometimes report readiness as completion. Ask for
 				// the initial position while the object is still visible.
 				const locate =
@@ -1252,7 +1275,8 @@ export function screenPlanner(
 				const request = {
 					model: local.model,
 					temperature: 0,
-					max_tokens: 1000,
+					// Drawings come last, and need room of their own.
+					max_tokens: context.drawings ? 2000 : 1000,
 					// Thinking first takes seconds a step and can use up the answer.
 					...(ollama ? { reasoning_effort: "none" } : {}),
 					stream: false,
@@ -1264,7 +1288,7 @@ export function screenPlanner(
 								(acting
 									? " Skip completed steps. Change approach after ineffective repeats. While work continues, act or wait. For done, name the visible final result, not setup or progress."
 									: "") +
-								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : context.declaresShow ? " Answer questions about what is on screen via done without clicking." : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: ${context.declaresShow ? "showOnly boolean, " : ""}routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.checksCopies ? ", copied boolean" : ""}${context.verifiedCompletion ? ", completes boolean" : ""}${context.steps ? ", then array" : ""}.`,
+								` For type, x,y is the field to write into. For pointer movement alone use move, never click.${show ? "" : context.declaresShow ? " Answer questions about what is on screen via done without clicking." : " Answer questions via done without clicking."} Use key names like enter, never control characters. Flat JSON only: ${context.declaresShow ? "showOnly boolean, " : ""}routineEdit boolean, action (${schema.properties.action.enum.join("|")}), x,y,x2,y2 integers, text string, exactText boolean${context.checksCopies ? ", copied boolean" : ""}${context.verifiedCompletion ? ", completes boolean" : ""}${context.drawings ? ", drawings array" : ""}${context.steps ? ", then array" : ""}.`,
 						},
 						{
 							role: "user",
@@ -1353,7 +1377,16 @@ export function screenPlanner(
 						return { message: localPlanFailure.localEmpty };
 					if (typeof content !== "string")
 						return { message: localPlanFailure.localMalformed };
-					const localStep = JSON.parse(content) as ModelStep;
+					let parsed: unknown;
+					try {
+						parsed = JSON.parse(content);
+					} catch (error) {
+						parsed =
+							context.drawings &&
+							stepBeforeDrawings(content, !!context.declaresShow);
+						if (!parsed) throw error;
+					}
+					const localStep = parsed as ModelStep & { drawings?: unknown };
 					if (
 						!localStep ||
 						typeof localStep !== "object" ||
@@ -1363,6 +1396,9 @@ export function screenPlanner(
 					return {
 						step: recallAction(localStep, !!context.timeline?.recallRange),
 						then: Promise.resolve(localStep.then ?? []),
+						...(context.drawings && {
+							drawings: localDrawings(localStep.drawings, context),
+						}),
 					};
 				} catch (error) {
 					signal.throwIfAborted();
@@ -1397,6 +1433,7 @@ export function screenPlanner(
 			width,
 			height,
 			teach: show,
+			...(context.drawings && { drawings: true }),
 			timeline: { ...memory.snapshot(frame, true), checking: true },
 		});
 		// The Mac confirmed the last step, or a double-click opened something,
@@ -1537,6 +1574,8 @@ export function screenPlanner(
 		const step = reply.step as ModelStep;
 		const showing = show || declared;
 		const shows = declared ? { show: true } : {};
+		// Beside every reply that stands, never beside one to be corrected.
+		const drawn = reply.drawings?.length ? { drawings: reply.drawings } : {};
 		// Use the controller's bounded correction path. Never turn a claim
 		// of completion into an input or retry it against the stale frame.
 		if (
@@ -1580,16 +1619,17 @@ export function screenPlanner(
 				return {
 					message: "blocked: I couldn’t locate a region to wait on.",
 					...shows,
+					...drawn,
 				};
 			const region: Area = { x, y, width: right - x, height: bottom - y };
-			return { message, region, ...shows };
+			return { message, region, ...shows, ...drawn };
 		}
 		if (
 			step.action === "done" ||
 			step.action === "blocked" ||
 			step.action === "wait"
 		)
-			return { message, ...shows };
+			return { message, ...shows, ...drawn };
 		const action = parseAction({
 			...step,
 			x: scale(step.x, width),
@@ -1612,6 +1652,7 @@ export function screenPlanner(
 				routineEdit: false,
 				then: Promise.resolve([]),
 				show: true,
+				...drawn,
 			};
 		const stuck = checked && unsupportedStep(history, action, typed, unsent);
 		if (stuck) return { message: "invalid: " + stuck };
@@ -1666,6 +1707,7 @@ export function screenPlanner(
 		};
 		return {
 			action,
+			...drawn,
 			routineEdit: step.routineEdit === true,
 			...(action.action === "type" ? { copied: step.copied !== false } : {}),
 			completes:

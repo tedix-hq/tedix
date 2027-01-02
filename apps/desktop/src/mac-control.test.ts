@@ -1174,6 +1174,82 @@ test("local vision distinguishes a stalled body, Stop and empty or broken replie
 	}
 });
 
+test("a local model's drawings are placed in the picture and never cost its action", async () => {
+	const step = {
+		showOnly: false,
+		routineEdit: true,
+		action: "click",
+		x: 500,
+		y: 500,
+		x2: 0,
+		y2: 0,
+		text: "Save",
+		exactText: false,
+		copied: false,
+	};
+	const box = { kind: "box", id: "a", x: 0, y: 250, x2: 999, y2: 500 };
+	let content = JSON.stringify({
+		...step,
+		drawings: [
+			box,
+			{ kind: "box", id: "off", x: 1200, y: 0, x2: 1, y2: 1 },
+			{ kind: "circle", id: "c", x: 100, y: 100, radius: 100 },
+		],
+	});
+	const requests: {
+		max_tokens: number;
+		response_format: { json_schema: { schema: { required: string[] } } };
+		messages: { content: unknown }[];
+	}[] = [];
+	const server = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		async fetch(request) {
+			requests.push(await request.json());
+			return Response.json({ choices: [{ message: { content } }] });
+		},
+	});
+	const plan = screenPlanner({
+		local: { provider: "compatible", port: server.port!, model: "fake" },
+	});
+	const context = {
+		task: "Save the document",
+		history: [],
+		width: 1600,
+		height: 1000,
+		frame: "data:image/jpeg;base64,AA==",
+	};
+	const signal = new AbortController().signal;
+	const clicked = {
+		action: { action: "click", x: 500, y: 500, text: "Save" },
+		routineEdit: true,
+	};
+	try {
+		const drawn = await plan({ ...context, drawings: true }, signal);
+		expect(drawn).toMatchObject(clicked);
+		expect(drawn.drawings).toEqual([
+			{ kind: "box", id: "a", x: 0, y: 250, x2: 1598, y2: 500 },
+			{ kind: "circle", id: "c", x: 160, y: 100, radius: 160 },
+		]);
+		// Broken off inside the drawings, as at the output limit.
+		content = JSON.stringify({ ...step, drawings: [box] }).slice(0, -20);
+		const broken = await plan({ ...context, drawings: true }, signal);
+		expect(broken).toMatchObject(clicked);
+		expect(broken.drawings).toBeUndefined();
+		// Without the capability, the request asks nothing about drawings.
+		content = JSON.stringify(step);
+		await plan(context, signal);
+		const [asked, , plain] = requests;
+		expect(asked!.response_format.json_schema.schema.required).toContain(
+			"drawings",
+		);
+		expect(JSON.stringify(plain)).not.toMatch(/drawing/i);
+		expect(plain!.max_tokens).toBe(1000);
+	} finally {
+		server.stop(true);
+	}
+});
+
 test("local planning asks for a fresh frame after an unsupported completion", async () => {
 	const plan = screenPlanner({
 		local: { provider: "compatible", port: 8080, model: "test" },
