@@ -1013,9 +1013,31 @@ type ScreenPlan = (
 ) & {
 	/** The planner declared that the person wants to be shown. No input runs. */
 	show?: boolean;
-	/** To show, never to run. In pixels of the picture of the display. */
-	drawings?: ScreenDrawing[];
+	/** To show, never to run. */
+	drawings?: Drawings;
 };
+
+/**
+ * Passes on each drawing of one reply, in pixels of its picture. Those of a
+ * streamed reply can arrive after the step.
+ */
+type Drawings = (show: (drawing: ScreenDrawing) => void) => void;
+
+/** Keeps drawings until the reply they came with is taken. */
+function drawingFeed() {
+	const held: ScreenDrawing[] = [];
+	let show: ((drawing: ScreenDrawing) => void) | undefined;
+	return {
+		add(drawing: ScreenDrawing) {
+			if (show) show(drawing);
+			else held.push(drawing);
+		},
+		to(next: (drawing: ScreenDrawing) => void) {
+			show = next;
+			held.splice(0).forEach(next);
+		},
+	};
+}
 
 function azureRetryAt(headers: Headers, now: number) {
 	const milliseconds = headers.get("retry-after-ms");
@@ -1054,6 +1076,7 @@ export function screenPlanner(
 				cloud: (
 					context: ScreenContext,
 					signal: AbortSignal,
+					draw?: (drawing: ScreenDrawing) => void,
 				) => Promise<{ step: unknown; then: Promise<unknown[]> }>;
 		  }
 		| { resource: string; key: string }
@@ -1135,7 +1158,7 @@ export function screenPlanner(
 		const typed = results?.map((entry) => memory!.typed(entry));
 		const unsent = results?.map((entry) => memory!.unsent(entry));
 		const local = "local" in backend ? backend.local : undefined;
-		if (local && canDraw) context.drawings = true;
+		if (canDraw) context.drawings = true;
 		if (sequence && !show && !look && (!local || verifiedCompletion)) {
 			context.steps = true;
 			if (!local && Number.isFinite(capturedAt)) context.timedSteps = true;
@@ -1159,7 +1182,7 @@ export function screenPlanner(
 		type Reply = {
 			step: unknown;
 			then: Promise<unknown[]>;
-			drawings?: ScreenDrawing[];
+			drawings?: Drawings;
 		};
 		type ModelStep = {
 			action: string;
@@ -1181,7 +1204,9 @@ export function screenPlanner(
 			cancel = signal,
 		): Promise<Reply | { message: string }> {
 			if ("cloud" in backend) {
-				return backend.cloud(context, cancel);
+				const feed = context.drawings ? drawingFeed() : undefined;
+				const reply = await backend.cloud(context, cancel, feed?.add);
+				return feed ? { ...reply, drawings: feed.to } : reply;
 			} else if ("resource" in backend) {
 				const now = Date.now();
 				if (retryAt !== undefined && now < retryAt)
@@ -1218,6 +1243,7 @@ export function screenPlanner(
 					!!context.timedSteps,
 					undefined,
 					!!context.timeline?.recallRange,
+					context,
 				);
 				const first = await records.next().catch((error: unknown) => {
 					requestSignal.throwIfAborted();
@@ -1227,17 +1253,21 @@ export function screenPlanner(
 					await records.return();
 					throw Error("No next action");
 				}
+				const feed = context.drawings ? drawingFeed() : undefined;
 				return {
 					step: first.value.step,
 					then: (async () => {
 						const steps: unknown[] = [];
 						try {
-							for await (const record of records) steps.push(record.step);
+							for await (const record of records)
+								if (record.type === "drawing") feed?.add(record.drawing);
+								else steps.push(record.step);
 							return steps;
 						} catch {
 							return [];
 						}
 					})(),
+					...(feed && { drawings: feed.to }),
 				};
 			} else {
 				const { local } = backend;
@@ -1393,12 +1423,15 @@ export function screenPlanner(
 						Array.isArray(localStep)
 					)
 						return { message: localPlanFailure.localMalformed };
+					const drawn = context.drawings
+						? localDrawings(localStep.drawings, context)
+						: [];
+					const feed = drawingFeed();
+					drawn.forEach(feed.add);
 					return {
 						step: recallAction(localStep, !!context.timeline?.recallRange),
 						then: Promise.resolve(localStep.then ?? []),
-						...(context.drawings && {
-							drawings: localDrawings(localStep.drawings, context),
-						}),
+						...(drawn.length && { drawings: feed.to }),
 					};
 				} catch (error) {
 					signal.throwIfAborted();
@@ -1575,7 +1608,7 @@ export function screenPlanner(
 		const showing = show || declared;
 		const shows = declared ? { show: true } : {};
 		// Beside every reply that stands, never beside one to be corrected.
-		const drawn = reply.drawings?.length ? { drawings: reply.drawings } : {};
+		const drawn = reply.drawings ? { drawings: reply.drawings } : {};
 		// Use the controller's bounded correction path. Never turn a claim
 		// of completion into an input or retry it against the stale frame.
 		if (

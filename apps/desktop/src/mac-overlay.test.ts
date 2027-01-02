@@ -411,7 +411,7 @@ test("outdated replies draw nothing, and drawings end with their task", async ()
 	overlay.close();
 });
 
-test("markers stay through a model's clear, and ink takes the mouse only while on", async () => {
+test("markers and ink stay when model drawings clear or the picture changes", async () => {
 	windows.length = 0;
 	const overlay = macOverlay(Fake as never, true, fakeScreens());
 	const dot = { x: -900, y: 50, width: 36, height: 36 };
@@ -440,6 +440,18 @@ test("markers stay through a model's clear, and ink takes the mouse only while o
 	expect(panel.find("c")).toBeNull();
 	expect(mark()).not.toBeNull();
 	expect(overlay.marked()).toEqual([dot]);
+
+	const old = overlay.stamp("task");
+	const circle = { kind: "circle", id: "c", x: 10, y: 10, radius: 4 };
+	overlay.draw(display, [circle], picture, display.bounds, old);
+	await settle();
+	expect(panel.find("c")).not.toBeNull();
+	overlay.replace();
+	overlay.draw(display, [circle], picture, display.bounds, old);
+	await settle();
+	expect(panel.find("c")).toBeNull();
+	expect(pad()).toBe(drawn);
+	expect(mark()).not.toBeNull();
 
 	overlay.ink(undefined);
 	expect(panel.ignoresMouse).toBe(true);

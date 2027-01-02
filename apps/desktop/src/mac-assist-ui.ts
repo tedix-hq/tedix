@@ -3892,6 +3892,8 @@ async function share(task?: string) {
 						state("listening");
 						label.textContent = onScreen("Cancelled · Listening");
 						dropWatch();
+						// Words alone keep what is drawn. This calls the task off.
+						void macVoice.eraseDrawings();
 						return;
 					}
 					if (meant === "stop") {

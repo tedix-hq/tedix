@@ -23,7 +23,11 @@ import {
 } from "./mac-control";
 import { macTaskContext } from "./mac-task-context";
 import { ScreenContextSchema } from "@tedix/api-contract/schemas/mac-control";
-import { screenRequest } from "@tedix/api-contract/utils/mac-control";
+import {
+	screenRequest,
+	type ScreenContext,
+	type ScreenDrawing,
+} from "@tedix/api-contract/utils/mac-control";
 import type { Session } from "electron";
 import { expect, spyOn, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -1284,7 +1288,9 @@ test("a local model's drawings are placed in the picture and never cost its acti
 	try {
 		const drawn = await plan({ ...context, drawings: true }, signal);
 		expect(drawn).toMatchObject(clicked);
-		expect(drawn.drawings).toEqual([
+		const shapes: unknown[] = [];
+		drawn.drawings!((drawing) => shapes.push(drawing));
+		expect(shapes).toEqual([
 			{ kind: "box", id: "a", x: 0, y: 250, x2: 1598, y2: 500 },
 			{ kind: "circle", id: "c", x: 160, y: 100, radius: 160 },
 		]);
@@ -2389,3 +2395,47 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test("a cloud plan asks for drawings only of a caller that shows them, and passes on those after the step", async () => {
+	const asked: ScreenContext[] = [];
+	let late: ((drawing: ScreenDrawing) => void) | undefined;
+	const plan = screenPlanner({
+		cloud: async (context, _signal, draw) => {
+			asked.push(context);
+			late = draw;
+			return {
+				step: { action: "done", text: "It is in the File menu." },
+				then: Promise.resolve([]),
+			};
+		},
+	});
+	const context = {
+		task: "Where is Export?",
+		history: [],
+		width: 1600,
+		height: 1000,
+		frame: "data:image/jpeg;base64,AA==",
+	};
+	const signal = new AbortController().signal;
+	const label: ScreenDrawing = {
+		kind: "label",
+		id: "a",
+		x: 1,
+		y: 2,
+		text: "Here",
+	};
+	const plain = await plan(context, signal);
+	expect(asked[0]!.drawings).toBeUndefined();
+	expect(late).toBeUndefined();
+	expect(plain.drawings).toBeUndefined();
+	const reply = await plan({ ...context, drawings: true }, signal);
+	expect(asked[1]!.drawings).toBe(true);
+	const shown: ScreenDrawing[] = [];
+	late!(label);
+	reply.drawings!((drawing) => shown.push(drawing));
+	late!({ ...label, id: "b" });
+	expect(shown.map((drawing) => (drawing as { id: string }).id)).toEqual([
+		"a",
+		"b",
+	]);
+});

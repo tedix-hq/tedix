@@ -703,6 +703,15 @@ export function macOverlay(
 			erasures = [];
 		},
 		clear,
+		/**
+		 * The screen has changed since the picture drawn on. What the person
+		 * erased is still to be told.
+		 */
+		replace() {
+			const untold = erasures;
+			clear();
+			erasures = untold;
+		},
 		/** The person erases everything. */
 		eraseAll() {
 			if (!shown) return;

@@ -22,6 +22,9 @@ import type { ScreenContext } from "@tedix/api-contract/utils/mac-control";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bounds = { x: 0, y: 0, width: 1024, height: 768 };
 const display = { id: 1, bounds, workArea: bounds };
+/** A second display, which only the drawing case has. */
+const side = { x: -200, y: -50, width: 1024, height: 768 };
+let displays: (typeof display)[] = [display];
 const noop = () => {};
 const handlers = new Map<string, (event: object, value: unknown) => unknown>();
 const mainEvents = new EventEmitter();
@@ -56,6 +59,14 @@ class FakeWindow extends EventEmitter {
 		ipc: new EventEmitter(),
 		mainFrame: {},
 		getURL: () => this.url,
+		// Only the drawing overlay runs a script in its page.
+		executeJavaScript: async (script: string) => {
+			if (!overlays.includes(this)) overlays.push(this);
+			this.painted.push(
+				[...script.matchAll(/data-id=\\"([^\\]+)/g)].map((found) => found[1]!),
+			);
+			this.markup = script;
+		},
 		isDestroyed: () => this.destroyed,
 		setWindowOpenHandler: noop,
 		focus: mock(noop),
@@ -63,6 +74,9 @@ class FakeWindow extends EventEmitter {
 			rendererEvents.emit(channel, {}, ...args),
 	});
 
+	/** The ids on the panel, each time it was painted. */
+	painted: string[][] = [];
+	markup = "";
 	constructor(private area: typeof bounds) {
 		super();
 		FakeWindow.made.push(this);
@@ -87,6 +101,9 @@ class FakeWindow extends EventEmitter {
 	};
 	getBounds = () => this.area;
 	setBounds = (area: typeof bounds) => (this.area = area);
+	setPosition = (x: number, y: number) => {
+		this.area = { ...this.area, x, y };
+	};
 	async loadFile(file: string, options?: { query?: Record<string, string> }) {
 		const url = pathToFileURL(file);
 		url.search = new URLSearchParams(options?.query).toString();
@@ -105,6 +122,7 @@ class FakeWindow extends EventEmitter {
 	}
 }
 
+const overlays: FakeWindow[] = [];
 const ipc = mock(async (channel: string, value?: unknown) => {
 	const handler = handlers.get(channel);
 	if (!handler) throw Error(`Missing IPC handler: ${channel}`);
@@ -140,6 +158,7 @@ mock.module("electron", () => ({
 	desktopCapturer: {
 		getSources: async () => [
 			{ id: "screen:1:0", display_id: "1" },
+			{ id: "screen:2:0", display_id: "2" },
 			{ id: "window:31:0", name: "Fixture B" },
 		],
 	},
@@ -169,7 +188,7 @@ mock.module("electron", () => ({
 	screen: Object.assign(new EventEmitter(), {
 		getPrimaryDisplay: () => display,
 		getCursorScreenPoint: () => ({ x: 20, y: 20 }),
-		getAllDisplays: () => [display],
+		getAllDisplays: () => displays,
 		getDisplayMatching: () => display,
 	}),
 	systemPreferences: {
@@ -1021,6 +1040,7 @@ async function replay(
 		| `lessonQueued${"After" | "Conditional" | "Unpunctuated" | "Additive" | "Clarification" | "SpokenJobs" | "TypedJobs" | "JobEffects" | "NegatedJobs" | "MutedJobs" | "EndedSpokenJob" | "EndedTypedJob"}`
 		| "lessonBlocked"
 		| "lessonGone"
+		| "lessonDrawn"
 		| "note"
 		| "desktop"
 		| "foregroundJob"
@@ -1686,6 +1706,23 @@ async function replay(
 					: answer({ action: said, text: "Looked" });
 			}
 			plans.push({ task: request, steps: previousSteps, signal: init?.signal });
+			if (mode === "lessonDrawn") {
+				const format = JSON.parse(String(init?.body)).response_format;
+				expect(format.json_schema.schema.required).toContain("drawings");
+				const drawings = [
+					{
+						kind: "box",
+						id: `plan-${plans.length}`,
+						x: 500,
+						y: 250,
+						x2: 750,
+						y2: 500,
+					},
+				];
+				if (!lessonDone) return answer({ ...step, showOnly: true, drawings });
+				lessonDone = false;
+				return answer({ action: "done", text: "That was all.", drawings });
+			}
 			if (watchIntent)
 				return answer(
 					inputs.length
@@ -2088,6 +2125,11 @@ async function replay(
 	try {
 		if (activation)
 			await writeFile(preferences, JSON.stringify({ display: "window" }));
+		overlays.length = 0;
+		if (mode === "lessonDrawn") {
+			displays = [display, { id: 2, bounds: side, workArea: side }];
+			await writeFile(preferences, JSON.stringify({ display: 2 }));
+		}
 		const { createMacAssist } = await import("./mac-assist");
 		if (
 			mode.startsWith("lessonSessionStop") ||
@@ -5772,6 +5814,46 @@ async function replay(
 				);
 				expect(plans.at(-1)?.task).toBe(task);
 			};
+			if (mode === "lessonDrawn") {
+				const standing = () => overlays.filter((one) => !one.isDestroyed());
+				const onScreen = () =>
+					standing().flatMap((one) => one.painted.at(-1) ?? []);
+				const drawn = (id: string) =>
+					until(() => onScreen().join() === id, `${id} drawn`, 6000);
+				await speak(lesson);
+				await pointedAt(1);
+				await drawn("plan-1");
+				// On the chosen display, at the picture's place scaled to it.
+				const panelOf = standing().find((one) =>
+					one.painted.at(-1)?.includes("plan-1"),
+				)!;
+				expect(panelOf.getBounds()).toMatchObject(side);
+				const [, x, y] = /<rect [^>]*?x=\\"([\d.]+)\\" y=\\"([\d.]+)/.exec(
+					panelOf.markup,
+				)!;
+				expect(Math.abs(Number(x) - side.width / 2)).toBeLessThan(3);
+				expect(Math.abs(Number(y) - side.height / 4)).toBeLessThan(3);
+				// A newer picture replaces the one drawn on.
+				element("next").click();
+				await pointedAt(2);
+				await drawn("plan-2");
+				// Cancelling takes them away.
+				await neverMind();
+				await until(() => onScreen().length === 0, "model drawings cleared");
+				// The last reply's drawing is the answer and stays. Earlier ones are gone.
+				await speak(lesson);
+				await pointedAt(3);
+				await drawn("plan-3");
+				lessonDone = true;
+				element("next").click();
+				await until(() => element("lesson").hidden, "lesson ended", 6000);
+				await drawn("plan-4");
+				// Closing the session takes it away.
+				element("stop").click();
+				await until(() => standing().length === 0, "drawings gone", 6000);
+				untouched();
+				return;
+			}
 			if (mode.startsWith("lessonCaptionStop")) {
 				const posted = (agentJobs = []) as string[];
 				const how = mode.slice("lessonCaptionStop".length) as CaptionEnd;
@@ -9363,12 +9445,16 @@ async function replay(
 		await rm(profile, { recursive: true, force: true });
 		restoreVersion();
 		restorePlatform();
+		displays = [display];
 		for (const [key, descriptor] of globals) {
 			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
 			else Reflect.deleteProperty(globalThis, key);
 		}
 	}
 }
+
+test("a plan's drawings show on its display, clear on a new picture or cancel, and stay for the final reply", () =>
+	replay("lessonDrawn"));
 
 for (const acts of [undefined, "runs"] as const)
 	for (const [name, mode] of [

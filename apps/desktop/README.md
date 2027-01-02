@@ -59,6 +59,10 @@ Tedix Local Build, so that two open copies never share a shortcut). Select
 **Start voice** or type a task and choose **Run text**. To share one window
 instead of the main display, choose it in **Settings** before starting.
 Use **Teach me** to get pointers without allowing clicks.
+When Control Mac points something out for you, it can also outline and label it
+on the screen. The drawing only shows: it clicks nothing, and it goes away with
+the next look at the screen or when you cancel. A drawing that is part of the
+last answer stays until your next task or until you close Control Mac.
 
 The panel, markers and drawing are kept out of the pictures the model sees. To
 include them while debugging, start Tedix with `TEDIX_CONTROL_MAC_SHOW_OWN=1`.

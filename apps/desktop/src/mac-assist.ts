@@ -1401,6 +1401,8 @@ export function createMacAssist(
 		// only moves or removes our own callout.
 		handle("aim", (place) => {
 			if (!guiding) return;
+			// The screen is no longer as it was drawn on.
+			overlay.replace();
 			const to = place as { x?: unknown; y?: unknown } | undefined;
 			if (
 				!aimCallout ||
@@ -2141,8 +2143,10 @@ export function createMacAssist(
 				};
 			}
 			const memory = observations!.memory;
-			// Also ends the drawings of another task.
-			overlay.stamp(command.input.taskId);
+			overlay.replace();
+			const drawnOn = overlay.stamp(command.input.taskId);
+			const pictureDisplay = display;
+			const pictureArea = selected ? before.rect : pictureDisplay.bounds;
 			overlay.tell(memory);
 			/** A result this context already has, with what came of it. */
 			const known = (result: string) =>
@@ -2618,6 +2622,9 @@ export function createMacAssist(
 			/** The connection broke before an action came: look and plan again. */
 			let lookAgain = false;
 			const planner = plan;
+			// A program that asks cannot be shown anything, and a window behind
+			// others has no place for a drawing.
+			const canDraw = !job && !background && !partial;
 			const ask = () => {
 				// Speech must not lose whether the first reply declares a lesson, so
 				// that reply is read to its end even when the task is over.
@@ -2634,6 +2641,7 @@ export function createMacAssist(
 							: remaining
 								? { ...command.input, task: remaining }
 								: command.input),
+						drawings: canDraw,
 						untyped: owes(command.input.taskId),
 					},
 					first ? AbortSignal.any([controller.signal, asking.signal]) : signal,
@@ -2728,6 +2736,11 @@ export function createMacAssist(
 							"I can't point at something in the background. Turn off background control first.",
 					});
 			}
+			// Only shown: a drawing needs no approval and sends no input.
+			if ("drawings" in next && canDraw)
+				next.drawings?.((drawing) =>
+					overlay.draw(pictureDisplay, [drawing], seen, pictureArea, drawnOn),
+				);
 			if (acts && !job && !show && !background && !watching)
 				return ends("inputMonitoringOff", {
 					message:
